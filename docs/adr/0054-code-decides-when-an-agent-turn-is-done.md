@@ -1,6 +1,9 @@
 # ADR-0054: Code decides when an agent turn is done
 
-**Status:** Proposed (2026-11-27), for the owner's review. Nothing is built.
+**Status:** Proposed (2026-11-27). Steps 1 to 8 are built on branch
+`claude/jev-decides-agent-steps` (2026-11-28), following the recommendations
+on open questions 3 and 4, which the owner has not answered yet; step 9, the
+live run, waits on TypeSafe credits.
 **Date:** 2026-11-27
 **Amends:** ADR-0052 decision 9 (the `answered` check is removed) and
 decision 11 (the one-item rule moves from the prompts into a guard)
