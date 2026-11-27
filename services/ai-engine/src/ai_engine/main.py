@@ -32,12 +32,17 @@ from ai_engine.schemas import (
     AIRunResponse,
     EmbedRequest,
     EmbedResponse,
+    KbSearchHit,
+    KbSearchRequest,
+    KbSearchResponse,
     PiiDetectRequest,
     PiiDetectResponse,
 )
 from ai_engine.graph.agent import agent_graph, recursion_limit
 from ai_engine.graph.agent_state import AgentState, AgentStopReason
+from ai_engine.graph.search import search_graph
 from ai_engine.graph.state import TriageState
+from ai_engine.graph.ticket import PIILevel, TicketMasked
 
 from ai_engine.core.config import settings
 from ai_engine.core.providers.embeddings import embedder
@@ -114,6 +119,41 @@ def analyze(req: AIRunRequest) -> AIRunResponse:
     )
 
 
+@app.post("/v1/kb/search", response_model=KbSearchResponse)
+def kb_search(req: KbSearchRequest) -> KbSearchResponse:
+    """Runs the triage graph's retrieval on a masked query and returns Jev's top passages."""
+    initial_state = TriageState(
+        ticket=TicketMasked(
+            ticket_public_id=req.request_id,
+            subject_masked=req.query_masked,
+            body_masked="",
+            pii_level=req.pii_level,
+        ),
+        request_id=req.request_id,
+        retrieval_floor=req.retrieval_floor,
+        categories=[],
+    )
+    final_state = TriageState.model_validate(search_graph.invoke(initial_state))
+    if final_state.injection_detected:
+        return KbSearchResponse(request_id=req.request_id, stopped="injection")
+    if req.pii_level is PIILevel.MASK_FAILED:
+        return KbSearchResponse(request_id=req.request_id, stopped="mask_failed")
+    return KbSearchResponse(
+        request_id=req.request_id,
+        hits=[
+            KbSearchHit(
+                chunk_id=r.chunk_id,
+                article_id=r.article_id,
+                kb_slug=r.article_slug,
+                content=r.content,
+                rerank_score=r.final_score(),
+            )
+            for r in final_state.reranked
+        ],
+        rerank_total=final_state.rerank_total,
+    )
+
+
 @app.post("/v1/embed", response_model=EmbedResponse)
 def embed(req: EmbedRequest) -> EmbedResponse:
     """A 502 on any embedder failure, never an empty or zero vector: core-api
@@ -155,7 +195,10 @@ def agent_turn(req: AgentTurnRequest) -> AgentTurnResponse:
         outcome = "handed_off"
     elif final_state.awaiting_confirmation:
         outcome = "awaiting_confirmation"
-    needs_staff = final_state.stop_reason is AgentStopReason.NEEDS_STAFF
+    needs_staff = final_state.stop_reason in (
+        AgentStopReason.NEEDS_STAFF,
+        AgentStopReason.UNRESOLVED,
+    )
     return AgentTurnResponse(
         outcome=outcome,
         reply="" if outcome == "handed_off" and not needs_staff else final_state.reply,

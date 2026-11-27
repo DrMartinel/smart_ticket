@@ -276,35 +276,28 @@ def minh(django_user_model) -> User:
 
 @pytest.mark.django_db
 def test_ac_f15_01_an_employee_s_ticket_is_opened_through_the_router(stack, linh):
-    def opened() -> dict[str, Any]:
-        held = Ticket.objects.get()
-        assert (held.status, held.held_decision is not None) == ("awaiting_requester", True)
-        return call("request_ticket", public_id=held.public_id)
-
-    model = stack.script(
-        call("ask_helpdesk", message="VPN drops every ~10 min since this morning"),
-        opened,
-        lambda: reply(f"I opened a ticket for you: {Ticket.objects.get().public_id}."),
+    unresolved = hand_off(
+        "I couldn't fix this from here; the support team can take it.",
+        "VPN drops every ~10 minutes since this morning",
     )
+    model = stack.script({**unresolved, "proposed_reason": "unresolved"})
 
     turn = stack.send(
         linh, f"VPN drops every ~10 min since this morning, open a ticket for me. Call {PHONE}"
     )
 
-    assert turn.state == "replied", turn.stop_reason
-    ticket = Ticket.objects.get()
-    assert turn.reply_text.endswith(f"{ticket.public_id}.")
-    assert [(r["tool"], r["outcome"]) for r in turn.receipts] == [
-        ("ask_helpdesk", "done"),
-        ("request_ticket", "done"),
-    ]
-    assert ticket.public_id in turn.receipts[1]["path"]
+    assert (turn.state, turn.stop_reason) == ("handed_off", "agent_unresolved")
+    assert turn.handoff_ticket is None and turn.offers_ticket()
+    opened = api_client_for(linh).post(f"/api/agent/turns/{turn.id}/ticket")
+    assert opened.status_code == 200, opened.content
+    stack.run_pipelines()
+    turn.refresh_from_db()
+    ticket = turn.handoff_ticket
+    assert ticket is not None
+    assert ticket.proposed_handoff_summary == "VPN drops every ~10 minutes since this morning"
     decision = ticket.routing_decisions.get()
-    assert (decision.branch, decision.reason_code) == ("hitl", "retrieval_below_floor")
-    assert ticket.held_decision is None
+    assert (decision.branch, decision.reason_code) == ("hitl", "agent_unresolved")
     assert all(PHONE not in prompt for prompt in model.prompts)
-    asked = AuditLog.objects.get(event="requester_asked_for_ticket", ticket_id=ticket.id)
-    assert asked.payload["via"] == "agent"
 
 
 # ── AC-F15-02: injection in a ticket body (technician side) ──
@@ -553,16 +546,29 @@ def test_ac_f15_15_staff_can_t_hand_off_on_purpose(stack, minh):
 
 
 @pytest.mark.django_db
-def test_ec_f15_09_a_laptop_that_won_t_reach_vpn_goes_to_the_helpdesk(stack, linh):
+def test_ec_f15_09_a_laptop_that_won_t_reach_vpn_is_searched_in_the_knowledge_base(
+    stack, linh, monkeypatch
+):
+    from apps.kb.services import search as kb_search_module
+    from infrastructure.dtos import KbSearchResponse
+
+    searched: list[str] = []
+
+    def kb_search(request):
+        searched.append(request.query_masked)
+        return KbSearchResponse(request_id=request.request_id)
+
+    monkeypatch.setattr(kb_search_module.ai_engine, "kb_search", kb_search)
     stack.script(
-        call("ask_helpdesk", message="My laptop won't connect to VPN."),
-        reply("The helpdesk's answer is below."),
+        call("search_knowledge", query="laptop will not connect to VPN"),
+        reply("I found no page on this."),
     )
 
     turn = stack.send(linh, "My laptop won't connect to VPN.")
 
     assert turn.state == "replied", turn.stop_reason
-    assert [(r["tool"], r["outcome"]) for r in turn.receipts] == [("ask_helpdesk", "done")]
+    assert [(s.tool, s.status_code) for s in turn.steps.all()] == [("search_knowledge", 200)]
+    assert searched == ["laptop will not connect to VPN"]
 
 
 def test_stop_reasons_match_in_both_services():

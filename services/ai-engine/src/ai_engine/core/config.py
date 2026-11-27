@@ -117,6 +117,7 @@ class Settings(BaseSettings):
     # Who chooses each step, and, under "jev", its question and the writer's prompt (ADR-0052).
     agent_decider: Literal["model", "jev"]
     agent_decide_question_version: str
+    agent_decide_result_chars: int = Field(ge=100)
     agent_write_prompt_version: str
     agent_tool_connect_timeout_sec: float = Field(gt=0)
     agent_tool_read_timeout_sec: float = Field(gt=0)

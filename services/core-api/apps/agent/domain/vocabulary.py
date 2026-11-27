@@ -40,7 +40,11 @@ STOP_REASONS = {
     AgentStopReason.TOKEN_REFUSED: ReasonCode.AGENT_TOKEN_REFUSED,
     AgentStopReason.NEEDS_STAFF: ReasonCode.AGENT_NEEDS_STAFF,
     AgentStopReason.DECISION_LOW_CONFIDENCE: ReasonCode.AGENT_DECISION_LOW_CONFIDENCE,
+    AgentStopReason.UNRESOLVED: ReasonCode.AGENT_UNRESOLVED,
 }
+# The hand-offs the model chose, whose message is its own text and which carry its summary for
+# staff (BR-F15-23, ADR-0053).
+ON_PURPOSE = frozenset({ReasonCode.AGENT_NEEDS_STAFF, ReasonCode.AGENT_UNRESOLVED})
 
 # The button code adds to every choice card (BR-F15-22).
 SOMETHING_ELSE: dict[Language, str] = {
@@ -65,7 +69,7 @@ TICKET_OPENED: dict[Language, str] = {
     Language.VI: "Đã mở phiếu {ticket}. Có thể theo dõi phiếu trong mục Phiếu của tôi.",
 }
 
-# Every hand-off but `agent_needs_staff`, whose message is the model's own text.
+# Every hand-off but the ones in `ON_PURPOSE`, whose message is the model's own text.
 HANDOFF_TEXT: dict[ReasonCode, dict[Language, str]] = {
     ReasonCode.AGENT_STEP_LIMIT: {
         Language.EN: "I couldn't finish this in the steps one message allows.",

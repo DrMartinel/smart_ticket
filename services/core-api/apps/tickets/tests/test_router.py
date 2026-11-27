@@ -178,6 +178,8 @@ def make_thresholds(**overrides) -> Thresholds:
             max_choices=8,
             max_handoff_summary_chars=500,
             min_decision_confidence=None,
+            min_choice_confidence=0.5,
+            min_answered_confidence=0.5,
         ),
         infra=InfraThresholds(
             max_range_hours=168,

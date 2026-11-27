@@ -239,3 +239,13 @@ class AssociationOverrideOut(Schema):
     @staticmethod
     def resolve_target(obj: KbAssociationOverride) -> str:
         return obj.target_article.slug
+
+
+class KbSearchHitOut(Schema):
+    """A passage of an authorized page, with Jev's score for it (ADR-0053)."""
+
+    slug: str
+    title: str
+    source_url: str
+    passage: str
+    score: float

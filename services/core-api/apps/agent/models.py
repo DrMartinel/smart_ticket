@@ -13,7 +13,7 @@ from django.db import models
 from django.db.models import F, Prefetch
 
 from apps.accounts.models import Language
-from apps.agent.domain.vocabulary import SOMETHING_ELSE
+from apps.agent.domain.vocabulary import ON_PURPOSE, SOMETHING_ELSE
 from apps.core.models import BaseModel
 from apps.infra.models import InfraQuery
 from apps.tickets.domain.router import AGENT_HANDOFF_REASONS, ReasonCode
@@ -254,8 +254,9 @@ class AgentTurn(BaseModel):
         )
 
     def needs_staff(self) -> bool:
-        """Whether the turn handed off on purpose, for a change none of its person's tools makes."""
-        return self.stop_reason == ReasonCode.AGENT_NEEDS_STAFF.value
+        """Whether the turn handed off on purpose: for a change none of its person's tools makes,
+        or a problem its tools and the knowledge base did not resolve."""
+        return self.stop_reason in {reason.value for reason in ON_PURPOSE}
 
     def ran_a_read(self) -> bool:
         """Whether the turn read anything before it ended."""

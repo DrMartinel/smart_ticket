@@ -78,6 +78,76 @@ probability with a floor. It writes no text and no arguments.
    included, so the floor can be set from data. ai-engine sends them as
    `AgentTurnResponse.decisions`, defaulted to none, and logs each one.
 
+7. **Jev chooses the card; code builds it.** When Jev chooses `reply` and
+   the turn's results issued refs, Jev answers one yes/no question per ref
+   (`agent_decide.v*.json` `offer`): should the reply offer this item as a
+   button? Code offers the refs at or above `thresholds.yaml`
+   `agent.min_choice_confidence` (0.4 🔧), highest first, up to
+   `max_choices`, and tells the writer which buttons the card shows; the
+   writer's own `proposed_choices` is dropped. A Jev failure here hands off as
+   `model_unavailable`. The probabilities are stored with the step's decision
+   (`offers`). With the floor `null`, the writer proposes the card as before.
+   Added after the 2026-11-27 runs, where the writer named the candidates in
+   its text but sent no buttons.
+8. **An earlier turn carries its card.** `AgentEarlierTurn.choices` (kind, id,
+   label) goes with each earlier turn, in both services, and the prompt and
+   Jev's state show them with their full ids, so a later "both" or a pressed
+   label names the items without listing them again. Refs and new buttons
+   still come only from the turn's own results (ADR-0046 decision 17).
+
+9. **A reply Jev chose stands only if the results answer.** When Jev chooses
+   `reply` with more than one step left, Jev also answers one yes/no question
+   (`agent_decide.v*.json` `answered`): do the results so far answer the
+   person, or is what is still open something only they can say? Below
+   `thresholds.yaml` `agent.min_answered_confidence` (0.5 🔧), the step takes
+   Jev's likeliest read-only tool not yet called this turn, and the decision
+   records `instead_of: reply` and the probability. A reply right after one
+   it overruled stands, so it never takes over twice in a row; with every
+   read tool called, the reply stands too. A Jev failure here hands off as
+   `model_unavailable`. Added after the 2026-11-27 held-out run, where Jev on
+   `agent_decide.v7` replied after reading only the alerts in five of
+   eighteen cases.
+
+10. **The turn carries its surface's query catalog.** core-api sends
+    `AgentTurnRequest.catalog` (in both services, defaulted to none): the
+    metrics with what each shows and their labels, the log datasets and
+    fields, the trace fields and the caps, as the surface's catalog route
+    answers them, and only for a person who holds that route's permission
+    (`Permission.INFRA_READ_OWN` on the chat, `INFRA_READ` on the console).
+    Jev's state shows it as `can_query`, and the writer's prompt (and the
+    model decider's) under "What a query may name". The catalog tool is not
+    offered on such a turn. The catalog holds no one's data; the person's
+    own resources are still read only when a step chooses to (the owner's
+    answer 5). It is not a step and counts against no cap. Added after the
+    2026-11-27 round 3 run, where Jev replied from an alert in HO-F15-01
+    without reading app-01's disk: it had not called the catalog tool, so it
+    could not know a root-disk metric existed. Prompts `agent_decide.v9`,
+    `agent_write.v6` and `agent.v7`.
+
+11. **A change acts on one item a call, and its card gets a closing note.**
+    A change tool is chosen for an item the person named or chose, never one
+    assumed. When they named or chose several, the step prepares one of
+    them, and the rest come in later turns. A confirm route's 202 still ends
+    the turn, but first the writer (`agent_write.v*`, under either decider,
+    with no Jev call) writes one note for the card: what is ready to
+    confirm, and which of the asked-for changes are still to come. The note
+    offers no buttons. With no step or token left, or a failed or invalid
+    note, the turn ends at its card with no note, never a hand-off, since a
+    hand-off would drop the pending change. Several changes on one card are
+    ADR-0047 decision 5 (F16), not this. Added after the 2026-11-27 round 4
+    run, where Jev handed off "Both" in EC-F15-05 in every run, following
+    the rule that a change needs "exactly one" item. Prompts
+    `agent_decide.v10`, `agent_write.v7` and `agent.v8`; the owner's answer 6.
+    *Tightened after round 5:* on `v10`, Jev read "the production app
+    server", which fits two servers, as naming both, and prepared app-01's
+    reboot without asking; on "Both" it then prepared app-01 again. A
+    description that fits several items now names none of them, and the
+    agent asks. Several are chosen only by naming each or by "both" or "all
+    of them" in answer to such a question. A change an earlier reply says is
+    waiting for confirmation is not prepared again (`agent_decide.v11`,
+    `agent_write.v8`, `agent.v9`; no live run yet: TypeSafe's credits ran
+    out during round 5).
+
 ## How the earlier decisions still hold
 
 - **The LLM proposes, code decides.** Jev's choice and the chat model's
@@ -126,3 +196,9 @@ probability with a floor. It writes no text and no arguments.
    too.
 4. **A step's Jev call and its writer call count as one step**, and only the
    writer's tokens count against the token budget.
+5. **The query catalog comes with every turn; the person's resources do
+   not.** The catalog is the system's, the same for everyone on a surface.
+   The person's servers, volumes and networks are their data, read only
+   when a step chooses a listing tool (decision 10).
+6. **Several changes go one at a time.** "Both" prepares one change now and
+   says which come next, until F16's grouped actions exist (decision 11).

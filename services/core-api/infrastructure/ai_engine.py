@@ -28,6 +28,8 @@ from infrastructure.dtos import (
     CategoryOption,
     EmbedRequest,
     EmbedResponse,
+    KbSearchRequest,
+    KbSearchResponse,
     PiiDetectRequest,
     PiiDetectResponse,
     TicketMasked,
@@ -70,6 +72,16 @@ class AIEngineClient:
                 categories=categories,
             )
             return AIRunResponse(**self._post("/v1/analyze", req, read_timeout=read))
+        except (httpx.HTTPError, ValueError) as e:
+            raise AIEngineUnavailable(str(e)) from e
+
+    def kb_search(self, request: KbSearchRequest) -> KbSearchResponse:
+        """Runs the triage graph's retrieval on a masked query (ADR-0053). Raises
+        `AIEngineUnavailable` on any failure."""
+        try:
+            return KbSearchResponse.model_validate(
+                self._post("/v1/kb/search", request, read_timeout=settings.MODEL_TIMEOUT_SEC)
+            )
         except (httpx.HTTPError, ValueError) as e:
             raise AIEngineUnavailable(str(e)) from e
 

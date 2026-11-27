@@ -119,3 +119,9 @@ class GraphReasonIn(Schema):
 class GraphOverrideIn(GraphReasonIn):
     target: str = Field(max_length=200)
     action: OverrideAction
+
+
+class KbSearchIn(Schema):
+    """A question to search the knowledge base with (ADR-0053)."""
+
+    query: str = Field(min_length=1, max_length=500)

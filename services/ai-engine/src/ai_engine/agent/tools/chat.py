@@ -2,63 +2,13 @@
 
 from __future__ import annotations
 
-import time
-from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 from pydantic import Field
 
-from ai_engine.agent.tools import client
-from ai_engine.agent.tools.client import Reply, ToolFailed
 from ai_engine.agent.tools.projection import MASKED_LEVELS, WITHHELD, ref, untrusted
 from ai_engine.agent.tools.tool import Context, PublicIdIn, Tier, Tool, ToolInput
-from ai_engine.core.config import settings
-
-# What each chat state means for the employee.
-_MEANING = {
-    "thinking": "The helpdesk is still looking at this. Check again with get_chat_turn.",
-    "answered": "The helpdesk answered from a knowledge-base page.",
-    "clarify": "The helpdesk asks which of the options is meant; answer with answer_clarification.",
-    "suggest_ticket": "The helpdesk could not answer this itself. A ticket can be opened with request_ticket.",
-    "with_support": "A ticket is with the support team.",
-}
-
-
-def chat_turn(body: Any, context: Context) -> dict[str, Any]:
-    """A chat turn: the state, the KB answer with its page's ref, and the clarifying question."""
-    answer = body.get("answer") or {}
-    clarification = body.get("clarification") or {}
-    incident = body.get("incident") or {}
-    title, url = answer.get("kb_title"), answer.get("kb_url")
-    page = {"ref": ref(context, "kb_page", url, title)} if title and url else {}
-    return {
-        "public_id": body.get("public_id"),
-        "state": body.get("state"),
-        "meaning": _MEANING.get(body.get("state", ""), ""),
-        "answer": {**page, "text": untrusted(answer.get("text")), "kb_title": title, "kb_url": url}
-        if answer
-        else None,
-        "clarification": {
-            "question": untrusted(clarification.get("question")),
-            "options": [untrusted(o) for o in clarification.get("options", [])],
-        }
-        if clarification
-        else None,
-        "status_name": body.get("status_name"),
-        "resolved": body.get("resolved", False),
-        "incident": untrusted(incident.get("title")),
-    }
-
-
-def ticket_request(body: Any, context: Context) -> dict[str, Any]:
-    """A chat turn after asking for a ticket."""
-    return {
-        "public_id": body.get("public_id"),
-        "state": body.get("state"),
-        "status_name": body.get("status_name"),
-    }
-
 
 _ROW_FIELDS = (
     "public_id",
@@ -139,12 +89,22 @@ def nothing(body: Any, context: Context) -> dict[str, Any]:
     return {}
 
 
-class AskIn(ToolInput):
-    message: str = Field(min_length=10, max_length=10_000)
+class SearchIn(ToolInput):
+    query: str = Field(min_length=1, max_length=500)
 
 
-class ClarifyIn(PublicIdIn):
-    answer: str = Field(min_length=1, max_length=2_000)
+def kb_passages(body: Any, context: Context) -> list[dict[str, Any]]:
+    """The passages of authorized pages that best answer the query, best first, their text
+    untrusted."""
+    return [
+        {
+            "page": hit.get("title"),
+            "slug": hit.get("slug"),
+            "score": hit.get("score"),
+            "passage": untrusted(hit.get("passage")),
+        }
+        for hit in body
+    ]
 
 
 class MyTicketsIn(ToolInput):
@@ -159,80 +119,16 @@ class ReopenIn(PublicIdIn):
     reason: str = Field(max_length=2_000)
 
 
-@dataclass(frozen=True)
-class AskHelpdesk(Tool):
-    """`POST /api/chat/ask`, then the turn is polled until it leaves `thinking`."""
-
-    def run(self, args: ToolInput, context: Context) -> tuple[str, Reply]:
-        assert isinstance(args, AskIn)
-        conversation = context.chat_conversation_id
-        body = {
-            "message": args.message,
-            "conversation_id": str(conversation) if conversation else None,
-        }
-        api = client.core_api
-        reply = api.send(
-            "POST", self.path, context.token, self.name, read=False, step=context.step, json=body
-        )
-        if reply.status != 200 or not isinstance(reply.body, dict):
-            return self.path, reply
-        deadline = time.monotonic() + settings.agent_ask_wait_sec
-        turn = f"/api/chat/tickets/{reply.body['public_id']}"
-        while reply.body.get("state") == "thinking" and time.monotonic() < deadline:
-            api.wait(settings.agent_ask_poll_interval_sec)
-            try:
-                polled = api.send(
-                    "GET", turn, context.token, self.name, read=True, step=context.step
-                )
-            except ToolFailed:
-                break
-            if polled.status != 200 or not isinstance(polled.body, dict):
-                break
-            reply = polled
-        return self.path, reply
-
-
 TOOLS = (
-    AskHelpdesk(
-        name="ask_helpdesk",
-        surface="chat",
-        tier=Tier.SELF,
-        method="POST",
-        path="/api/chat/ask",
-        Input=AskIn,
-        description="Ask the helpdesk a question for the employee. The helpdesk may answer, ask which option is meant, or suggest a ticket.",
-        project=chat_turn,
-        ref_key="public_id",
-    ),
     Tool(
-        name="get_chat_turn",
+        name="search_knowledge",
         surface="chat",
         tier=Tier.READ,
-        method="GET",
-        path="/api/chat/tickets/{public_id}",
-        Input=PublicIdIn,
-        description="Look at a question asked earlier: is it still being looked at, answered, or with support?",
-        project=chat_turn,
-    ),
-    Tool(
-        name="answer_clarification",
-        surface="chat",
-        tier=Tier.SELF,
         method="POST",
-        path="/api/chat/tickets/{public_id}/clarify",
-        Input=ClarifyIn,
-        description="Answer the helpdesk's clarifying question with the employee's own choice.",
-        project=chat_turn,
-    ),
-    Tool(
-        name="request_ticket",
-        surface="chat",
-        tier=Tier.SELF,
-        method="POST",
-        path="/api/chat/tickets/{public_id}/create-ticket",
-        Input=PublicIdIn,
-        description="Open a support ticket for a question the helpdesk could not answer (state suggest_ticket).",
-        project=ticket_request,
+        path="/api/requester/kb/search",
+        Input=SearchIn,
+        description="Search the knowledge base's approved pages for how to deal with a problem or do something, as the helpdesk would. Opens no ticket and the person sees nothing of it.",
+        project=kb_passages,
     ),
     Tool(
         name="list_my_tickets",

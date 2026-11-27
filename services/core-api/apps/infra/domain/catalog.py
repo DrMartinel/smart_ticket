@@ -72,23 +72,69 @@ class Dataset:
 
 
 METRICS = (
-    Metric("cloud_server_up", MetricKind.GAUGE, "1 if the server's guest answers", _SERVER),
+    Metric(
+        "cloud_server_up",
+        MetricKind.GAUGE,
+        "1 if the server's guest answers; 0 while it is ACTIVE means the guest is hung",
+        _SERVER,
+    ),
     Metric(
         "cloud_server_status",
         MetricKind.GAUGE,
-        "1 for the server's current Nova status",
+        "1 for the server's current Nova status (ACTIVE, SHUTOFF, ERROR, ...)",
         (*_SERVER, "status"),
     ),
-    Metric("cloud_server_cpu_utilization_ratio", MetricKind.GAUGE, "CPU in use, 0 to 1", _SERVER),
-    Metric("cloud_server_memory_used_ratio", MetricKind.GAUGE, "Memory in use, 0 to 1", _SERVER),
-    Metric("cloud_server_disk_used_ratio", MetricKind.GAUGE, "Root disk in use, 0 to 1", _SERVER),
-    Metric("cloud_volume_read_latency_seconds", MetricKind.GAUGE, "Mean read latency", _VOLUME),
-    Metric("cloud_volume_write_latency_seconds", MetricKind.GAUGE, "Mean write latency", _VOLUME),
-    Metric("cloud_volume_iops_total", MetricKind.COUNTER, "I/O operations served", _VOLUME),
-    Metric("cloud_volume_iops_quota", MetricKind.GAUGE, "The volume's IOPS limit", _VOLUME),
+    Metric(
+        "cloud_server_cpu_utilization_ratio",
+        MetricKind.GAUGE,
+        "CPU in use, 0 to 1; near 1, the server is short of CPU",
+        _SERVER,
+    ),
+    Metric(
+        "cloud_server_memory_used_ratio",
+        MetricKind.GAUGE,
+        "Memory in use, 0 to 1; near 1, the server is short of memory",
+        _SERVER,
+    ),
+    Metric(
+        "cloud_server_disk_used_ratio",
+        MetricKind.GAUGE,
+        "Root disk in use, 0 to 1; near 1, the disk is almost full",
+        _SERVER,
+    ),
+    Metric(
+        "cloud_volume_read_latency_seconds",
+        MetricKind.GAUGE,
+        "Mean read latency; a slow volume slows the server it is attached to (server_id)",
+        _VOLUME,
+    ),
+    Metric(
+        "cloud_volume_write_latency_seconds",
+        MetricKind.GAUGE,
+        "Mean write latency; a slow volume slows the server it is attached to (server_id)",
+        _VOLUME,
+    ),
+    Metric(
+        "cloud_volume_iops_total",
+        MetricKind.COUNTER,
+        "I/O operations served; its rate near cloud_volume_iops_quota means the volume is "
+        "held at its limit, which slows the server it is attached to",
+        _VOLUME,
+    ),
+    Metric(
+        "cloud_volume_iops_quota",
+        MetricKind.GAUGE,
+        "The volume's IOPS limit, to compare with the rate of cloud_volume_iops_total",
+        _VOLUME,
+    ),
     Metric("cloud_port_rx_packets_total", MetricKind.COUNTER, "Packets received", _PORT),
     Metric("cloud_port_tx_packets_total", MetricKind.COUNTER, "Packets sent", _PORT),
-    Metric("cloud_port_rx_dropped_total", MetricKind.COUNTER, "Packets dropped", _PORT),
+    Metric(
+        "cloud_port_rx_dropped_total",
+        MetricKind.COUNTER,
+        "Packets dropped; its rate over the rate of cloud_port_rx_packets_total is the share lost",
+        _PORT,
+    ),
 )
 
 # The range functions a structured metric query may apply, and the kind of metric each takes.

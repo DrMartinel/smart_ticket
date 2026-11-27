@@ -494,10 +494,11 @@ projection replaces person names and usernames (BR-F15-09).
 
 | Tool | Method + path (verified) | Permission URN | Tier | Input schema | Fields returned to the model |
 |---|---|---|---|---|---|
-| `ask_helpdesk` | `POST /api/chat/ask`, then `GET /api/chat/tickets/{public_id}` until not `thinking` | `urn:smart-ticket:perm:requester:chat` | self | `{message: str 10–10000}` (`conversation_id` filled by the tool) | `public_id`, `state`, `answer.text` (untrusted, KB), `answer.kb_title`, `answer.kb_url`, `clarification.question`, `clarification.options`, `status_name`, `resolved`, `incident.title` |
-| `get_chat_turn` *(added)* | `GET /api/chat/tickets/{public_id}` | `requester:chat` | read | `{public_id}` | as `ask_helpdesk`. Reason: "is it still thinking?" without asking again |
-| `answer_clarification` | `POST /api/chat/tickets/{public_id}/clarify` | `requester:chat` | self | `{public_id, answer: str 1–2000}` | as `ask_helpdesk` |
-| `request_ticket` | `POST /api/chat/tickets/{public_id}/create-ticket` | `requester:chat` | self | `{public_id}` | `public_id`, `state`, `status_name` |
+| ~~`ask_helpdesk`~~ *(removed, ADR-0053 amendment)* | `POST /api/chat/ask`, then `GET /api/chat/tickets/{public_id}` until not `thinking` | `urn:smart-ticket:perm:requester:chat` | self | `{message: str 10–10000}` (`conversation_id` filled by the tool) | `public_id`, `state`, `answer.text` (untrusted, KB), `answer.kb_title`, `answer.kb_url`, `clarification.question`, `clarification.options`, `status_name`, `resolved`, `incident.title` |
+| `search_knowledge` *(added, ADR-0053)* | `POST /api/requester/kb/search` | `requester:chat` | read | `{query: str 1–500}` | per hit: `page`, `slug`, `score` (Jev's), `passage` (untrusted, KB). Only authorized pages; opens no ticket |
+| ~~`get_chat_turn`~~ *(removed, ADR-0053 amendment)* | `GET /api/chat/tickets/{public_id}` | `requester:chat` | read | `{public_id}` | as `ask_helpdesk`. Reason: "is it still thinking?" without asking again |
+| ~~`answer_clarification`~~ *(removed, ADR-0053 amendment)* | `POST /api/chat/tickets/{public_id}/clarify` | `requester:chat` | self | `{public_id, answer: str 1–2000}` | as `ask_helpdesk` |
+| ~~`request_ticket`~~ *(removed, ADR-0053 amendment)* | `POST /api/chat/tickets/{public_id}/create-ticket` | `requester:chat` | self | `{public_id}` | `public_id`, `state`, `status_name` |
 | `list_my_tickets` | `GET /api/requester/tickets?before=` | `urn:smart-ticket:perm:requester:tickets` | read | `{before?: datetime}` | per row: `public_id`, `subject_masked`, `source`, `status_label`, `team`, `resolution_due_at`, `sla_paused`, `unread_comments`, `created_at`, `resolved_at`, `can_reopen_until`, `rating`; `more_before` |
 | `get_my_ticket` | `GET /api/requester/tickets/{public_id}` | `requester:tickets` | read | `{public_id}` | the row fields + `body_masked`, `thread[]` (`author_kind`, `mine`, `state`, `body_masked` — untrusted unless `mine`, `created_at`), `can_reply`, `can_rate`, `reopened_count`, `reopened_from`. `author` dropped |
 | `reply_to_my_ticket` | `POST /api/requester/tickets/{public_id}/replies` | `requester:tickets` | confirm | `{public_id, body: str}` | 202: `action_id`, `state`. After the user confirms: none (the UI shows it) |
@@ -881,6 +882,10 @@ Each departure is the smaller choice; none lets an agent do more.
     that would exceed it is never made.
 14. A confirm route's 202 ends the turn. UC-F15-05's two cards in one turn
     don't happen: the second change is proposed in the next turn.
+    *Amended (ADR-0052 decision 11):* before it ends, the writer adds one
+    closing note to the card, saying what is ready to confirm and which of
+    the changes the person asked for are still to come. With no step, token
+    or model left, the turn ends at the card without one.
 15. Untrusted text reaches the model as `{"untrusted_text": …}`, not as a
     tagged string, so the screen can find every such field in a result.
 16. A 5xx answer to a write is `tool_outcome_unknown`, not `tool_failed`
@@ -1113,7 +1118,7 @@ flowchart TD
 | BR-F15-20 | **Find out first.** Before asking the person anything, the agent looks up what its tools can tell it (their resources, alerts, tickets, when something changed). It asks only for what it couldn't find, and never guesses. It may read on an assumption it states in the reply ("I couldn't find db1, so I checked db-01"); it never proposes a change on one | A good question comes after looking, and the person shouldn't have to say what the system already knows | The prompt; the eval cases below. Changes are also held by confirm cards, which show their target |
 | BR-F15-21 | **Choices come only from this turn's results.** Every item a person could pick in a tool result (a ticket, a review item, a resource, a project, a KB page) gets a ref (`item_N`) stable within the turn. A reply's `proposed_choices` names refs only, at most `agent.max_choices`. ai-engine resolves each to its kind, id and label from the turn's context. A ref the turn never issued makes the reply invalid | The model can't invent a choice or offer one the person can't see: a ref exists only for what the person's own tool calls returned. The same pattern as F16's person handles (BR-F16-04) | ai-engine `agent/tools/projection.py`, `choose.py`; `test_a_choice_the_turn_never_issued_is_refused` |
 | BR-F15-22 | **A press is the person's message.** core-api builds the card: one button per choice, plus "Something else", which code always adds. Pressing a button sends its label as the person's next message; a typed answer works the same way. Nothing the model sends records a choice. A feature that needs the pressed item itself (F17's resource picks) records it from the press, through its own route, which checks it again | The model's reply carries no authority; only the person acts | `AgentTurns` reply builder; both frontends; `test_something_else_is_always_on_the_card` |
-| BR-F15-23 | **Hand off on purpose.** On the chat surface, when the person asks for a change none of their tools makes, the model ends the turn with `hand_off`, a text saying why in its own words, and a `proposed_handoff_summary` (at most `agent.max_handoff_summary_chars`). A question or a problem report still goes to `ask_helpdesk`. The console surface has no `hand_off`: staff are told in the reply, and a console `hand_off` is an invalid reply | Asking is not failing, and the person should hear why. Explaining a refusal is not a report of what was done (ADR-0046 decision 11), and a wrong explanation costs little because the ticket reaches a person | Agent graph; the prompt; `test_console_surface_has_no_hand_off` |
+| BR-F15-23 | **Hand off on purpose.** On the chat surface, when the person asks for a change none of their tools makes, the model ends the turn with `hand_off`, a text saying why in its own words, and a `proposed_handoff_summary` (at most `agent.max_handoff_summary_chars`). *Amended (ADR-0053):* it also hands off, with `proposed_reason` `unresolved` (`agent_unresolved`), when its reads and the knowledge base have not resolved the person's problem, including when no page fits; a change is `proposed_reason` `change` (`agent_needs_staff`). Either way the person can open a ticket from the turn. There is no `ask_helpdesk`: the agent searches the knowledge base itself (`search_knowledge`). The console surface has no `hand_off`: staff are told in the reply, and a console `hand_off` is an invalid reply | Asking is not failing, and the person should hear why. Explaining a refusal is not a report of what was done (ADR-0046 decision 11), and a wrong explanation costs little because the ticket reaches a person | Agent graph; the prompt; `test_console_surface_has_no_hand_off` |
 | BR-F15-24 | **Code writes the rest of the hand-off.** After the model's text, core-api adds, in the turn's language: "what I checked goes with the ticket" if the turn ran a read, then "Open a ticket". After the press it replies with the ticket's public id and where to follow it. The other hand-off reasons keep their fixed texts | The ticket, the button and what was checked are facts code knows | `AgentTurns`; `apps/agent/domain/vocabulary.py`; `test_needs_staff_reply_has_the_code_written_parts` |
 | BR-F15-25 | **The summary is for staff only.** A `needs_staff` ticket's subject and body are the person's own words, as BR-F15-14 says. `proposed_handoff_summary` is stored on the ticket and shown to staff, labelled as the assistant's summary. It is never sent to ai-engine with the ticket, and nothing reads it to route, prioritise, assign, categorise or report | BR-X-05; hard rule 5. Model text in the subject would reach triage's prompts as if the person wrote it | Pipeline; `test_handoff_summary_never_reaches_triage_or_routing` |
 
@@ -1280,8 +1285,11 @@ Numbered on from the first build's list. None lets the agent do more.
 50. The Vietnamese texts code adds speak as "em", like the other hand-off
     texts, where UC-F15-08 quotes "mình".
 51. "Something else" is a button like the others: pressing it sends its
-    label. A later turn's earlier-turn context lists the card's choices as
-    `[choice] <label>` lines, without "Something else".
+    label. A later turn's earlier-turn context carries the card's choices,
+    without "Something else", as `AgentEarlierTurn.choices` (kind, id and
+    label), and ai-engine lists them as `[choice] <label> (<kind> <id>)`
+    lines, so a later answer such as "both" can name the items by id
+    (ADR-0052).
 52. The turn's reply after the ticket opens (`needs_staff.opened` on the
     turn) is built from the turn's ticket when the turn is read, not stored.
     The "Open a ticket" label is always on a `needs_staff` turn; the

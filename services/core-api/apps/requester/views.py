@@ -7,6 +7,9 @@ from datetime import datetime
 
 from ninja import Query, Router
 
+from apps.kb.request_schema import KbSearchIn
+from apps.kb.response_schema import KbSearchHitOut
+from apps.kb.services.search import KbSearchResult, kb_search
 from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import AgentTier, AuthedRequest, SessionAuth, require
 from apps.agent.models import AgentTargetKind
@@ -25,6 +28,12 @@ from apps.requester.domain.vocabulary import status_label
 from apps.tickets.models import Ticket, TicketRating
 
 router = Router(tags=["requester"])
+
+
+@router.post("/kb/search", auth=SessionAuth(), response=list[KbSearchHitOut])
+@require(Permission.REQUESTER_CHAT, agent=AgentTier.READ)
+def search_knowledge(request: AuthedRequest, payload: KbSearchIn) -> list[KbSearchResult]:
+    return kb_search.run(payload.query)
 
 
 @router.get("/tickets", auth=SessionAuth(), response=RequesterTicketList)

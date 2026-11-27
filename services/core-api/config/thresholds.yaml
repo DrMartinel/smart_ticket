@@ -333,6 +333,16 @@ agent:
   # (agent_decision_low_confidence), when AGENT_DECIDER is jev (ADR-0052). null
   # for no floor until the logged probabilities set one. 🔧
   min_decision_confidence: null
+  # The probability at which Jev's yes/no question puts an item the turn
+  # offered on a reply's card, when AGENT_DECIDER is jev (ADR-0052); null
+  # leaves the card to the agent model's proposed_choices. 🔧 0.4 from the
+  # 2026-11-27 runs: the item meant scored 0.43 to 0.77, the others 0.10 to 0.26.
+  min_choice_confidence: 0.4
+  # The probability at which Jev's yes/no question (do the results answer the
+  # person?) lets a reply Jev chose stand, when AGENT_DECIDER is jev
+  # (ADR-0052); below it the step takes Jev's likeliest read-only tool not yet
+  # called this turn. null for no check. 🔧
+  min_answered_confidence: 0.5
 
 infra:
   # Caps on one structured query of the cloud's metrics, logs or traces

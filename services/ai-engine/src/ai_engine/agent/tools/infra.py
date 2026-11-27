@@ -427,6 +427,8 @@ _FOR_TICKET = "public_id names the open ticket it is for."
 _CATALOG = (
     "List the metrics, labels, log datasets, fields and functions a query may name, and its caps."
 )
+# The catalog tools, not offered on a turn that carries its catalog (ADR-0052 decision 10).
+CATALOG_TOOLS = frozenset({"infra_catalog", "my_infra_catalog"})
 _METRICS = (
     "Query one metric from the catalog over a time range, filtered on its labels, optionally "
     f"through a range function and an aggregate. {_WINDOW}"

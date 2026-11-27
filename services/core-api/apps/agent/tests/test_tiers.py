@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import uuid
 
 import pytest
 
@@ -20,9 +19,9 @@ pytestmark = pytest.mark.django_db
 
 TIERS = {
     AgentTier.READ: {
-        "GET /api/chat/tickets/{public_id}",
         "GET /api/requester/tickets",
         "GET /api/requester/tickets/{public_id}",
+        "POST /api/requester/kb/search",
         "GET /api/tickets",
         "GET /api/tickets/board",
         "GET /api/tickets/{public_id}/detail",
@@ -61,11 +60,7 @@ TIERS = {
         "POST /api/requester/infra/traces/search",
         "GET /api/requester/infra/traces/{trace_id}",
     },
-    AgentTier.SELF: {
-        "POST /api/chat/ask",
-        "POST /api/chat/tickets/{public_id}/clarify",
-        "POST /api/chat/tickets/{public_id}/create-ticket",
-    },
+    AgentTier.SELF: set(),
     AgentTier.CONFIRM: {
         "POST /api/requester/tickets/{public_id}/replies",
         "POST /api/requester/tickets/{public_id}/reopen",
@@ -177,30 +172,6 @@ def test_a_read_route_answers_an_agent_as_its_user(employee_user):
     response = as_agent(employee_user, "list_my_tickets").get("/api/requester/tickets")
 
     assert response.status_code == 200
-
-
-def test_a_self_route_runs_and_stamps_its_audit_rows(employee_user, monkeypatch):
-    async def ner_finds_nothing(*a, **kw):
-        return []
-
-    monkeypatch.setattr("apps.tickets.domain.masking.llm_ner", ner_finds_nothing)
-    monkeypatch.setattr(
-        "apps.tickets.tasks.process_ticket", type("Fake", (), {"delay": lambda self, i: None})()
-    )
-    turn = uuid.uuid4()
-
-    response = as_agent(employee_user, "ask_helpdesk", turn).post(
-        "/api/chat/ask",
-        {"message": "VPN drops every ~10 min since this morning"},
-        content_type="application/json",
-    )
-
-    assert response.status_code == 200
-    row = AuditLog.objects.get(event="ticket_submitted")
-    assert row.actor_id == employee_user.id
-    assert row.payload["via"] == "agent"
-    assert row.payload["agent_turn_id"] == str(turn)
-    assert row.payload["agent_tool"] == "ask_helpdesk"
 
 
 def test_a_human_only_route_stores_a_draft_and_runs_nothing(technician_user, employee_user):

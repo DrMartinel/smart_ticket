@@ -6,11 +6,14 @@ compiled once at import. `tests/test_agent_graph.py` pins its edges.
 2. The only loop is choose_action → call_tool → choose_action. choose_action
    stops at its caps (steps, tool calls, tokens) without calling the model,
    and its limit outcome leaves the loop, so the graph is `Cycles.BOUNDED`.
-3. A confirm route's 202 ends the turn: the person confirms the card.
+3. A confirm route's 202 ends the turn: choose_action writes one closing note
+   for the card, or none when nothing is left for it, and the person confirms
+   the card. A change acts on one item a call (ADR-0052 decision 11).
 4. A failure, an unknown write outcome, a refused token, or a write or a
    `hand_off` after an injection hit in a result hands off. No tool call is
    retried; an invalid model reply is asked again once, inside choose_action.
-5. On the chat, the model may end the turn with `hand_off` (`needs_staff`):
+5. On the chat, the model may end the turn with `hand_off` (`needs_staff` for a
+   change none of the tools makes, `unresolved` for a problem they did not resolve):
    it finishes with the model's text, which a failure's hand-off drops.
 """
 
@@ -46,7 +49,8 @@ _agent.route(choose_action, ChooseOutcome.SCHEMA_INVALID, hand_off)
 
 _agent.route(call_tool, CallOutcome.RESULT, choose_action)
 _agent.route(call_tool, CallOutcome.DRAFTED, choose_action)
-_agent.route(call_tool, CallOutcome.AWAITING_CONFIRMATION, finish)
+# A prepared change: its closing note, then the card.
+_agent.route(call_tool, CallOutcome.AWAITING_CONFIRMATION, choose_action)
 _agent.route(call_tool, CallOutcome.FAILED, hand_off)
 # A write whose answer was lost is never sent again.
 _agent.route(call_tool, CallOutcome.OUTCOME_UNKNOWN, hand_off)

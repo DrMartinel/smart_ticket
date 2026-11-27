@@ -28,16 +28,10 @@ class AgentLimits(BaseModel):
     max_handoff_summary_chars: int = Field(ge=1)
     # The probability below which Jev's choice of a step hands the turn off (ADR-0052).
     min_decision_confidence: float | None = Field(default=None, ge=0, le=1)
-
-
-class AgentEarlierTurn(BaseModel):
-    """An earlier turn of the same agent conversation: the masked message and
-    the reply core-api built for it."""
-
-    model_config = ConfigDict(frozen=True)
-
-    message_masked: str
-    reply: str
+    # The probability at which Jev's yes/no puts a ref on a reply's card; None for the model's own (ADR-0052).
+    min_choice_confidence: float | None = Field(default=None, ge=0, le=1)
+    # The probability at which Jev's yes/no lets a reply it chose stand; None for no check.
+    min_answered_confidence: float | None = Field(default=None, ge=0, le=1)
 
 
 class AgentStopReason(StrEnum):
@@ -55,6 +49,8 @@ class AgentStopReason(StrEnum):
     TOKEN_REFUSED = "token_refused"
     # The person asked for a change none of their tools makes (BR-F15-23).
     NEEDS_STAFF = "needs_staff"
+    # The tools and the knowledge base could not resolve the person's problem (ADR-0053).
+    UNRESOLVED = "unresolved"
     # Jev chose the step with a probability below `min_decision_confidence` (ADR-0052).
     DECISION_LOW_CONFIDENCE = "decision_low_confidence"
 
@@ -68,6 +64,12 @@ class AgentDecision(BaseModel):
     step: int = Field(ge=1)
     option: str
     confidence: float = Field(ge=0, le=1)
+    # For a reply Jev chose: its probability, per item the turn offered, that the card shows it.
+    offers: dict[str, float] = Field(default_factory=dict)
+    # For a reply Jev chose: its probability that the results answer the person.
+    answered: float | None = None
+    # The option Jev chose when code took `option` instead.
+    instead_of: str | None = None
 
 
 class AgentChoice(BaseModel):
@@ -78,6 +80,54 @@ class AgentChoice(BaseModel):
     kind: str
     id: str
     label: str
+
+
+class AgentCatalogMetric(BaseModel):
+    """A metric a query may name: its kind, what it shows and the labels it may be filtered by."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    kind: str
+    help: str
+    labels: list[str] = []
+
+
+class AgentCatalogEntry(BaseModel):
+    """A log dataset or a log or trace field a query may name, and what it holds."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    help: str
+
+
+class AgentCatalog(BaseModel):
+    """The query catalog of the turn's surface: what a metric, log or trace query may name,
+    and its caps (ADR-0052 decision 10)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    metrics: list[AgentCatalogMetric] = []
+    range_functions: dict[str, str] = {}
+    aggregations: list[str] = []
+    log_datasets: list[AgentCatalogEntry] = []
+    log_fields: list[AgentCatalogEntry] = []
+    trace_fields: list[AgentCatalogEntry] = []
+    promql_functions: list[str] = []
+    promql_aggregations: list[str] = []
+    caps: dict[str, int] = {}
+
+
+class AgentEarlierTurn(BaseModel):
+    """An earlier turn of the same agent conversation: the masked message, the
+    reply core-api built for it and the choices its card offered."""
+
+    model_config = ConfigDict(frozen=True)
+
+    message_masked: str
+    reply: str
+    choices: list[AgentChoice] = []
 
 
 StepOutcome = Literal["ok", "refused", "confirmation_required", "drafted", "failed", "unknown"]
@@ -137,6 +187,8 @@ class AgentState(BaseModel):
     actor_id: UUID | None = None
     actor_username: str = ""
     token: SecretStr
+    # The surface's query catalog, for a person who may query it (ADR-0052 decision 10).
+    catalog: AgentCatalog | None = None
 
     # ScreenMessageNode
     injection_detected: bool = False

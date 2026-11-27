@@ -574,6 +574,10 @@ class AgentThresholds(BaseModel):
     max_handoff_summary_chars: int = Field(ge=1)
     # The probability below which Jev's choice of a step hands the turn off, None for none (ADR-0052).
     min_decision_confidence: float | None = Field(ge=0, le=1)
+    # The probability at which Jev's yes/no puts an item on a reply's card, None for the model's own.
+    min_choice_confidence: float | None = Field(ge=0, le=1)
+    # The probability at which Jev's yes/no lets a reply it chose stand, None for no check.
+    min_answered_confidence: float | None = Field(ge=0, le=1)
 
 
 class InfraThresholds(BaseModel):

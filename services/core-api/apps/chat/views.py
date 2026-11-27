@@ -46,7 +46,7 @@ def _own_chat_ticket(request: AuthedRequest, public_id: str) -> Ticket:
 
 
 @router.post("/ask", auth=SessionAuth(), response=ChatTurnOut)
-@require(Permission.REQUESTER_CHAT, agent=AgentTier.SELF)
+@require(Permission.REQUESTER_CHAT, agent=AgentTier.NONE)
 def ask(request: AuthedRequest, payload: ChatAskIn) -> ChatTurnOut:
     conversation = conversations.for_turn(request.auth.user, payload.conversation_id)
     agent = request.auth.agent
@@ -83,13 +83,13 @@ def history(request: AuthedRequest, conversation_id: uuid.UUID | None = None) ->
 
 
 @router.get("/tickets/{public_id}", auth=SessionAuth(), response=ChatTurnOut)
-@require(Permission.REQUESTER_CHAT, agent=AgentTier.READ)
+@require(Permission.REQUESTER_CHAT, agent=AgentTier.NONE)
 def turn(request: AuthedRequest, public_id: str) -> ChatTurnOut:
     return chat_turn(_own_chat_ticket(request, public_id))
 
 
 @router.post("/tickets/{public_id}/create-ticket", auth=SessionAuth(), response=ChatTurnOut)
-@require(Permission.REQUESTER_CHAT, agent=AgentTier.SELF)
+@require(Permission.REQUESTER_CHAT, agent=AgentTier.NONE)
 def create_ticket(request: AuthedRequest, public_id: str) -> ChatTurnOut:
     ticket = _own_chat_ticket(request, public_id)
     try:
@@ -102,7 +102,7 @@ def create_ticket(request: AuthedRequest, public_id: str) -> ChatTurnOut:
 
 
 @router.post("/tickets/{public_id}/clarify", auth=SessionAuth(), response=ChatTurnOut)
-@require(Permission.REQUESTER_CHAT, agent=AgentTier.SELF)
+@require(Permission.REQUESTER_CHAT, agent=AgentTier.NONE)
 def clarify(request: AuthedRequest, public_id: str, payload: ChatClarifyIn) -> ChatTurnOut:
     ticket = _own_chat_ticket(request, public_id)
     try:
