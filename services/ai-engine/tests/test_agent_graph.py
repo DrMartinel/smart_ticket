@@ -1518,7 +1518,7 @@ def test_every_cloud_resource_offered_gets_a_ref_labelled_by_its_name_and_id(mod
     model(
         call("list_my_alerts"),
         call("list_my_servers"),
-        choose("Is db-01 the slow one?", "item_1", "item_2"),
+        choose("Is db-01 the slow one?", "item_2", "item_3"),
     )
     core_api(
         Reply(200, [{"name": "CloudVolumeIopsAtQuota", "labels": {"volume_id": _VOL}}]),
@@ -2343,3 +2343,45 @@ def test_a_prepared_change_makes_no_second_call(model, core_api):
 
     assert len(api.calls) == 1
     assert (final.reply, final.awaiting_confirmation) == ("", True)
+
+
+# --- refs from labels (ADR-0054 decision 2) ----------------------------------
+
+
+def test_an_alert_issues_the_ref_of_each_resource_its_labels_name_by_id():
+    context = Context(SecretStr(_TOKEN), _ME, "lan", None)
+    labels = {"server": "app-01", "server_id": "a1", "volume_id": _VOL}
+
+    shown = TOOLS["list_my_alerts"].project(
+        [{"name": "CloudDiskAlmostFull", "labels": labels}], context
+    )
+
+    assert shown[0]["refs"] == ["item_1", "item_2"]
+    assert [(c.kind, c.id, c.label) for c in context.refs.values()] == [
+        ("server", "a1", "app-01 (a1)"),
+        ("volume", _VOL, _VOL),
+    ]
+
+
+def test_a_metric_series_issues_its_resource_s_ref_and_a_later_read_keeps_it():
+    context = Context(SecretStr(_TOKEN), _ME, "lan", None)
+    body = {
+        "query_id": "q-1",
+        "series": [{"labels": {"server": "db-01", "server_id": _DB01}, "points": []}],
+    }
+
+    shown = TOOLS["query_my_metrics"].project(body, context)
+    again = TOOLS["get_my_server"].project(_server(), context)
+
+    assert shown["series"][0]["refs"] == ["item_1"]
+    assert again["ref"] == "item_1"
+
+
+def test_a_label_set_with_a_name_but_no_id_issues_no_ref():
+    context = Context(SecretStr(_TOKEN), _ME, "lan", None)
+
+    shown = TOOLS["list_my_alerts"].project(
+        [{"name": "X", "labels": {"server": "app-01"}}], context
+    )
+
+    assert "refs" not in shown[0] and context.refs == {}
