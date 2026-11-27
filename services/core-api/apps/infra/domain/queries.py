@@ -82,6 +82,22 @@ class Window:
                 QueryCheck.RANGE, f"the range is over {caps.max_range_hours} hours; narrow it"
             )
 
+    def check_against(self, now: datetime, caps: InfraThresholds) -> None:
+        """Refuses a range with a time that has no offset, that starts after `now`, or that ends
+        more than `infra.max_future_minutes` after it (ADR-0054 R4)."""
+        if self.start.tzinfo is None or self.end.tzinfo is None:
+            raise QueryRefused(QueryCheck.WINDOW, "give each time with its UTC offset")
+        if self.start > now:
+            raise QueryRefused(
+                QueryCheck.WINDOW, "the range starts after now; check the times' UTC offset"
+            )
+        if (self.end - now).total_seconds() > caps.max_future_minutes * 60:
+            raise QueryRefused(
+                QueryCheck.WINDOW,
+                f"the range ends over {caps.max_future_minutes} minutes after now; "
+                "check the times' UTC offset",
+            )
+
     def seconds(self) -> int:
         return int((self.end - self.start).total_seconds())
 

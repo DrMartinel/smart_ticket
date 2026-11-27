@@ -192,6 +192,7 @@ def make_thresholds(**overrides) -> Thresholds:
             max_selectors=10,
             max_regex_kib=256,
             max_regex_matchers=10,
+            max_future_minutes=5,
         ),
         cues=CuesThresholds(
             lookback_minutes=60,

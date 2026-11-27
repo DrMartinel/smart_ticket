@@ -369,6 +369,11 @@ infra:
   # either is refused. 🔧
   max_regex_kib: 256
   max_regex_matchers: 10
+  # How many minutes past now a query's range may end; a range that starts
+  # after now, or has a time with no UTC offset, is refused too, with
+  # infra_query_refused reason window (ADR-0054 R4). 🔧 room for clock skew
+  # and a range a person rounded up.
+  max_future_minutes: 5
 
 cues:
   # A ticket's cues (F17 §o, BR-F17-14, BR-F17-24): their window starts this

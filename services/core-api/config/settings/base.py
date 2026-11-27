@@ -595,6 +595,8 @@ class InfraThresholds(BaseModel):
     # RE2's memory for one raw PromQL regex, and the most regex matchers one query may hold.
     max_regex_kib: int = Field(ge=1)
     max_regex_matchers: int = Field(ge=1)
+    # How far past now a query's range may end (ADR-0054 R4).
+    max_future_minutes: int = Field(ge=0)
 
 
 class CuesThresholds(BaseModel):

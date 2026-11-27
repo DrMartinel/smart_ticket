@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from django.conf import settings
+from django.utils import timezone
 
 from apps.accounts.permissions import Caller
 from apps.infra.clients.backends import (
@@ -132,6 +133,7 @@ class Observability:
     def metrics(self, query: MetricQuery, project_id: str | None) -> MetricAnswer:
         wanted = self.scope.narrowed_to(project_id)
         with self.log.read(InfraBackend.PROMETHEUS, InfraQueryKind.STRUCTURED, wanted) as read:
+            query.window.check_against(timezone.now(), self.caps)
             projects = self.covered(wanted)
             series: list[Series] = []
             truncated = False
@@ -152,6 +154,7 @@ class Observability:
         """Raw PromQL, run only as Prometheus parsed it and core-api checked and scoped it."""
         wanted = self.scope.narrowed_to(project_id)
         with self.log.read(InfraBackend.PROMETHEUS, InfraQueryKind.PROMQL, wanted) as read:
+            query.window.check_against(timezone.now(), self.caps)
             read.calls.append(query.text)
             query.check(self.caps)
             projects = self.covered(wanted)
@@ -179,6 +182,7 @@ class Observability:
     def logs(self, query: LogSearch, project_id: str | None) -> LogAnswer:
         wanted = self.scope.narrowed_to(project_id)
         with self.log.read(InfraBackend.ELASTICSEARCH, InfraQueryKind.STRUCTURED, wanted) as read:
+            query.window.check_against(timezone.now(), self.caps)
             projects = self.covered(wanted)
             lines: list[LogLine] = []
             total, truncated = 0, False
@@ -195,6 +199,7 @@ class Observability:
     def log_counts(self, query: LogCount, project_id: str | None) -> CountAnswer:
         wanted = self.scope.narrowed_to(project_id)
         with self.log.read(InfraBackend.ELASTICSEARCH, InfraQueryKind.STRUCTURED, wanted) as read:
+            query.window.check_against(timezone.now(), self.caps)
             projects = self.covered(wanted)
             counts: list[Count] = []
             total = 0
@@ -209,6 +214,7 @@ class Observability:
     def traces(self, query: TraceSearch, project_id: str | None) -> TraceAnswer:
         wanted = self.scope.narrowed_to(project_id)
         with self.log.read(InfraBackend.ELASTICSEARCH, InfraQueryKind.STRUCTURED, wanted) as read:
+            query.window.check_against(timezone.now(), self.caps)
             projects = self.covered(wanted)
             spans: list[Span] = []
             truncated = False

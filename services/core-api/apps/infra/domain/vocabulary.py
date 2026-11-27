@@ -27,6 +27,8 @@ class QueryCheck(StrEnum):
     """The check a refused query failed, in `details.reason`."""
 
     RANGE = "range"
+    # A range that starts after now or ends past infra.max_future_minutes (ADR-0054 R4).
+    WINDOW = "window"
     STEP = "step"
     SERIES = "series"
     SIZE = "size"
