@@ -23,7 +23,7 @@ from ai_engine.agent.tools import for_surface
 from ai_engine.agent.tools.infra import CATALOG_TOOLS
 from ai_engine.agent.tools.tool import Tool, ToolInput
 from ai_engine.core.config import settings
-from ai_engine.core.prompts import AGENT_DECIDE_QUESTION, AGENT_PROMPT, AGENT_WRITE_PROMPT
+from ai_engine.core.prompts import AGENT_DECIDE_QUESTION, AGENT_PROMPT, AGENT_WRITE_PROMPTS
 from ai_engine.core.providers import clients
 from ai_engine.core.providers.clients import AllLLMDownError, BlankReplyError
 from ai_engine.graph.agent_state import AgentDecision, AgentState, AgentStopReason, PendingCall
@@ -172,7 +172,8 @@ class ChooseActionNode(BaseNode[AgentState]):
                     update={"offers": {state.refs[ref].id: p for ref, p in offers.items()}}
                 )
             listed = {decided: offered[decided]} if decided in offered else {}
-            valid, system, schema = listed, AGENT_WRITE_PROMPT, self._written(decided, offered)
+            system = AGENT_WRITE_PROMPTS[decided if decided in (_REPLY, _HAND_OFF) else "call_tool"]
+            valid, schema = listed, self._written(decided, offered)
         else:
             listed, valid, system, schema = offered, tools, AGENT_PROMPT, _SCHEMAS[state.surface]
         shown = None if card is None else [state.refs[ref].label for ref in card]
@@ -353,7 +354,7 @@ class ChooseActionNode(BaseNode[AgentState]):
             return update
         prompt = self.prompt(state, {}, _REPLY, [])
         try:
-            text = self._ask(AGENT_WRITE_PROMPT, prompt, _WRITTEN[_REPLY], update)
+            text = self._ask(AGENT_WRITE_PROMPTS[_REPLY], prompt, _WRITTEN[_REPLY], update)
         except AllLLMDownError:
             return update
         note = self._written_choice(text, {}, state, _REPLY, [])

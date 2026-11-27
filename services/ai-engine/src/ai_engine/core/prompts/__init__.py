@@ -8,6 +8,7 @@ file fails the boot, not the first ticket.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,23 @@ def load_system_prompt(version: str) -> str:
             raise ValueError(f"prompt {version!r} opens a comment it never closes")
         text = text[end + len("-->") :].lstrip()
     return text
+
+
+_ACTIONS = ("call_tool", "reply", "hand_off")
+_SECTION = re.compile(r"^<!-- for: (call_tool|reply|hand_off) -->\n", re.MULTILINE)
+
+
+def by_action(text: str) -> dict[str, str]:
+    """The system prompt each decided action gets: the part before the first
+    `<!-- for: ... -->` marker, then that action's section; the whole text for every action when
+    it has no markers (ADR-0054 decision 8)."""
+    shared, *rest = _SECTION.split(text)
+    if not rest:
+        return dict.fromkeys(_ACTIONS, text)
+    sections = dict(zip(rest[0::2], rest[1::2], strict=True))
+    if missing := [a for a in _ACTIONS if a not in sections]:
+        raise ValueError(f"the writer prompt has no section for {', '.join(missing)}")
+    return {a: f"{shared.rstrip()}\n\n{sections[a].strip()}\n" for a in _ACTIONS}
 
 
 def load_question(version: str) -> dict[str, Any]:
@@ -75,4 +93,4 @@ AGENT_PROMPT = load_system_prompt(settings.agent_prompt_version)
 # Under AGENT_DECIDER=jev, the choice question Jev answers per step, and the agent
 # model's system prompt for writing the action Jev chose (ADR-0052).
 AGENT_DECIDE_QUESTION = load_question(settings.agent_decide_question_version)
-AGENT_WRITE_PROMPT = load_system_prompt(settings.agent_write_prompt_version)
+AGENT_WRITE_PROMPTS = by_action(load_system_prompt(settings.agent_write_prompt_version))

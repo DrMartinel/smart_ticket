@@ -2184,7 +2184,7 @@ def _confirmed(action: UUID | None = None) -> Reply:
 
 
 def test_a_prepared_change_s_note_is_written_once_with_the_writer_prompt(model, core_api):
-    from ai_engine.core.prompts import AGENT_WRITE_PROMPT
+    from ai_engine.core.prompts import AGENT_WRITE_PROMPTS
 
     systems: list[str] = []
     llm = model(call("reboot_my_server", server_id=_DB01), reply(_NOTE))
@@ -2195,7 +2195,7 @@ def test_a_prepared_change_s_note_is_written_once_with_the_writer_prompt(model, 
     final = run(turn(picked=(_DB01,)))
 
     assert (final.reply, final.awaiting_confirmation, final.stop_reason) == (_NOTE, True, None)
-    assert systems[-1] == AGENT_WRITE_PROMPT
+    assert systems[-1] == AGENT_WRITE_PROMPTS["reply"]
     assert "## Decided\nreply" in llm.prompts[-1]
 
 
@@ -2461,3 +2461,52 @@ def test_a_turn_the_guard_hands_off_answers_with_no_reply(model, core_api):
         "guard_unmet",
         "",
     )
+
+
+# --- the writer's rules by action (ADR-0054 decision 8) ------------------------
+
+
+def test_each_decided_action_gets_the_shared_rules_and_only_its_own_section():
+    from ai_engine.core.prompts import AGENT_WRITE_PROMPTS
+
+    headings = {
+        "call_tool": "## Calling the decided tool",
+        "reply": "## Replying to the person",
+        "hand_off": "## Handing the request to the support team",
+    }
+    for action, prompt in AGENT_WRITE_PROMPTS.items():
+        assert "untrusted_text" in prompt
+        assert [h for h in headings.values() if h in prompt] == [headings[action]]
+        assert "<!--" not in prompt
+
+
+def test_a_writer_prompt_with_no_sections_goes_whole_to_every_action():
+    from ai_engine.core.prompts import by_action
+
+    assert set(by_action("Write the action.").values()) == {"Write the action."}
+
+
+def test_a_writer_prompt_missing_a_section_fails_the_boot():
+    from ai_engine.core.prompts import by_action
+
+    with pytest.raises(ValueError, match="hand_off"):
+        by_action("Shared.\n<!-- for: call_tool -->\nCall.\n<!-- for: reply -->\nReply.\n")
+
+
+@pytest.mark.parametrize(
+    ("decided", "heading"),
+    [("list_my_tickets", "## Calling the decided tool"), ("reply", "## Replying to the person")],
+)
+def test_the_writer_is_sent_the_section_of_the_action_jev_chose(
+    jev, model, core_api, decided, heading
+):
+    systems: list[str] = []
+    jev((decided, 0.9), ("reply", 0.9))
+    llm = model(call("list_my_tickets") if decided != "reply" else reply("Hi."), reply("Hi."))
+    complete = llm.complete
+    llm.complete = lambda system, *a, **kw: systems.append(system) or complete(system, *a, **kw)
+    core_api(Reply(200, {"open": [], "recent": []}))
+
+    run(turn())
+
+    assert heading in systems[0]
