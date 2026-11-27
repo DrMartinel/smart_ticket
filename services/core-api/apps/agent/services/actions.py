@@ -42,6 +42,8 @@ class AgentActionRefusal(StrEnum):
     NOT_PENDING = "agent_action_not_pending"
     EXPIRED = "agent_action_expired"
     PATH_TOO_LONG = "agent_action_path_too_long"
+    # A confirm on a target that already has one waiting in the conversation (ADR-0054 R3).
+    PENDING = "agent_action_pending"
 
 
 class AgentActionError(CodedError):
@@ -148,19 +150,16 @@ class AgentActions:
             else timedelta(hours=th.draft_ttl_hours)
         )
         if len(call.path) > PATH_MAX_LENGTH:
-            AuditLog.objects.record(
-                "agent_call_refused",
-                actor_type="human",
-                actor_id=user.id,
-                payload={
-                    "route": call.route,
-                    "method": call.method,
-                    "reason": AgentActionRefusal.PATH_TOO_LONG.value,
-                    **origin.audit_fields(),
-                },
-            )
+            self.refuse(user, call, origin, AgentActionRefusal.PATH_TOO_LONG)
             raise AgentActionError(
                 422, AgentActionRefusal.PATH_TOO_LONG, "this call's path is too long to hold"
+            )
+        if kind is AgentActionKind.CONFIRM and target is not None and self.waiting(call, origin):
+            self.refuse(user, call, origin, AgentActionRefusal.PENDING)
+            raise AgentActionError(
+                409,
+                AgentActionRefusal.PENDING,
+                "a change on this item is already waiting for the person to confirm",
             )
         with transaction.atomic():
             action = AgentAction.objects.create(
@@ -192,6 +191,34 @@ class AgentActions:
                 },
             )
         return action
+
+    def waiting(self, call: AgentCall, origin: AgentOrigin) -> bool:
+        """Whether the conversation already holds a pending, unexpired confirm on the route and
+        target `call` names (ADR-0054 R3)."""
+        return AgentAction.objects.filter(
+            conversation_id=origin.conversation,
+            kind=AgentActionKind.CONFIRM.value,
+            route=call.route,
+            target_ref=call.path_value[:64],
+            state=AgentActionState.PENDING.value,
+            expires_at__gt=timezone.now(),
+        ).exists()
+
+    def refuse(
+        self, user: User, call: AgentCall, origin: AgentOrigin, reason: AgentActionRefusal
+    ) -> None:
+        """Audits an agent call the action store refused."""
+        AuditLog.objects.record(
+            "agent_call_refused",
+            actor_type="human",
+            actor_id=user.id,
+            payload={
+                "route": call.route,
+                "method": call.method,
+                "reason": reason.value,
+                **origin.audit_fields(),
+            },
+        )
 
     @contextmanager
     def applying(self, action_id: str, user: User, call: AgentCall) -> Iterator[AgentAction]:
