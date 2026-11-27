@@ -218,6 +218,8 @@ class AgentTurn(BaseModel):
     tokens_in = models.PositiveIntegerField(default=0)
     tokens_out = models.PositiveIntegerField(default=0)
     cost_usd = models.DecimalField(max_digits=10, decimal_places=6, default=0)
+    # Jev's choice of each step (step, option, confidence), under AGENT_DECIDER=jev (ADR-0052).
+    decisions = models.JSONField(default=list, blank=True)
     handoff_ticket = models.ForeignKey(
         "tickets.Ticket", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )

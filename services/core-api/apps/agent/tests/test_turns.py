@@ -451,6 +451,7 @@ def test_a_console_hand_off_opens_no_ticket(technician_user, api_as, engine, que
         ("injection_in_result", "agent_injection_in_result"),
         ("model_unavailable", "agent_model_unavailable"),
         ("schema_invalid", "agent_schema_invalid"),
+        ("decision_low_confidence", "agent_decision_low_confidence"),
     ],
 )
 def test_each_stop_hands_off_with_its_reason_and_drops_the_models_text(
@@ -791,6 +792,7 @@ def test_ai_engine_gets_the_limits_language_and_no_access(
         "max_model_tokens": th.max_model_tokens_per_turn,
         "max_choices": th.max_choices,
         "max_handoff_summary_chars": th.max_handoff_summary_chars,
+        "min_decision_confidence": th.min_decision_confidence,
     }
     assert (body["surface"], body["language"], body["message_masked"]) == (
         "chat",
@@ -815,6 +817,38 @@ def test_a_console_turn_gets_the_console_s_step_and_token_caps(
         th.console_max_model_tokens_per_turn,
     )
     assert body["limits"]["max_read_calls"] == th.max_read_calls_per_turn
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "reply",
+    [
+        _replied("Done.", decisions=[{"step": 1, "option": "reply", "confidence": 0.81}]),
+        _handed_off(
+            "decision_low_confidence",
+            decisions=[{"step": 1, "option": "list_my_tickets", "confidence": 0.31}],
+        ),
+    ],
+)
+def test_a_turn_stores_jev_s_choice_of_each_step(employee_user, api_as, engine, queued, reply):
+    engine.reply = reply
+    turn = _start(api_as(employee_user))
+
+    agent_turns.run(turn.id)
+
+    turn.refresh_from_db()
+    assert turn.decisions == reply["decisions"]
+
+
+@pytest.mark.django_db
+def test_a_turn_carries_the_decision_floor(employee_user, api_as, engine, queued, settings):
+    _agent_caps(settings, min_decision_confidence=0.6)
+    turn = _start(api_as(employee_user))
+
+    agent_turns.run(turn.id)
+
+    (body,) = engine.turn_bodies
+    assert body["limits"]["min_decision_confidence"] == 0.6
 
 
 @pytest.mark.django_db

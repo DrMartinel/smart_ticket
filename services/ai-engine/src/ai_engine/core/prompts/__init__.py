@@ -72,3 +72,7 @@ CATEGORY_QUESTION = load_question(settings.category_question_version)
 OPTION_QUESTION = load_question(settings.clarify_option_question_version)
 # ChooseActionNode's system prompt: the F15 agent picks a tool or replies.
 AGENT_PROMPT = load_system_prompt(settings.agent_prompt_version)
+# Under AGENT_DECIDER=jev, the choice question Jev answers per step, and the agent
+# model's system prompt for writing the action Jev chose (ADR-0052).
+AGENT_DECIDE_QUESTION = load_question(settings.agent_decide_question_version)
+AGENT_WRITE_PROMPT = load_system_prompt(settings.agent_write_prompt_version)

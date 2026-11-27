@@ -39,6 +39,7 @@ STOP_REASONS = {
     AgentStopReason.SCHEMA_INVALID: ReasonCode.AGENT_SCHEMA_INVALID,
     AgentStopReason.TOKEN_REFUSED: ReasonCode.AGENT_TOKEN_REFUSED,
     AgentStopReason.NEEDS_STAFF: ReasonCode.AGENT_NEEDS_STAFF,
+    AgentStopReason.DECISION_LOW_CONFIDENCE: ReasonCode.AGENT_DECISION_LOW_CONFIDENCE,
 }
 
 # The button code adds to every choice card (BR-F15-22).
@@ -109,6 +110,10 @@ HANDOFF_TEXT: dict[ReasonCode, dict[Language, str]] = {
     ReasonCode.AGENT_SCHEMA_INVALID: {
         Language.EN: "I couldn't work out what to do with this.",
         Language.VI: "Em chưa xác định được cách xử lý yêu cầu này.",
+    },
+    ReasonCode.AGENT_DECISION_LOW_CONFIDENCE: {
+        Language.EN: "I wasn't sure what to do next, so I stopped before doing it.",
+        Language.VI: "Em chưa chắc bước tiếp theo nên đã dừng trước khi làm.",
     },
     ReasonCode.AGENT_TOKEN_REFUSED: {
         Language.EN: "Your sign-in ended, so I stopped. Nothing more was done.",

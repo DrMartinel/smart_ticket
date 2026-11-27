@@ -39,6 +39,8 @@ _agent.route(choose_action, ChooseOutcome.HAND_OFF, finish)
 _agent.route(choose_action, ChooseOutcome.RESULT_FLAGGED, hand_off)
 # Steps, tool calls or tokens used up: no made-up answer.
 _agent.route(choose_action, ChooseOutcome.LIMIT_REACHED, hand_off)
+# Jev chose the step below the floor: a person, before anything is done (ADR-0052).
+_agent.route(choose_action, ChooseOutcome.LOW_CONFIDENCE, hand_off)
 _agent.route(choose_action, ChooseOutcome.MODEL_FAILED, hand_off)
 _agent.route(choose_action, ChooseOutcome.SCHEMA_INVALID, hand_off)
 

@@ -55,6 +55,7 @@ export const REASON_TEXT: Record<ReasonCode, string> = {
   agent_pii_critical: "The message held a password or other secret, so the assistant did not read it.",
   agent_engine_unavailable: "The assistant was unavailable, so the request went to a person.",
   agent_needs_staff: "The person asked the assistant for a change it can't make from the chat, so it passed the request to a person.",
+  agent_decision_low_confidence: "The assistant was not sure enough of its next step, so it stopped and passed the request to a person.",
 };
 
 export const INTENT_LABEL: Record<string, string> = {

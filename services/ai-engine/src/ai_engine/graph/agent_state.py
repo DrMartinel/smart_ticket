@@ -26,6 +26,8 @@ class AgentLimits(BaseModel):
     max_model_tokens: int = Field(ge=1)
     max_choices: int = Field(ge=1)
     max_handoff_summary_chars: int = Field(ge=1)
+    # The probability below which Jev's choice of a step hands the turn off (ADR-0052).
+    min_decision_confidence: float | None = Field(default=None, ge=0, le=1)
 
 
 class AgentEarlierTurn(BaseModel):
@@ -53,6 +55,19 @@ class AgentStopReason(StrEnum):
     TOKEN_REFUSED = "token_refused"
     # The person asked for a change none of their tools makes (BR-F15-23).
     NEEDS_STAFF = "needs_staff"
+    # Jev chose the step with a probability below `min_decision_confidence` (ADR-0052).
+    DECISION_LOW_CONFIDENCE = "decision_low_confidence"
+
+
+class AgentDecision(BaseModel):
+    """Jev's choice of one step: the step, the option it chose and that option's probability
+    (ADR-0052)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    step: int = Field(ge=1)
+    option: str
+    confidence: float = Field(ge=0, le=1)
 
 
 class AgentChoice(BaseModel):
@@ -143,6 +158,7 @@ class AgentState(BaseModel):
     result_flagged: bool = False  # an untrusted field in some result tripped the screen
     awaiting_confirmation: bool = False
     refs: dict[str, AgentChoice] = {}  # every item the turn's results offered, by its `item_N`
+    decisions: list[AgentDecision] = []  # Jev's choice of each step, under AGENT_DECIDER=jev
 
     # Any node that ends the turn early
     stop_reason: AgentStopReason | None = None

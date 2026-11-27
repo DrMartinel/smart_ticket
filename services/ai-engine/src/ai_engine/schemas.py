@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from ai_engine.graph.agent_state import (
     AgentChoice,
+    AgentDecision,
     AgentEarlierTurn,
     AgentLimits,
     AgentStep,
@@ -129,3 +130,5 @@ class AgentTurnResponse(BaseModel):
     choices: list[AgentChoice] = Field(default_factory=list)
     # The model's summary of a `needs_staff` request, for staff only (BR-F15-25).
     proposed_handoff_summary: str | None = None
+    # Jev's choice of each step, under AGENT_DECIDER=jev (ADR-0052).
+    decisions: list[AgentDecision] = Field(default_factory=list)

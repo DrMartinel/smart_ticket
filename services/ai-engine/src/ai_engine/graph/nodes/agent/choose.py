@@ -9,21 +9,25 @@ against the named tool's input, and the choices against the turn's refs.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
+import httpx
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from ai_engine.agent.tools import for_surface
 from ai_engine.agent.tools.tool import Tool, ToolInput
 from ai_engine.core.config import settings
-from ai_engine.core.prompts import AGENT_PROMPT
+from ai_engine.core.prompts import AGENT_DECIDE_QUESTION, AGENT_PROMPT, AGENT_WRITE_PROMPT
 from ai_engine.core.providers import clients
 from ai_engine.core.providers.clients import AllLLMDownError, BlankReplyError
-from ai_engine.graph.agent_state import AgentState, AgentStopReason, PendingCall
+from ai_engine.graph.agent_state import AgentDecision, AgentState, AgentStopReason, PendingCall
 from ai_engine.graph.build.node import BaseNode
+
+logger = logging.getLogger(__name__)
 
 ReplyText = Annotated[str, Field(min_length=1, max_length=4000)]
 
@@ -56,6 +60,12 @@ _SCHEMAS = {
         Annotated[CallTool | Reply, Field(discriminator="action")]
     ).json_schema(),
 }
+# The options Jev may choose besides a tool (ADR-0052), and the shape the writer answers each with.
+_REPLY, _HAND_OFF = "reply", "hand_off"
+_WRITTEN = {
+    _REPLY: TypeAdapter(Reply).json_schema(),
+    _HAND_OFF: TypeAdapter(HandOff).json_schema(),
+}
 
 
 class ChooseOutcome(StrEnum):
@@ -64,6 +74,7 @@ class ChooseOutcome(StrEnum):
     HAND_OFF = "HandOff"
     RESULT_FLAGGED = "ResultFlagged"
     LIMIT_REACHED = "LimitReached"
+    LOW_CONFIDENCE = "LowConfidence"
     MODEL_FAILED = "ModelFailed"
     SCHEMA_INVALID = "SchemaInvalid"
 
@@ -96,8 +107,7 @@ class ChooseActionNode(BaseNode[AgentState]):
             return {"pending_call": None, "stop_reason": AgentStopReason.BUDGET}
 
         tools = for_surface(state.surface)
-        prompt = self.prompt(state, tools)
-        schema = _SCHEMAS[state.surface]
+        offered = {n: t for n, t in tools.items() if not (state.result_flagged and t.writes)}
         update: dict[str, Any] = {
             "model_calls": state.model_calls,
             "pending_call": None,
@@ -105,15 +115,45 @@ class ChooseActionNode(BaseNode[AgentState]):
             "tokens_out": state.tokens_out,
             "cost_usd": state.cost_usd,
         }
+        decided: str | None = None
+        if settings.agent_decider == "jev":
+            try:
+                decided, confidence = self._decide(state, offered)
+            except (httpx.HTTPError, ValueError):
+                logger.exception("agent turn %s: Jev did not choose a step", state.turn_id)
+                return {**update, "stop_reason": AgentStopReason.MODEL_UNAVAILABLE}
+            logger.info(
+                "agent turn %s step %d: Jev chose %s at %.3f",
+                state.turn_id,
+                state.model_calls + 1,
+                decided,
+                confidence,
+            )
+            update["decisions"] = [
+                *state.decisions,
+                AgentDecision(step=state.model_calls + 1, option=decided, confidence=confidence),
+            ]
+            floor = caps.min_decision_confidence
+            if floor is not None and confidence < floor:
+                return {**update, "stop_reason": AgentStopReason.DECISION_LOW_CONFIDENCE}
+            listed = {decided: offered[decided]} if decided in offered else {}
+            valid, system, schema = listed, AGENT_WRITE_PROMPT, self._written(decided, offered)
+        else:
+            listed, valid, system, schema = offered, tools, AGENT_PROMPT, _SCHEMAS[state.surface]
+        prompt = self.prompt(state, listed, decided)
         try:
-            choice = self._choice(self._ask(prompt, schema, update), tools, state)
+            choice = self._written_choice(
+                self._ask(system, prompt, schema, update), valid, state, decided
+            )
             if (
                 isinstance(choice, _Invalid)
                 and update["model_calls"] < caps.max_steps
                 and update["tokens_in"] + update["tokens_out"] < caps.max_model_tokens
             ):
                 retry = f"{prompt}\n\n## Your last reply was invalid\n{choice.reason}"
-                choice = self._choice(self._ask(retry, schema, update), tools, state)
+                choice = self._written_choice(
+                    self._ask(system, retry, schema, update), valid, state, decided
+                )
         except AllLLMDownError:
             return {**update, "stop_reason": AgentStopReason.MODEL_UNAVAILABLE}
 
@@ -144,12 +184,72 @@ class ChooseActionNode(BaseNode[AgentState]):
         )
         return {**update, "pending_call": call}
 
-    def _ask(self, prompt: str, schema: dict[str, Any], update: dict[str, Any]) -> str:
+    def _decide(self, state: AgentState, offered: dict[str, Tool]) -> tuple[str, float]:
+        """Jev's choice of the step among the offered tools, a reply and, on the chat, a hand-off,
+        with its probability (ADR-0052)."""
+        criteria = {name: tool.description for name, tool in offered.items()}
+        criteria[_REPLY] = AGENT_DECIDE_QUESTION["criteria"][_REPLY]
+        if state.surface == "chat":
+            criteria[_HAND_OFF] = AGENT_DECIDE_QUESTION["criteria"][_HAND_OFF]
+        question = {
+            "type": AGENT_DECIDE_QUESTION["type"],
+            "instructions": AGENT_DECIDE_QUESTION["instructions"],
+            "criteria": criteria,
+        }
+        zone = settings.agent_time_zone
+        situation = {
+            "now": f"{datetime.now(zone).isoformat(timespec='minutes')} ({zone.key})",
+            "language": state.language,
+            "surface": state.surface,
+            "conversation": [
+                {"person": t.message_masked, "you": t.reply} for t in state.earlier_turns
+            ],
+            "message": state.message_masked,
+            "this_turn": [e.model_dump(mode="json") for e in state.exchanges],
+            "steps_left": state.limits.max_steps - state.model_calls,
+        }
+        answer = clients.jev.choose(situation, "next_step", question)
+        return answer.choice, answer.confidence
+
+    @staticmethod
+    def _written(decided: str, offered: dict[str, Tool]) -> dict[str, Any]:
+        """The shape the writer answers the decided action with."""
+        if decided in _WRITTEN:
+            return _WRITTEN[decided]
+        return {
+            "type": "object",
+            "properties": {
+                "action": {"const": "call_tool"},
+                "tool": {"const": decided},
+                "arguments": offered[decided].Input.model_json_schema(),
+            },
+            "required": ["action", "tool", "arguments"],
+        }
+
+    def _written_choice(
+        self, text: str, tools: dict[str, Tool], state: AgentState, decided: str | None
+    ) -> Reply | HandOff | tuple[Tool, ToolInput] | _Invalid:
+        """The model's reply as `_choice` reads it, invalid unless it is the action Jev decided."""
+        choice = self._choice(text, tools, state)
+        if decided is None or isinstance(choice, _Invalid):
+            return choice
+        wrote = (
+            _REPLY
+            if isinstance(choice, Reply)
+            else _HAND_OFF
+            if isinstance(choice, HandOff)
+            else choice[0].name
+        )
+        if wrote != decided:
+            return _Invalid(f"The decided action is {decided}: write that action, not {wrote}.")
+        return choice
+
+    def _ask(self, system: str, prompt: str, schema: dict[str, Any], update: dict[str, Any]) -> str:
         """One model call, a blank reply read as empty text; adds its usage to `update`."""
         update["model_calls"] += 1
         try:
             result = clients.agent.complete(
-                AGENT_PROMPT, prompt, schema_name="agent_action", schema=schema
+                system, prompt, schema_name="agent_action", schema=schema
             )
         except BlankReplyError as blank:
             update["tokens_in"] += blank.tokens_in
@@ -219,14 +319,17 @@ class ChooseActionNode(BaseNode[AgentState]):
             return ChooseOutcome.HAND_OFF
         if reason is AgentStopReason.INJECTION_IN_RESULT:
             return ChooseOutcome.RESULT_FLAGGED
+        if reason is AgentStopReason.DECISION_LOW_CONFIDENCE:
+            return ChooseOutcome.LOW_CONFIDENCE
         if reason is not None:
             raise ValueError(f"choose_action cannot stop on {reason}")
         if state.pending_call is not None:
             return ChooseOutcome.CALL_TOOL
         return ChooseOutcome.REPLY
 
-    def prompt(self, state: AgentState, tools: dict[str, Tool]) -> str:
-        """The step's user prompt: the time, the tools, the conversation and this turn so far."""
+    def prompt(self, state: AgentState, tools: dict[str, Tool], decided: str | None = None) -> str:
+        """The step's user prompt: the time, the tools, the conversation, this turn so far and,
+        when Jev chose the step, what it chose."""
         offered = [t for t in tools.values() if not (state.result_flagged and t.writes)]
         earlier = "\n\n".join(
             f"Person: {t.message_masked}\nYou: {t.reply}" for t in state.earlier_turns
@@ -250,6 +353,8 @@ class ChooseActionNode(BaseNode[AgentState]):
         if done:
             parts.append("## What you did this turn\n" + json.dumps(done, ensure_ascii=False))
         parts.append(f"## Steps left\n{state.limits.max_steps - state.model_calls}")
+        if decided is not None:
+            parts.append(f"## Decided\n{decided}")
         return "\n\n".join(parts)
 
 

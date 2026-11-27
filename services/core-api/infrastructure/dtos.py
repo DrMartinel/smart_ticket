@@ -186,6 +186,7 @@ AgentHandoffReason = Literal[
     "agent_pii_critical",
     "agent_engine_unavailable",
     "agent_needs_staff",
+    "agent_decision_low_confidence",
 ]
 
 
@@ -319,6 +320,8 @@ class AgentLimits(BaseModel):
     max_model_tokens: int = Field(ge=1)
     max_choices: int = Field(ge=1)
     max_handoff_summary_chars: int = Field(ge=1)
+    # The probability below which Jev's choice of a step hands the turn off; None for none (ADR-0052).
+    min_decision_confidence: float | None = Field(default=None, ge=0, le=1)
 
 
 class AgentEarlierTurn(BaseModel):
@@ -340,6 +343,7 @@ class AgentStopReason(StrEnum):
     SCHEMA_INVALID = "schema_invalid"
     TOKEN_REFUSED = "token_refused"
     NEEDS_STAFF = "needs_staff"
+    DECISION_LOW_CONFIDENCE = "decision_low_confidence"
 
 
 class AgentChoice(BaseModel):
@@ -389,6 +393,17 @@ class AgentTurnRequest(BaseModel):
         return token.get_secret_value()
 
 
+class AgentDecision(BaseModel):
+    """Jev's choice of one step: the step, the option it chose and that option's probability
+    (ADR-0052)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    step: int = Field(ge=1)
+    option: str
+    confidence: float = Field(ge=0, le=1)
+
+
 class AgentTurnResponse(BaseModel):
     outcome: Literal["replied", "awaiting_confirmation", "handed_off"]
     reply: str = ""
@@ -403,3 +418,5 @@ class AgentTurnResponse(BaseModel):
     choices: list[AgentChoice] = Field(default_factory=list)
     # The model's summary of a `needs_staff` request, for staff only (BR-F15-25).
     proposed_handoff_summary: str | None = None
+    # Jev's choice of each step, under AGENT_DECIDER=jev (ADR-0052).
+    decisions: list[AgentDecision] = Field(default_factory=list)

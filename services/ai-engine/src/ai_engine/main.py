@@ -163,6 +163,7 @@ def agent_turn(req: AgentTurnRequest) -> AgentTurnResponse:
         steps=final_state.steps,
         choices=final_state.choices if outcome == "replied" else [],
         proposed_handoff_summary=final_state.proposed_handoff_summary if needs_staff else None,
+        decisions=final_state.decisions,
         model=final_state.model_used or "n/a",
         prompt_version=settings.agent_prompt_version,
         tokens_in=final_state.tokens_in,

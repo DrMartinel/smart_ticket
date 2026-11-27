@@ -23,7 +23,7 @@ from ai_engine.agent.tools.client import CoreApi, OutcomeUnknown, Reply, ToolFai
 from ai_engine.agent.tools.projection import UNTRUSTED, WITHHELD
 from ai_engine.agent.tools.tool import Context, Tier
 from ai_engine.core.providers import clients
-from ai_engine.core.providers.clients import AllLLMDownError, BlankReplyError, LLMResult
+from ai_engine.core.providers.clients import AllLLMDownError, BlankReplyError, JevChoice, LLMResult
 from ai_engine.graph.agent import agent_graph, recursion_limit
 from ai_engine.graph.agent_state import AgentLimits, AgentState, AgentStopReason
 from ai_engine.main import app
@@ -1727,3 +1727,189 @@ def test_a_query_sends_its_window_in_the_body_and_leaves_core_api_s_defaults_to_
         "text": "slow query",
         "filters": {},
     }
+
+
+# --- Jev chooses the step, the model writes it (ADR-0052) ----------------------
+
+
+class ScriptedJev:
+    """Answers each choice question with the next scripted (option, probability) or raises it."""
+
+    def __init__(self, *answers: tuple[str, float] | Exception) -> None:
+        self.answers = list(answers)
+        self.questions: list[dict[str, Any]] = []
+        self.states: list[dict[str, Any]] = []
+
+    def choose(self, state, question_id, question):
+        self.states.append(state)
+        self.questions.append(question)
+        if not self.answers:
+            raise AssertionError("Jev was asked more often than scripted")
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        choice, confidence = answer
+        probabilities = {k: confidence if k == choice else 0.0 for k in question["criteria"]}
+        return JevChoice(choice=choice, confidence=confidence, probabilities=probabilities)
+
+
+@pytest.fixture
+def jev(monkeypatch):
+    from ai_engine.core.config import settings
+
+    def use(*answers):
+        fake = ScriptedJev(*answers)
+        monkeypatch.setattr(settings, "agent_decider", "jev")
+        monkeypatch.setattr(clients, "jev", fake)
+        return fake
+
+    return use
+
+
+def _floored(state: AgentState, floor: float) -> AgentState:
+    return state.model_copy(
+        update={"limits": state.limits.model_copy(update={"min_decision_confidence": floor})}
+    )
+
+
+def _listed(prompt: str) -> set[str]:
+    return {t["name"] for t in json.loads(prompt.split("## Tools\n")[1].split("\n\n")[0])}
+
+
+@pytest.mark.parametrize("failure", [httpx.ConnectError("down"), ValueError("unusable Jev reply")])
+def test_a_jev_failure_hands_off_as_model_unavailable_and_the_model_never_decides(
+    jev, model, core_api, failure
+):
+    jev(failure)
+    llm = model()
+    api = core_api()
+
+    final = run(turn())
+
+    assert final.stop_reason is AgentStopReason.MODEL_UNAVAILABLE
+    assert llm.prompts == [] and api.calls == []
+
+
+def test_a_choice_below_the_floor_hands_off_before_anything_is_done(jev, model, core_api):
+    jev(("list_my_tickets", 0.4))
+    llm = model()
+    api = core_api()
+
+    final = run(_floored(turn(), 0.6))
+
+    assert final.stop_reason is AgentStopReason.DECISION_LOW_CONFIDENCE
+    assert llm.prompts == [] and api.calls == [] and final.reply == ""
+
+
+def test_a_choice_at_the_floor_goes_ahead(jev, model, core_api):
+    jev(("reply", 0.6))
+    model(reply("Hello."))
+    core_api()
+
+    final = run(_floored(turn(), 0.6))
+
+    assert final.stop_reason is None and final.reply == "Hello."
+
+
+def test_the_writer_cannot_call_a_tool_jev_did_not_choose(jev, model, core_api):
+    jev(("list_my_tickets", 0.9))
+    llm = model(call("list_my_alerts"), call("list_my_alerts"))
+    api = core_api()
+
+    final = run(turn())
+
+    assert final.stop_reason is AgentStopReason.SCHEMA_INVALID
+    assert len(llm.prompts) == 2 and api.calls == []
+
+
+def test_the_writer_cannot_reply_when_jev_chose_a_tool(jev, model, core_api):
+    jev(("list_my_tickets", 0.9))
+    llm = model(reply("Nothing to do."), reply("Nothing to do."))
+    api = core_api()
+
+    final = run(turn())
+
+    assert final.stop_reason is AgentStopReason.SCHEMA_INVALID
+    assert "write that action" in llm.prompts[1] and api.calls == []
+
+
+def test_the_writer_sees_only_the_tool_jev_chose(jev, model, core_api):
+    jev(("list_my_tickets", 0.9), ("reply", 0.9))
+    llm = model(call("list_my_tickets"), reply("You have none."))
+    core_api(Reply(200, {"open": [], "recent": []}))
+
+    final = run(turn())
+
+    assert final.reply == "You have none."
+    assert _listed(llm.prompts[0]) == {"list_my_tickets"}
+    assert llm.prompts[0].endswith("## Decided\nlist_my_tickets")
+    assert "## Tools\n[]" in llm.prompts[1]
+
+
+def test_a_step_jev_chose_counts_as_one_step(jev, model, core_api):
+    jev(("list_my_tickets", 0.9), ("reply", 0.9))
+    model(call("list_my_tickets"), reply("You have none."))
+    core_api(Reply(200, {"open": [], "recent": []}))
+
+    final = run(turn())
+
+    assert final.model_calls == 2
+
+
+def test_after_a_flagged_result_jev_is_offered_no_write_tool(jev, model, core_api):
+    line = {"at": _START, "level": "error", "server": "db-01", "message": _INJECTED}
+    asked = jev(("search_logs", 0.9), ("reply", 0.9))
+    model(call("search_logs", start=_START, end=_END), reply("I looked."))
+    core_api(Reply(200, {"query_id": "q-1", "total": 1, "lines": [line], "withheld": 0}))
+
+    final = run(turn(surface="console"))
+
+    assert final.result_flagged
+    writes = {t.name for t in TOOLS.values() if t.writes}
+    assert writes & set(asked.questions[0]["criteria"])
+    assert not writes & set(asked.questions[1]["criteria"])
+
+
+def test_only_the_chat_offers_jev_a_hand_off(jev, model, core_api):
+    asked = jev(("reply", 0.9), ("reply", 0.9))
+    model(reply("Hi."), reply("Hi."))
+    core_api()
+
+    run(turn(surface="console"))
+    run(turn())
+
+    assert "hand_off" not in asked.questions[0]["criteria"]
+    assert "hand_off" in asked.questions[1]["criteria"]
+
+
+def test_each_decision_is_logged_with_its_probability(jev, model, core_api, caplog):
+    jev(("reply", 0.73))
+    model(reply("Hi."))
+    core_api()
+    state = turn()
+
+    with caplog.at_level(logging.INFO, logger="ai_engine.graph.nodes.agent.choose"):
+        run(state)
+
+    assert f"agent turn {state.turn_id} step 1: Jev chose reply at 0.730" in caplog.text
+
+
+def test_every_decision_is_recorded_the_one_below_the_floor_included(jev, model, core_api):
+    jev(("list_my_tickets", 0.9), ("reply", 0.3))
+    model(call("list_my_tickets"))
+    core_api(Reply(200, {"open": [], "recent": []}))
+
+    final = run(_floored(turn(), 0.5))
+
+    assert final.stop_reason is AgentStopReason.DECISION_LOW_CONFIDENCE
+    assert [(d.step, d.option, d.confidence) for d in final.decisions] == [
+        (1, "list_my_tickets", 0.9),
+        (2, "reply", 0.3),
+    ]
+
+
+def test_the_model_deciding_records_no_decisions(model, core_api):
+    model(reply("Hi."))
+    core_api()
+
+    assert run(turn()).decisions == []

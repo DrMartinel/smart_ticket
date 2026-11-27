@@ -572,6 +572,8 @@ class AgentThresholds(BaseModel):
     # Buttons on one choice card, and the characters a hand-off's summary may hold (BR-F15-21, -23).
     max_choices: int = Field(ge=1)
     max_handoff_summary_chars: int = Field(ge=1)
+    # The probability below which Jev's choice of a step hands the turn off, None for none (ADR-0052).
+    min_decision_confidence: float | None = Field(ge=0, le=1)
 
 
 class InfraThresholds(BaseModel):

@@ -225,6 +225,7 @@ class AgentTurns:
                 ),
                 max_choices=th.max_choices,
                 max_handoff_summary_chars=th.max_handoff_summary_chars,
+                min_decision_confidence=th.min_decision_confidence,
             ),
             chat_conversation_id=chat_conversation.id if chat_conversation else None,
             actor_id=user.id,
@@ -308,6 +309,7 @@ class AgentTurns:
             locked.tokens_in = response.tokens_in
             locked.tokens_out = response.tokens_out
             locked.cost_usd = response.cost_usd
+            locked.decisions = [d.model_dump() for d in response.decisions]
             if response.outcome != "handed_off":
                 locked.state = response.outcome
                 locked.reply_text = response.reply
@@ -322,6 +324,7 @@ class AgentTurns:
                     "tokens_in",
                     "tokens_out",
                     "cost_usd",
+                    "decisions",
                     "state",
                     "reply_text",
                     "choices",

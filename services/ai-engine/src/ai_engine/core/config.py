@@ -114,6 +114,10 @@ class Settings(BaseSettings):
     core_api_url: str
     agent_client_provider: Literal["vllm", "openai", "deepseek"]
     agent_prompt_version: str
+    # Who chooses each step, and, under "jev", its question and the writer's prompt (ADR-0052).
+    agent_decider: Literal["model", "jev"]
+    agent_decide_question_version: str
+    agent_write_prompt_version: str
     agent_tool_connect_timeout_sec: float = Field(gt=0)
     agent_tool_read_timeout_sec: float = Field(gt=0)
     agent_ask_poll_interval_sec: float = Field(gt=0)
