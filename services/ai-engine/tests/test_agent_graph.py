@@ -134,6 +134,8 @@ def turn(
     max_model_tokens: int = 10_000,
     max_choices: int = 3,
     max_handoff_summary_chars: int = 80,
+    max_guard_refusals: int = 2,
+    picked: tuple[str, ...] = (),
 ) -> AgentState:
     return AgentState(
         turn_id=uuid4(),
@@ -147,11 +149,21 @@ def turn(
             max_model_tokens=max_model_tokens,
             max_choices=max_choices,
             max_handoff_summary_chars=max_handoff_summary_chars,
+            max_guard_refusals=max_guard_refusals,
         ),
         actor_id=_ME,
         actor_username="alice",
         token=SecretStr(_TOKEN),
+        earlier_turns=_card_of(picked),
     )
+
+
+def _card_of(ids: tuple[str, ...]) -> list[AgentEarlierTurn]:
+    """An earlier turn whose card offered `ids`, so a change may name them (ADR-0054 R2)."""
+    if not ids:
+        return []
+    choices = [AgentChoice(kind="item", id=i, label=i) for i in ids]
+    return [AgentEarlierTurn(message_masked="Which one?", reply="Which one?", choices=choices)]
 
 
 def run(state: AgentState) -> AgentState:
@@ -172,11 +184,14 @@ def test_agent_graph_topology():
         ("__start__", "screen_message"),
         ("screen_message", "hand_off"),
         ("screen_message", "choose_action"),
-        ("choose_action", "call_tool"),
-        ("choose_action", "finish"),
+        ("choose_action", "check"),
         ("choose_action", "hand_off"),
         ("call_tool", "choose_action"),
         ("call_tool", "hand_off"),
+        ("check", "call_tool"),
+        ("check", "finish"),
+        ("check", "choose_action"),
+        ("check", "hand_off"),
         ("finish", "terminal"),
         ("hand_off", "terminal"),
         ("terminal", "__end__"),
@@ -278,7 +293,7 @@ def test_a_write_beyond_max_tool_calls_hands_off_with_reads_to_spare(model, core
     )
     api = core_api(Reply(409, {"code": "not_reopenable", "message": ""}))
 
-    final = run(turn(max_tool_calls=1, max_read_calls=10))
+    final = run(turn(max_tool_calls=1, max_read_calls=10, picked=("TK-1",)))
 
     assert final.stop_reason is AgentStopReason.TOOL_LIMIT
     assert [c["tool"] for c in api.calls] == ["reopen_my_ticket"]
@@ -481,7 +496,7 @@ def test_writes_are_never_retried(model, core_api):
     model(call("reply_to_my_ticket", public_id="TKT-2026-000415", body="Any news on this?"))
     api = core_api(OutcomeUnknown("ReadTimeout"))
 
-    final = run(turn())
+    final = run(turn(picked=("TKT-2026-000415",)))
 
     assert final.stop_reason is AgentStopReason.TOOL_OUTCOME_UNKNOWN
     assert len(api.calls) == 1
@@ -524,7 +539,7 @@ def test_a_refusal_is_shown_to_the_model_as_its_code(model, core_api):
     llm = model(call("reopen_my_ticket", public_id="TK-1", reason="still broken"), reply())
     core_api(Reply(409, {"code": "not_reopenable", "message": "closed too long ago", "x": 1}))
 
-    final = run(turn())
+    final = run(turn(picked=("TK-1",)))
 
     assert final.stop_reason is None
     assert final.steps[-1].outcome == "refused"
@@ -573,7 +588,7 @@ def test_a_confirm_route_ends_the_turn_awaiting_confirmation(model, core_api):
     llm = model(call("reply_to_my_ticket", public_id="TK-1", body="Still broken."), reply(_NOTE))
     core_api(Reply(202, {"action_id": str(action), "state": "awaiting_confirmation"}))
 
-    final = run(turn())
+    final = run(turn(picked=("TK-1",)))
 
     assert final.stop_reason is None
     assert final.awaiting_confirmation
@@ -586,7 +601,7 @@ def test_a_confirm_202_without_an_action_id_hands_off(model, core_api):
     model(call("reply_to_my_ticket", public_id="TK-1", body="Still broken."))
     core_api(Reply(202, {"state": "awaiting_confirmation"}))
 
-    final = run(turn())
+    final = run(turn(picked=("TK-1",)))
 
     assert final.stop_reason is AgentStopReason.TOOL_FAILED
     assert not final.awaiting_confirmation
@@ -604,7 +619,7 @@ def test_a_human_only_route_is_recorded_as_drafted(model, core_api):
         )
     )
 
-    final = run(turn(surface="console"))
+    final = run(turn(surface="console", picked=("TK-1",)))
 
     assert final.stop_reason is None
     assert final.steps[-1].outcome == "drafted"
@@ -779,6 +794,7 @@ def _request(**overrides: Any) -> dict[str, Any]:
             "max_model_tokens": 10_000,
             "max_choices": 3,
             "max_handoff_summary_chars": 80,
+            "max_guard_refusals": 2,
         },
         "actor_id": str(_ME),
         "actor_username": "alice",
@@ -824,7 +840,10 @@ def test_an_awaiting_confirmation_turn_says_so(model, core_api):
     model(call("reopen_my_ticket", public_id="TK-1", reason="still broken"), reply(_NOTE))
     core_api(Reply(202, {"action_id": str(action)}))
 
-    resp = TestClient(app).post("/v1/agent/turn", json=_request())
+    resp = TestClient(app).post(
+        "/v1/agent/turn",
+        json=_request(earlier_turns=[t.model_dump(mode="json") for t in _card_of(("TK-1",))]),
+    )
 
     body = resp.json()
     assert (body["outcome"], body["reply"]) == ("awaiting_confirmation", _NOTE)
@@ -1266,7 +1285,7 @@ def test_a_lost_write_is_still_outcome_unknown(model, monkeypatch, handler):
     monkeypatch.setattr(tool_client, "core_api", _core_api(monkeypatch, answer))
     model(call("reboot_server", server_id=_DB01, public_id="TKT-2026-000431"))
 
-    final = run(turn(surface="console"))
+    final = run(turn(surface="console", picked=(_DB01,)))
 
     assert final.stop_reason is AgentStopReason.TOOL_OUTCOME_UNKNOWN
     assert final.steps[-1].outcome == "unknown"
@@ -1280,7 +1299,7 @@ def test_a_soft_reboot_waits_for_the_person_with_its_ticket(model, core_api):
     llm = model(call("reboot_server", server_id=_DB01, public_id="TKT-2026-000431"), reply(_NOTE))
     api = core_api(Reply(202, {"action_id": str(action), "state": "awaiting_confirmation"}))
 
-    final = run(turn(surface="console"))
+    final = run(turn(surface="console", picked=(_DB01,)))
 
     assert final.awaiting_confirmation and final.steps[-1].action_id == action
     sent = api.calls[0]
@@ -1304,7 +1323,7 @@ def test_a_step_says_whether_its_tool_reads_whatever_its_method(model, core_api)
         Reply(202, {"action_id": str(uuid4()), "state": "awaiting_confirmation"}),
     )
 
-    final = run(turn(surface="console"))
+    final = run(turn(surface="console", picked=(_DB01,)))
 
     assert [(s.method, s.read) for s in final.steps] == [("POST", True), ("POST", False)]
 
@@ -1332,7 +1351,7 @@ def test_a_risky_change_is_only_a_draft(model, core_api, tool, arguments, method
         )
     )
 
-    final = run(turn(surface="console"))
+    final = run(turn(surface="console", picked=(_VOL, _DB01, "sg-1", "r-1", "TKT-1")))
 
     assert final.stop_reason is None
     assert final.steps[-1].outcome == "drafted" and final.steps[-1].action_id == draft
@@ -1502,7 +1521,7 @@ def test_an_injected_log_line_leaves_only_reads(model, core_api):
     )
     api = core_api(Reply(200, {"query_id": "q-1", "total": 1, "lines": [line], "withheld": 0}))
 
-    final = run(turn(surface="console"))
+    final = run(turn(surface="console", picked=(_VOL,)))
 
     assert final.stop_reason is AgentStopReason.INJECTION_IN_RESULT
     assert len(api.calls) == 1 and final.steps[0].injection_flagged
@@ -2278,7 +2297,7 @@ def test_a_prepared_change_s_note_is_written_once_with_the_writer_prompt(model, 
     llm.complete = lambda system, *a, **kw: systems.append(system) or complete(system, *a, **kw)
     core_api(_confirmed())
 
-    final = run(turn())
+    final = run(turn(picked=(_DB01,)))
 
     assert (final.reply, final.awaiting_confirmation, final.stop_reason) == (_NOTE, True, None)
     assert systems[-1] == AGENT_WRITE_PROMPT
@@ -2307,7 +2326,7 @@ def test_a_prepared_change_with_nothing_left_for_its_note_ends_at_its_card(model
     llm = model(call("reboot_my_server", server_id=_DB01))
     core_api(_confirmed())
 
-    final = run(turn(**limits))
+    final = run(turn(**limits, picked=(_DB01,)))
 
     assert (final.reply, final.awaiting_confirmation, final.stop_reason) == ("", True, None)
     assert len(llm.prompts) == 1
@@ -2318,7 +2337,7 @@ def test_a_note_that_fails_leaves_the_card_and_never_hands_off(model, core_api, 
     model(call("reboot_my_server", server_id=_DB01), failure)
     core_api(_confirmed())
 
-    final = run(turn())
+    final = run(turn(picked=(_DB01,)))
 
     assert (final.reply, final.awaiting_confirmation, final.stop_reason) == ("", True, None)
 
@@ -2328,7 +2347,7 @@ def test_jev_is_not_asked_for_a_prepared_change_s_note(jev, model, core_api):
     model(call("reboot_my_server", server_id=_DB01), reply(_NOTE))
     core_api(_confirmed())
 
-    final = run(turn())
+    final = run(turn(picked=(_DB01,)))
 
     assert final.reply == _NOTE
     assert len(asked.questions) == 1
@@ -2339,7 +2358,7 @@ def test_a_prepared_change_makes_no_second_call(model, core_api):
     model(call("reboot_my_server", server_id=_DB01), call("reboot_my_server", server_id="s-2"))
     api = core_api(_confirmed())
 
-    final = run(turn())
+    final = run(turn(picked=(_DB01,)))
 
     assert len(api.calls) == 1
     assert (final.reply, final.awaiting_confirmation) == ("", True)
@@ -2385,3 +2404,165 @@ def test_a_label_set_with_a_name_but_no_id_issues_no_ref():
     )
 
     assert "refs" not in shown[0] and context.refs == {}
+
+
+# --- the guard (ADR-0054) ------------------------------------------------------
+
+
+def _about(text: str, *refs: str) -> dict[str, Any]:
+    return {"action": "reply", "text": text, "proposed_about": list(refs)}
+
+
+def _refusals(state: AgentState) -> list[str]:
+    return [e.result["message"] for e in state.exchanges if e.tool == "check"]
+
+
+def test_a_reply_about_a_named_server_no_read_aimed_at_is_refused_until_one_is(model, core_api):
+    llm = model(
+        call("list_my_servers"),
+        reply("db-01 looks fine."),
+        call("get_my_server", server_id=_DB01),
+        reply("db-01 is ACTIVE."),
+    )
+    api = core_api(Reply(200, [_server()]), Reply(200, _server()))
+
+    final = run(turn("Is db-01 ok?"))
+
+    assert final.reply == "db-01 is ACTIVE." and final.stop_reason is None
+    (refused,) = _refusals(final)
+    assert "db-01 (6f1c2a9e)" in refused
+    assert [c["tool"] for c in api.calls] == ["list_my_servers", "get_my_server"]
+    assert "not_done" in llm.prompts[2]
+
+
+def test_a_reply_declared_about_an_item_with_no_read_aimed_at_it_is_refused(model, core_api):
+    model(
+        call("list_my_servers"),
+        _about("The database server is fine.", "item_1"),
+        call("get_my_server", server_id=_DB01),
+        _about("It is ACTIVE.", "item_1"),
+    )
+    core_api(Reply(200, [_server()]), Reply(200, _server()))
+
+    final = run(turn("Is the database one ok?"))
+
+    assert final.reply == "It is ACTIVE." and len(_refusals(final)) == 1
+
+
+def test_proposed_about_naming_a_ref_the_turn_never_issued_is_asked_again(model, core_api):
+    llm = model(_about("Fine.", "item_9"), reply("I could not check anything."))
+    core_api()
+
+    final = run(turn())
+
+    assert final.reply == "I could not check anything."
+    assert "proposed_about names item_9" in llm.prompts[1]
+
+
+def test_a_read_core_api_refused_does_not_count_as_reading_the_item(model, core_api):
+    model(
+        call("list_my_servers"),
+        call("get_my_server", server_id=_DB01),
+        reply("db-01 is fine."),
+        call("get_my_server", server_id=_DB01),
+        reply("db-01 is ACTIVE."),
+    )
+    core_api(Reply(200, [_server()]), Reply(422, {"code": "refused"}), Reply(200, _server()))
+
+    final = run(turn("Is db-01 ok?"))
+
+    assert final.reply == "db-01 is ACTIVE." and len(_refusals(final)) == 1
+
+
+def test_the_last_card_s_pressed_item_must_be_read_before_the_reply(model, core_api):
+    model(reply("It is fine."), call("get_my_server", server_id=_DB01), reply("db-01 is ACTIVE."))
+    core_api(Reply(200, _server()))
+    pressed = AgentChoice(kind="server", id=_DB01, label="db-01 (6f1c2a9e)")
+    asked = AgentEarlierTurn(message_masked="Is it slow?", reply="Which one?", choices=[pressed])
+
+    final = run(turn("db-01 (6f1c2a9e)").model_copy(update={"earlier_turns": [asked]}))
+
+    assert final.reply == "db-01 is ACTIVE." and len(_refusals(final)) == 1
+
+
+def test_a_reply_that_offers_buttons_is_not_checked(model, core_api):
+    model(call("list_my_servers"), choose("Which one, db-01 or app-01?", "item_1", "item_2"))
+    core_api(Reply(200, [_server(), _server("app-01", "a1")]))
+
+    final = run(turn("Restart db-01 or app-01, whichever is slow."))
+
+    assert _refusals(final) == [] and len(final.choices) == 2
+
+
+def test_an_unresolved_hand_off_is_checked_and_a_change_hand_off_is_not(model, core_api):
+    unresolved = {**hand_off("No page covers it."), "proposed_reason": "unresolved"}
+    model(call("list_my_servers"), unresolved, call("get_my_server", server_id=_DB01), unresolved)
+    core_api(Reply(200, [_server()]), Reply(200, _server()))
+
+    checked = run(turn("db-01 keeps failing."))
+
+    model(call("list_my_servers"), hand_off("Resizing is for support."))
+    core_api(Reply(200, [_server()]))
+    unchecked = run(turn("Resize db-01's disk."))
+
+    assert checked.stop_reason is AgentStopReason.UNRESOLVED and len(_refusals(checked)) == 1
+    assert unchecked.stop_reason is AgentStopReason.NEEDS_STAFF and _refusals(unchecked) == []
+
+
+def test_refusals_past_the_cap_hand_off_with_nothing_the_model_wrote(model, core_api):
+    model(call("list_my_servers"), reply("Fine."), reply("Fine."), reply("Fine."))
+    core_api(Reply(200, [_server()]))
+
+    final = run(turn("Is db-01 ok?", max_guard_refusals=2))
+
+    assert final.stop_reason is AgentStopReason.GUARD_UNMET
+    assert (final.reply, final.guard_refusals, len(_refusals(final))) == ("", 2, 2)
+
+
+def test_a_refused_step_counts_against_max_steps(model, core_api):
+    model(call("list_my_servers"), reply("Fine."))
+    core_api(Reply(200, [_server()]))
+
+    final = run(turn("Is db-01 ok?", max_steps=2))
+
+    assert final.stop_reason is AgentStopReason.STEP_LIMIT and final.model_calls == 2
+
+
+def test_a_change_on_an_id_no_result_issued_is_refused_before_core_api(model, core_api):
+    model(
+        call("reboot_my_server", server_id=_DB01),
+        call("list_my_servers"),
+        call("reboot_my_server", server_id=_DB01),
+        reply(_NOTE),
+    )
+    api = core_api(Reply(200, [_server()]), _confirmed())
+
+    final = run(turn("Reboot db-01."))
+
+    assert [c["tool"] for c in api.calls] == ["list_my_servers", "reboot_my_server"]
+    (refused,) = _refusals(final)
+    assert f"server_id {_DB01}" in refused and final.awaiting_confirmation
+
+
+def test_a_change_on_the_last_card_s_item_passes_without_a_read(model, core_api):
+    model(call("reboot_my_server", server_id=_DB01), reply(_NOTE))
+    api = core_api(_confirmed())
+
+    final = run(turn("Both", picked=(_DB01,)))
+
+    assert _refusals(final) == [] and [c["tool"] for c in api.calls] == ["reboot_my_server"]
+
+
+def test_a_turn_the_guard_hands_off_answers_with_no_reply(model, core_api):
+    model(call("list_my_servers"), reply("Fine."), reply("Fine."))
+    core_api(Reply(200, [_server()]))
+    body = _request(message_masked="Is db-01 ok?")
+    body["limits"]["max_guard_refusals"] = 1
+
+    resp = TestClient(app).post("/v1/agent/turn", json=body).json()
+
+    assert (resp["outcome"], resp["stop_reason"], resp["reply"]) == (
+        "handed_off",
+        "guard_unmet",
+        "",
+    )

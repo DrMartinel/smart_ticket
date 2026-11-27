@@ -180,6 +180,7 @@ def make_thresholds(**overrides) -> Thresholds:
             min_decision_confidence=None,
             min_choice_confidence=0.5,
             min_answered_confidence=0.5,
+            max_guard_refusals=2,
         ),
         infra=InfraThresholds(
             max_range_hours=168,

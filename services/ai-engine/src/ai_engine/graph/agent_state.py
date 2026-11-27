@@ -32,6 +32,8 @@ class AgentLimits(BaseModel):
     min_choice_confidence: float | None = Field(default=None, ge=0, le=1)
     # The probability at which Jev's yes/no lets a reply it chose stand; None for no check.
     min_answered_confidence: float | None = Field(default=None, ge=0, le=1)
+    # The guard refusals a turn may take before the next one hands it off (ADR-0054).
+    max_guard_refusals: int = Field(ge=0)
 
 
 class AgentStopReason(StrEnum):
@@ -53,6 +55,8 @@ class AgentStopReason(StrEnum):
     UNRESOLVED = "unresolved"
     # Jev chose the step with a probability below `min_decision_confidence` (ADR-0052).
     DECISION_LOW_CONFIDENCE = "decision_low_confidence"
+    # The guard refused the turn's reply or change more often than `max_guard_refusals` (ADR-0054).
+    GUARD_UNMET = "guard_unmet"
 
 
 class AgentDecision(BaseModel):
@@ -199,6 +203,7 @@ class AgentState(BaseModel):
     reply: str = ""
     choices: list[AgentChoice] = []  # the reply's choices, resolved from `refs`
     proposed_handoff_summary: str | None = None  # a hand-off's summary for staff
+    about: list[str] = []  # the refs the reply or hand-off says it is about (ADR-0054)
     tokens_in: int = 0
     tokens_out: int = 0
     cost_usd: float = 0.0
@@ -211,6 +216,9 @@ class AgentState(BaseModel):
     awaiting_confirmation: bool = False
     refs: dict[str, AgentChoice] = {}  # every item the turn's results offered, by its `item_N`
     decisions: list[AgentDecision] = []  # Jev's choice of each step, under AGENT_DECIDER=jev
+
+    # CheckNode
+    guard_refusals: int = 0
 
     # Any node that ends the turn early
     stop_reason: AgentStopReason | None = None

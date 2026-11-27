@@ -70,11 +70,13 @@ _AGENT_MEMORY_READERS = {
     "schemas.py",
     "graph/agent_state.py",
     "graph/nodes/agent/choose.py",
+    # The guard reads the last card's items (ADR-0054 R1, R2).
+    "graph/nodes/agent/check.py",
 }
 
 
 def test_only_the_draft_the_proposal_and_the_agent_read_earlier_turns():
-    """Only the draft, the proposal and the agent's choose_action read earlier turns."""
+    """Only the draft, the proposal, the agent's choose_action and its guard read earlier turns."""
     readers = {
         str(path.relative_to(_SRC))
         for path in _SRC.rglob("*.py")

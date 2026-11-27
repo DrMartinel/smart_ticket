@@ -3,9 +3,14 @@ The F15 agent graph (spec F15 §h.6): its route list and `agent_graph`,
 compiled once at import. `tests/test_agent_graph.py` pins its edges.
 
 1. The person's message is screened before any model call; a hit hands off.
-2. The only loop is choose_action → call_tool → choose_action. choose_action
-   stops at its caps (steps, tool calls, tokens) without calling the model,
-   and its limit outcome leaves the loop, so the graph is `Cycles.BOUNDED`.
+2. The loops are choose_action → check → call_tool → choose_action and
+   choose_action → check → choose_action. choose_action stops at its caps
+   (steps, tool calls, tokens) without calling the model, and check at its
+   refusal cap, and their limit outcomes leave the loop, so the graph is
+   `Cycles.BOUNDED`.
+6. check is the guard (ADR-0054): a reply, or an unresolved hand-off, needs a
+   read aimed at each item it is about (R1); a change's target must come from
+   this turn's results or the last card (R2).
 3. A confirm route's 202 ends the turn: choose_action writes one closing note
    for the card, or none when nothing is left for it, and the person confirms
    the card. A change acts on one item a call (ADR-0052 decision 11).
@@ -24,6 +29,7 @@ from ai_engine.graph.build.builder import GraphBuilder
 from ai_engine.graph.build.graph import Cycles
 from ai_engine.graph.build.node import SingleExit
 from ai_engine.graph.nodes.agent.call_tool import CallOutcome, call_tool
+from ai_engine.graph.nodes.agent.check import CheckOutcome, check
 from ai_engine.graph.nodes.agent.choose import ChooseOutcome, choose_action
 from ai_engine.graph.nodes.agent.end import finish, hand_off
 from ai_engine.graph.nodes.agent.screen import ScreenOutcome, screen_message
@@ -34,10 +40,17 @@ _agent = GraphBuilder(entry=screen_message, cycles=Cycles.BOUNDED)
 _agent.route(screen_message, ScreenOutcome.INJECTION_DETECTED, hand_off)
 _agent.route(screen_message, ScreenOutcome.CLEAR, choose_action)
 
-_agent.route(choose_action, ChooseOutcome.CALL_TOOL, call_tool)
-_agent.route(choose_action, ChooseOutcome.REPLY, finish)
-# A change none of the person's tools makes: the turn ends with the model's own text.
-_agent.route(choose_action, ChooseOutcome.HAND_OFF, finish)
+# Every call, reply and hand-off on purpose passes the guard first (ADR-0054).
+_agent.route(choose_action, ChooseOutcome.CALL_TOOL, check)
+_agent.route(choose_action, ChooseOutcome.REPLY, check)
+_agent.route(choose_action, ChooseOutcome.HAND_OFF, check)
+_agent.route(check, CheckOutcome.CALL, call_tool)
+# A reply, or a hand-off on purpose, ends the turn with the model's own text.
+_agent.route(check, CheckOutcome.FINISH, finish)
+# What is missing goes back to the next step as a result.
+_agent.route(check, CheckOutcome.REFUSED, choose_action)
+# Refused once more than the cap allows: a person, with nothing the model wrote.
+_agent.route(check, CheckOutcome.UNMET, hand_off)
 # A hand-off chosen after a result tripped the screen: its text and summary are dropped.
 _agent.route(choose_action, ChooseOutcome.RESULT_FLAGGED, hand_off)
 # Steps, tool calls or tokens used up: no made-up answer.
@@ -62,4 +75,4 @@ agent_graph = _agent.compile(AgentState)
 
 def recursion_limit(max_steps: int) -> int:
     """LangGraph's step cap for a turn: a backstop above the graph's own limits."""
-    return 2 * max_steps + 5
+    return 3 * max_steps + 8

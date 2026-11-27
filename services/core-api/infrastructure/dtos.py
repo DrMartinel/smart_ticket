@@ -188,6 +188,7 @@ AgentHandoffReason = Literal[
     "agent_needs_staff",
     "agent_decision_low_confidence",
     "agent_unresolved",
+    "agent_guard_unmet",
 ]
 
 
@@ -350,6 +351,8 @@ class AgentLimits(BaseModel):
     min_choice_confidence: float | None = Field(default=None, ge=0, le=1)
     # The probability at which Jev's yes/no lets a reply it chose stand; None for no check.
     min_answered_confidence: float | None = Field(default=None, ge=0, le=1)
+    # The guard refusals a turn may take before the next one hands it off (ADR-0054).
+    max_guard_refusals: int = Field(ge=0)
 
 
 class AgentStopReason(StrEnum):
@@ -366,6 +369,7 @@ class AgentStopReason(StrEnum):
     NEEDS_STAFF = "needs_staff"
     UNRESOLVED = "unresolved"
     DECISION_LOW_CONFIDENCE = "decision_low_confidence"
+    GUARD_UNMET = "guard_unmet"
 
 
 class AgentChoice(BaseModel):

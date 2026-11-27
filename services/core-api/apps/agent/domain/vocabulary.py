@@ -41,6 +41,7 @@ STOP_REASONS = {
     AgentStopReason.NEEDS_STAFF: ReasonCode.AGENT_NEEDS_STAFF,
     AgentStopReason.DECISION_LOW_CONFIDENCE: ReasonCode.AGENT_DECISION_LOW_CONFIDENCE,
     AgentStopReason.UNRESOLVED: ReasonCode.AGENT_UNRESOLVED,
+    AgentStopReason.GUARD_UNMET: ReasonCode.AGENT_GUARD_UNMET,
 }
 # The hand-offs the model chose, whose message is its own text and which carry its summary for
 # staff (BR-F15-23, ADR-0053).
@@ -118,6 +119,10 @@ HANDOFF_TEXT: dict[ReasonCode, dict[Language, str]] = {
     ReasonCode.AGENT_DECISION_LOW_CONFIDENCE: {
         Language.EN: "I wasn't sure what to do next, so I stopped before doing it.",
         Language.VI: "Em chưa chắc bước tiếp theo nên đã dừng trước khi làm.",
+    },
+    ReasonCode.AGENT_GUARD_UNMET: {
+        Language.EN: "I couldn't back my answer with what I was able to check, so I stopped.",
+        Language.VI: "Em chưa kiểm chứng được câu trả lời từ những gì đã kiểm tra nên đã dừng.",
     },
     ReasonCode.AGENT_TOKEN_REFUSED: {
         Language.EN: "Your sign-in ended, so I stopped. Nothing more was done.",

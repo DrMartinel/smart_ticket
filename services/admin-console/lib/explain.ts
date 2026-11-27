@@ -55,6 +55,7 @@ export const REASON_TEXT: Record<ReasonCode, string> = {
   agent_pii_critical: "The message held a password or other secret, so the assistant did not read it.",
   agent_engine_unavailable: "The assistant was unavailable, so the request went to a person.",
   agent_needs_staff: "The person asked the assistant for a change it can't make from the chat, so it passed the request to a person.",
+  agent_guard_unmet: "The assistant could not back its answer with what it had checked, so it stopped and passed the request to a person.",
   agent_decision_low_confidence: "The assistant was not sure enough of its next step, so it stopped and passed the request to a person.",
   agent_unresolved: "The assistant could not resolve the problem with its tools and the knowledge base, so it offered the person a ticket.",
 };

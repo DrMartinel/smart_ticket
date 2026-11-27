@@ -578,6 +578,8 @@ class AgentThresholds(BaseModel):
     min_choice_confidence: float | None = Field(ge=0, le=1)
     # The probability at which Jev's yes/no lets a reply it chose stand, None for no check.
     min_answered_confidence: float | None = Field(ge=0, le=1)
+    # The guard refusals one turn may take before the next hands it off (ADR-0054).
+    max_guard_refusals: int = Field(ge=0)
 
 
 class InfraThresholds(BaseModel):

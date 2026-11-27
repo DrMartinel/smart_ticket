@@ -799,6 +799,7 @@ def test_ai_engine_gets_the_limits_language_and_no_access(
         "min_decision_confidence": th.min_decision_confidence,
         "min_choice_confidence": th.min_choice_confidence,
         "min_answered_confidence": th.min_answered_confidence,
+        "max_guard_refusals": th.max_guard_refusals,
     }
     assert (body["surface"], body["language"], body["message_masked"]) == (
         "chat",
@@ -902,6 +903,19 @@ def test_a_turn_stores_jev_s_choice_of_each_step(employee_user, api_as, engine, 
 
     turn.refresh_from_db()
     assert turn.decisions == reply["decisions"]
+
+
+@pytest.mark.django_db
+def test_a_turn_the_guard_stopped_hands_off_as_agent_guard_unmet(
+    employee_user, api_as, engine, queued
+):
+    engine.reply = _handed_off("guard_unmet")
+    turn = _start(api_as(employee_user))
+
+    agent_turns.run(turn.id)
+
+    turn.refresh_from_db()
+    assert turn.stop_reason == ReasonCode.AGENT_GUARD_UNMET.value
 
 
 @pytest.mark.django_db

@@ -44,6 +44,8 @@ class Reply(BaseModel):
     action: Literal["reply"]
     text: ReplyText
     proposed_choices: list[str] = []
+    # The refs of the items the text talks about (ADR-0054 R1).
+    proposed_about: list[str] = []
 
 
 class HandOff(BaseModel):
@@ -52,6 +54,8 @@ class HandOff(BaseModel):
     proposed_handoff_summary: str = Field(min_length=1)
     # A change none of the tools makes, or a problem the tools and pages did not resolve.
     proposed_reason: Literal["change", "unresolved"] = "change"
+    # The refs of the items the text talks about (ADR-0054 R1).
+    proposed_about: list[str] = []
 
 
 _ACTION: TypeAdapter[CallTool | Reply | HandOff] = TypeAdapter(
@@ -229,6 +233,7 @@ class ChooseActionNode(BaseNode[AgentState]):
             return {
                 **update,
                 "reply": choice.text,
+                "about": list(dict.fromkeys(choice.proposed_about)),
                 "proposed_handoff_summary": choice.proposed_handoff_summary,
                 "stop_reason": AgentStopReason.NEEDS_STAFF
                 if choice.proposed_reason == "change"
@@ -236,7 +241,12 @@ class ChooseActionNode(BaseNode[AgentState]):
             }
         if isinstance(choice, Reply):
             picked = dict.fromkeys(choice.proposed_choices if card is None else card)
-            return {**update, "reply": choice.text, "choices": [state.refs[r] for r in picked]}
+            return {
+                **update,
+                "reply": choice.text,
+                "about": list(dict.fromkeys(choice.proposed_about)),
+                "choices": [state.refs[r] for r in picked],
+            }
         tool, args = choice
         if caps.max_read_calls is None:
             used, cap = len(state.steps), caps.max_tool_calls
@@ -413,6 +423,11 @@ class ChooseActionNode(BaseNode[AgentState]):
             action = _ACTION.validate_json(text)
         except ValidationError:
             return _Invalid(_WRONG_SHAPE)
+        if stray := [r for r in action_about(action) if r not in state.refs]:
+            return _Invalid(
+                f"proposed_about names {', '.join(stray)}, which no tool result gave this turn. "
+                "Name only refs from this turn's results."
+            )
         if isinstance(action, HandOff):
             summary = action.proposed_handoff_summary
             if state.surface != "chat":
@@ -511,6 +526,11 @@ class ChooseActionNode(BaseNode[AgentState]):
         if card is not None:
             parts.append("## The card offers\n" + ("\n".join(card) or "no buttons"))
         return "\n\n".join(parts)
+
+
+def action_about(action: CallTool | Reply | HandOff) -> list[str]:
+    """The refs a reply or hand-off says it is about; none for a tool call."""
+    return [] if isinstance(action, CallTool) else action.proposed_about
 
 
 def _cut(exchange: dict[str, Any]) -> dict[str, Any]:
