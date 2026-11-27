@@ -95,7 +95,9 @@ probability with a floor. It writes no text and no arguments.
    label names the items without listing them again. Refs and new buttons
    still come only from the turn's own results (ADR-0046 decision 17).
 
-9. **A reply Jev chose stands only if the results answer.** When Jev chooses
+9. **A reply Jev chose stands only if the results answer.** *Removed by
+   ADR-0054 (the owner, 2026-11-28): the guard checks that a reply is grounded,
+   and whether enough was read is left to the evals.* When Jev chooses
    `reply` with more than one step left, Jev also answers one yes/no question
    (`agent_decide.v*.json` `answered`): do the results so far answer the
    person, or is what is still open something only they can say? Below

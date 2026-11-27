@@ -134,7 +134,7 @@ class ChooseActionNode(BaseNode[AgentState]):
         card: list[str] | None = None
         if settings.agent_decider == "jev":
             try:
-                decided, confidence, spread = self._decide(state, offered)
+                decided, confidence = self._decide(state, offered)
             except (httpx.HTTPError, ValueError) as failure:
                 logger.exception(
                     "agent turn %s: Jev did not choose a step: %s", state.turn_id, _why(failure)
@@ -154,38 +154,6 @@ class ChooseActionNode(BaseNode[AgentState]):
             floor = caps.min_decision_confidence
             if floor is not None and confidence < floor:
                 return {**update, "stop_reason": AgentStopReason.DECISION_LOW_CONFIDENCE}
-            if (
-                decided == _REPLY
-                and caps.min_answered_confidence is not None
-                and caps.max_steps - state.model_calls > 1
-                and not (state.decisions and state.decisions[-1].instead_of == _REPLY)
-            ):
-                try:
-                    answered = clients.jev.ask(
-                        self._situation(state), "answered", AGENT_DECIDE_QUESTION["answered"]
-                    )
-                except (httpx.HTTPError, ValueError) as failure:
-                    logger.exception(
-                        "agent turn %s: Jev did not say whether the results answer: %s",
-                        state.turn_id,
-                        _why(failure),
-                    )
-                    return {**update, "stop_reason": AgentStopReason.MODEL_UNAVAILABLE}
-                called = {exchange.tool for exchange in state.exchanges}
-                unread = {
-                    name: spread.get(name, 0.0)
-                    for name, tool in offered.items()
-                    if not tool.writes and name not in called
-                }
-                record: dict[str, Any] = {"answered": answered}
-                if answered < caps.min_answered_confidence and unread:
-                    decided = max(unread, key=lambda name: unread[name])
-                    record |= {
-                        "option": decided,
-                        "confidence": unread[decided],
-                        "instead_of": _REPLY,
-                    }
-                update["decisions"][-1] = update["decisions"][-1].model_copy(update=record)
             if decided == _REPLY and caps.min_choice_confidence is not None and state.refs:
                 try:
                     offers = self._offers(state)
@@ -260,12 +228,9 @@ class ChooseActionNode(BaseNode[AgentState]):
         )
         return {**update, "pending_call": call}
 
-    def _decide(
-        self, state: AgentState, offered: dict[str, Tool]
-    ) -> tuple[str, float, dict[str, float]]:
+    def _decide(self, state: AgentState, offered: dict[str, Tool]) -> tuple[str, float]:
         """Jev's choice of the step among the offered tools, each described with the question's
-        `when` for it, a reply and, on the chat, a hand-off, with its probability and every
-        option's (ADR-0052)."""
+        `when` for it, a reply and, on the chat, a hand-off, with its probability (ADR-0052)."""
         when = AGENT_DECIDE_QUESTION.get("when", {})
         criteria = {
             name: f"{tool.description} {when[name]}" if name in when else tool.description
@@ -280,7 +245,7 @@ class ChooseActionNode(BaseNode[AgentState]):
             "criteria": criteria,
         }
         answer = clients.jev.choose(self._situation(state), "next_step", question)
-        return answer.choice, answer.confidence, answer.probabilities
+        return answer.choice, answer.confidence
 
     def _offers(self, state: AgentState) -> dict[str, float]:
         """Jev's probability, for each ref the turn issued, that the reply should offer it as a

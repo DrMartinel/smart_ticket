@@ -798,7 +798,6 @@ def test_ai_engine_gets_the_limits_language_and_no_access(
         "max_handoff_summary_chars": th.max_handoff_summary_chars,
         "min_decision_confidence": th.min_decision_confidence,
         "min_choice_confidence": th.min_choice_confidence,
-        "min_answered_confidence": th.min_answered_confidence,
         "max_guard_refusals": th.max_guard_refusals,
     }
     assert (body["surface"], body["language"], body["message_masked"]) == (

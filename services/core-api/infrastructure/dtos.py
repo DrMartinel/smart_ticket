@@ -349,8 +349,6 @@ class AgentLimits(BaseModel):
     min_decision_confidence: float | None = Field(default=None, ge=0, le=1)
     # The probability at which Jev's yes/no puts a ref on a reply's card; None for the model's own (ADR-0052).
     min_choice_confidence: float | None = Field(default=None, ge=0, le=1)
-    # The probability at which Jev's yes/no lets a reply it chose stand; None for no check.
-    min_answered_confidence: float | None = Field(default=None, ge=0, le=1)
     # The guard refusals a turn may take before the next one hands it off (ADR-0054).
     max_guard_refusals: int = Field(ge=0)
 

@@ -1728,15 +1728,8 @@ class ScriptedJev:
         self.questions: list[dict[str, Any]] = []
         self.states: list[dict[str, Any]] = []
         self.asked: list[str] = []
-        self.answered: float | Exception = 1.0
-        self.answered_asked = 0
 
     def ask(self, state, question_id, question):
-        if question_id == "answered":
-            self.answered_asked += 1
-            if isinstance(self.answered, Exception):
-                raise self.answered
-            return self.answered
         if isinstance(self.offers, Exception):
             raise self.offers
         self.asked.append(state["item"]["id"])
@@ -2104,104 +2097,6 @@ def test_search_knowledge_is_a_read_on_the_chat():
     tool = TOOLS["search_knowledge"]
 
     assert (tool.surface, tool.tier, tool.path) == ("chat", Tier.READ, "/api/requester/kb/search")
-
-
-def _gated(state: AgentState, floor: float | None, max_steps: int | None = None) -> AgentState:
-    update: dict[str, Any] = {"min_answered_confidence": floor}
-    if max_steps is not None:
-        update["max_steps"] = max_steps
-    return state.model_copy(update={"limits": state.limits.model_copy(update=update)})
-
-
-def test_a_reply_the_results_do_not_answer_takes_jev_s_likeliest_unread_tool(jev, model, core_api):
-    asked = jev(
-        ("list_my_servers", 0.9),
-        ("reply", 0.5, {"get_my_server": 0.3, "list_my_servers": 0.4, "reboot_my_server": 0.45}),
-        ("reply", 0.9),
-    )
-    asked.answered = 0.2
-    llm = model(call("list_my_servers"), call("get_my_server", server_id=_DB01), reply("Done."))
-    core_api(Reply(200, [_server()]), Reply(200, _server()))
-
-    final = run(_gated(turn(), 0.5))
-
-    assert [e.tool for e in final.exchanges] == ["list_my_servers", "get_my_server"]
-    overruled = final.decisions[1]
-    assert (overruled.option, overruled.instead_of, overruled.answered) == (
-        "get_my_server",
-        "reply",
-        0.2,
-    )
-    assert llm.prompts[1].endswith("## Decided\nget_my_server")
-
-
-def test_a_reply_the_results_answer_stands(jev, model, core_api):
-    asked = jev(("reply", 0.9))
-    asked.answered = 0.8
-    model(reply("Hi."))
-    core_api()
-
-    final = run(_gated(turn(), 0.5))
-
-    assert final.reply == "Hi." and final.decisions[0].answered == 0.8
-    assert final.decisions[0].instead_of is None
-
-
-def test_a_reply_stands_when_every_read_tool_was_called(jev, model, core_api):
-    asked = jev(("reply", 0.9))
-    asked.answered = 0.1
-    model(reply("Hi."))
-    core_api()
-    reads = [t for t in for_surface("chat").values() if not t.writes]
-    done = [{"tool": t.name, "arguments": {}, "status": 200, "result": []} for t in reads]
-
-    final = run(_gated(turn(), 0.5).model_copy(update={"exchanges": done}))
-
-    assert final.reply == "Hi." and final.decisions[0].instead_of is None
-
-
-def test_the_last_step_replies_without_asking_whether_the_results_answer(jev, model, core_api):
-    asked = jev(("reply", 0.9))
-    model(reply("Hi."))
-    core_api()
-
-    run(_gated(turn(), 0.5, max_steps=1))
-
-    assert asked.answered_asked == 0
-
-
-def test_without_an_answered_floor_jev_is_not_asked(jev, model, core_api):
-    asked = jev(("reply", 0.9))
-    model(reply("Hi."))
-    core_api()
-
-    run(_gated(turn(), None))
-
-    assert asked.answered_asked == 0
-
-
-@pytest.mark.parametrize("failure", [httpx.ConnectError("down"), ValueError("unusable")])
-def test_a_jev_failure_on_the_answered_question_hands_off(jev, model, core_api, failure):
-    asked = jev(("reply", 0.9))
-    asked.answered = failure
-    llm = model()
-    core_api()
-
-    final = run(_gated(turn(), 0.5))
-
-    assert final.stop_reason is AgentStopReason.MODEL_UNAVAILABLE and llm.prompts == []
-
-
-def test_a_reply_right_after_an_overruled_one_stands(jev, model, core_api):
-    asked = jev(("reply", 0.5, {"list_my_servers": 0.4}), ("reply", 0.6))
-    asked.answered = 0.1
-    model(call("list_my_servers"), reply("Here is what I found."))
-    core_api(Reply(200, [_server()]))
-
-    final = run(_gated(turn(), 0.5))
-
-    assert [d.instead_of for d in final.decisions] == ["reply", None]
-    assert final.reply == "Here is what I found." and asked.answered_asked == 1
 
 
 _ROOT_DISK = "cloud_server_disk_used_ratio"

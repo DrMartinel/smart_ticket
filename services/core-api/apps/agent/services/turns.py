@@ -237,7 +237,6 @@ class AgentTurns:
                 max_handoff_summary_chars=th.max_handoff_summary_chars,
                 min_decision_confidence=th.min_decision_confidence,
                 min_choice_confidence=th.min_choice_confidence,
-                min_answered_confidence=th.min_answered_confidence,
                 max_guard_refusals=th.max_guard_refusals,
             ),
             chat_conversation_id=chat_conversation.id if chat_conversation else None,
