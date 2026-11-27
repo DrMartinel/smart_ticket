@@ -1,9 +1,9 @@
 # ADR-0054: Code decides when an agent turn is done
 
 **Status:** Proposed (2026-11-27). Steps 1 to 8 are built on branch
-`claude/jev-decides-agent-steps` (2026-11-28), following the recommendations
-on open questions 3 and 4, which the owner has not answered yet; step 9, the
-live run, waits on TypeSafe credits.
+`claude/jev-decides-agent-steps` (2026-11-28), as the owner answered every
+open question (*Owner's answers*); step 9, the live run, waits on TypeSafe
+credits.
 **Date:** 2026-11-27
 **Amends:** ADR-0052 decision 9 (the `answered` check is removed) and
 decision 11 (the one-item rule moves from the prompts into a guard)
@@ -205,6 +205,16 @@ One commit each, on a branch that starts from this branch's work committed.
 | 2 | How strict is R2? | where the target came from (decision 3) · also that the person named or picked it | **Where it came from.** Naming is meaning, which code matches badly both ways ("the database one" refused, "don't restart app-01" let through); the confirm card asks the person |
 | 3 | Is R5, evidence, in this ADR? | now · later | **Later.** It puts a required field on the writer, and DeepSeek already fails the schema often |
 | 4 | Do R3 and R4 count as guard refusals? | yes · no, they are route refusals like any 409 or 422 | **No.** They come back from core-api as refusal codes, as every refusal does |
+
+## Owner's answers (2026-11-28)
+
+1. **Remove `answered`.** The guard checks that a reply is grounded; whether
+   enough was read is left to the evals.
+2. **R2 checks where a target came from,** not whether the person meant it;
+   the confirm card asks them.
+3. **Evidence (R5) waits** for a later ADR.
+4. **R3 and R4 are route refusals,** answered with a code like any other, and
+   don't count toward `max_guard_refusals`.
 
 ## Alternatives considered
 
