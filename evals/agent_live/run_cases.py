@@ -341,7 +341,7 @@ def set_up(setup):
             },
             auth=False,
         )
-        notes.append(f"fault {fault['kind']} on {fault['target']}: {status}")
+        notes.append(f"fault {fault['kind']} on {fault.get('target', 'the API')}: {status}")
         if fault["kind"] in RULES:
             alert = alert_for(fault)
             post_alerts([alert])
