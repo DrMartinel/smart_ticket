@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Modal, { Labeled } from "@/components/Modal";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -29,6 +30,7 @@ interface Draft {
   sort_order: string;
   description: string;
   is_routable: boolean;
+  was_routable: boolean;
   workflow: string;
   reason: string;
 }
@@ -169,6 +171,7 @@ export default function CategoriesPage() {
                           sort_order: String(c.sort_order),
                           description: c.description,
                           is_routable: c.is_routable,
+                          was_routable: c.is_routable,
                           workflow: c.workflow_id ?? "",
                           reason: "",
                         });
@@ -244,6 +247,14 @@ export default function CategoriesPage() {
                   </span>
                 </label>
               </>
+            )}
+            {canDefine && draft.is_routable && !draft.was_routable && (
+              <Alert variant="warn">
+                <AlertDescription>
+                  Its tickets are routed automatically from the next one, but how accurately they are routed is measured
+                  only by the next full evaluation run.
+                </AlertDescription>
+              </Alert>
             )}
             <Labeled label="Reason" required>
               <Textarea value={draft.reason} maxLength={500} onChange={(e) => setDraft({ ...draft, reason: e.target.value })} />

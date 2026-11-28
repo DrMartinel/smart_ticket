@@ -98,6 +98,7 @@ def test_per_category_f1_meets_threshold(ai_engine_client, categories):
 
     failing = {}
     per_category_f1 = {}
+    cases_by_category = {category: tp[category] + fn[category] for category in set(tp) | set(fn)}
     for category in sorted(set(tp) | set(fp) | set(fn)):
         evaluated = tp[category] + fn[category]  # cases whose TRUTH is this category
         precision = (
@@ -123,6 +124,7 @@ def test_per_category_f1_meets_threshold(ai_engine_client, categories):
         "per_category_f1",
         min(per_category_f1.values()) if per_category_f1 else 0.0,
         by_category=per_category_f1,
+        cases_by_category=cases_by_category,
         errors=len(errors),
     )
     assert not failing, f"categories below F1 {F1_THRESHOLD}: {failing}"

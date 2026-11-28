@@ -1,6 +1,6 @@
 # ADR-0049: Ticket categories are rows in `ticket_categories`
 
-**Status:** Accepted for parts 1 and 2 (2026-11-26). Part 1 (decisions 1–4) is merged; part 2 (decision 5, the category set on the wire, open questions 1 and 2) is built and waits on its eval run. Part 3 (a workflow per category) is built as open question 3 proposes and waits on the owner's answer to it. Part 4 (the agent reads the categories, open question 4) is built; its employee half is built as proposed and waits on the owner. Open questions 1, 2 and 4 are answered, except 4's employee half; 3 and part of 2 are still open.
+**Status:** Accepted (2026-11-26; the open questions answered 2026-11-28). All four parts are built: part 1 (decisions 1–4) and part 3 (a workflow per category) are merged, part 2 (decision 5, the category set on the wire) waits on its eval run, and part 4 (the console agent reads the categories) lands with the owner's last answers.
 **Date:** 2026-11-26
 **Builds on:** ADR-0017 (Jev chooses the category), ADR-0031 (teams own categories), ADR-0028 (workflows), ADR-0045 (permissions), ADR-0046 (agent tiers)
 **Will amend:** ADR-0017, once part 2 builds Jev's category question from the rows
@@ -172,12 +172,12 @@ Teams and the categories they own were already data (`team_teams`,
   and core-api refuses one that is unknown or inactive, as for a person.
 - **Employees.** The chat surface has no category tool, and employees still
   don't hold `categories:read`: nothing an employee's agent does needs the
-  list. This is the proposed answer to the employee half of open question 4;
-  the owner hasn't confirmed it.
+  list. The owner confirmed this on 2026-11-28 (open question 4).
 
 ## Open questions
 
-The owner answered 1, 2 and 4 on 2026-11-26 (4's employee half is proposed only).
+The owner answered 1, 2 and 4 on 2026-11-26, and the rest of 2, 3 and 4 on
+2026-11-28, each as proposed.
 
 1. **Answered: a manager, with a reason.** A manager changes a category's
    description; the change is audited with the old and new text and bumps
@@ -187,10 +187,16 @@ The owner answered 1, 2 and 4 on 2026-11-26 (4's employee half is proposed only)
    made with and replayed. It comes with or after part 2, since before it
    Jev reads `category.v2.json`, not the rows.
 2. **Answered: a manager, with a reason**, audited, turns `is_routable` on
-   or off. Still open: how the per-category F1 floor (hard rule 9) covers a
-   category a manager makes routable, since the eval in CI reads the golden
-   set and never sees a switch in the database.
-3. **Built as proposed, not yet confirmed.** Per-category workflows: move
+   or off. **Answered 2026-11-28: allow, warn and measure.** A manager may
+   make a category routable that no eval has measured; it is live from the
+   next ticket, with a reason. The Categories page warns, when the switch is
+   turned on, that its routing accuracy is measured only by the next full
+   eval run. That run measures every routable category in the set it
+   records against the per-category floor, and its report lists a routable
+   category with no golden cases as unmeasured (`evals/report.py`). Hard
+   rule 9 is unchanged: no floor moves, and a measured category below it
+   still fails the run.
+3. **Answered: as built.** Per-category workflows: move
    the ticket into its category's workflow at handoff, at the status with
    the same key? Does a reviewer's category correction move it again? The
    owner also asks whether a category can be marked to enter its workflow
@@ -200,15 +206,18 @@ The owner answered 1, 2 and 4 on 2026-11-26 (4's employee half is proposed only)
    a ticket still in triage. Proposed, and built in part 3: the category's
    nullable `workflow` is that switch; a category without one leaves its
    tickets in the default workflow; a reviewer's correction is the category
-   the ticket is handed off with, so it decides the workflow. Still open:
-   whether a reopen or a reassign to another category should move the
-   ticket again (part 3 leaves it where it is).
+   the ticket is handed off with, so it decides the workflow. **Confirmed
+   2026-11-28 as built:** a reopen or a reassign to another category never
+   moves a ticket's workflow; after handoff a person moves it with "Change
+   workflow". This agrees with ADR-0055 (a ticket's workflow is chosen once,
+   at handoff), proposed in PR #58 and not yet merged; this answer stands
+   without it.
 4. **Answered: read only.** The agent reads the category list
    (`GET /api/categories` at `AgentTier.READ`, part 4) and never changes it.
-   A ticket's category is still Jev's choice in triage. **Built as
-   proposed, not yet confirmed:** the agent acts as the person, and
-   employees don't hold `categories:read`; part 4 gives only the console
-   (staff) surface a category tool, so employees keep no read access.
+   A ticket's category is still Jev's choice in triage. **Confirmed
+   2026-11-28:** only the console agent (technicians) reads the list. The
+   agent acts as the person, employees don't hold `categories:read`, and
+   the chat agent has no category tool.
 
 ## Consequences
 

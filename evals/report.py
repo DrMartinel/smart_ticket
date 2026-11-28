@@ -42,6 +42,13 @@ def _get(results: dict[str, Any], name: str) -> float | None:
     return entry["value"] if isinstance(entry, dict) else entry
 
 
+def unmeasured_categories(results: dict[str, Any]) -> list[str]:
+    """The routable categories in the run's category set that no golden case is labelled with."""
+    used = (results.get("category_set") or {}).get("categories", [])
+    cases = (results.get("per_category_f1") or {}).get("cases_by_category", {})
+    return sorted(c["slug"] for c in used if c.get("is_routable") and not cases.get(c["slug"]))
+
+
 def evaluate(results: dict[str, Any], baseline: dict[str, Any]) -> tuple[list[str], list[str]]:
     """Returns (failures, notes)."""
     failures: list[str] = []
@@ -90,6 +97,8 @@ def evaluate(results: dict[str, Any], baseline: dict[str, Any]) -> tuple[list[st
             notes.append(f"category_f1[{category}]: {f1:.3f} (floor {CATEGORY_F1_ABSOLUTE_FLOOR})")
             if f1 < CATEGORY_F1_ABSOLUTE_FLOOR:
                 failures.append(f"category_f1[{category}] {f1:.3f} < {CATEGORY_F1_ABSOLUTE_FLOOR}")
+        for category in unmeasured_categories(results):
+            notes.append(f"category_f1[{category}]: unmeasured (routable, no golden cases)")
 
     return failures, notes
 
