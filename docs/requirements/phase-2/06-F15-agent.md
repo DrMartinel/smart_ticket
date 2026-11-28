@@ -558,7 +558,7 @@ the six routes.
 | `self` | `POST /api/chat/ask`, `POST /api/chat/tickets/{public_id}/clarify`, `POST /api/chat/tickets/{public_id}/create-ticket` |
 | `confirm` | `POST /api/requester/tickets/{public_id}/replies`, `POST /api/requester/tickets/{public_id}/reopen`, `POST /api/tickets/{public_id}/take`, `POST /api/tickets/{public_id}/comments`, `POST /api/review/items/{item_id}/claim` |
 | `human_only` | `POST /api/review/items/{item_id}/decide`, `POST /api/review/items/{item_id}/comment-decision`, `POST /api/itsm/review-items/{item_id}/execute`, `POST /api/itsm/executions/{execution_id}/resolve`, `POST /api/tickets/{public_id}/reassign`, `PATCH /api/tickets/{public_id}/priority`, `POST /api/tickets/{public_id}/sla/rebuild`, `POST /api/tickets/{public_id}/quarantine/reveal` |
-| `none` | Every other gated route (about 200 of the 229 gated routes), including the PII access log and its CSV, every access, role, grant and people route, rollout, thresholds, KB authority, the agent's own routes, and every `/api/auth/*` route that takes a bearer token |
+| `none` | Every other gated route (219, pinned by `test_agent_tokens.py`), including the PII access log and its CSV, every access, role, grant and people route, rollout, thresholds, KB authority, the agent's own routes, and every `/api/auth/*` route that takes a bearer token |
 
 `GET /api/tickets/board` is `read` so AC-F15-03 tests the permission gate,
 not the tier. `GET /api/categories` is `read` (ADR-0049 part 4) so the

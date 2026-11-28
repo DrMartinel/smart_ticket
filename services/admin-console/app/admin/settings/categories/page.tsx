@@ -251,8 +251,8 @@ export default function CategoriesPage() {
             {canDefine && draft.is_routable && !draft.was_routable && (
               <Alert variant="warn">
                 <AlertDescription>
-                  Its tickets are routed automatically from the next one, but how accurately they are routed is measured
-                  only by the next full evaluation run.
+                  Its tickets may now be routed automatically. How accurately is measured only by the next full
+                  evaluation run, and only if the golden set has cases for this category.
                 </AlertDescription>
               </Alert>
             )}

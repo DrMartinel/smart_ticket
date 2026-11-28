@@ -3,7 +3,7 @@
 **Status:** Accepted (2026-11-26; the open questions answered 2026-11-28). All four parts are built: part 1 (decisions 1–4) and part 3 (a workflow per category) are merged, part 2 (decision 5, the category set on the wire) waits on its eval run, and part 4 (the console agent reads the categories) lands with the owner's last answers.
 **Date:** 2026-11-26
 **Builds on:** ADR-0017 (Jev chooses the category), ADR-0031 (teams own categories), ADR-0028 (workflows), ADR-0045 (permissions), ADR-0046 (agent tiers)
-**Will amend:** ADR-0017, once part 2 builds Jev's category question from the rows
+**Amends:** ADR-0017 (part 2 builds Jev's category question from the rows)
 
 ## Context
 
@@ -194,8 +194,12 @@ The owner answered 1, 2 and 4 on 2026-11-26, and the rest of 2, 3 and 4 on
    eval run. That run measures every routable category in the set it
    records against the per-category floor, and its report lists a routable
    category with no golden cases as unmeasured (`evals/report.py`). Hard
-   rule 9 is unchanged: no floor moves, and a measured category below it
-   still fails the run.
+   rule 9 is unchanged: no floor moves, a measured category below it still
+   fails the run, and so does an unmeasured one Jev chooses for tickets of
+   another category (its F1 is 0). The run reads the category set from the
+   database it runs against: CI's freshly migrated one has the seeded
+   switches, so a switch a manager turns on in a deployed database is seen
+   only by a run against that database.
 3. **Answered: as built.** Per-category workflows: move
    the ticket into its category's workflow at handoff, at the status with
    the same key? Does a reviewer's category correction move it again? The

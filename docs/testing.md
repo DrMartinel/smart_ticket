@@ -19,14 +19,14 @@ uv sync --all-packages    # once; a bare `uv sync` won't install pytest
 uv run pytest                              # everything (unit + eval)
 cd services/core-api && make test          # core-api
 uv run pytest services/ai-engine/tests -q
-uv run pytest evals/suites -q              # 9 files
+uv run pytest evals/suites -q              # 12 files
 ```
 
 Pass pytest arguments to core-api's target with `ARGS=`: `make test ARGS="-k router -x"`.
 
 core-api's tests run with `config.settings.test` (from its `pytest.ini`): the stub embedder, whatever the environment says, and a fast password hasher. Its database tests still need `DATABASE_URL`; `make test` exports it, pointing at the Dockerized Postgres on port 5434. Running pytest directly, export it yourself.
 
-Eval suites needing a live pipeline **skip** automatically when `ai-engine` isn't reachable, so unit tests stay runnable offline. `test_injection` and `test_quote_validation` run fully in-process with no dependencies at all; `test_agent_traces` runs the F15 acceptance traces in-process against the test database, with a scripted agent model and no ai-engine server; `test_history_data` checks that every `evals/HISTORY.md` entry has its recorded data, and `test_analyze_masking` checks the harness masks tickets as production does, both offline.
+Eval suites needing a live pipeline **skip** automatically when `ai-engine` isn't reachable, so unit tests stay runnable offline. `test_injection` and `test_quote_validation` run fully in-process with no dependencies at all; `test_agent_traces` runs the F15 acceptance traces in-process against the test database, with a scripted agent model and no ai-engine server; `test_history_data` checks that every `evals/HISTORY.md` entry has its recorded data, `test_analyze_masking` checks the harness masks tickets as production does, and `test_report` checks how `report.py` reads a run's results, all three offline.
 
 Coverage on the two modules where it is contractual:
 
