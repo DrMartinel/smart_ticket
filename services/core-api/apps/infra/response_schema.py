@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from ninja import Schema
 
@@ -30,9 +30,6 @@ from apps.infra.models import (
     InfraQueryKind,
     TicketCue,
 )
-
-if TYPE_CHECKING:
-    from apps.infra.services.cues import Part
 
 
 class ProjectOut(Schema):
@@ -343,52 +340,6 @@ class CueOut(Schema):
     summary: str
     evidence: dict[str, Any]
     link: str | None
-
-
-class OwnOverviewPartOut(Schema):
-    """One part of the overview set on the customer routes, without the staff-only link."""
-
-    template: str
-    status: CueStatus
-    summary: str
-    evidence: dict[str, Any]
-    query_id: uuid.UUID | None
-
-    @staticmethod
-    def resolve_template(part: Part) -> str:
-        return part.template.value
-
-    @staticmethod
-    def resolve_status(part: Part) -> CueStatus:
-        return part.finding.status
-
-    @staticmethod
-    def resolve_summary(part: Part) -> str:
-        return part.finding.summary
-
-    @staticmethod
-    def resolve_evidence(part: Part) -> dict[str, Any]:
-        return part.finding.evidence
-
-    @staticmethod
-    def resolve_query_id(part: Part) -> uuid.UUID | None:
-        return part.query.id if part.query else None
-
-
-class OverviewPartOut(OwnOverviewPartOut):
-    link: str | None
-
-    @staticmethod
-    def resolve_link(part: Part) -> str | None:
-        return (part.query.link or None) if part.query else None
-
-
-class OwnOverviewOut(Schema):
-    parts: list[OwnOverviewPartOut]
-
-
-class OverviewOut(Schema):
-    parts: list[OverviewPartOut]
 
 
 class TicketResourceOut(Schema):

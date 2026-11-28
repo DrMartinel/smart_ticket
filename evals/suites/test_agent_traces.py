@@ -1129,13 +1129,7 @@ def test_an_agent_case_names_only_checks_tools_faults_and_traces_that_exist():
             for check in checks
             for tool in [
                 *check.get("calls_any", []),
-                *[c["tool"] for c in [check.get("calls_on")] if c],
-                *[
-                    t
-                    for c in [check.get("window_covers")]
-                    if c
-                    for t in c.get("tools") or [c["tool"]]
-                ],
+                *[c["tool"] for c in [check.get("calls_on"), check.get("window_covers")] if c],
             ]
         }
         faults = case["setup"].get("faults", [])

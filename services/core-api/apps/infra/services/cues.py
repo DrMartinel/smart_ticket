@@ -9,9 +9,8 @@ import logging
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import timedelta
 from functools import partial
+from datetime import timedelta
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
@@ -32,7 +31,6 @@ from apps.infra.clients.backends import (
 )
 from apps.infra.domain.catalog import Catalog, Surface
 from apps.infra.domain.cues import (
-    OVERVIEW,
     RANKED,
     TEMPLATES,
     USAGE,
@@ -61,7 +59,6 @@ from apps.infra.domain.cues import (
 from apps.infra.domain.enrichment import Holdings, linked
 from apps.infra.domain.observations import Series
 from apps.infra.domain.queries import MetricQuery, Window
-from apps.infra.domain.resources import Server
 from apps.infra.domain.vocabulary import CueRunOutcome, InfraError, ResourceKind, ResourceSource
 from apps.infra.models import (
     CueRun,
@@ -128,101 +125,6 @@ class Enrichment:
         )
 
 
-@dataclass(frozen=True)
-class Part:
-    """One cue's finding with the first query it ran."""
-
-    template: CueTemplate
-    finding: Finding
-    query: InfraQuery | None
-
-
-class CueReads:
-    """Runs cue templates' reads over one window: a failed read leaves the finding its error
-    gives, and an answer cut to the result cap one that says so."""
-
-    def __init__(
-        self,
-        log: QueryLog,
-        inventory: Inventory,
-        observability: Observability,
-        clock: Clock,
-        window: Window,
-    ) -> None:
-        self.log = log
-        self.inventory = inventory
-        self.observability = observability
-        self.clock = clock
-        self.caps = settings.THRESHOLDS.cues
-        self.window = window
-        self.step = step_for(window, self.caps.step_seconds, self.caps.max_points)
-        self.cut = False
-
-    def attempt(
-        self,
-        template: CueTemplate,
-        finding: Callable[[], Finding],
-        query: InfraQuery | None = None,
-    ) -> Part:
-        """The finding `finding` makes, the one its failed read leaves, or the one an answer
-        cut to the result cap leaves, with the first query it ran."""
-        before = len(self.log.recorded)
-        self.cut = False
-        try:
-            found = finding()
-        except InfraError as e:
-            found = failed(template, e)
-        else:
-            if self.cut:
-                found = cut_short(template, found)
-        return Part(template, found, query or next(iter(self.log.recorded[before:]), None))
-
-    def metrics(self, query: MetricQuery, project_id: str | None) -> list[Series]:
-        """The series `query` answers, noting when the answer was cut to the result cap."""
-        answer = self.observability.metrics(query, project_id)
-        self.cut = self.cut or answer.truncated
-        return answer.series
-
-    def ratios(self, project_id: str | None, volume_id: str | None, step: int) -> list[Ratios]:
-        """Each volume's IOPS rate over its quota, from two queries divided here."""
-        rate, quota = iops_queries(self.window, step, volume_id)
-        return iops_ratios(self.metrics(rate, project_id), self.metrics(quota, project_id))
-
-    def overview(self, servers: list[Server], servers_read: InfraQuery | None) -> list[Part]:
-        """The overview set over every project the reads reach (BR-F17-24)."""
-        top = self.caps.overview_top
-        names = {s.id: s.name for s in servers}
-        iops_step = step_for(self.window, self.caps.step_seconds, self.caps.overview_points)
-
-        def errors() -> Finding:
-            answer = self.observability.log_counts(error_counts(self.window, top), None)
-            return most_errors(answer.counts, names)
-
-        findings: dict[CueTemplate, Callable[[], Finding]] = {
-            CueTemplate.OVERVIEW_ALERTS: lambda: overview_alerts(
-                self.inventory.alerts(None), top, self.clock
-            ),
-            CueTemplate.OVERVIEW_NOT_RUNNING: lambda: not_running(servers, top, self.clock),
-            CueTemplate.OVERVIEW_ERROR_LOGS: errors,
-            CueTemplate.OVERVIEW_IOPS_QUOTA: lambda: nearest_quota(
-                self.ratios(None, None, iops_step), top, iops_step
-            ),
-        }
-        for template, ranked in RANKED.items():
-            findings[template] = partial(self.ranked, ranked, top)
-        return [
-            self.attempt(
-                template,
-                findings[template],
-                servers_read if template is CueTemplate.OVERVIEW_NOT_RUNNING else None,
-            )
-            for template in OVERVIEW
-        ]
-
-    def ranked(self, ranked: Ranked, top: int) -> Finding:
-        return ranked.finding(self.metrics(ranked.query(self.window), None), top)
-
-
 class Collector:
     """Runs one cue run's templates through its reads and stores each cue, in order."""
 
@@ -236,25 +138,45 @@ class Collector:
     ) -> None:
         assert run.window_start is not None and run.window_end is not None
         self.run = run
+        self.log = log
         self.inventory = inventory
         self.observability = observability
-        self.reads = CueReads(
-            log, inventory, observability, clock, Window(run.window_start, run.window_end)
-        )
+        self.clock = clock
+        self.caps = settings.THRESHOLDS.cues
+        self.window = Window(run.window_start, run.window_end)
+        self.step = step_for(self.window, self.caps.step_seconds, self.caps.max_points)
         self.seq = 0
+        self.cut = False
 
-    def store(self, part: Part, resource: TicketResource | None) -> TicketCue:
-        """Stores `part` as the run's next cue."""
+    def store(
+        self,
+        template: CueTemplate,
+        resource: TicketResource | None,
+        finding: Callable[[], Finding],
+        query: InfraQuery | None = None,
+    ) -> TicketCue:
+        """Stores the cue `finding` makes, the one its failed read leaves, or the one an answer
+        cut to the result cap leaves, with the first query it ran."""
+        before = len(self.log.recorded)
+        self.cut = False
+        try:
+            found = finding()
+        except InfraError as e:
+            found = failed(template, e)
+        else:
+            if self.cut:
+                found = cut_short(template, found)
+        query = query or next(iter(self.log.recorded[before:]), None)
         cue = TicketCue.objects.create(
             run=self.run,
             resource=resource,
             seq=self.seq,
-            template=part.template.value,
-            status=part.finding.status.value,
-            summary=part.finding.summary,
-            evidence=part.finding.evidence,
-            query=part.query,
-            link=(part.query.link or None) if part.query else None,
+            template=template.value,
+            status=found.status.value,
+            summary=found.summary,
+            evidence=found.evidence,
+            query=query,
+            link=(query.link or None) if query else None,
         )
         self.seq += 1
         return cue
@@ -262,33 +184,72 @@ class Collector:
     def about(self, resource: TicketResource) -> None:
         """Runs the templates of `resource`'s kind."""
         for template in TEMPLATES[ResourceKind(resource.kind)]:
-            part = self.reads.attempt(template, partial(self.finding, template, resource))
-            self.store(part, resource)
+            self.store(template, resource, partial(self.finding, template, resource))
 
     def finding(self, template: CueTemplate, resource: TicketResource) -> Finding:
-        kind, reads = ResourceKind(resource.kind), self.reads
+        kind = ResourceKind(resource.kind)
         if template in USAGE:
             usage = USAGE[template]
-            query = usage.query(resource.resource_id, reads.window, reads.step)
-            series = reads.metrics(query, resource.project_id)
-            return usage.finding(resource.name, series, reads.clock, reads.step)
+            query = usage.query(resource.resource_id, self.window, self.step)
+            series = self.metrics(query, resource.project_id)
+            return usage.finding(resource.name, series, self.clock, self.step)
         if template is CueTemplate.SERVER_STATE:
             return state_finding(self.inventory.server(resource.resource_id), timezone.now())
         if template is CueTemplate.SERVER_ERROR_LOGS:
-            search = error_lines(resource.resource_id, reads.window, reads.caps.log_lines)
+            search = error_lines(resource.resource_id, self.window, self.caps.log_lines)
             answer = self.observability.logs(search, resource.project_id)
-            reads.cut = reads.cut or answer.truncated
+            self.cut = self.cut or answer.truncated
             return log_finding(resource.name, answer.total, answer.lines)
         if template is CueTemplate.VOLUME_IOPS_QUOTA:
-            ratios = reads.ratios(resource.project_id, resource.resource_id, reads.step)
-            return iops_finding(resource.name, ratios, reads.clock, reads.step)
+            ratios = self.ratios(resource.project_id, resource.resource_id, self.step)
+            return iops_finding(resource.name, ratios, self.clock, self.step)
         alerts = self.inventory.alerts(resource.project_id)
-        return alerts_finding(resource.name, about(alerts, kind, resource.resource_id), reads.clock)
+        return alerts_finding(resource.name, about(alerts, kind, resource.resource_id), self.clock)
+
+    def metrics(self, query: MetricQuery, project_id: str | None) -> list[Series]:
+        """The series `query` answers, noting when the answer was cut to the result cap."""
+        answer = self.observability.metrics(query, project_id)
+        self.cut = self.cut or answer.truncated
+        return answer.series
+
+    def ratios(self, project_id: str | None, volume_id: str | None, step: int) -> list[Ratios]:
+        """Each volume's IOPS rate over its quota, from two queries divided here."""
+        rate, quota = iops_queries(self.window, step, volume_id)
+        return iops_ratios(self.metrics(rate, project_id), self.metrics(quota, project_id))
 
     def overview(self, holdings: Holdings, servers_read: InfraQuery | None) -> None:
-        """Runs and stores the overview set (BR-F17-24)."""
-        for part in self.reads.overview(holdings.servers, servers_read):
-            self.store(part, None)
+        """Runs the overview set over every project the reads reach (BR-F17-24)."""
+        top = self.caps.overview_top
+        names = {s.id: s.name for s in holdings.servers}
+        iops_step = step_for(self.window, self.caps.step_seconds, self.caps.overview_points)
+        self.store(
+            CueTemplate.OVERVIEW_ALERTS,
+            None,
+            lambda: overview_alerts(self.inventory.alerts(None), top, self.clock),
+        )
+        self.store(
+            CueTemplate.OVERVIEW_NOT_RUNNING,
+            None,
+            lambda: not_running(holdings.servers, top, self.clock),
+            servers_read,
+        )
+
+        def errors() -> Finding:
+            answer = self.observability.log_counts(error_counts(self.window, top), None)
+            return most_errors(answer.counts, names)
+
+        self.store(CueTemplate.OVERVIEW_ERROR_LOGS, None, errors)
+        self.store(
+            CueTemplate.OVERVIEW_IOPS_QUOTA,
+            None,
+            lambda: nearest_quota(self.ratios(None, None, iops_step), top, iops_step),
+        )
+        for template, ranked in RANKED.items():
+            self.store(template, None, partial(self.ranked, ranked, top))
+
+    def ranked(self, ranked: Ranked, top: int) -> Finding:
+        """The resources `ranked` lists highest over the run's window."""
+        return ranked.finding(self.metrics(ranked.query(self.window), None), top)
 
 
 class Cues:

@@ -24,7 +24,7 @@ from urllib.parse import parse_qs
 from apps.accounts.models import User
 from apps.infra import tasks
 from apps.infra.clients.backends import Alertmanager, Elasticsearch, OpenStack, Prometheus
-from apps.infra.services import changes, cues, customers, inventory, observability, overview
+from apps.infra.services import changes, cues, customers, inventory, observability
 from apps.notifications import tasks as notification_tasks
 
 # The real client, captured before the root conftest's ai-engine stub replaces `httpx.Client`.
@@ -108,7 +108,6 @@ def cloud_sim(settings: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[CloudS
         monkeypatch.setattr(customers, "openstack", lambda: cloud)
         monkeypatch.setattr(changes, "openstack", lambda: cloud)
         monkeypatch.setattr(cues, "openstack", lambda: cloud)
-        monkeypatch.setattr(overview, "openstack", lambda: cloud)
         yield sim
 
 
@@ -162,7 +161,6 @@ def alertmanager(settings: Any, monkeypatch: pytest.MonkeyPatch) -> FakeAlertman
     http = mock_http(fake.handle)
     monkeypatch.setattr(inventory, "alertmanager", lambda: Alertmanager(http))
     monkeypatch.setattr(cues, "alertmanager", lambda: Alertmanager(http))
-    monkeypatch.setattr(overview, "alertmanager", lambda: Alertmanager(http))
     return fake
 
 
@@ -268,7 +266,6 @@ def prom(settings: Any, monkeypatch: pytest.MonkeyPatch) -> FakePrometheus:
     http = mock_http(fake.handle)
     monkeypatch.setattr(observability, "prometheus", lambda: Prometheus(http))
     monkeypatch.setattr(cues, "prometheus", lambda: Prometheus(http))
-    monkeypatch.setattr(overview, "prometheus", lambda: Prometheus(http))
     return fake
 
 
@@ -305,7 +302,6 @@ def es(settings: Any, monkeypatch: pytest.MonkeyPatch) -> FakeElasticsearch:
     http = mock_http(fake.handle)
     monkeypatch.setattr(observability, "elasticsearch", lambda: Elasticsearch(http))
     monkeypatch.setattr(cues, "elasticsearch", lambda: Elasticsearch(http))
-    monkeypatch.setattr(overview, "elasticsearch", lambda: Elasticsearch(http))
     return fake
 
 

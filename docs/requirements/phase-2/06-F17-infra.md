@@ -271,7 +271,6 @@ caller's Keystone projects by BR-F17-02).
 | `GET /networks`, `/networks/{network_id}` | `GET /networks`, `/networks/{network_id}` | read | `list_networks`, `get_network` | `list_my_networks`, `get_my_network` |
 | `GET /security-groups/{group_id}` | — | none | — | — |
 | `GET /alerts`, `/alerts/silences` | `GET /alerts`, `/alerts/silences` | read | `list_alerts`, `list_silences` | `list_my_alerts`, `list_my_silences` |
-| `POST /overview` | `POST /overview` | read | `infra_overview` | `my_infra_overview` |
 | `POST /metrics/query` | `POST /metrics/query` | read | `query_metrics` | `query_my_metrics` |
 | `POST /metrics/promql` | — (OQ-F17-05) | read | `run_promql` | — |
 | `POST /logs/search` | `POST /logs/search` | read | `search_logs` | `search_my_logs` |
@@ -782,10 +781,6 @@ It shows numbers, not judgements: "highest CPU 12 %" is a fact, not an all-clear
 | Fullest root disk | Prometheus `cloud_server_disk_used_ratio` | The servers with the highest peak %, and their peaks (ADR-0056) |
 | Slowest reads | Prometheus `cloud_volume_read_latency_seconds` | The volumes with the highest peak latency, and their peaks (ADR-0056) |
 | Most dropped packets | Prometheus `cloud_port_rx_dropped_total` | The servers whose ports drop the most packets a second, averaged over the window (ADR-0056) |
-
-A person or their agent reads the same set over a window they choose:
-`POST /api/requester/infra/overview` and `POST /api/infra/overview`
-(`my_infra_overview`, `infra_overview`; ADR-0056).
 
 ### o.7 Functional requirements
 

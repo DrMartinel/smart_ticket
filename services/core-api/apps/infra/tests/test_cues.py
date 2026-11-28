@@ -588,6 +588,34 @@ def test_the_overview_reads_one_cpu_value_a_server_and_iops_at_overview_points(
     assert all(seconds // s + 1 <= settings.THRESHOLDS.cues.overview_points for s in iops)
 
 
+def test_each_ranked_overview_cue_reads_one_value_a_resource_over_the_whole_window(
+    lan, backends, queued, prom: FakePrometheus
+):
+    ticket = hand_off(opened_ago(lan, "Hệ thống chạy chậm từ sáng", hours=20))
+
+    seconds = int(window_of(run_of(ticket)).total_seconds())
+    ranked = [(q, s) for q, s in zip(prom.queries, prom.steps, strict=True) if "iops" not in q]
+    assert len(ranked) == 5
+    assert all(step == seconds and query.endswith(f"[{seconds}s])") for query, step in ranked)
+
+
+def test_a_ranked_overview_cue_names_each_resource_once_at_its_highest(
+    lan, backends, queued, prom: FakePrometheus
+):
+    prod = backends.id_of("projects", "saomai-prod")
+    vol = backends.id_of("volumes", "vol-db-01")
+    prom.series = [
+        series(prod, 0.005, volume_id=vol, volume="vol-db-01", server="db-01"),
+        series(prod, 0.120, volume_id=vol, volume="vol-db-01", server="db-01"),
+    ]
+
+    ticket = hand_off(opened(lan, "Hệ thống chạy chậm từ sáng"))
+
+    latency = run_of(ticket).cues.get(template=CueTemplate.OVERVIEW_READ_LATENCY)
+    assert latency.summary == "Slowest reads: vol-db-01 120 ms"
+    assert [v["resource_id"] for v in latency.evidence["volumes"]] == [vol]
+
+
 def test_a_spike_between_two_samples_is_still_a_gauge_cues_peak(
     lan, backends, queued, prom: FakePrometheus
 ):

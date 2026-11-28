@@ -319,59 +319,6 @@ def metric_answer(body: Any, context: Context) -> dict[str, Any]:
     }
 
 
-# The evidence lists an overview part's rows sit in.
-_OVERVIEW_ROWS = ("servers", "volumes", "networks", "alerts")
-_ROW_TEXT = ("summary", "description")
-_ROW_SUBJECT = ("kind", "resource_id", "resource")
-
-
-def overview_row(row: Any, context: Context) -> dict[str, Any]:
-    """One row of an overview part: the resource it names, with a ref when its id is known, and
-    its values, with the text the cloud holds untrusted."""
-    kind, resource_id, name = row.get("kind"), row.get("resource_id"), row.get("resource")
-    shown: dict[str, Any] = {}
-    if kind in ("server", "volume", "network") and resource_id:
-        shown = {
-            **resource_ref(context, kind, {"id": resource_id, "name": name}),
-            "kind": kind,
-            "id": cloud_name(resource_id),
-        }
-    shown["name"] = cloud_name(name)
-    for key, value in row.items():
-        if key in _ROW_TEXT:
-            shown[key] = cloud_text(value)
-        elif key not in _ROW_SUBJECT:
-            shown[key] = cloud_name(value)
-    return shown
-
-
-def overview_answer(body: Any, context: Context) -> dict[str, Any]:
-    """Each part of the overview set: its status, the summary code wrote, untrusted unless every
-    name it holds is `plain`, and its rows, each resource with its ref."""
-    parts = []
-    for part in body.get("parts") or []:
-        evidence = part.get("evidence") or {}
-        rows = [row for key in _OVERVIEW_ROWS for row in evidence.get(key) or []]
-        names = [row.get(key) for row in rows for key in ("resource", "name")]
-        summary = part.get("summary")
-        trusted = all(plain(n) for n in names if isinstance(n, str)) and not screened(summary or "")
-        parts.append(
-            {
-                "part": part.get("template"),
-                "status": part.get("status"),
-                "summary": summary if trusted else untrusted(summary),
-                "rows": [overview_row(row, context) for row in rows],
-                **{
-                    key: cloud_name(value)
-                    for key, value in evidence.items()
-                    if key not in _OVERVIEW_ROWS and not isinstance(value, (list, dict))
-                },
-                "query_id": part.get("query_id"),
-            }
-        )
-    return {"parts": parts}
-
-
 def log_answer(body: Any, context: Context) -> dict[str, Any]:
     """A log search's lines, their messages untrusted, and the id of its recorded query."""
     return {
@@ -445,11 +392,6 @@ class WindowIn(ToolInput):
     project_id: ResourceId | None = None
 
 
-class OverviewIn(ToolInput):
-    start: AwareDatetime
-    end: AwareDatetime
-
-
 class MetricQueryIn(WindowIn):
     metric: Name
     step_seconds: int = Field(ge=1)
@@ -515,12 +457,6 @@ _CATALOG = (
 )
 # The catalog tools, not offered on a turn that carries its catalog (ADR-0052 decision 10).
 CATALOG_TOOLS = frozenset({"infra_catalog", "my_infra_catalog"})
-_OVERVIEW = (
-    "Read the health of every resource at once over a time range: the firing alerts, the "
-    "servers not running, the servers with the most error lines, and the resources highest on "
-    "CPU, memory, root disk, volume read latency, IOPS against quota and dropped packets, each "
-    "part its top few. start and end need a UTC offset."
-)
 _METRICS = (
     "Query one metric from the catalog over a time range, filtered on its labels, optionally "
     f"through a range function and an aggregate. {_WINDOW}"
@@ -692,15 +628,6 @@ CONSOLE_TOOLS = (
         project=silences,
         description="List the alert silences of every project, or of one.",
         query=_LISTING,
-    ),
-    _read(
-        surface="console",
-        name="infra_overview",
-        method="POST",
-        path="/api/infra/overview",
-        Input=OverviewIn,
-        project=overview_answer,
-        description=_OVERVIEW,
     ),
     _read(
         surface="console",
@@ -910,15 +837,6 @@ CHAT_TOOLS = (
         project=silences,
         description="List the alert silences of the customer's projects, or of one.",
         query=_LISTING,
-    ),
-    _read(
-        surface="chat",
-        name="my_infra_overview",
-        method="POST",
-        path="/api/requester/infra/overview",
-        Input=OverviewIn,
-        project=overview_answer,
-        description=_OVERVIEW,
     ),
     _read(
         surface="chat",

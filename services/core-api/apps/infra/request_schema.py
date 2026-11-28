@@ -44,14 +44,6 @@ class MetricQueryIn(Schema):
         )
 
 
-class OverviewIn(Schema):
-    start: datetime
-    end: datetime
-
-    def window(self) -> Window:
-        return Window(self.start, self.end)
-
-
 class PromQLIn(Schema):
     promql: str = Field(min_length=1, max_length=2000)
     start: datetime
