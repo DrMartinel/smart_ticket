@@ -1839,8 +1839,7 @@ def test_the_writer_sees_only_the_tool_jev_chose(jev, model, core_api):
     assert final.reply == "You have none."
     assert _listed(llm.prompts[0]) == {"list_my_tickets"}
     assert llm.prompts[0].endswith("## Decided\nlist_my_tickets")
-    assert "## Tools\n" not in llm.prompts[1]
-    assert "## Tools a later step could call\n" in llm.prompts[1]
+    assert "## Tools\n[]" in llm.prompts[1]
 
 
 def test_a_step_jev_chose_counts_as_one_step(jev, model, core_api):
@@ -2139,18 +2138,6 @@ def test_the_writer_reads_the_turn_s_catalog(jev, model, core_api, decider):
 
     shown = llm.prompts[0].split("## What a query may name\n")[1].split("\n\n")[0]
     assert json.loads(shown)["metrics"][0]["help"] == _CATALOG.metrics[0].help
-
-
-def test_a_reply_s_writer_is_told_which_tools_a_later_step_could_call(jev, model, core_api):
-    jev(("reply", 0.9))
-    llm = model(reply("Which one?"))
-    core_api()
-
-    run(turn("Restart app-02."))
-
-    later = llm.prompts[0].split("## Tools a later step could call\n")[1].split("\n\n")[0]
-    assert "reboot_my_server" in {t["name"] for t in json.loads(later)}
-    assert "## Tools\n" not in llm.prompts[0]
 
 
 @pytest.mark.parametrize("surface", ["chat", "console"])

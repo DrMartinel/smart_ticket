@@ -177,8 +177,7 @@ class ChooseActionNode(BaseNode[AgentState]):
         else:
             listed, valid, system, schema = offered, tools, AGENT_PROMPT, _SCHEMAS[state.surface]
         shown = None if card is None else [state.refs[ref].label for ref in card]
-        later = offered if decided in (_REPLY, _HAND_OFF) else None
-        prompt = self.prompt(state, listed, decided, shown, later)
+        prompt = self.prompt(state, listed, decided, shown)
         try:
             choice = self._written_choice(
                 self._ask(system, prompt, schema, update), valid, state, decided, card
@@ -455,11 +454,9 @@ class ChooseActionNode(BaseNode[AgentState]):
         tools: dict[str, Tool],
         decided: str | None = None,
         card: list[str] | None = None,
-        later: dict[str, Tool] | None = None,
     ) -> str:
         """The step's user prompt: the time, the tools, the query catalog, the conversation, this
-        turn so far and, when Jev chose the step, what it chose, the buttons its card offers and,
-        for a reply or a hand-off, the tools a later step could still call."""
+        turn so far and, when Jev chose the step, what it chose and the buttons its card offers."""
         offered = [t for t in tools.values() if not (state.result_flagged and t.writes)]
         earlier = "\n\n".join(
             f"Person: {t.message_masked}\nYou: {t.reply}"
@@ -472,20 +469,8 @@ class ChooseActionNode(BaseNode[AgentState]):
             f"## Now\n{datetime.now(zone).isoformat(timespec='minutes')} ({zone.key})",
             f"## The person's language\n{state.language}",
             f"## Surface\n{state.surface}",
+            "## Tools\n" + json.dumps([t.describe() for t in offered], ensure_ascii=False),
         ]
-        if offered or later is None:
-            parts.append(
-                "## Tools\n" + json.dumps([t.describe() for t in offered], ensure_ascii=False)
-            )
-        if later is not None:
-            usable = [t for t in later.values() if not (state.result_flagged and t.writes)]
-            parts.append(
-                "## Tools a later step could call\n"
-                + json.dumps(
-                    [{"name": t.name, "description": t.description} for t in usable],
-                    ensure_ascii=False,
-                )
-            )
         if state.catalog is not None:
             parts.append(
                 "## What a query may name\n"
