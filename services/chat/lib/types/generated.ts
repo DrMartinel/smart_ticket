@@ -95,7 +95,7 @@ export type InfraOutcome = "ok" | "refused" | "backend_unavailable" | "scope_una
 
 export type InfraRefusal = "infra_not_found" | "infra_query_refused" | "infra_scope_unavailable" | "infra_backend_unavailable" | "infra_ticket_required" | "infra_state_changed" | "infra_change_refused" | "infra_outcome_unknown" | "customer_exists" | "unknown_domain" | "reason_required";
 
-export type QueryCheck = "range" | "step" | "series" | "size" | "field" | "dataset" | "function" | "match_all" | "selectors" | "unsupported" | "backend_refused";
+export type QueryCheck = "range" | "window" | "step" | "series" | "size" | "field" | "dataset" | "function" | "match_all" | "selectors" | "unsupported" | "backend_refused";
 
 export interface TicketIn {
   subject: string;

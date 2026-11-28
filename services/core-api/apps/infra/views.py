@@ -24,6 +24,7 @@ from apps.infra.request_schema import (
     LogSearchIn,
     MetricQueryIn,
     MySoftRebootIn,
+    OverviewIn,
     PromQLIn,
     ResourcePickIn,
     SecurityRuleIn,
@@ -45,7 +46,9 @@ from apps.infra.response_schema import (
     NetworkOut,
     OwnLogAnswerOut,
     OwnMetricAnswerOut,
+    OwnOverviewOut,
     OwnTraceAnswerOut,
+    OverviewOut,
     ProjectOut,
     ResourcePickOut,
     SecurityGroupDetailOut,
@@ -59,7 +62,9 @@ from apps.infra.response_schema import (
 from apps.infra.services.changes import ChangeDone, InfraChanges
 from apps.infra.services.cues import cues
 from apps.infra.services.customers import CustomerListing, customers
+from apps.infra.services.cues import Part
 from apps.infra.services.inventory import Inventory
+from apps.infra.services.overview import Overview
 from apps.infra.services.observability import (
     LogAnswer,
     MetricAnswer,
@@ -155,6 +160,12 @@ def list_silences(request: AuthedRequest, project_id: str | None = None) -> list
 @require(Permission.INFRA_READ, agent=AgentTier.READ)
 def get_catalog(request: AuthedRequest) -> Listing:
     return Catalog(Surface.STAFF).listing(settings.THRESHOLDS.infra)
+
+
+@router.post("/overview", auth=SessionAuth(), response=OverviewOut)
+@require(Permission.INFRA_READ, agent=AgentTier.READ)
+def read_overview(request: AuthedRequest, body: OverviewIn) -> dict[str, list[Part]]:
+    return {"parts": Overview.for_all(request.auth).of(body.window())}
 
 
 @router.post("/metrics/query", auth=SessionAuth(), response=MetricAnswerOut)
@@ -362,6 +373,12 @@ def list_my_silences(request: AuthedRequest, project_id: str | None = None) -> l
 @require(Permission.INFRA_READ_OWN, agent=AgentTier.READ)
 def get_my_catalog(request: AuthedRequest) -> Listing:
     return Catalog(Surface.CUSTOMER).listing(settings.THRESHOLDS.infra)
+
+
+@requester_router.post("/overview", auth=SessionAuth(), response=OwnOverviewOut)
+@require(Permission.INFRA_READ_OWN, agent=AgentTier.READ)
+def read_my_overview(request: AuthedRequest, body: OverviewIn) -> dict[str, list[Part]]:
+    return {"parts": Overview.for_own(request.auth).of(body.window())}
 
 
 @requester_router.post("/metrics/query", auth=SessionAuth(), response=OwnMetricAnswerOut)
