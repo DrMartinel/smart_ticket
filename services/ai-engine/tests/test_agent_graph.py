@@ -2304,6 +2304,10 @@ def test_a_label_set_with_a_name_but_no_id_issues_no_ref():
 # --- the guard (ADR-0054) ------------------------------------------------------
 
 
+# An alert that names db-01 only in its labels: it issues db-01's ref but is not a read of it.
+_DB01_ALERT = {"name": "CloudDiskAlmostFull", "labels": {"server": "db-01", "server_id": _DB01}}
+
+
 def _about(text: str, *refs: str) -> dict[str, Any]:
     return {"action": "reply", "text": text, "proposed_about": list(refs)}
 
@@ -2312,14 +2316,14 @@ def _refusals(state: AgentState) -> list[str]:
     return [e.result["message"] for e in state.exchanges if e.tool == "check"]
 
 
-def test_a_reply_about_a_named_server_no_read_aimed_at_is_refused_until_one_is(model, core_api):
+def test_a_reply_about_a_server_only_an_alert_named_is_refused_until_it_is_read(model, core_api):
     llm = model(
-        call("list_my_servers"),
+        call("list_my_alerts"),
         reply("db-01 looks fine."),
         call("get_my_server", server_id=_DB01),
         reply("db-01 is ACTIVE."),
     )
-    api = core_api(Reply(200, [_server()]), Reply(200, _server()))
+    api = core_api(Reply(200, [_DB01_ALERT]), Reply(200, _server()))
 
     final = run(turn("Is db-01 ok?"))
 
@@ -2327,18 +2331,18 @@ def test_a_reply_about_a_named_server_no_read_aimed_at_is_refused_until_one_is(m
     (refused,) = _refusals(final)
     assert "db-01 (6f1c2a9e)" in refused
     assert [(r.step, r.rule, r.subject) for r in final.refusals] == [(2, "R1", "db-01 (6f1c2a9e)")]
-    assert [c["tool"] for c in api.calls] == ["list_my_servers", "get_my_server"]
+    assert [c["tool"] for c in api.calls] == ["list_my_alerts", "get_my_server"]
     assert "not_done" in llm.prompts[2]
 
 
 def test_a_reply_declared_about_an_item_with_no_read_aimed_at_it_is_refused(model, core_api):
     model(
-        call("list_my_servers"),
+        call("list_my_alerts"),
         _about("The database server is fine.", "item_1"),
         call("get_my_server", server_id=_DB01),
         _about("It is ACTIVE.", "item_1"),
     )
-    core_api(Reply(200, [_server()]), Reply(200, _server()))
+    core_api(Reply(200, [_DB01_ALERT]), Reply(200, _server()))
 
     final = run(turn("Is the database one ok?"))
 
@@ -2357,13 +2361,13 @@ def test_proposed_about_naming_a_ref_the_turn_never_issued_is_asked_again(model,
 
 def test_a_read_core_api_refused_does_not_count_as_reading_the_item(model, core_api):
     model(
-        call("list_my_servers"),
+        call("list_my_alerts"),
         call("get_my_server", server_id=_DB01),
         reply("db-01 is fine."),
         call("get_my_server", server_id=_DB01),
         reply("db-01 is ACTIVE."),
     )
-    core_api(Reply(200, [_server()]), Reply(422, {"code": "refused"}), Reply(200, _server()))
+    core_api(Reply(200, [_DB01_ALERT]), Reply(422, {"code": "refused"}), Reply(200, _server()))
 
     final = run(turn("Is db-01 ok?"))
 
@@ -2392,8 +2396,8 @@ def test_a_reply_that_offers_buttons_is_not_checked(model, core_api):
 
 def test_an_unresolved_hand_off_is_checked_and_a_change_hand_off_is_not(model, core_api):
     unresolved = {**hand_off("No page covers it."), "proposed_reason": "unresolved"}
-    model(call("list_my_servers"), unresolved, call("get_my_server", server_id=_DB01), unresolved)
-    core_api(Reply(200, [_server()]), Reply(200, _server()))
+    model(call("list_my_alerts"), unresolved, call("get_my_server", server_id=_DB01), unresolved)
+    core_api(Reply(200, [_DB01_ALERT]), Reply(200, _server()))
 
     checked = run(turn("db-01 keeps failing."))
 
@@ -2406,8 +2410,8 @@ def test_an_unresolved_hand_off_is_checked_and_a_change_hand_off_is_not(model, c
 
 
 def test_refusals_past_the_cap_hand_off_with_nothing_the_model_wrote(model, core_api):
-    model(call("list_my_servers"), reply("Fine."), reply("Fine."), reply("Fine."))
-    core_api(Reply(200, [_server()]))
+    model(call("list_my_alerts"), reply("Fine."), reply("Fine."), reply("Fine."))
+    core_api(Reply(200, [_DB01_ALERT]))
 
     final = run(turn("Is db-01 ok?", max_guard_refusals=2))
 
@@ -2416,8 +2420,8 @@ def test_refusals_past_the_cap_hand_off_with_nothing_the_model_wrote(model, core
 
 
 def test_a_refused_step_counts_against_max_steps(model, core_api):
-    model(call("list_my_servers"), reply("Fine."))
-    core_api(Reply(200, [_server()]))
+    model(call("list_my_alerts"), reply("Fine."))
+    core_api(Reply(200, [_DB01_ALERT]))
 
     final = run(turn("Is db-01 ok?", max_steps=2))
 
@@ -2451,8 +2455,8 @@ def test_a_change_on_the_last_card_s_item_passes_without_a_read(model, core_api)
 
 
 def test_a_turn_the_guard_hands_off_answers_with_no_reply(model, core_api):
-    model(call("list_my_servers"), reply("Fine."), reply("Fine."))
-    core_api(Reply(200, [_server()]))
+    model(call("list_my_alerts"), reply("Fine."), reply("Fine."))
+    core_api(Reply(200, [_DB01_ALERT]))
     body = _request(message_masked="Is db-01 ok?")
     body["limits"]["max_guard_refusals"] = 1
 
@@ -2512,3 +2516,27 @@ def test_the_writer_is_sent_the_section_of_the_action_jev_chose(
     run(turn())
 
     assert heading in systems[0]
+
+
+def test_a_listing_row_of_the_named_server_counts_as_reading_it(model, core_api):
+    model(call("list_my_servers"), _about("db-01 is ACTIVE.", "item_1"))
+    core_api(Reply(200, [_server()]))
+
+    final = run(turn("Is db-01 ok?"))
+
+    assert final.reply == "db-01 is ACTIVE." and final.refusals == []
+
+
+def test_an_alert_naming_the_server_in_its_labels_does_not_count_as_reading_it(model, core_api):
+    alert = {"name": "CloudDiskAlmostFull", "labels": {"server": "db-01", "server_id": _DB01}}
+    model(
+        call("list_my_alerts"),
+        reply("db-01's disk is full."),
+        call("get_my_server", server_id=_DB01),
+        reply("db-01's disk is full."),
+    )
+    core_api(Reply(200, [alert]), Reply(200, _server()))
+
+    final = run(turn("Is db-01 ok?"))
+
+    assert [r.rule for r in final.refusals] == ["R1"] and final.reply == "db-01's disk is full."

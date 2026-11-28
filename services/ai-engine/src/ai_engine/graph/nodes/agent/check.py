@@ -68,8 +68,10 @@ class CheckNode(BaseNode[AgentState]):
 
     def unread_item(self, state: AgentState) -> _Missing | None:
         """R1: what a reply is about that no successful read this turn aimed at."""
+        refs = {(item.kind, item.id): ref for ref, item in state.refs.items()}
         for item in self.items_about(state):
-            if not any(self.aims_at(exchange, item) for exchange in state.exchanges):
+            ref = refs.get((item.kind, item.id))
+            if not any(self.reads(exchange, item, ref) for exchange in state.exchanges):
                 message = f"Nothing this turn has read {item.label}. Read it before answering."
                 return _Missing("R1", item.label, message)
         return None
@@ -102,13 +104,16 @@ class CheckNode(BaseNode[AgentState]):
             found.setdefault((item.kind, item.id), item)
         return list(found.values())
 
-    def aims_at(self, exchange: Exchange, item: AgentChoice) -> bool:
-        """Whether `exchange` is a successful read whose arguments hold the item's id or name."""
+    def reads(self, exchange: Exchange, item: AgentChoice, ref: str | None) -> bool:
+        """Whether `exchange` is a successful read whose arguments hold the item's id or name, or
+        whose result holds the item's own row (its `ref`); a label naming it is not a read."""
         tool = TOOLS.get(exchange.tool)
         if tool is None or tool.writes or not 200 <= exchange.status < 300:
             return False
         values = set(_leaves(exchange.arguments))
-        return item.id in values or bool(_name(item)) and _name(item) in values
+        if item.id in values or bool(_name(item)) and _name(item) in values:
+            return True
+        return ref is not None and ref in _row_refs(exchange.result)
 
     def refuse(self, state: AgentState, missing: _Missing) -> dict[str, Any]:
         """The refusal, recorded, as a result for the next step, or the hand-off past the cap."""
@@ -157,6 +162,19 @@ def _mentions(text: str, item: AgentChoice) -> bool:
         if value and re.search(rf"(?<![\w-]){re.escape(value.lower())}(?![\w-])", text):
             return True
     return False
+
+
+def _row_refs(value: Any) -> Iterator[str]:
+    """The `ref` of every row in a result, however deep; the `refs` a label set issues are not
+    rows."""
+    if isinstance(value, dict):
+        if isinstance(ref := value.get("ref"), str):
+            yield ref
+        for inner in value.values():
+            yield from _row_refs(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from _row_refs(inner)
 
 
 def _leaves(value: Any) -> Iterator[str]:
