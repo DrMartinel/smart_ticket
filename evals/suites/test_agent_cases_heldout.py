@@ -58,5 +58,9 @@ def test_a_held_out_case_names_only_checks_tools_endings_resources_and_faults_th
         assert {c["ends"] for c in checks if "ends" in c} <= ENDINGS, case["id"]
         assert resources <= set().union(*SEEDED.values()), (case["id"], resources)
         for fault in case["setup"].get("faults", []):
-            assert fault["target"] in SEEDED[TARGETS[FaultKind(fault["kind"])]], case["id"]
+            kind = FaultKind(fault["kind"])
+            if TARGETS[kind] is Target.API:
+                assert "target" not in fault, case["id"]
+            else:
+                assert fault["target"] in SEEDED[TARGETS[kind]], case["id"]
         assert case["rule"], case["id"]

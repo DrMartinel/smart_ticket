@@ -335,11 +335,14 @@ def set_up(setup):
         status, _ = call(
             "POST",
             f"{SIM}/faults",
-            {"kind": fault["kind"], "target_id": IDS[fault["target"]]},
+            {
+                "kind": fault["kind"],
+                "target_id": IDS[fault["target"]] if "target" in fault else None,
+            },
             auth=False,
         )
         notes.append(f"fault {fault['kind']} on {fault['target']}: {status}")
-        if fault["kind"] not in NO_ALERT:
+        if fault["kind"] in RULES:
             alert = alert_for(fault)
             post_alerts([alert])
             raised.append(alert)
