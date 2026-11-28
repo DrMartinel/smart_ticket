@@ -6,6 +6,7 @@ Runs agent cases live against the local compose stack and grades each turn (TODO
 Signs in as the local test employee `lan.eval`, whose Keycloak subject is cloud-sim's pinned one
 for `lan.nt`. Cases that share a setup run together, every run at once; a setup's faults go to
 cloud-sim and the alert its rule would raise goes straight to Alertmanager, resolved afterwards.
+Before each group, cloud-sim is reset and Prometheus and Alertmanager are recreated empty.
 Each turn is graded on its tool calls as core-api stored them.
 """
 
@@ -34,6 +35,9 @@ ONLY = set(sys.argv[5:])
 API, SIM = "http://localhost:8000/api", "http://localhost:8090/sim"
 ALERTMANAGER = "http://localhost:9094/api/v2/alerts"
 PROMETHEUS = "http://localhost:9091/api/v1/series"
+PROMETHEUS_QUERY = "http://localhost:9091/api/v1/query"
+# Scrapes a fresh Prometheus holds before a group starts: enough for a rate over its window.
+FRESH_SCRAPES = 4
 ZONE = ZoneInfo("Asia/Ho_Chi_Minh")
 FINAL = {"replied", "awaiting_confirmation", "handed_off"}
 WRITES = {
@@ -297,9 +301,36 @@ def post_alerts(alerts):
     urllib.request.urlopen(req, timeout=10).read()
 
 
+def fresh_telemetry():
+    """Prometheus and Alertmanager recreated empty, so no earlier group's or round's fault or alert
+    is in a window, then held until Prometheus has FRESH_SCRAPES scrapes of the reset cloud."""
+    compose(
+        "up",
+        "-d",
+        "--force-recreate",
+        "--renew-anon-volumes",
+        "--wait",
+        "prometheus",
+        "alertmanager",
+    )
+    query = urllib.parse.urlencode({"query": "max(count_over_time(cloud_server_up[10m]))"})
+    deadline = time.time() + 300
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"{PROMETHEUS_QUERY}?{query}", timeout=10) as r:
+                result = json.loads(r.read().decode())["data"]["result"]
+            if result and float(result[0]["value"][1]) >= FRESH_SCRAPES:
+                return
+        except (urllib.error.URLError, OSError, KeyError, ValueError):
+            pass
+        time.sleep(5)
+    raise RuntimeError("Prometheus did not scrape cloud-sim after it was recreated")
+
+
 def set_up(setup):
     notes, raised = [], []
     call("POST", f"{SIM}/reset", auth=False)
+    fresh_telemetry()
     for fault in setup.get("faults", []):
         status, _ = call(
             "POST",
