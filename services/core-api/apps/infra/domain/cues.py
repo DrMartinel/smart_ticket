@@ -295,15 +295,18 @@ class Ranked:
         )
 
     def finding(self, series: list[Series], top: int) -> Finding:
-        """The `top` resources whose value, the last point of each series, is highest."""
-        peaks = sorted(
-            (
-                (s.labels.get(self.name, ""), s.labels.get(self.by, ""), found.latest)
-                for s in series
-                if (found := peak_of(merged([s]))) is not None
-            ),
-            key=lambda p: (-p[2], p[0]),
-        )[:top]
+        """The `top` resources whose value, the last point of each series, is highest; a
+        resource with several series shows once, at its highest."""
+        highest: dict[str, tuple[str, str, float]] = {}
+        for s in series:
+            found = peak_of(merged([s]))
+            if found is None:
+                continue
+            name, resource_id = s.labels.get(self.name, ""), s.labels.get(self.by, "")
+            key = resource_id or name
+            if key not in highest or found.latest > highest[key][2]:
+                highest[key] = (name, resource_id, found.latest)
+        peaks = sorted(highest.values(), key=lambda p: (-p[2], p[0]))[:top]
         rows = f"{self.kind.value}s"
         if not peaks:
             label = self.usage.label.lower()

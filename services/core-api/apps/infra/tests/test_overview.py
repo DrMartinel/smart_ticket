@@ -141,3 +141,19 @@ def test_each_ranked_part_reads_one_value_a_resource_over_the_whole_window(
     ranked = [(q, s) for q, s in zip(prom.queries, prom.steps, strict=True) if "iops" not in q]
     assert len(ranked) == 5
     assert all(step == seconds and query.endswith(f"[{seconds}s])") for query, step in ranked)
+
+
+def test_a_resource_with_several_series_is_listed_once_at_its_highest(
+    api_as, lan, backends, prom: FakePrometheus
+):
+    prod = backends.id_of("projects", "saomai-prod")
+    vol = backends.id_of("volumes", "vol-db-01")
+    prom.series = [
+        series(prod, 0.005, volume_id=vol, volume="vol-db-01", server="db-01"),
+        series(prod, 0.120, volume_id=vol, volume="vol-db-01", server="db-01"),
+    ]
+
+    latency = parts(read(api_as, lan))[CueTemplate.OVERVIEW_READ_LATENCY]
+
+    assert latency["summary"] == "Slowest reads: vol-db-01 120 ms"
+    assert len(latency["evidence"]["volumes"]) == 1
