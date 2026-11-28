@@ -38,7 +38,7 @@ TIME_FIELD = "@timestamp"
 MESSAGE_FIELD = "message"
 
 _SERVER = (PROJECT_LABEL, PROJECT_NAME_LABEL, "server_id", "server", "host")
-_VOLUME = (PROJECT_LABEL, PROJECT_NAME_LABEL, "volume_id", "volume", "server_id")
+_VOLUME = (PROJECT_LABEL, PROJECT_NAME_LABEL, "volume_id", "volume", "server_id", "server")
 _PORT = (PROJECT_LABEL, PROJECT_NAME_LABEL, "port_id", "network_id", "server_id", "server")
 # Labels naming the provider's own machines: the hypervisor a server runs on.
 _STAFF_ONLY_LABELS = frozenset({"host"})

@@ -56,6 +56,13 @@ def test_a_degraded_volume_reads_slower(sim: Sim) -> None:
     assert after > 10 * before
 
 
+def test_an_attached_volume_s_series_names_its_server(sim: Sim) -> None:
+    volume, server = sim.id_of("volume", "vol-db-01"), sim.id_of("server", "db-01")
+    text = sim.client.get("/metrics").text
+
+    _sample(text, "cloud_volume_iops_quota", volume_id=volume, server_id=server, server="db-01")
+
+
 def test_a_hung_server_reads_down(sim: Sim) -> None:
     server = sim.id_of("server", "db-01")
     sim.client.post("/sim/faults", json={"kind": "server_hung", "target_id": server})
