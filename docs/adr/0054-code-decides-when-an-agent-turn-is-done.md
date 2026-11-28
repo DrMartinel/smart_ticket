@@ -77,8 +77,9 @@ both with 200.
 
    A read *aims at* an item when its arguments hold the item's id or name (a
    path id, or a metric, log or trace filter) and its answer was not a
-   refusal. Listings don't count. A reply whose card offers buttons asks
-   which item the person means, so R1 does not check it. Code checks only
+   refusal, or when its answer holds the item's own row (a listing that
+   includes it); a label set naming it is not a row. A reply whose card
+   offers buttons asks which item the person means, so R1 does not check it. Code checks only
    these facts; the union means an item the model leaves out of
    `proposed_about` is still checked when its name is in the message.
    **Alerts and metric series issue refs too:** an alert, or a series in a
@@ -166,8 +167,9 @@ both with 200.
 - R4 refuses a person's query into the future too, where today it returns an
   empty answer. R4 checks that a window can hold data, not that it is the
   window the person meant: a window shifted into the past still passes.
-- R1 is close to the cases' `reads_on` check, so those cases partly measure
-  the guard. Three to five new cases the guard does not encode, written by
+- R1 and the cases' `reads_on` check count a read the same way (its
+  arguments, or the item's own row in its answer), so those cases partly
+  measure the guard. Three to five new cases the guard does not encode, written by
   someone other than this ADR's author, go with it.
 
 ## Build plan

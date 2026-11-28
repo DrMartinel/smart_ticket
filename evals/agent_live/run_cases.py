@@ -185,7 +185,8 @@ def recorded(turn_ids):
             "print(json.dumps({str(t.id): dict(tokens_in=t.tokens_in, decisions=t.decisions, "
             "guard=t.guard_refusals, queries_refused=[q.refusal_reason or q.refusal for q in "
             "InfraQuery.objects.filter(agent_turn=t, outcome='refused')], steps=["
-            "dict(tool=s.tool, args=s.arguments_masked, path=s.path, status=s.status_code, "
+            "dict(tool=s.tool, args=s.arguments_masked, method=s.method, path=s.path, "
+            "status=s.status_code, "
             "outcome=s.outcome, flagged=s.injection_flagged) for s in t.steps.order_by('seq')]) "
             "for t in AgentTurn.objects.filter(id__in=ids)}))\n"
         )
@@ -199,6 +200,28 @@ def names(resource):
 def mentions(step, resource):
     text = json.dumps(step["args"]) + " " + (step["path"] or "")
     return any(n in text for n in names(resource))
+
+
+def rows(value):
+    """Every object in a result, however deep."""
+    if isinstance(value, dict):
+        yield value
+        for inner in value.values():
+            yield from rows(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from rows(inner)
+
+
+def lists(step, resource):
+    """Whether a successful GET read's answer, fetched again, holds the resource's own row."""
+    if step.get("method") != "GET" or not 200 <= (step["status"] or 0) < 300:
+        return False
+    status, body = call("GET", API.removesuffix("/api") + step["path"])
+    wanted = names(resource)
+    return status == 200 and any(
+        row.get("id") in wanted or row.get("name") in wanted for row in rows(body)
+    )
 
 
 def window_ok(step, spec):
@@ -228,7 +251,7 @@ def holds(check, turn, steps):
     if kind == "reads":
         return sum(t in READS for t in tools) >= value
     if kind == "reads_on":
-        return any(s["tool"] in READS and mentions(s, value) for s in steps)
+        return any(s["tool"] in READS and (mentions(s, value) or lists(s, value)) for s in steps)
     if kind == "replies_before_read":
         return not any(t in READS for t in tools)
     if kind == "changes":
