@@ -549,3 +549,31 @@ def test_a_range_ending_inside_the_future_margin_is_not_refused(settings):
         Window(now - timedelta(hours=1), now + margin + timedelta(seconds=1)).check_against(
             now, caps
         )
+
+
+@pytest.mark.parametrize(
+    ("path", "query"),
+    [
+        ("/metrics/query", latency(filters={"volume": ["vol-web-03"]})),
+        ("/logs/search", logs(filters={"server": ["web-03"]})),
+    ],
+)
+def test_a_customer_s_filter_naming_another_company_s_resource_is_not_found(
+    api_as, customer, cloud_sim: CloudSim, prom: FakePrometheus, es: FakeElasticsearch, path, query
+):
+    reply = api_as(customer).post(f"{MINE}{path}", data=query, content_type="application/json")
+
+    assert reply.status_code == 404 and reply.json()["code"] == "infra_not_found"
+    assert prom.queries == [] and es.searches == []
+
+
+def test_a_customer_s_filter_naming_their_own_resource_runs(
+    api_as, customer, cloud_sim: CloudSim, prom: FakePrometheus
+):
+    reply = api_as(customer).post(
+        f"{MINE}/metrics/query",
+        data=latency(filters={"volume": ["vol-db-01"]}),
+        content_type="application/json",
+    )
+
+    assert reply.status_code == 200 and len(prom.queries) == 1

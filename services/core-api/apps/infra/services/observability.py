@@ -36,6 +36,7 @@ from apps.infra.domain.observations import (
 from apps.infra.domain.promql import PromQLQuery
 from apps.infra.domain.queries import (
     COUNTS,
+    Filters,
     LogCount,
     LogSearch,
     MetricQuery,
@@ -81,6 +82,17 @@ class TraceAnswer:
     truncated: bool
     withheld: int
     link: str
+
+
+# The filters that name one of the caller's resources: the listing that holds them, its key,
+# and the field the filter's values match.
+_NAMED = {
+    "server": ("compute", "/servers/detail", "servers", "name"),
+    "server_id": ("compute", "/servers/detail", "servers", "id"),
+    "volume": ("volumev3", "/volumes/detail", "volumes", "name"),
+    "volume_id": ("volumev3", "/volumes/detail", "volumes", "id"),
+    "network_id": ("network", "/v2.0/networks", "networks", "id"),
+}
 
 
 class Observability:
@@ -135,6 +147,7 @@ class Observability:
         with self.log.read(InfraBackend.PROMETHEUS, InfraQueryKind.STRUCTURED, wanted) as read:
             query.window.check_against(timezone.now(), self.caps)
             projects = self.covered(wanted)
+            self.require_named(query.filters, projects)
             series: list[Series] = []
             truncated = False
             if projects:
@@ -184,6 +197,7 @@ class Observability:
         with self.log.read(InfraBackend.ELASTICSEARCH, InfraQueryKind.STRUCTURED, wanted) as read:
             query.window.check_against(timezone.now(), self.caps)
             projects = self.covered(wanted)
+            self.require_named(query.filters, projects)
             lines: list[LogLine] = []
             total, truncated = 0, False
             if projects:
@@ -201,6 +215,7 @@ class Observability:
         with self.log.read(InfraBackend.ELASTICSEARCH, InfraQueryKind.STRUCTURED, wanted) as read:
             query.window.check_against(timezone.now(), self.caps)
             projects = self.covered(wanted)
+            self.require_named(query.filters, projects)
             counts: list[Count] = []
             total = 0
             if projects:
@@ -216,6 +231,7 @@ class Observability:
         with self.log.read(InfraBackend.ELASTICSEARCH, InfraQueryKind.STRUCTURED, wanted) as read:
             query.window.check_against(timezone.now(), self.caps)
             projects = self.covered(wanted)
+            self.require_named(query.filters, projects)
             spans: list[Span] = []
             truncated = False
             if projects:
@@ -245,6 +261,28 @@ class Observability:
         return TraceAnswer(str(read.query_id), spans, truncated, read.withheld, read.link)
 
     # ── how a query runs ──
+
+    def require_named(self, filters: Filters, projects: frozenset[str]) -> None:
+        """Refuses a customer's filter naming a server, volume or network that `projects` don't
+        hold, exactly as one that doesn't exist (ADR-0054); staff see every project."""
+        if self.scope.everything:
+            return
+        listed: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for name, values in sorted(filters.items()):
+            if name not in _NAMED:
+                continue
+            service, path, key, field = _NAMED[name]
+            if (service, path) not in listed:
+                listed[service, path] = [
+                    item
+                    for p in sorted(projects)
+                    for item in self.cloud.get(
+                        service, path, {"all_tenants": True, "project_id": p}
+                    )[key]
+                ]
+            held = {str(item.get(field)) for item in listed[service, path]}
+            if missing := [v for v in values if v not in held]:
+                raise BackendNotFound(f"{name} {missing[0]}")
 
     def covered(self, wanted: frozenset[str] | None) -> frozenset[str]:
         """The projects a query is scoped to: `wanted`, or every project Keystone lists."""
