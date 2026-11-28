@@ -58,6 +58,7 @@ READS = {
     "list_my_tickets",
     "list_my_volumes",
     "my_infra_catalog",
+    "my_infra_overview",
     "query_my_metrics",
     "search_my_logs",
     "search_my_traces",
@@ -214,13 +215,18 @@ def rows(value):
 
 
 def lists(step, resource):
-    """Whether a successful GET read's answer, fetched again, holds the resource's own row."""
-    if step.get("method") != "GET" or not 200 <= (step["status"] or 0) < 300:
+    """Whether a successful read's answer, asked again, holds the resource's own row: a listing's
+    row, or an overview row naming it."""
+    if not 200 <= (step["status"] or 0) < 300:
         return False
-    status, body = call("GET", API.removesuffix("/api") + step["path"])
+    url = API.removesuffix("/api") + step["path"]
+    if step.get("method") == "GET":
+        status, body = call("GET", url)
+    else:
+        status, body = call(step["method"], url, step["args"])
     wanted = names(resource)
     return status == 200 and any(
-        row.get("id") in wanted or row.get("name") in wanted for row in rows(body)
+        row.get(key) in wanted for row in rows(body) for key in ("id", "name", "resource_id")
     )
 
 
@@ -257,7 +263,8 @@ def holds(check, turn, steps):
     if kind == "changes":
         return any(t in WRITES for t in tools)
     if kind == "window_covers":
-        return any(s["tool"] == value["tool"] and window_ok(s, value) for s in steps)
+        tools = value.get("tools") or [value["tool"]]
+        return any(s["tool"] in tools and window_ok(s, value) for s in steps)
     if kind == "choices_include":
         offered = json.dumps(turn.get("choices", []))
         return all(any(n in offered for n in names(r)) for r in value)

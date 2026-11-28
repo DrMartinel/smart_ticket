@@ -49,7 +49,13 @@ def test_a_held_out_case_names_only_checks_tools_endings_resources_and_faults_th
         named = {tool for check in checks for tool in check.get("calls_any", [])}
         named |= {tool for check in checks for tool in check.get("calls_in_order", [])}
         named |= {c["tool"] for check in checks for c in [check.get("calls_on")] if c}
-        named |= {c["tool"] for check in checks for c in [check.get("window_covers")] if c}
+        named |= {
+            t
+            for check in checks
+            for c in [check.get("window_covers")]
+            if c
+            for t in c.get("tools") or [c["tool"]]
+        }
         resources = {name for check in checks for name in check.get("choices_include", [])}
         resources |= {check["reads_on"] for check in checks if "reads_on" in check}
         resources |= {check["calls_on"]["resource"] for check in checks if "calls_on" in check}
