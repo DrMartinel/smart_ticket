@@ -10,6 +10,7 @@ Each turn is graded on its tool calls as core-api stored them.
 """
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -24,6 +25,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 STACK = Path(sys.argv[1])
+# Turns played at once; AGENT_LIVE_WORKERS caps it (unset: every turn of a setup group at once).
+WORKERS = int(os.environ.get("AGENT_LIVE_WORKERS") or 0) or 10**6
 CASES = Path(sys.argv[2])
 OUT = Path(sys.argv[3])
 RUNS = int(sys.argv[4]) if len(sys.argv) > 4 else 3
@@ -383,7 +386,7 @@ for key, members in groups.items():
     notes, raised = set_up(setup)
     try:
         jobs = [(case, n) for case in members for n in range(1, RUNS + 1)]
-        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+        with ThreadPoolExecutor(max_workers=min(len(jobs), WORKERS)) as pool:
             for (case, n), result in zip(jobs, pool.map(lambda job: play(job[0], notes), jobs)):
                 results[n][case["id"]] = result
                 print(f"  run {n} {case['id']}: {'PASS' if result['pass'] else 'FAIL'}", flush=True)

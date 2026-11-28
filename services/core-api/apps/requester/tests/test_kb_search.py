@@ -45,7 +45,8 @@ class FakeSearch:
     """Answers `kb_search` with the hits given, or raises; records what it was sent."""
 
     def __init__(self, *pages: KbArticle, error: Exception | None = None, **extra: Any) -> None:
-        self.pages, self.error, self.extra = pages, error, extra
+        self.pages, self.error = pages, error
+        self.extra = {"rerank_total": 1.0, **extra}
         self.sent: list[KbSearchRequest] = []
 
     def __call__(self, request: KbSearchRequest) -> KbSearchResponse:
@@ -150,3 +151,14 @@ def test_the_agent_may_search_as_a_read(employee_user, masked, engine):
     reply = client.post(SEARCH, {"query": "printer"}, "application/json")
 
     assert reply.status_code == 200
+
+
+def test_passages_jev_totals_under_the_retrieval_floor_are_not_returned(
+    api_as, employee_user, masked, engine, settings
+):
+    masked()
+    engine(FakeSearch(page("a"), rerank_total=settings.THRESHOLDS.retrieval_floor - 0.01))
+
+    reply = api_as(employee_user).post(SEARCH, {"query": "printer"}, "application/json")
+
+    assert reply.status_code == 200 and reply.json() == []

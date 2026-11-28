@@ -32,7 +32,8 @@ class KbSearch:
     """Searches the knowledge base the way the helpdesk does, opening no ticket."""
 
     def run(self, query: str) -> list[KbSearchResult]:
-        """Jev's top passages for `query`, from authorized pages only, best first."""
+        """Jev's top passages for `query`, from authorized pages only, best first; none when
+        Jev's total for the passages is under `retrieval.floor`, as for a ticket (ADR-0053)."""
         masked = async_to_sync(mask_reply)(query, settings.THRESHOLDS.masking.ner_max_share, [])
         if masked.pii_level is PIILevel.MASK_FAILED:
             raise KbError(422, KbRefusal.SEARCH_MASK_FAILED, "the query could not be masked")
@@ -50,6 +51,8 @@ class KbSearch:
             raise KbError(422, KbRefusal.SEARCH_REFUSED, "the query looked like instructions")
         if response.stopped is not None:
             raise KbError(422, KbRefusal.SEARCH_MASK_FAILED, "the query could not be masked")
+        if response.rerank_total < settings.THRESHOLDS.retrieval_floor:
+            return []
         pages = {
             page.id: page
             for page in KbArticle.objects.authorized().filter(
