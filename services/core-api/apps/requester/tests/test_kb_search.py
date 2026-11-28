@@ -13,6 +13,7 @@ from apps.accounts.models import User
 from apps.agent.testing import as_agent
 from apps.kb.models import KbArticle, text_sha256
 from apps.kb.services import search as search_module
+from apps.kb.services.search import KbSearchResult
 from apps.review.models import ReviewItem
 from apps.tickets.domain.masking import MaskedReply
 from apps.tickets.domain.patterns import PIILevel
@@ -162,3 +163,13 @@ def test_passages_jev_totals_under_the_retrieval_floor_are_not_returned(
     reply = api_as(employee_user).post(SEARCH, {"query": "printer"}, "application/json")
 
     assert reply.status_code == 200 and reply.json() == []
+
+
+def test_only_passages_at_the_auto_reply_bar_count_as_answering(settings):
+    bar = settings.THRESHOLDS.retrieval.min_rerank_confidence
+    results = [
+        KbSearchResult(slug=s, title=s, source_url="", passage="", score=score)
+        for s, score in (("a", bar), ("b", bar - 0.01), ("c", 0.1))
+    ]
+
+    assert search_module.KbSearch.answering(results) == 1

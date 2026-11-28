@@ -102,7 +102,10 @@ When an agent turn on the chat replies without a card, and every
 knowledge-base search it made found no page (or failed), the turn offers its
 person a ticket, as an on-purpose hand-off does. Code decides it from the
 pages the searches returned (`agent_turns.kb_pages_found`, migration
-`agent/0010`), not the model: in the live runs the agent replied "no page
+`agent/0010`), not the model. As for a ticket, the search returns no passages
+when Jev's total is under `retrieval.floor`, and a passage counts as found
+only at the confidence an auto-reply needs (`retrieval.min_rerank_confidence`):
+below it a person takes the question, as triage sends it to one. in the live runs the agent replied "no page
 covers it" instead of handing off in every round (HO-F15-17), and whether a
 person wants a ticket for that is theirs to press. A ticket opened this way
 carries `agent_unresolved`. HO-F15-17 checks the offer (`offers_ticket`), not

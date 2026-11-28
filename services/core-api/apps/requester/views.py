@@ -40,7 +40,7 @@ def search_knowledge(request: AuthedRequest, payload: KbSearchIn) -> list[KbSear
     except KbError:
         agent_turns.kb_searched(request.auth.agent, 0)
         raise
-    agent_turns.kb_searched(request.auth.agent, len(results))
+    agent_turns.kb_searched(request.auth.agent, kb_search.answering(results))
     return results
 
 

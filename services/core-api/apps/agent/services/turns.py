@@ -470,8 +470,8 @@ class AgentTurns:
         return turn
 
     def kb_searched(self, origin: AgentOrigin | None, pages: int) -> None:
-        """Counts the pages an agent turn's knowledge-base search found; a search that failed
-        found none (ADR-0053)."""
+        """Counts the passages an agent turn's knowledge-base search found with the confidence
+        an auto-reply needs; a search that failed found none (ADR-0053)."""
         if origin is None:
             return
         AgentTurn.objects.filter(id=origin.turn).update(

@@ -222,7 +222,8 @@ class AgentTurn(BaseModel):
     decisions = models.JSONField(default=list, blank=True)
     # Each refusal of the agent's guard: step, rule, subject (ADR-0054).
     guard_refusals = models.JSONField(default=list, blank=True)
-    # The pages the turn's knowledge-base searches returned; None when it searched none.
+    # The passages the turn's knowledge-base searches found with the confidence an auto-reply
+    # needs; None when it searched none.
     kb_pages_found = models.PositiveIntegerField(null=True, blank=True)
     handoff_ticket = models.ForeignKey(
         "tickets.Ticket", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"

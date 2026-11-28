@@ -71,5 +71,12 @@ class KbSearch:
             if hit.article_id in pages
         ]
 
+    @staticmethod
+    def answering(results: list[KbSearchResult]) -> int:
+        """The passages Jev chose with the confidence an auto-reply needs
+        (`retrieval.min_rerank_confidence`, ADR-0053)."""
+        bar = settings.THRESHOLDS.retrieval.min_rerank_confidence
+        return sum(1 for result in results if result.score >= bar)
+
 
 kb_search = KbSearch()
