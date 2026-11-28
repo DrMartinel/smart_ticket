@@ -95,3 +95,15 @@ the person may want is the agent's to offer, not the helpdesk's
 4. **Left for a separate change.** `AGENT_ASK_WAIT_SEC`,
    `AGENT_ASK_POLL_INTERVAL_SEC` and `agent.max_free_reads_per_step` existed
    for `ask_helpdesk`'s polling and have no user now.
+
+## Amendment (2026-11-28): a reply after no page fit offers a ticket
+
+When an agent turn on the chat replies without a card, and every
+knowledge-base search it made found no page (or failed), the turn offers its
+person a ticket, as an on-purpose hand-off does. Code decides it from the
+pages the searches returned (`agent_turns.kb_pages_found`, migration
+`agent/0010`), not the model: in the live runs the agent replied "no page
+covers it" instead of handing off in every round (HO-F15-17), and whether a
+person wants a ticket for that is theirs to press. A ticket opened this way
+carries `agent_unresolved`. HO-F15-17 checks the offer (`offers_ticket`), not
+the turn's end state. Owner's approval: 2026-11-28.

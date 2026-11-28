@@ -9,10 +9,12 @@ from ninja import Query, Router
 
 from apps.kb.request_schema import KbSearchIn
 from apps.kb.response_schema import KbSearchHitOut
+from apps.kb.services.drafts import KbError
 from apps.kb.services.search import KbSearchResult, kb_search
 from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import AgentTier, AuthedRequest, SessionAuth, require
 from apps.agent.models import AgentTargetKind
+from apps.agent.services.turns import agent_turns
 from apps.accounts.response_schema import DepartmentTicketOut
 from apps.requester.request_schema import RatingIn, ReopenIn, ReplyIn
 from apps.requester.response_schema import (
@@ -33,7 +35,13 @@ router = Router(tags=["requester"])
 @router.post("/kb/search", auth=SessionAuth(), response=list[KbSearchHitOut])
 @require(Permission.REQUESTER_CHAT, agent=AgentTier.READ)
 def search_knowledge(request: AuthedRequest, payload: KbSearchIn) -> list[KbSearchResult]:
-    return kb_search.run(payload.query)
+    try:
+        results = kb_search.run(payload.query)
+    except KbError:
+        agent_turns.kb_searched(request.auth.agent, 0)
+        raise
+    agent_turns.kb_searched(request.auth.agent, len(results))
+    return results
 
 
 @router.get("/tickets", auth=SessionAuth(), response=RequesterTicketList)

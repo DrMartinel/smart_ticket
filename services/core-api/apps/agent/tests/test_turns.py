@@ -29,7 +29,7 @@ from apps.agent.models import (
     AgentTurn,
     AgentTurnState,
 )
-from apps.agent.services.actions import AGENT_ACTION_HEADER
+from apps.agent.services.actions import AGENT_ACTION_HEADER, AgentOrigin
 from apps.agent.services.turns import agent_turns
 from apps.agent.testing import as_agent
 from apps.audit.models import AuditLog
@@ -1813,3 +1813,57 @@ def test_the_summary_is_shown_to_staff_and_never_to_the_requester(
     assert [r["proposed_handoff_summary"] for r in rows] == [SUMMARY]
     assert [(s["tool"], s["method"]) for s in detail["agent_steps"]] == [("my_tickets", "GET")]
     assert own.status_code == 200 and SUMMARY not in own.content.decode()
+
+
+# ── a reply after the knowledge base found no page (ADR-0053) ──
+
+
+def _searched(turn: AgentTurn, pages: int) -> None:
+    agent_turns.kb_searched(AgentOrigin(turn.conversation_id, turn.id, "search_knowledge"), pages)
+
+
+@pytest.mark.django_db
+def test_a_reply_after_searches_that_found_no_page_offers_a_ticket(
+    employee_user, api_as, engine, queued
+):
+    client = api_as(employee_user)
+    turn = _start(client)
+    _searched(turn, 0)
+    _searched(turn, 0)
+    agent_turns.run(turn.id)
+
+    shown = client.get(f"/api/agent/conversations/{turn.conversation_id}").json()
+    ticket = _ask(client, turn)
+
+    assert shown["turns"][-1]["ticket_offered"] is True
+    assert ticket.agent_handoff_reason == ReasonCode.AGENT_UNRESOLVED.value
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("pages", [None, 2], ids=["no search", "a page found"])
+def test_a_reply_without_a_failed_search_offers_no_ticket(
+    employee_user, api_as, engine, queued, pages
+):
+    client = api_as(employee_user)
+    turn = _start(client)
+    if pages is not None:
+        _searched(turn, pages)
+    agent_turns.run(turn.id)
+
+    response = client.post(f"/api/agent/turns/{turn.id}/ticket")
+
+    assert response.status_code == 409 and response.json()["code"] == "no_ticket_offered"
+
+
+@pytest.mark.django_db
+def test_a_reply_with_a_card_offers_no_ticket_even_after_a_failed_search(
+    employee_user, api_as, engine, queued
+):
+    choice = {"kind": "server", "id": "s-1", "label": "db-01 (s-1)"}
+    engine.reply = _replied("Which one?", choices=[choice])
+    turn = _start(api_as(employee_user))
+    _searched(turn, 0)
+    agent_turns.run(turn.id)
+
+    turn.refresh_from_db()
+    assert not turn.offers_ticket()

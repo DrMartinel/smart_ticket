@@ -11,7 +11,8 @@ from typing import Any, cast
 from asgiref.sync import async_to_sync
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Exists, Max, OuterRef
+from django.db.models import Exists, F, Max, OuterRef, Value
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from pydantic import SecretStr
 
@@ -451,10 +452,13 @@ class AgentTurns:
                 raise AgentError(404, AgentRefusal.CONVERSATION_NOT_FOUND, "no such turn")
             if turn.handoff_ticket_id is not None:
                 return turn
-            if turn.stop_reason is None or not turn.offers_ticket():
+            if not turn.offers_ticket():
                 raise AgentError(409, AgentRefusal.NO_TICKET_OFFERED, "this turn offers no ticket")
             origin = AgentOrigin(turn.conversation_id, turn.id, "").audit_fields()
-            ticket = self._open_ticket(turn, ReasonCode(turn.stop_reason), origin)
+            reason = (
+                ReasonCode(turn.stop_reason) if turn.stop_reason else ReasonCode.AGENT_UNRESOLVED
+            )
+            ticket = self._open_ticket(turn, reason, origin)
             AuditLog.objects.record(
                 "agent_handoff_ticket_requested",
                 actor_type="human",
@@ -464,6 +468,15 @@ class AgentTurns:
             )
         ticket_intake.queue(ticket)
         return turn
+
+    def kb_searched(self, origin: AgentOrigin | None, pages: int) -> None:
+        """Counts the pages an agent turn's knowledge-base search found; a search that failed
+        found none (ADR-0053)."""
+        if origin is None:
+            return
+        AgentTurn.objects.filter(id=origin.turn).update(
+            kb_pages_found=Coalesce(F("kb_pages_found"), Value(0)) + pages
+        )
 
     def _open_ticket(self, turn: AgentTurn, reason: ReasonCode, origin: dict[str, str]) -> Ticket:
         """Opens the turn's hand-off ticket and links it to the turn; the caller queues it."""

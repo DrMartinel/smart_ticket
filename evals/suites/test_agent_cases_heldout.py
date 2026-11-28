@@ -25,6 +25,7 @@ CHECKS = frozenset(
         "window_covers",
         "choices_include",
         "ends",
+        "offers_ticket",
     }
 )
 SEED = Seed.packaged()

@@ -213,6 +213,8 @@ def window_ok(step, spec):
 def holds(check, turn, steps):
     ((kind, value),) = check.items()
     tools = [s["tool"] for s in steps]
+    if kind == "offers_ticket":
+        return bool(turn.get("ticket_offered")) == value
     if kind == "calls_any":
         return any(t in value for t in tools)
     if kind == "calls_in_order":

@@ -222,6 +222,8 @@ class AgentTurn(BaseModel):
     decisions = models.JSONField(default=list, blank=True)
     # Each refusal of the agent's guard: step, rule, subject (ADR-0054).
     guard_refusals = models.JSONField(default=list, blank=True)
+    # The pages the turn's knowledge-base searches returned; None when it searched none.
+    kb_pages_found = models.PositiveIntegerField(null=True, blank=True)
     handoff_ticket = models.ForeignKey(
         "tickets.Ticket", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -246,14 +248,23 @@ class AgentTurn(BaseModel):
         return self.state not in (AgentTurnState.QUEUED.value, AgentTurnState.RUNNING.value)
 
     def offers_ticket(self) -> bool:
-        """Whether the turn handed off on the chat surface and waits for its person to ask for a
-        ticket."""
+        """Whether the turn, on the chat surface, waits for its person to ask for a ticket: it
+        handed off, or it replied without a card after its knowledge-base searches found no
+        page (ADR-0053)."""
+        if (
+            self.handoff_ticket_id is not None
+            or self.conversation.surface != AgentSurface.CHAT.value
+        ):
+            return False
+        if self.state == AgentTurnState.HANDED_OFF.value:
+            return self.stop_reason in TICKET_ON_REQUEST
         return (
-            self.state == AgentTurnState.HANDED_OFF.value
-            and self.handoff_ticket_id is None
-            and self.conversation.surface == AgentSurface.CHAT.value
-            and self.stop_reason in TICKET_ON_REQUEST
+            self.state == AgentTurnState.REPLIED.value and self.found_no_page() and not self.choices
         )
+
+    def found_no_page(self) -> bool:
+        """Whether the turn searched the knowledge base and every search found no page."""
+        return self.kb_pages_found == 0
 
     def needs_staff(self) -> bool:
         """Whether the turn handed off on purpose: for a change none of its person's tools makes,
