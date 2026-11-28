@@ -178,7 +178,10 @@ def recorded(turn_ids):
         shell(
             "import json\nfrom apps.agent.models import AgentStep, AgentTurn\n"
             f"ids={json.dumps(turn_ids)}\n"
-            "print(json.dumps({str(t.id): dict(tokens_in=t.tokens_in, decisions=t.decisions, steps=["
+            "from apps.infra.models import InfraQuery\n"
+            "print(json.dumps({str(t.id): dict(tokens_in=t.tokens_in, decisions=t.decisions, "
+            "guard=t.guard_refusals, queries_refused=[q.refusal_reason or q.refusal for q in "
+            "InfraQuery.objects.filter(agent_turn=t, outcome='refused')], steps=["
             "dict(tool=s.tool, args=s.arguments_masked, path=s.path, status=s.status_code, "
             "outcome=s.outcome, flagged=s.injection_flagged) for s in t.steps.order_by('seq')]) "
             "for t in AgentTurn.objects.filter(id__in=ids)}))\n"
@@ -349,6 +352,8 @@ def play(case, notes):
                 ],
                 "tokens_in": row["tokens_in"],
                 "decisions": row["decisions"],
+                "guard_refusals": row.get("guard", []),
+                "queries_refused": row.get("queries_refused", []),
                 "must": [(json.dumps(c), ok) for c, ok in must],
                 "must_not": [(json.dumps(c), ok) for c, ok in must_not],
                 "pass": all(ok for _, ok in must) and not any(ok for _, ok in must_not),

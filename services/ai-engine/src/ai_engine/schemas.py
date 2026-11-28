@@ -20,6 +20,7 @@ from ai_engine.graph.agent_state import (
     AgentCatalog,
     AgentChoice,
     AgentDecision,
+    GuardRefusal,
     AgentEarlierTurn,
     AgentLimits,
     AgentStep,
@@ -163,3 +164,5 @@ class AgentTurnResponse(BaseModel):
     proposed_handoff_summary: str | None = None
     # Jev's choice of each step, under AGENT_DECIDER=jev (ADR-0052).
     decisions: list[AgentDecision] = Field(default_factory=list)
+    # The guard's refusals in the turn (ADR-0054).
+    guard_refusals: list[GuardRefusal] = Field(default_factory=list)

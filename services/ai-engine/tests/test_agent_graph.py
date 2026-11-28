@@ -2326,6 +2326,7 @@ def test_a_reply_about_a_named_server_no_read_aimed_at_is_refused_until_one_is(m
     assert final.reply == "db-01 is ACTIVE." and final.stop_reason is None
     (refused,) = _refusals(final)
     assert "db-01 (6f1c2a9e)" in refused
+    assert [(r.step, r.rule, r.subject) for r in final.refusals] == [(2, "R1", "db-01 (6f1c2a9e)")]
     assert [c["tool"] for c in api.calls] == ["list_my_servers", "get_my_server"]
     assert "not_done" in llm.prompts[2]
 
@@ -2437,6 +2438,7 @@ def test_a_change_on_an_id_no_result_issued_is_refused_before_core_api(model, co
     assert [c["tool"] for c in api.calls] == ["list_my_servers", "reboot_my_server"]
     (refused,) = _refusals(final)
     assert f"server_id {_DB01}" in refused and final.awaiting_confirmation
+    assert [(r.rule, r.subject) for r in final.refusals] == [("R2", _DB01)]
 
 
 def test_a_change_on_the_last_card_s_item_passes_without_a_read(model, core_api):
@@ -2462,8 +2464,8 @@ def test_a_turn_the_guard_hands_off_answers_with_no_reply(model, core_api):
         "",
     )
 
-
-# --- the writer's rules by action (ADR-0054 decision 8) ------------------------
+    # --- the writer's rules by action (ADR-0054 decision 8) ------------------------
+    assert [r["rule"] for r in resp["guard_refusals"]] == ["R1", "R1"]
 
 
 def test_each_decided_action_gets_the_shared_rules_and_only_its_own_section():

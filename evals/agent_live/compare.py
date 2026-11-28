@@ -37,6 +37,9 @@ def main(results: Path, prefixes: list[str]) -> None:
         passes: dict[str, dict[tuple[str, str], int]] = collections.defaultdict(dict)
         tokens: dict[tuple[str, str], list[int]] = collections.defaultdict(list)
         overrules: collections.Counter[tuple[str, str]] = collections.Counter()
+        guard: dict[tuple[str, str], collections.Counter[str]] = collections.defaultdict(
+            collections.Counter
+        )
         failures: dict[tuple[str, str], collections.Counter[str]] = collections.defaultdict(
             collections.Counter
         )
@@ -50,6 +53,9 @@ def main(results: Path, prefixes: list[str]) -> None:
                     for d in t.get("decisions") or []
                     if d.get("instead_of")
                 )
+                for turn in case["turns"]:
+                    guard[column].update(r["rule"] for r in turn.get("guard_refusals", []))
+                    guard[column].update(f"query {q}" for q in turn.get("queries_refused", []))
                 if column[0] == prefixes[-1] and not case["pass"]:
                     for turn in case["turns"]:
                         if checks := failed_checks(turn):
@@ -67,6 +73,9 @@ def main(results: Path, prefixes: list[str]) -> None:
         )
         print(f"{'avg tokens':11} {average}")
         print(f"{'overrules':11} " + " ".join(f"{overrules[c]:>6}" for c in columns))
+        for c in columns:
+            if guard[c]:
+                print(f"  {label[c[0]]}-{c[1]} refusals: {dict(sorted(guard[c].items()))}")
         for (decider, case_id), whys in sorted(failures.items()):
             print(f"  {label[prefixes[-1]]} {decider} {case_id}: {dict(whys)}")
         print()

@@ -465,6 +465,16 @@ class AgentTurnRequest(BaseModel):
         return token.get_secret_value()
 
 
+class GuardRefusal(BaseModel):
+    """One refusal of the agent's guard: its step, rule and what was missing (ADR-0054)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    step: int = Field(ge=1)
+    rule: Literal["R1", "R2"]
+    subject: str
+
+
 class AgentDecision(BaseModel):
     """Jev's choice of one step: the step, the option it chose and that option's probability
     (ADR-0052)."""
@@ -498,3 +508,5 @@ class AgentTurnResponse(BaseModel):
     proposed_handoff_summary: str | None = None
     # Jev's choice of each step, under AGENT_DECIDER=jev (ADR-0052).
     decisions: list[AgentDecision] = Field(default_factory=list)
+    # The guard's refusals in the turn (ADR-0054).
+    guard_refusals: list[GuardRefusal] = Field(default_factory=list)

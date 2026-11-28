@@ -908,13 +908,15 @@ def test_a_turn_stores_jev_s_choice_of_each_step(employee_user, api_as, engine, 
 def test_a_turn_the_guard_stopped_hands_off_as_agent_guard_unmet(
     employee_user, api_as, engine, queued
 ):
-    engine.reply = _handed_off("guard_unmet")
+    refusals = [{"step": 2, "rule": "R1", "subject": "app-01 (3b18855e)"}]
+    engine.reply = _handed_off("guard_unmet", guard_refusals=refusals)
     turn = _start(api_as(employee_user))
 
     agent_turns.run(turn.id)
 
     turn.refresh_from_db()
     assert turn.stop_reason == ReasonCode.AGENT_GUARD_UNMET.value
+    assert turn.guard_refusals == refusals
 
 
 @pytest.mark.django_db

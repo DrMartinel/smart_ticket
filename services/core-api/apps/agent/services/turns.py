@@ -332,6 +332,7 @@ class AgentTurns:
             locked.tokens_out = response.tokens_out
             locked.cost_usd = response.cost_usd
             locked.decisions = [d.model_dump() for d in response.decisions]
+            locked.guard_refusals = [r.model_dump() for r in response.guard_refusals]
             if response.outcome != "handed_off":
                 locked.state = response.outcome
                 locked.reply_text = response.reply
@@ -347,6 +348,7 @@ class AgentTurns:
                     "tokens_out",
                     "cost_usd",
                     "decisions",
+                    "guard_refusals",
                     "state",
                     "reply_text",
                     "choices",

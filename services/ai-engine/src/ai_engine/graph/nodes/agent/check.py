@@ -9,12 +9,19 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from dataclasses import dataclass
 from enum import StrEnum
 from string import Formatter
-from typing import Any
+from typing import Any, Literal
 
 from ai_engine.agent.tools import TOOLS
-from ai_engine.graph.agent_state import AgentChoice, AgentState, AgentStopReason, Exchange
+from ai_engine.graph.agent_state import (
+    AgentChoice,
+    AgentState,
+    AgentStopReason,
+    Exchange,
+    GuardRefusal,
+)
 from ai_engine.graph.build.node import BaseNode
 
 _REFUSED = 409
@@ -59,26 +66,28 @@ class CheckNode(BaseNode[AgentState]):
             return CheckOutcome.FINISH
         return CheckOutcome.REFUSED
 
-    def unread_item(self, state: AgentState) -> str | None:
+    def unread_item(self, state: AgentState) -> _Missing | None:
         """R1: what a reply is about that no successful read this turn aimed at."""
         for item in self.items_about(state):
             if not any(self.aims_at(exchange, item) for exchange in state.exchanges):
-                return f"Nothing this turn has read {item.label}. Read it before answering."
+                message = f"Nothing this turn has read {item.label}. Read it before answering."
+                return _Missing("R1", item.label, message)
         return None
 
     def untraced_target(
         self, state: AgentState, tool: str, arguments: dict[str, Any]
-    ) -> str | None:
+    ) -> _Missing | None:
         """R2: a target id of a change that no result this turn issued and no last card offered."""
         seen = {item.id for item in state.refs.values()} | {item.id for item in _last_card(state)}
         names = [name for _, name, _, _ in Formatter().parse(TOOLS[tool].path) if name]
         for name in names:
             value = str(arguments.get(name, ""))
             if value not in seen:
-                return (
+                message = (
                     f"{name} {value} was not returned by a read this turn or offered on the last "
                     "card. Read the person's items, or ask which one they mean."
                 )
+                return _Missing("R2", value, message)
         return None
 
     def items_about(self, state: AgentState) -> list[AgentChoice]:
@@ -101,17 +110,19 @@ class CheckNode(BaseNode[AgentState]):
         values = set(_leaves(exchange.arguments))
         return item.id in values or bool(_name(item)) and _name(item) in values
 
-    def refuse(self, state: AgentState, missing: str) -> dict[str, Any]:
-        """The refusal as a result for the next step, or the hand-off past the cap."""
+    def refuse(self, state: AgentState, missing: _Missing) -> dict[str, Any]:
+        """The refusal, recorded, as a result for the next step, or the hand-off past the cap."""
+        refusal = GuardRefusal(step=state.model_calls, rule=missing.rule, subject=missing.subject)
         cleared: dict[str, Any] = {
             "pending_call": None,
             "reply": "",
             "choices": [],
             "proposed_handoff_summary": None,
+            "refusals": [*state.refusals, refusal],
         }
         if state.guard_refusals >= state.limits.max_guard_refusals:
             return {**cleared, "stop_reason": AgentStopReason.GUARD_UNMET}
-        result = {"code": "not_done", "message": missing}
+        result = {"code": "not_done", "message": missing.message}
         exchange = Exchange(tool="check", arguments={}, status=_REFUSED, result=result)
         return {
             **cleared,
@@ -119,6 +130,15 @@ class CheckNode(BaseNode[AgentState]):
             "exchanges": [*state.exchanges, exchange],
             "guard_refusals": state.guard_refusals + 1,
         }
+
+
+@dataclass(frozen=True)
+class _Missing:
+    """What the guard found missing: the rule, its subject and the sentence the step reads."""
+
+    rule: Literal["R1", "R2"]
+    subject: str
+    message: str
 
 
 def _last_card(state: AgentState) -> list[AgentChoice]:

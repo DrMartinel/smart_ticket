@@ -74,6 +74,17 @@ class AgentDecision(BaseModel):
     instead_of: str | None = None
 
 
+class GuardRefusal(BaseModel):
+    """One refusal of the guard: the step it refused, the rule and what was missing (ADR-0054)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    step: int = Field(ge=1)
+    rule: Literal["R1", "R2"]
+    # The item a reply had not read (R1), or the target id no result issued (R2).
+    subject: str
+
+
 class AgentChoice(BaseModel):
     """An item a tool result offered the person to pick: what it is, its id and its label."""
 
@@ -217,6 +228,7 @@ class AgentState(BaseModel):
 
     # CheckNode
     guard_refusals: int = 0
+    refusals: list[GuardRefusal] = []
 
     # Any node that ends the turn early
     stop_reason: AgentStopReason | None = None
