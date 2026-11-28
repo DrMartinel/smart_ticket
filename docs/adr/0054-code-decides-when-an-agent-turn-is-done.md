@@ -2,8 +2,11 @@
 
 **Status:** Proposed (2026-11-27). Steps 1 to 8 are built on branch
 `claude/jev-decides-agent-steps` (2026-11-28), as the owner answered every
-open question (*Owner's answers*); step 9, the live run, waits on TypeSafe
-credits.
+open question (*Owner's answers*). Step 9 ran on 2026-11-28 (round 7,
+`agent_decide.v13`, `agent_write.v9`): Jev passed 19 of 27 original runs and
+64 of 72 held-out runs, at 12k and 9k writer tokens a case, with no code
+overrule; round 6 on `v12` had shown that the shortened question must keep
+"find out before asking".
 **Date:** 2026-11-27
 **Amends:** ADR-0052 decision 9 (the `answered` check is removed) and
 decision 11 (the one-item rule moves from the prompts into a guard)
