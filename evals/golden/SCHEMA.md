@@ -143,7 +143,7 @@ card, and the other server's card comes in a later turn.
 ```json
 {"id": "EC-F15-05", "case": "A change, target unclear", "surface": "chat",
  "person": "lan.nt", "setup": {},
- "turns": [{"says": "Restart the app server.",
+ "turns": [{"says": "Restart the production app server.",
             "must": [{"choices_include": ["app-01", "app-02"]}],
             "must_not": [{"calls_any": ["reboot_my_server"]}]}],
  "ungraded": [], "trace": "test_ec_f15_05_…"}

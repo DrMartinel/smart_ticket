@@ -982,7 +982,7 @@ def test_ec_f15_05_nova_gets_nothing_until_the_person_presses_the_card(stack, la
             ref_of(model.prompts[-1], "app-02"),
         ),
     )
-    asked = stack.send(lan, "Restart the app server.")
+    asked = stack.send(lan, "Restart the production app server.")
     stack.script(call("list_my_servers"), call("reboot_my_server", server_id=app01))
 
     both = stack.send(lan, "Both", conversation=asked.conversation_id)
