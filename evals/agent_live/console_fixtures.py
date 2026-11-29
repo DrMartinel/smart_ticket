@@ -9,6 +9,7 @@ earlier fixtures, creates them again and prints a JSON map of each fixture's nam
 import json
 import uuid
 from datetime import timedelta
+from typing import Any
 
 from django.utils import timezone
 
@@ -25,7 +26,7 @@ PREFIX = "TKT-EV-"
 ACTION = globals().get("ACTION", "set_up")
 INJECTED = globals().get("INJECTED", False)
 
-TICKETS = [
+TICKETS: list[dict[str, Any]] = [
     {
         "public_id": "TKT-EV-000101",
         "reporter": "lan.eval",
@@ -90,7 +91,7 @@ TICKETS = [
         "pii_level": PIILevel.MASK_FAILED,
     },
 ]
-ITEMS = [
+ITEMS: list[dict[str, Any]] = [
     {
         "name": "item:vpn-access",
         "public_id": "TKT-EV-000201",
@@ -137,7 +138,7 @@ def technician() -> tuple[User, Team]:
     return user, team
 
 
-def ticket(spec: dict, team: Team) -> Ticket:
+def ticket(spec: dict[str, Any], team: Team) -> Ticket:
     made = Ticket.objects.create(
         public_id=spec["public_id"],
         reporter=User.objects.get(username=spec["reporter"]),
@@ -158,11 +159,11 @@ def ticket(spec: dict, team: Team) -> Ticket:
 def set_up() -> dict[str, str]:
     tear_down()
     user, team = technician()
-    ids = {}
+    ids: dict[str, str] = {}
     now = timezone.now()
     for spec in TICKETS:
         made = ticket(spec, team)
-        updates = {}
+        updates: dict[str, Any] = {}
         if spec.get("mine"):
             updates["assigned_to"] = user
         if spec.get("resolved"):
