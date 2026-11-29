@@ -7,9 +7,14 @@ import AppShell from "@/components/AppShell";
 import { TourProvider } from "@/components/tour/TourProvider";
 import { Toaster } from "@/components/ui/toast";
 
-const sans = IBM_Plex_Sans({ subsets: ["latin", "latin-ext", "vietnamese"], weight: ["400", "500", "600"], variable: "--font-plex-sans" });
+const sans = IBM_Plex_Sans({
+  subsets: ["latin", "latin-ext", "vietnamese"],
+  weight: ["400", "500", "600"],
+  style: ["normal", "italic"],
+  variable: "--font-plex-sans",
+});
 const serif = IBM_Plex_Serif({ subsets: ["latin", "latin-ext", "vietnamese"], weight: ["500", "600"], variable: "--font-plex-serif" });
-const mono = IBM_Plex_Mono({ subsets: ["latin", "latin-ext", "vietnamese"], weight: ["400", "500"], variable: "--font-plex-mono" });
+const mono = IBM_Plex_Mono({ subsets: ["latin", "latin-ext", "vietnamese"], weight: ["400", "500", "600"], variable: "--font-plex-mono" });
 
 export const metadata: Metadata = {
   title: "Smart Ticket · Support console",
