@@ -828,18 +828,18 @@ The chat shows three outcomes, the agent asks for missing context and asks the h
 The owner has decided each of the three, and the decisions are recorded in
 an ADR that amends or supersedes 0051.
 
-## 29. Workflow rules: what ADR-0055 leaves (ADR-0055)
+## 29. Workflow triggers: what ADR-0058 leaves (ADR-0058)
 
-**Priority:** Low · **ADR:** [0055](adr/0055-workflow-rules-choose-a-ticket-s-workflow.md) (Proposed; the owner answered all four questions 2026-11-28)
+**Priority:** Low · **ADR:** [0058](adr/0058-a-workflow-s-triggers-choose-it.md) (Proposed; replaces ADR-0055's rules, the owner chose the design 2026-11-29)
 
 ### Work
 
-1. Mark ADR-0055 Accepted once the owner has looked at the build.
-2. Route a ticket through the full stack with a rule on, at both handoffs, and check the transfer's audit row (`selected_by`, branch, priority). Only unit tests and a console check on an empty database have run.
-3. If ADR-0050 removes `clarify`, a rule on that branch never matches again: refuse new ones and list the old ones for a workflow admin.
-4. The rule checks run when a rule is saved, as part 3's do: a later edit that makes its workflow strict with no way out, or deactivates its category, is not checked again.
+1. Mark ADR-0058 Accepted once the owner has looked at the build, and ADR-0055 Accepted for the decisions it keeps.
+2. Open a workflow's diagram in the browser: add, edit, turn off and delete a trigger, and see a tie refused with its tickets. Only unit tests and a console build have run.
+3. Route a ticket through the full stack with a trigger on, at both handoffs, and check the transfer's audit row (`selected_by`, branch, priority).
+4. If ADR-0050 removes `clarify`, a trigger on that branch never matches again: refuse new ones and list the old ones for a workflow admin.
+5. The way-out check runs when a trigger is added or turned on: a later edit that makes its workflow strict with no way out is not checked again.
 
 ### Done when
 
-A rule has chosen a real ticket's workflow at both handoffs, and a rule can't be left pointing at a branch or category that no longer reaches a handoff.
-
+A trigger has chosen a real ticket's workflow at both handoffs, the canvas has been used in a browser, and a trigger can't be left pointing at a branch that no longer reaches a handoff.

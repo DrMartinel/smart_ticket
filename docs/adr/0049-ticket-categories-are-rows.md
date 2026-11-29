@@ -118,7 +118,10 @@ Teams and the categories they own were already data (`team_teams`,
 *Amended by [ADR-0055](0055-workflow-rules-choose-a-ticket-s-workflow.md):
 at handoff, ordered workflow rules on the category, the branch and the
 priority choose the workflow first; the category's workflow below is the
-fallback when no rule matches.*
+fallback when no rule matches.* *Superseded by
+[ADR-0058](0058-a-workflow-s-triggers-choose-it.md) (2026-11-29): the
+category's workflow is gone; a trigger on the category, drawn on the
+workflow's canvas, carries it.*
 
 - **The switch.** `ticket_categories.workflow` is a nullable reference to
   a workflow; none means the default workflow. Anyone holding

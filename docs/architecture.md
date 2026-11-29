@@ -362,11 +362,12 @@ ticket through the workflow's own statuses (`POST /api/lifecycle/tickets/{id}/mo
 Every ticket starts in the default workflow. At handoff, after an automatic
 route or a reviewer's decision, it moves into the workflow chosen for it at
 the same pipeline status (`lifecycle.enter_handoff_workflow`, a system move
-with no rules or actions): the first active workflow rule matching its
-category, its latest routing decision's branch and the priority the SLA
-clocks set (ADR-0055); else its category's workflow (ADR-0049 part 3); else
-the default. A handoff with no category and no matching rule leaves it where
-it is, and the audit row names what chose (`selected_by`).
+with no rules or actions): the workflow of the most specific active trigger
+matching its category, its latest routing decision's branch and the priority
+the SLA clocks set (ADR-0058), else the default. Two workflows' triggers never
+tie: a change that would leave a tie is refused. A handoff with no category
+and no matching trigger leaves it where it is, and the audit row names what
+chose (`selected_by`).
 A `strict` workflow allows only its transitions. A transition's rules check
 the ticket's custom field values, and its `before` actions (webhook, n8n,
 approval) must succeed before the status changes. Status `enter` actions and
