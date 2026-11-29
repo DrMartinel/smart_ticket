@@ -9,24 +9,44 @@ import { useAuth } from "@/lib/auth";
 import { startSignIn } from "@/lib/oidc";
 import { AuthError } from "@/lib/session";
 import { signInError } from "@/lib/signInErrors";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import LoginVisual, { BrandMark, WarningTriangleIcon } from "./LoginVisual";
+import "./login.css";
 
 const LANDING = "/";
+
+function safeErrorCode(raw: string | null, fallback: string): string {
+  if (raw && /^[a-z0-9_-]{1,64}$/i.test(raw)) return raw;
+  return fallback;
+}
 
 function Login() {
   const params = useSearchParams();
   const router = useRouter();
   const { user } = useAuth();
-  const [error, setError] = useState<string | null>(params.get("error"));
+  const paramError = params.get("error");
+  const isLocal = params.get("local") === "1";
+  const [error, setError] = useState<string | null>(paramError);
+
+  useEffect(() => {
+    setError(paramError);
+  }, [paramError]);
 
   useEffect(() => {
     if (user) router.replace(LANDING);
   }, [user, router]);
 
-  if (params.get("local") === "1") return <BreakGlass />;
-  if (error) return <SignInError code={error} onRetry={() => setError(null)} />;
+  if (isLocal) return <BreakGlass />;
+  if (error) {
+    return (
+      <SignInError
+        code={error}
+        onRetry={() => {
+          setError(null);
+          if (paramError) router.replace("/login");
+        }}
+      />
+    );
+  }
 
   const signIn = async () => {
     try {
@@ -37,19 +57,33 @@ function Login() {
   };
 
   return (
-    <LoginCard>
-      <p className="eyebrow">
-        Sign in <span lang="vi" className="ml-1 normal-case italic tracking-normal">Đăng nhập</span>
+    <LoginShell>
+      <p className="login-eyebrow">
+        <span className="login-eyebrow-en">SIGN IN</span>
+        <span aria-hidden="true" className="login-eyebrow-sep">
+          ·
+        </span>
+        <span lang="vi" className="login-eyebrow-vi">
+          Đăng nhập
+        </span>
       </p>
-      <h1 className="font-display text-title font-semibold">Ask IT, and track what you asked</h1>
-      <p className="text-sm text-muted-foreground">
+      <h1 className="login-heading">Ask IT, and track what you asked</h1>
+      <p lang="vi" className="login-subheading-vi">
+        Hỏi bộ phận IT và theo dõi yêu cầu của bạn
+      </p>
+      <p className="login-description">
         Answers come from IT&apos;s approved help pages. Anything they don&apos;t cover goes to a person.
       </p>
-      <Button size="lg" onClick={() => void signIn()} className="mt-2 h-auto min-h-11 w-full whitespace-normal py-2.5">
+      <button type="button" onClick={() => void signIn()} className="login-btn login-btn--primary">
         Sign in with your company account
-      </Button>
-      <p className="text-xs text-muted-foreground">The same sign-in you use for email and VPN.</p>
-    </LoginCard>
+      </button>
+      <div className="login-hint">
+        <p className="login-hint-en">The same sign-in you use for email and VPN.</p>
+        <p lang="vi" className="login-hint-vi">
+          Dùng tài khoản email và VPN công ty của bạn.
+        </p>
+      </div>
+    </LoginShell>
   );
 }
 
@@ -74,71 +108,95 @@ function BreakGlass() {
   };
 
   return (
-    <LoginCard>
-      <p className="eyebrow">Emergency access</p>
-      <h1 className="font-display text-title font-semibold">Break-glass sign-in</h1>
-      <Alert variant="danger" className="text-xs">
-        <AlertDescription>
-          Only for the break-glass accounts when company sign-in is down. Every use alerts IT security at once.
-        </AlertDescription>
-      </Alert>
-      <form onSubmit={onSubmit} className="flex flex-col gap-3">
-        <label className="flex flex-col gap-1.5 text-xs font-medium text-foreground/80">
-          Username
-          <Input className="text-sm text-foreground" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required />
+    <LoginShell danger>
+      <p className="login-eyebrow">
+        <span className="login-eyebrow-en login-eyebrow-en--danger">EMERGENCY ACCESS</span>
+        <span aria-hidden="true" className="login-eyebrow-sep">
+          ·
+        </span>
+        <span lang="vi" className="login-eyebrow-vi">
+          Truy cập khẩn cấp
+        </span>
+      </p>
+      <h1 className="login-heading">Break-glass sign-in</h1>
+      <div role="alert" className="login-warning">
+        <WarningTriangleIcon className="login-warning-icon" />
+        <p>
+          Only for break-glass accounts when company sign-in is unavailable. Every emergency local sign-in is logged and
+          alerts IT security immediately.
+        </p>
+      </div>
+      <form onSubmit={onSubmit} className="login-form">
+        <label className="login-field">
+          <span className="login-label">Username</span>
+          <input
+            type="text"
+            autoComplete="username"
+            className="login-input"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            autoFocus
+            required
+          />
         </label>
-        <label className="flex flex-col gap-1.5 text-xs font-medium text-foreground/80">
-          Password
-          <Input
+        <label className="login-field">
+          <span className="login-label">Password</span>
+          <input
             type="password"
             autoComplete="current-password"
-            className="text-sm text-foreground"
+            className="login-input"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
           />
         </label>
         {error && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="login-form-error">
             {error}
           </p>
         )}
-        <Button variant="destructive" type="submit" disabled={submitting} className="h-auto min-h-10 w-full whitespace-normal py-2">
+        <button type="submit" disabled={submitting} className="login-btn login-btn--danger">
           {submitting ? "Signing in…" : "Sign in with local account"}
-        </Button>
+        </button>
       </form>
-    </LoginCard>
+    </LoginShell>
   );
 }
 
 function SignInError({ code, onRetry }: { code: string; onRetry: () => void }) {
   const text = signInError(code);
+  const displayCode = safeErrorCode(code, text.code);
+
   return (
-    <LoginCard>
-      <p className="eyebrow text-danger">Sign-in didn&apos;t work</p>
-      <h1 className="font-display text-title font-semibold">{text.en}</h1>
-      <p lang="vi" className="text-sm italic text-muted-foreground">{text.vi}</p>
-      <p className="num text-2xs text-muted-foreground">Code: {text.code}</p>
-      <Button variant="outline" onClick={onRetry} className="mt-2 h-auto min-h-10 w-full whitespace-normal">
+    <LoginShell danger>
+      <p className="login-eyebrow">
+        <span className="login-eyebrow-en login-eyebrow-en--danger">SIGN-IN DIDN&apos;T WORK</span>
+      </p>
+      <h1 className="login-heading">{text.en}</h1>
+      <p lang="vi" className="login-subheading-vi">
+        {text.vi}
+      </p>
+      <p className="login-error-code">Error code: {displayCode}</p>
+      <button type="button" onClick={onRetry} className="login-btn login-btn--outline">
         Try again
-      </Button>
-    </LoginCard>
+      </button>
+    </LoginShell>
   );
 }
 
-function LoginCard({ children }: { children: React.ReactNode }) {
+function LoginShell({ danger = false, children }: { danger?: boolean; children: React.ReactNode }) {
   return (
-    <main id="main" className="grid min-h-dvh place-items-center px-4 py-10">
-      <div className="flex w-full max-w-[420px] flex-col gap-5">
-        <div className="flex items-center gap-2.5">
-          <span aria-hidden className="flex size-8 items-center justify-center rounded-md bg-primary font-display font-semibold text-primary-foreground">
-            S
-          </span>
-          <span className="font-semibold">IT Help</span>
+    <div className="login-shell">
+      <main id="main" className="login-column">
+        <header className="login-topbar">
+          <BrandMark />
+        </header>
+        <div className="login-column-body">
+          <section className="login-card">{children}</section>
         </div>
-        <section className="flex flex-col gap-3 rounded-md border border-border bg-card p-6 sm:p-8">{children}</section>
-      </div>
-    </main>
+      </main>
+      <LoginVisual mood={danger ? "danger" : "default"} />
+    </div>
   );
 }
 
