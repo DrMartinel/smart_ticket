@@ -24,14 +24,18 @@ they are re-linked creates a second account with a suffixed username.
 ## Sign-in theme
 
 `themes/smart-ticket/` is the realm's login theme (`loginTheme` in the realm
-file): Keycloak's own `keycloak.v2` pages as its parent, restyled by
-`login/resources/css/smart-ticket.css` with the admin console's colours
-(`services/admin-console/app/globals.css`) and IBM Plex Sans, served from
-the theme (`login/resources/fonts/`, OFL). It overrides no page template, so a
-Keycloak upgrade keeps its pages. Compose mounts the folder read-only;
-`start-dev` caches no theme, so a CSS edit shows on reload. A realm imported
-before the theme existed keeps the default until its `loginTheme` is set:
-Realm settings → Themes, or `kcadm.sh update realms/smart-ticket -s
+file): Keycloak's own `keycloak.v2` pages as its parent, styled in the Smart
+Ticket "Case file" design system (`DESIGN_BRIEF.md` and
+`services/admin-console/app/globals.css`) by
+`login/resources/css/smart-ticket.css`, with self-hosted IBM Plex Sans, Serif,
+and Mono (`login/resources/fonts/`, OFL, including Vietnamese subsets), the
+Smart Ticket favicon (`login/resources/img/favicon.ico`), full Vietnamese
+(`messages/messages_vi.properties`) and English (`messages/messages_en.properties`)
+message bundles, and a quiet SSO footer via `login/footer.ftl`. It overrides no
+page template, so a Keycloak upgrade keeps its pages. Compose mounts the folder
+read-only; `start-dev` caches no theme, so edits show on reload. A realm
+imported before the theme existed keeps the default until its `loginTheme` is
+set: Realm settings → Themes, or `kcadm.sh update realms/smart-ticket -s
 loginTheme=smart-ticket`.
 
 Dev only. Production realms are configured as `docs/runbooks/keycloak.md` says.
