@@ -1867,3 +1867,92 @@ def test_a_reply_with_a_card_offers_no_ticket_even_after_a_failed_search(
 
     turn.refresh_from_db()
     assert not turn.offers_ticket()
+
+
+# ── deleting conversations ──
+
+
+@pytest.mark.django_db
+def test_user_can_delete_own_conversation_and_tickets_stay(employee_user, api_as, engine, queued):
+    engine.reply = _needs_staff()
+    client = api_as(employee_user)
+    turn = _start(client, "My VPN client won't connect")
+    agent_turns.run(turn.id)
+    ticket = _ask(client, turn)
+    conv_id = turn.conversation_id
+
+    resp = client.delete(f"/api/agent/conversations/{conv_id}")
+
+    assert resp.status_code == 204
+    assert not AgentConversation.objects.filter(id=conv_id).exists()
+    ticket.refresh_from_db()
+    assert ticket.agent_turn_id is None
+
+
+@pytest.mark.django_db
+def test_cannot_delete_another_users_conversation_or_running_turn(
+    employee_user, manager_user, api_as, engine, queued
+):
+    owner = api_as(employee_user)
+    other = api_as(manager_user)
+    running_turn = _start(owner, "Still running question")
+
+    # Another user gets 404.
+    assert (
+        other.delete(f"/api/agent/conversations/{running_turn.conversation_id}").status_code == 404
+    )
+    assert AgentConversation.objects.filter(id=running_turn.conversation_id).exists()
+
+    # Owner gets 409 while the turn is still queued/running.
+    conflict = owner.delete(f"/api/agent/conversations/{running_turn.conversation_id}")
+    assert conflict.status_code == 409
+    assert conflict.json()["code"] == "turn_running"
+    assert AgentConversation.objects.filter(id=running_turn.conversation_id).exists()
+
+
+@pytest.mark.django_db
+def test_bulk_delete_conversations_removes_selected_own_and_refuses_running(
+    employee_user, manager_user, api_as, engine, queued
+):
+    owner = api_as(employee_user)
+    other = api_as(manager_user)
+    t1 = _start(owner, "First finished conversation")
+    agent_turns.run(t1.id)
+    t2 = _start(owner, "Second finished conversation")
+    agent_turns.run(t2.id)
+    t_running = _start(owner, "Third unfinished conversation")
+    t_other = _start(other, "Another person's conversation")
+    agent_turns.run(t_other.id)
+
+    # Batch containing a running conversation is refused atomically.
+    refused = owner.post(
+        "/api/agent/conversations/delete",
+        data=json.dumps(
+            {"conversation_ids": [str(t1.conversation_id), str(t_running.conversation_id)]}
+        ),
+        content_type="application/json",
+    )
+    assert refused.status_code == 409
+    assert AgentConversation.objects.filter(id=t1.conversation_id).exists()
+
+    # Batch with own finished conversations + another user's ID only deletes own ones.
+    ok = owner.post(
+        "/api/agent/conversations/delete",
+        data=json.dumps(
+            {
+                "conversation_ids": [
+                    str(t1.conversation_id),
+                    str(t2.conversation_id),
+                    str(t_other.conversation_id),
+                ]
+            }
+        ),
+        content_type="application/json",
+    )
+    assert ok.status_code == 200
+    assert ok.json() == {"deleted": 2}
+    assert not AgentConversation.objects.filter(
+        id__in=[t1.conversation_id, t2.conversation_id]
+    ).exists()
+    assert AgentConversation.objects.filter(id=t_other.conversation_id).exists()
+    assert AgentConversation.objects.filter(id=t_running.conversation_id).exists()

@@ -213,11 +213,9 @@ export function useAgentConversation(enabled: boolean) {
     [loadPending],
   );
 
-  const startNew = useCallback(async () => {
-    const current = conversationRef.current;
+  const startNew = useCallback(() => {
     conversationRef.current = null;
     setRows([]);
-    if (current) await agentApi.endConversation(current).catch(() => undefined);
   }, []);
 
   return {

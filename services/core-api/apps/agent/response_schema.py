@@ -155,6 +155,12 @@ class AgentConversationOut(Schema):
         )
 
 
+class AgentConversationsDeleteOut(Schema):
+    """How many conversations were deleted."""
+
+    deleted: int
+
+
 class AgentActionOut(Schema):
     action_id: uuid.UUID
     kind: AgentActionKind

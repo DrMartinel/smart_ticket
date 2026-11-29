@@ -522,6 +522,49 @@ class AgentTurns:
             raise AgentError(404, AgentRefusal.CONVERSATION_NOT_FOUND, "no such conversation")
         self.end(conversation, AgentConversationEnd.USER)
 
+    def delete_by_user(self, user: User, conversation_id: uuid.UUID) -> None:
+        """Deletes one of `user`'s conversations, unless a turn in it is still running."""
+        with transaction.atomic():
+            conversation = (
+                AgentConversation.objects.of_user(user)
+                .select_for_update()
+                .filter(id=conversation_id)
+                .first()
+            )
+            if conversation is None:
+                raise AgentError(404, AgentRefusal.CONVERSATION_NOT_FOUND, "no such conversation")
+            if conversation.turns.unfinished().exists():
+                raise AgentError(
+                    409,
+                    AgentRefusal.TURN_RUNNING,
+                    "the assistant is still working on a message",
+                )
+            conversation.delete()
+
+    def delete_many_by_user(self, user: User, conversation_ids: list[uuid.UUID]) -> int:
+        """Deletes each of `user`'s conversations in `conversation_ids`; refuses the batch if any
+        selected conversation still has a turn running."""
+        unique_ids = list(dict.fromkeys(conversation_ids))
+        if not unique_ids:
+            return 0
+        with transaction.atomic():
+            owned = list(
+                AgentConversation.objects.of_user(user)
+                .select_for_update()
+                .filter(id__in=unique_ids)
+            )
+            if any(c.turns.unfinished().exists() for c in owned):
+                raise AgentError(
+                    409,
+                    AgentRefusal.TURN_RUNNING,
+                    "the assistant is still working on a message",
+                )
+            ids_to_delete = [c.id for c in owned]
+            if not ids_to_delete:
+                return 0
+            AgentConversation.objects.filter(id__in=ids_to_delete).delete()
+            return len(ids_to_delete)
+
     def dismiss(self, user: User, action_id: uuid.UUID) -> None:
         """The user dismisses a pending action of theirs."""
         action = AgentAction.objects.of_user(user).filter(id=action_id).first()
