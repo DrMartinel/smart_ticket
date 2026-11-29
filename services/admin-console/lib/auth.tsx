@@ -63,9 +63,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
-    const endSessionUrl = await signOut(callbackUrl());
+    const idpSignedOut = await signOut();
     setUser(null);
-    await endIdpSession(endSessionUrl);
+    if (idpSignedOut) window.location.assign("/login?signed_out=1");
+    else await endIdpSession();
   };
 
   return (

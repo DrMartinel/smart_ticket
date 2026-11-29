@@ -48,6 +48,8 @@ class FakeKeycloak:
     admin_tokens: int = 0
     attempts: int = 0
     calls: list[str] = field(default_factory=list)
+    logout_status: int = 200
+    logouts: list[dict[str, str]] = field(default_factory=list)
 
     @property
     def base(self) -> str:
@@ -123,7 +125,6 @@ class FakeKeycloak:
                     "issuer": settings.OIDC_ISSUER_URL,
                     "authorization_endpoint": f"{self.base}/protocol/openid-connect/auth",
                     "token_endpoint": f"{self.base}/protocol/openid-connect/token",
-                    "end_session_endpoint": f"{self.base}/protocol/openid-connect/logout",
                     "jwks_uri": f"{self.base}/protocol/openid-connect/certs",
                 },
             )
@@ -131,6 +132,9 @@ class FakeKeycloak:
             return httpx.Response(200, json=self.jwks())
         if url.endswith("/protocol/openid-connect/token"):
             return self.token(request)
+        if url.endswith("/protocol/openid-connect/logout"):
+            self.logouts.append({k: v[0] for k, v in parse_qs(request.content.decode()).items()})
+            return httpx.Response(self.logout_status, text="You are logged out")
         if "/admin/" in url:
             return self.admin(
                 urlparse(url).path.split(urlparse(settings.OIDC_ISSUER_URL).path, 1)[1]

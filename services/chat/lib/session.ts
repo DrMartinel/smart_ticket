@@ -133,15 +133,14 @@ async function refusal(resp: Response, fallback: string): Promise<AuthError> {
   }
 }
 
-/** Ends this sign-in on the server and in every open tab of this app; returns Keycloak's
- * sign-out address for it, returning to `returnTo`, when core-api has one. */
-export async function signOut(returnTo?: string): Promise<string | null> {
+/** Ends this sign-in on the server and in every open tab of this app; true when core-api ended
+ * the Keycloak session too. */
+export async function signOut(): Promise<boolean> {
   try {
-    const query = returnTo ? `?${new URLSearchParams({ post_logout_redirect_uri: returnTo })}` : "";
-    const resp = await authPost(`/api/auth/logout${query}`);
-    if (!resp.ok) return null;
-    const body = (await resp.json().catch(() => null)) as { end_session_url?: string | null } | null;
-    return body?.end_session_url ?? null;
+    const resp = await authPost("/api/auth/logout");
+    if (!resp.ok) return false;
+    const body = (await resp.json().catch(() => null)) as { idp_signed_out?: boolean } | null;
+    return body?.idp_signed_out === true;
   } finally {
     endLocally();
     channel?.postMessage("logout");

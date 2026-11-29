@@ -33,6 +33,7 @@ import { adminGroups, areaOf, isActive } from "@/lib/areas";
 import { P, can } from "@/lib/permissions";
 import { VIEWS, useViewCounts } from "@/lib/views";
 import { cn } from "@/lib/utils";
+import { ConfirmDialog } from "@/components/ui/confirm";
 import AgentPanel from "./AgentPanel";
 import NotificationBell from "./NotificationBell";
 
@@ -144,6 +145,7 @@ function Navigation({
   counts: Record<string, number> | null;
 }) {
   const { logout } = useAuth();
+  const [confirmingSignOut, setConfirmingSignOut] = useState(false);
   const area = areaOf(pathname);
   const admin = adminGroups(user);
   const onTickets = pathname.startsWith("/tickets");
@@ -285,7 +287,7 @@ function Navigation({
           <li>
             <button
               data-slot="nav-item"
-              onClick={() => void logout()}
+              onClick={() => setConfirmingSignOut(true)}
               className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground"
             >
               <LogOut className="size-4" aria-hidden />
@@ -294,6 +296,15 @@ function Navigation({
           </li>
         </ul>
       </div>
+      <ConfirmDialog
+        open={confirmingSignOut}
+        title="Sign out?"
+        confirmLabel="Sign out"
+        onConfirm={logout}
+        onClose={() => setConfirmingSignOut(false)}
+      >
+        You&apos;ll be signed out of the support console and of your company account in this browser.
+      </ConfirmDialog>
     </>
   );
 }

@@ -134,7 +134,7 @@ def test_logout_revokes_the_refresh_cookie_and_the_access_token_at_once(glass_us
     )
 
     assert response.status_code == 200
-    assert response.json() == {"end_session_url": None}
+    assert response.json() == {"idp_signed_out": False}
     assert response.cookies[COOKIE].value == ""
     assert me(access) == 401
     client.cookies[COOKIE] = raw

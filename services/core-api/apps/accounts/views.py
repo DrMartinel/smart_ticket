@@ -696,20 +696,17 @@ def refresh(
 
 @auth_router.post("/logout", auth=None, response=LogoutOut)
 def logout(
-    request: HttpRequest,
-    response: HttpResponse,
-    x_auth_client: AuthClient = Header(...),
-    post_logout_redirect_uri: str | None = None,
+    request: HttpRequest, response: HttpResponse, x_auth_client: AuthClient = Header(...)
 ) -> LogoutOut:
     raw = request.COOKIES.get(cookie_name(x_auth_client))
     if raw:
         sessions.logout(raw, x_auth_client)
-    url = oidc_sign_in.end_session_url(
-        request.COOKIES.get(id_token_cookie_name(x_auth_client)), post_logout_redirect_uri
+    idp_signed_out = oidc_sign_in.end_idp_session(
+        request.COOKIES.get(id_token_cookie_name(x_auth_client))
     )
     response.delete_cookie(cookie_name(x_auth_client), path=COOKIE_PATH)
     response.delete_cookie(id_token_cookie_name(x_auth_client), path=COOKIE_PATH)
-    return LogoutOut(end_session_url=url)
+    return LogoutOut(idp_signed_out=idp_signed_out)
 
 
 @auth_router.get("/sessions", auth=SessionAuth(), response=list[SignInOut])
@@ -759,7 +756,8 @@ def set_refresh_cookie(response: HttpResponse, client: AuthClient, issued: Issue
 
 
 def set_id_token_cookie(response: HttpResponse, client: AuthClient, id_token: str) -> None:
-    """Hands the browser the Keycloak ID token for signing out, readable by no script."""
+    """Hands the browser the Keycloak ID token that sign-out sends to Keycloak, readable by no
+    script."""
     response.set_cookie(
         id_token_cookie_name(client),
         id_token,

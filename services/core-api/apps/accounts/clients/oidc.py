@@ -6,7 +6,7 @@ import threading
 import time
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlparse
 
 import httpx
 import jwt
@@ -165,6 +165,16 @@ class Keycloak:
             raise SignInError(401, SignInRefusal.OIDC_TOKEN_INVALID, "the sign-in code was refused")
         return id_token
 
+    def end_session(self, id_token: str) -> bool:
+        """Ends the Keycloak session the ID token names, with no question to the person;
+        False when Keycloak refuses the token."""
+        response = self.call(
+            "POST",
+            f"{settings.OIDC_SERVER_URL}{self.realm_path}/protocol/openid-connect/logout",
+            data={"id_token_hint": id_token, "client_id": settings.OIDC_CLIENT_ID},
+        )
+        return response.status_code < 400
+
     def verify(self, token: str, refusal: SignInRefusal, status: int = 401) -> dict[str, Any]:
         """The claims of a token Keycloak signed for this client, still valid, else `refusal`."""
         try:
@@ -319,8 +329,8 @@ class Identities:
 
 @dataclass(frozen=True)
 class SignedIn:
-    """A Keycloak sign-in: the core-api session, and the ID token the browser keeps for signing
-    out of Keycloak."""
+    """A Keycloak sign-in: the core-api session, and the ID token the browser keeps so that
+    signing out ends the Keycloak session too."""
 
     session: IssuedSession
     id_token: str
@@ -378,26 +388,15 @@ class OidcSignIn:
             user = self.identities.find_or_provision(claims)
         return SignedIn(sessions.start(user, client, requester, method="oidc"), id_token)
 
-    def end_session_url(self, id_token: str | None, redirect_uri: str | None) -> str | None:
-        """Keycloak's sign-out address for the sign-in `id_token` came from, returning to
-        `redirect_uri`; None without a token, with an unknown address, or when Keycloak is
-        unreachable."""
-        if not id_token or redirect_uri not in settings.OIDC_REDIRECT_URIS:
-            return None
+    def end_idp_session(self, id_token: str | None) -> bool:
+        """Ends the Keycloak session `id_token` came from; False without a token, or when
+        Keycloak refuses or is unreachable."""
+        if not id_token:
+            return False
         try:
-            endpoint = self.keycloak.discovery().get("end_session_endpoint")
+            return self.keycloak.end_session(id_token)
         except SignInError:
-            return None
-        if not isinstance(endpoint, str):
-            return None
-        query = urlencode(
-            {
-                "id_token_hint": id_token,
-                "client_id": settings.OIDC_CLIENT_ID,
-                "post_logout_redirect_uri": redirect_uri,
-            }
-        )
-        return f"{endpoint}?{query}"
+            return False
 
     def backchannel_logout(self, logout_token: str) -> int:
         """Ends every sign-in of the user Keycloak logged out; returns tokens revoked."""

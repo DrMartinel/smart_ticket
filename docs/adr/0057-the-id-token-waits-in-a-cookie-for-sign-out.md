@@ -26,7 +26,7 @@ Two ways were weighed:
 | BR-F13-01 | Kept | Relaxed |
 | Keycloak permission | A client with `manage-users` to delete sessions | None |
 | The standard | Keycloak's admin API | OIDC RP-Initiated Logout |
-| Browser | No redirect | One redirect through Keycloak |
+| Browser | No redirect | No redirect: core-api calls Keycloak |
 
 ## Decision
 
@@ -34,27 +34,31 @@ Two ways were weighed:
    an httpOnly cookie, `st_id_token_<client>`, on `/api/auth/`, with the
    refresh cookie's `Secure` and `SameSite` and a lifetime of
    `AUTH_SESSION_MAX_HOURS`. The response body never carries it.
-2. `POST /api/auth/logout?post_logout_redirect_uri=<uri>` ends core-api's
-   session as before, deletes both cookies, and answers 200
-   `{"end_session_url": str | null}`: Keycloak's end-session endpoint with
-   `id_token_hint`, `client_id` and the return address. It is null when the
-   cookie is missing (a local break-glass sign-in, or one from before this
-   change), when the address is not in `OIDC_REDIRECT_URIS`, or when Keycloak
-   is unreachable. Ending core-api's session never depends on Keycloak.
-3. The apps go to `end_session_url`, adding `state=signed_out`. Without one
-   they fall back to the `client_id` sign-out, with Keycloak's question.
+2. `POST /api/auth/logout` ends core-api's session as before, then ends the
+   Keycloak session itself: a server-to-server POST to the realm's
+   `/protocol/openid-connect/logout` on `OIDC_SERVER_URL` with
+   `id_token_hint` and `client_id`. It deletes both cookies and answers 200
+   `{"idp_signed_out": bool}`, false when the cookie is missing (a local
+   break-glass sign-in, or one from before this change) or Keycloak refuses
+   or is unreachable. Ending core-api's session never depends on Keycloak.
+   The browser never visits Keycloak to sign out, and the token never
+   reaches a script.
+3. The apps ask "Sign out?" in their own dialog. After a sign-out with
+   `idp_signed_out`, they go to `/login?signed_out=1`; without it, they fall
+   back to Keycloak's `client_id` sign-out page, with its question.
 4. `POST /api/auth/logout-everywhere` deletes the ID-token cookies too.
 5. core-api accepts the ID token as nothing but `id_token_hint`: no route
    takes it as a credential.
 
 ## Consequences
 
-- The ID token now sits in the browser as an httpOnly cookie and passes
-  through the app's script, and the sign-out URL, once at sign-out. It holds
-  the person's name, email and Keycloak roles. Whoever holds it can sign that
-  person out of Keycloak, nothing more.
+- The ID token now sits in the browser as an httpOnly cookie, sent only to
+  `/api/auth/`. It holds the person's name, email and Keycloak roles.
+  Whoever holds it can sign that person out of Keycloak, nothing more.
 - Keycloak's ID tokens expire in minutes; the cookie outlives them.
-  Keycloak checks `id_token_hint`'s signature, not its expiry.
+  Keycloak 26 accepts an expired `id_token_hint` (checked 2026-11-29 against
+  the dev realm: a hint 20 s past `exp` ended its session, and a
+  server-to-server POST with no browser cookie ended the browser's session).
 - Keycloak's back-channel logout still ends every core-api sign-in of the
   person (F13 FR-F13-006), as it did with the `client_id` sign-out.
 - Tests: `TestSignOut` in `apps/accounts/tests/test_identity.py`.

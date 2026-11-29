@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import time
 from typing import Any
-from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 import jwt
@@ -17,7 +16,6 @@ from apps.accounts.models import IdentitySyncRun, RefreshSession, User
 from apps.accounts.tests.fake_keycloak import FakeKeycloak, Person, new_key
 from apps.accounts.services.identity_sync import IdentitySync
 from apps.accounts.clients.oidc import Identities, Keycloak, oidc_sign_in
-from apps.accounts.services.sessions import SignInError, SignInRefusal
 from apps.audit.models import AuditLog
 from apps.notifications.models import Message
 from apps.core.testing import api_client_with
@@ -686,69 +684,53 @@ def signed_in_browser(realm: FakeKeycloak, person: Person) -> tuple[Client, str]
     return browser, response.json()["access"]
 
 
-def sign_out(browser: Client, redirect_uri: str | None = CALLBACK):
-    query = (
-        "" if redirect_uri is None else "?" + urlencode({"post_logout_redirect_uri": redirect_uri})
-    )
+def sign_out(browser: Client):
     return browser.post(
-        f"/api/auth/logout{query}",
-        content_type="application/json",
-        headers={"X-Auth-Client": "chat"},
+        "/api/auth/logout", content_type="application/json", headers={"X-Auth-Client": "chat"}
     )
 
 
 class TestSignOut:
-    def test_a_keycloak_outage_still_ends_the_core_api_session(self, realm, monkeypatch):
+    def test_a_keycloak_outage_still_ends_the_core_api_session(self, realm):
         browser, access = signed_in_browser(realm, realm.add(lan_person()))
-
-        def unreachable(**_: Any) -> dict[str, Any]:
-            raise SignInError(502, SignInRefusal.IDP_UNAVAILABLE, "Keycloak is unreachable")
-
-        monkeypatch.setattr(realm.keycloak, "discovery", unreachable)
+        realm.down = True
 
         response = sign_out(browser)
 
         assert response.status_code == 200
-        assert response.json() == {"end_session_url": None}
+        assert response.json() == {"idp_signed_out": False}
         assert me(access).status_code == 401
         assert response.cookies[ID_TOKEN_COOKIE].value == ""
 
-    def test_an_unregistered_return_address_gets_no_sign_out_address(self, realm):
-        browser, _ = signed_in_browser(realm, realm.add(lan_person()))
+    def test_a_refused_id_token_reports_keycloak_not_signed_out(self, realm):
+        browser, access = signed_in_browser(realm, realm.add(lan_person()))
+        realm.logout_status = 400
 
-        response = sign_out(browser, "https://elsewhere.example/auth/callback")
+        response = sign_out(browser)
 
-        assert response.json() == {"end_session_url": None}
+        assert response.json() == {"idp_signed_out": False}
+        assert me(access).status_code == 401
 
-    def test_a_sign_out_without_a_return_address_gets_none(self, realm):
-        browser, _ = signed_in_browser(realm, realm.add(lan_person()))
-
-        assert sign_out(browser, None).json() == {"end_session_url": None}
-
-    def test_a_browser_without_the_id_token_cookie_gets_none(self, realm):
+    def test_a_browser_without_the_id_token_cookie_asks_keycloak_nothing(self, realm):
         browser, access = signed_in_browser(realm, realm.add(lan_person()))
         del browser.cookies[ID_TOKEN_COOKIE]
 
         response = sign_out(browser)
 
-        assert response.json() == {"end_session_url": None}
+        assert response.json() == {"idp_signed_out": False}
+        assert realm.logouts == []
         assert me(access).status_code == 401
 
-    def test_the_sign_out_address_carries_this_sign_ins_id_token(self, realm):
+    def test_sign_out_ends_the_keycloak_session_of_this_sign_in(self, realm):
         lan = realm.add(lan_person())
         browser, _ = signed_in_browser(realm, lan)
         id_token = browser.cookies[ID_TOKEN_COOKIE].value
 
-        url = urlparse(sign_out(browser).json()["end_session_url"])
+        response = sign_out(browser)
 
-        assert f"{url.scheme}://{url.netloc}{url.path}" == (
-            f"{realm.base}/protocol/openid-connect/logout"
-        )
-        assert parse_qs(url.query) == {
-            "id_token_hint": [id_token],
-            "client_id": [settings.OIDC_CLIENT_ID],
-            "post_logout_redirect_uri": [CALLBACK],
-        }
+        assert response.json() == {"idp_signed_out": True}
+        assert realm.logouts == [{"id_token_hint": id_token, "client_id": settings.OIDC_CLIENT_ID}]
+        assert f"POST {realm.base}/protocol/openid-connect/logout" in realm.calls
         assert jwt.decode(id_token, options={"verify_signature": False})["sub"] == lan.sub
 
     def test_the_id_token_is_only_in_an_http_only_cookie(self, realm):
@@ -771,8 +753,9 @@ class TestSignOut:
         assert cookie["path"] == "/api/auth/"
         assert cookie.value not in response.content.decode()
 
-    def test_a_second_sign_out_gets_no_address(self, realm):
+    def test_a_second_sign_out_asks_keycloak_nothing(self, realm):
         browser, _ = signed_in_browser(realm, realm.add(lan_person()))
         sign_out(browser)
 
-        assert sign_out(browser).json() == {"end_session_url": None}
+        assert sign_out(browser).json() == {"idp_signed_out": False}
+        assert len(realm.logouts) == 1

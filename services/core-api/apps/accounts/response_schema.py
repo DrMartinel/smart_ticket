@@ -159,8 +159,8 @@ class RefusedOut(Schema):
 
 
 class LogoutOut(Schema):
-    # Keycloak's sign-out address with this sign-in's ID token; None when there is none.
-    end_session_url: str | None
+    # Whether core-api also ended the Keycloak session.
+    idp_signed_out: bool
 
 
 # ── F14: permissions, roles, grants, departments, reviews ──

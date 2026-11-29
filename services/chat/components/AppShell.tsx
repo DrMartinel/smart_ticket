@@ -12,6 +12,7 @@ import { AGENT_USE, DEPARTMENT_READ } from "@/lib/session";
 import { useAssistant } from "./AssistantProvider";
 import ConversationHistory from "./ConversationHistory";
 import NotificationBell from "./NotificationBell";
+import SignOutDialog from "./SignOutDialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -19,6 +20,7 @@ const BARE = ["/login", "/auth"];
 
 function SidebarBody() {
   const { user, logout } = useAuth();
+  const [confirmingSignOut, setConfirmingSignOut] = useState(false);
   const assistant = useAssistant();
   const path = usePathname();
   const router = useRouter();
@@ -100,9 +102,10 @@ function SidebarBody() {
           </Link>
         )}
         <NotificationBell />
-        <Button variant="ghost" size="sm" onClick={() => void logout()} className="text-muted-foreground" aria-label="Sign out">
+        <Button variant="ghost" size="sm" onClick={() => setConfirmingSignOut(true)} className="text-muted-foreground" aria-label="Sign out">
           <LogOut aria-hidden />
         </Button>
+        <SignOutDialog open={confirmingSignOut} onConfirm={logout} onClose={() => setConfirmingSignOut(false)} />
       </div>
     </div>
   );
