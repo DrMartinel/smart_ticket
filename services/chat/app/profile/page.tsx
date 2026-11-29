@@ -40,12 +40,12 @@ export default function ProfilePage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <main id="main" className="flex-1">
-        <Page width="form" className="flex flex-col gap-6 px-4 py-6 sm:px-6">
+        <Page width="form" className="motion-page flex flex-col gap-6 px-4 py-6 sm:px-6">
           <PageHeader eyebrow="Account" title="My profile" description="Your company directory record. Ask IT to change anything that's wrong." />
           {error && <ErrorState title="Couldn't load your profile." />}
           {!me && !error && <LoadingState rows={4} />}
           {me && (
-            <Card className="p-4 sm:p-5">
+            <Card className="motion-card-pop p-4 sm:p-5">
               <dl className="grid grid-cols-[130px_1fr] gap-x-4 gap-y-2 text-sm">
                 {rows.map(([k, v]) => (
                   <div key={k} className="contents">

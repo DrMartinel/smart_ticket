@@ -48,7 +48,7 @@ export default function HelpdeskCard({ publicId, onAnswer }: { publicId: string;
 
   if (!turn) return null;
   return (
-    <div className="border-t border-border pt-3">
+    <div className="motion-card-pop border-t border-border pt-3">
       {turn.state === "clarify" && turn.clarification ? (
         <ClarifyCard
           clarification={turn.clarification}

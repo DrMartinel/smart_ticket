@@ -47,7 +47,7 @@ export function ClarifyCard({
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="motion-card-pop flex flex-col gap-3">
       <p>{clarification.question}</p>
       {clarification.options.length > 0 && (
         <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
@@ -56,10 +56,10 @@ export function ClarifyCard({
               <button
                 onClick={() => onAnswer(title)}
                 disabled={busy}
-                className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-muted disabled:opacity-50"
+                className="group flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-muted hover:text-primary disabled:opacity-50"
               >
                 {title}
-                <ArrowRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                <ArrowRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-primary" />
               </button>
             </li>
           ))}
@@ -118,7 +118,7 @@ export function Question({
   ticket?: string;
 }) {
   return (
-    <article className="flex flex-col items-end gap-1.5">
+    <article className="motion-msg-user flex flex-col items-end gap-1.5">
       <Byline who="You" at={at} ticket={ticket} />
       <div className="ml-auto max-w-[92%] whitespace-pre-wrap break-words rounded-md bg-muted px-4 py-3 text-[15px] leading-6 sm:max-w-[85%]">
         {text}
@@ -134,7 +134,7 @@ export function Question({
 
 export function Reply({ children }: { children: React.ReactNode }) {
   return (
-    <article className="flex flex-col gap-1.5">
+    <article className="motion-msg-reply flex flex-col gap-1.5">
       <Byline who="IT Help" />
       <Card className="border-l-2 border-l-primary px-4 py-3.5 text-[15px] leading-6">{children}</Card>
     </article>
@@ -162,10 +162,17 @@ function formatTime(iso: string): string {
 export function Working({ label, slow = false }: { label: string; slow?: boolean }) {
   return (
     <div role="status" className="flex flex-col gap-2">
-      <p className="text-muted-foreground">{label}…</p>
+      <p className="flex items-center gap-2 text-muted-foreground">
+        <span>{label}</span>
+        <span aria-hidden className="inline-flex items-center gap-1">
+          <span className="motion-thinking-dot" />
+          <span className="motion-thinking-dot" />
+          <span className="motion-thinking-dot" />
+        </span>
+      </p>
       <span className="progress" aria-hidden />
       {slow && (
-        <p className="text-xs text-muted-foreground">
+        <p className="motion-card-pop text-xs text-muted-foreground">
           This is taking longer than usual. You can leave; the answer will be here when you return.
         </p>
       )}
@@ -282,8 +289,16 @@ function AnswerFeedback({ publicId }: { publicId: string }) {
           </Button>
         </div>
       )}
-      {choice === "fixed" && <Rating publicId={publicId} current={null} until={null} compact />}
-      {choice === "not_fixed" && <ReopenBox publicId={publicId} until={null} />}
+      {choice === "fixed" && (
+        <div className="motion-card-pop">
+          <Rating publicId={publicId} current={null} until={null} compact />
+        </div>
+      )}
+      {choice === "not_fixed" && (
+        <div className="motion-card-pop">
+          <ReopenBox publicId={publicId} until={null} />
+        </div>
+      )}
       <p className="text-xs text-muted-foreground">
         <span className="num">{publicId}</span> · From an approved knowledge-base page. &ldquo;Still not fixed&rdquo; reopens this ticket for a person
         within 7 days.

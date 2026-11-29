@@ -4,7 +4,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { ChevronRight, Inbox, MessageSquare } from "lucide-react";
 import { day } from "@/components/Rating";
 import { StatusChip } from "@/components/StatusChip";
@@ -65,7 +65,7 @@ export default function MyTicketsPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <main id="main" className="flex-1">
-        <Page width="form" className="flex flex-col gap-6 px-4 py-6 sm:px-6">
+        <Page width="form" className="motion-page flex flex-col gap-6 px-4 py-6 sm:px-6">
           <PageHeader
             eyebrow="My tickets"
             vi="Đơn của tôi"
@@ -118,8 +118,8 @@ function Section({ title, rows, empty }: { title: string; rows: RequesterTicketR
         <p className="rounded-md border border-dashed border-border-strong px-4 py-3 text-sm text-muted-foreground">{empty}</p>
       ) : (
         <ul className="divide-y divide-border overflow-hidden rounded-md border border-border bg-card">
-          {rows.map((row) => (
-            <li key={row.public_id}>
+          {rows.map((row, idx) => (
+            <li key={row.public_id} className="motion-stagger" style={{ "--stagger-i": idx } as CSSProperties}>
               <TicketRow row={row} />
             </li>
           ))}
@@ -154,7 +154,7 @@ function TicketRow({ row }: { row: RequesterTicketRow }) {
         <span className="mt-1 line-clamp-2 text-[15px] leading-6">{row.subject_masked}</span>
         <span className="mt-0.5 block text-xs text-muted-foreground">{facts.join(" · ")}</span>
       </span>
-      <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-1 group-hover:text-primary" aria-hidden />
     </Link>
   );
 }

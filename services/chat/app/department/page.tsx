@@ -3,7 +3,7 @@
 // My department's tickets (F14, BR-F14-11): what people in the departments a head heads have asked for, masked.
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { Building2 } from "lucide-react";
 import { day } from "@/components/Rating";
 import { Button } from "@/components/ui/button";
@@ -45,7 +45,7 @@ export default function DepartmentTicketsPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <main id="main" className="flex-1">
-        <Page width="form" className="flex flex-col gap-6 px-4 py-6 sm:px-6">
+        <Page width="form" className="motion-page flex flex-col gap-6 px-4 py-6 sm:px-6">
           <PageHeader
             eyebrow="Department"
             title="Department tickets"
@@ -73,8 +73,12 @@ export default function DepartmentTicketsPage() {
           {allowed && rows && rows.length === 0 && <EmptyState title={openOnly ? "No open tickets" : "No tickets"} />}
           {allowed && rows && rows.length > 0 && (
             <Card className="divide-y divide-border">
-              {rows.map((t) => (
-                <div key={t.public_id} className="flex flex-wrap items-start justify-between gap-2 px-4 py-3">
+              {rows.map((t, idx) => (
+                <div
+                  key={t.public_id}
+                  className="motion-stagger flex flex-wrap items-start justify-between gap-2 px-4 py-3 transition-colors hover:bg-muted/40"
+                  style={{ "--stagger-i": idx } as CSSProperties}
+                >
                   <div className="min-w-0">
                     <p className="truncate font-medium">{t.subject_masked}</p>
                     <p className="text-xs text-muted-foreground">

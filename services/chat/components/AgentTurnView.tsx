@@ -128,7 +128,7 @@ export default function AgentTurnView({
         {t.state === "queued" || t.state === "running" ? (
           <Working label="The assistant is working on it" />
         ) : (
-          <div className="flex flex-col gap-3">
+          <div className="motion-card-pop flex flex-col gap-3">
             <AnswerText text={t.reply} />
             {t.state === "replied" && (t.choices ?? []).length > 0 && (
               <ChoiceCard
@@ -234,7 +234,7 @@ function ConfirmCard({
   const text = typeof payload.body === "string" ? payload.body : typeof payload.reason === "string" ? payload.reason : null;
   const ticket = ticketIn(action.path);
   return (
-    <Card className="flex flex-col gap-3 border-info/40 px-4 py-3" aria-label="Confirm this change">
+    <Card className="motion-card-pop flex flex-col gap-3 border-info/40 px-4 py-3" aria-label="Confirm this change">
       <p className="text-sm font-medium">
         {TOOL_LABEL[action.tool] ?? action.tool}
         {ticket && <span className="num"> · {ticket}</span>}

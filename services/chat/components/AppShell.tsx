@@ -33,8 +33,8 @@ function SidebarBody() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 p-3">
-      <Link href="/" className="flex shrink-0 items-center gap-2.5 rounded-md px-1">
-        <span aria-hidden className="flex size-7 items-center justify-center rounded-md bg-primary font-display text-sm font-semibold text-primary-foreground">
+      <Link href="/" className="group flex shrink-0 items-center gap-2.5 rounded-md px-1">
+        <span aria-hidden className="flex size-7 items-center justify-center rounded-md bg-primary font-display text-sm font-semibold text-primary-foreground transition-transform duration-150 group-hover:scale-105">
           S
         </span>
         <span className="flex flex-col leading-tight">
@@ -136,8 +136,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
       {open && (
         <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="Menu">
-          <button aria-label="Close menu" onClick={() => setOpen(false)} className="absolute inset-0 bg-foreground/40" />
-          <aside className="relative h-full w-72 max-w-[85vw] border-r border-border bg-card shadow-float">
+          <button
+            aria-label="Close menu"
+            onClick={() => setOpen(false)}
+            className="motion-backdrop absolute inset-0 bg-foreground/40"
+          />
+          <aside className="motion-drawer relative h-full w-72 max-w-[85vw] border-r border-border bg-card shadow-float">
             <Button variant="ghost" size="sm" onClick={() => setOpen(false)} aria-label="Close menu" className="absolute right-2 top-2">
               <X aria-hidden />
             </Button>

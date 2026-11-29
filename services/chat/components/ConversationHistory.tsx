@@ -3,6 +3,7 @@
 // The person's earlier assistant conversations in the sidebar, newest first: pick one to read it,
 // or to carry on with it while it is still active.
 
+import type { CSSProperties } from "react";
 import type { AgentConversationSummaryOut } from "@/lib/types/generated";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -30,13 +31,13 @@ export default function ConversationHistory({
     <section aria-label="Recents" className="flex min-h-0 flex-col gap-1">
       <h2 className="eyebrow px-2">Recents</h2>
       <ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
-        {history.map((c) => (
-          <li key={c.conversation_id}>
+        {history.map((c, idx) => (
+          <li key={c.conversation_id} className="motion-stagger" style={{ "--stagger-i": idx } as CSSProperties}>
             <button
               onClick={() => onOpen(c.conversation_id)}
               aria-current={c.conversation_id === currentId ? "true" : undefined}
               className={cn(
-                "flex min-h-9 w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted",
+                "flex min-h-9 w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-[background-color,color,transform] duration-150 hover:bg-muted active:scale-[0.99]",
                 c.conversation_id === currentId ? "bg-primary-soft text-primary" : "text-foreground",
               )}
             >

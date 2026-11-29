@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, type CSSProperties } from "react";
 import { useTours } from "@/components/tour/TourProvider";
 import { useAuth } from "@/lib/auth";
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +24,7 @@ export default function GuidesPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <main id="main" className="flex-1">
-        <Page width="form" className="flex flex-col gap-5 px-4 py-6 sm:px-6">
+        <Page width="form" className="motion-page flex flex-col gap-5 px-4 py-6 sm:px-6">
           <PageHeader
             eyebrow="Help"
             vi="Hướng dẫn"
@@ -36,8 +36,13 @@ export default function GuidesPage() {
             }
           />
           <ul className="flex flex-col gap-3">
-            {tours.map((tour) => (
-              <Card asChild key={tour.id}>
+            {tours.map((tour, idx) => (
+              <Card
+                asChild
+                key={tour.id}
+                className="motion-stagger transition-[border-color,transform] duration-150 hover:-translate-y-0.5 hover:border-border-strong"
+                style={{ "--stagger-i": idx } as CSSProperties}
+              >
                 <li className="flex flex-col gap-2 px-4 py-4">
                   <div className="flex items-start justify-between gap-3">
                     <h2 className="font-medium">{tour.title[language]}</h2>

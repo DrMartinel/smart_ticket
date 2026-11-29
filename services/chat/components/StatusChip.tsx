@@ -6,11 +6,18 @@ export function StatusChip({ label, waiting, done, className }: { label: string;
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full px-2 py-0.5 text-2xs font-medium",
+        "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-2xs font-medium transition-colors duration-150",
         waiting ? "bg-warn-soft text-warn" : done ? "bg-ok-soft text-ok" : "bg-primary-soft text-primary",
         className,
       )}
     >
+      <span
+        aria-hidden
+        className={cn(
+          "size-1.5 rounded-full bg-current",
+          !done && "motion-status-pulse",
+        )}
+      />
       {label}
     </span>
   );

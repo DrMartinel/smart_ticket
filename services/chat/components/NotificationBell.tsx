@@ -28,7 +28,14 @@ export default function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationOut[] | null>(null);
   const [error, setError] = useState(false);
+  const [ringKey, setRingKey] = useState(0);
+  const prevUnread = useRef(0);
   const pollSec = useRef(FIRST_POLL_SEC);
+
+  useEffect(() => {
+    if (unread > prevUnread.current) setRingKey((k) => k + 1);
+    prevUnread.current = unread;
+  }, [unread]);
 
   useEffect(() => {
     let alive = true;
@@ -99,11 +106,15 @@ export default function NotificationBell() {
           variant="ghost"
           size="sm"
           aria-label={count ? `Notifications, ${unread} unread` : "Notifications"}
-          className="relative gap-1 px-2 text-muted-foreground hover:text-foreground"
+          className="group relative gap-1 px-2 text-muted-foreground hover:text-foreground"
         >
-          <BellIcon className="size-[18px]" aria-hidden />
+          <BellIcon
+            key={ringKey}
+            className={`size-[18px] transition-transform duration-150 group-hover:-rotate-6 ${ringKey > 0 ? "motion-bell-ring" : ""}`}
+            aria-hidden
+          />
           {count && (
-            <span className="min-w-5 rounded-full bg-danger-soft px-1.5 text-center text-xs font-medium tabular-nums text-danger">
+            <span className="motion-card-pop min-w-5 rounded-full bg-danger-soft px-1.5 text-center text-xs font-medium tabular-nums text-danger">
               {count}
             </span>
           )}

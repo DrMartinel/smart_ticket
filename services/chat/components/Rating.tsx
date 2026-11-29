@@ -21,10 +21,14 @@ export default function Rating({
   compact?: boolean;
 }) {
   const [score, setScore] = useState(current?.score ?? 0);
+  const [hovered, setHovered] = useState<number | null>(null);
+  const [popStar, setPopStar] = useState<number | null>(null);
   const [comment, setComment] = useState(current?.comment_masked ?? "");
   const [saved, setSaved] = useState<RatingOut | null>(current);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const preview = hovered ?? score;
 
   const send = async () => {
     setBusy(true);
@@ -45,17 +49,27 @@ export default function Rating({
   return (
     <div className="flex flex-col gap-3">
       {!compact && <h2 className="font-medium">How was the help?</h2>}
-      <div role="radiogroup" aria-label="Rating" className="-ml-2 flex gap-0.5">
+      <div
+        role="radiogroup"
+        aria-label="Rating"
+        className="-ml-2 flex gap-0.5"
+        onMouseLeave={() => setHovered(null)}
+      >
         {[1, 2, 3, 4, 5].map((n) => (
           <button
             key={n}
             role="radio"
             aria-checked={score === n}
             aria-label={`${n} out of 5`}
-            onClick={() => setScore(n)}
-            className={`flex size-11 items-center justify-center rounded-md text-2xl leading-none transition-colors hover:bg-muted ${n <= score ? "text-proposal" : "text-border-strong"}`}
+            onMouseEnter={() => setHovered(n)}
+            onClick={() => {
+              setScore(n);
+              setPopStar(n);
+            }}
+            onAnimationEnd={() => setPopStar((p) => (p === n ? null : p))}
+            className={`flex size-11 items-center justify-center rounded-md text-2xl leading-none transition-[color,background-color,transform] duration-150 hover:scale-110 hover:bg-muted active:scale-95 ${n <= preview ? "text-proposal" : "text-border-strong"} ${popStar === n ? "motion-star-pop" : ""}`}
           >
-            {n <= score ? "★" : "☆"}
+            {n <= preview ? "★" : "☆"}
           </button>
         ))}
       </div>

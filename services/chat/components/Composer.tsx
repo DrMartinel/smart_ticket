@@ -48,7 +48,7 @@ export default function Composer({
   };
 
   return (
-    <Card className="transition-colors hover:border-border-strong focus-within:border-ring">
+    <Card className="transition-[border-color,box-shadow] duration-200 hover:border-border-strong focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20">
       <label htmlFor="composer" className="sr-only">
         Describe your problem
       </label>
@@ -73,10 +73,10 @@ export default function Composer({
           }
         }}
         placeholder="Describe the problem: what you tried, what happened, any error message."
-        className="block max-h-[200px] min-h-[64px] resize-none rounded-none border-0 bg-transparent px-3.5 pt-3 text-[15px] leading-6 shadow-none focus-visible:ring-0 md:text-[15px]"
+        className="block max-h-[200px] min-h-[64px] resize-none rounded-none border-0 bg-transparent px-3.5 pt-3 text-[15px] leading-6 shadow-none transition-[height] duration-150 focus-visible:ring-0 md:text-[15px]"
       />
       <div className="flex items-center justify-between gap-3 border-t border-border px-3.5 py-2">
-        <p className="text-xs text-muted-foreground" aria-live="polite">
+        <p className="text-xs text-muted-foreground transition-colors duration-150" aria-live="polite">
           {tooShort ? `Add a little more detail (${minChars}+ characters).` : (
             <>
               <span className="hidden sm:inline">Enter to send, Shift+Enter for a new line</span>
@@ -84,8 +84,8 @@ export default function Composer({
             </>
           )}
         </p>
-        <Button type="button" onClick={send} disabled={!canSend}>
-          <SendHorizontal aria-hidden /> Send
+        <Button type="button" onClick={send} disabled={!canSend} className="group">
+          <SendHorizontal aria-hidden className="transition-transform duration-150 group-hover:translate-x-0.5" /> Send
         </Button>
       </div>
     </Card>

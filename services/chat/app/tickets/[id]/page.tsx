@@ -120,7 +120,7 @@ export default function TicketPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <main id="main" className="flex-1">
-        <Page width="form" className="flex flex-col gap-5 px-4 py-6 sm:px-6">
+        <Page width="form" className="motion-page flex flex-col gap-5 px-4 py-6 sm:px-6">
           {missing && (
             <EmptyState
               icon={SearchX}
@@ -245,7 +245,7 @@ function Comment({ comment }: { comment: ThreadCommentOut }) {
         : comment.body_masked;
   return (
     <article
-      className={`rounded-md px-4 py-3 ${comment.mine ? "ml-6 bg-muted" : "mr-6 border border-border border-l-2 border-l-primary bg-card"}`}
+      className={`rounded-md px-4 py-3 ${comment.mine ? "motion-msg-user ml-6 bg-muted" : "motion-msg-reply mr-6 border border-border border-l-2 border-l-primary bg-card"}`}
     >
       <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{who}</span>

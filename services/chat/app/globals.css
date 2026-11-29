@@ -250,10 +250,248 @@
   }
 }
 
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes msgUserIn {
+  from {
+    opacity: 0;
+    transform: translate3d(8px, 10px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes msgReplyIn {
+  from {
+    opacity: 0;
+    transform: translate3d(-6px, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cardPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes staggerIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes drawerSlideIn {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes backdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes thinkingDot {
+  0%,
+  75%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes bellRing {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  15% {
+    transform: rotate(14deg);
+  }
+  30% {
+    transform: rotate(-12deg);
+  }
+  45% {
+    transform: rotate(9deg);
+  }
+  60% {
+    transform: rotate(-6deg);
+  }
+  75% {
+    transform: rotate(3deg);
+  }
+}
+
+@keyframes starPop {
+  0% {
+    transform: scale(0.82);
+  }
+  55% {
+    transform: scale(1.2);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes statusPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes welcomeOrbFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes welcomeSparkle {
+  0%,
+  100% {
+    opacity: 0.95;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.86);
+  }
+}
+
+.motion-page {
+  animation: pageEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.motion-msg-user {
+  animation: msgUserIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.motion-msg-reply {
+  animation: msgReplyIn 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.motion-card-pop {
+  animation: cardPopIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.motion-stagger {
+  animation: staggerIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--stagger-i, 0), 8) * 42ms);
+}
+
+.motion-drawer {
+  animation: drawerSlideIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.motion-backdrop {
+  animation: backdropFadeIn 200ms ease-out both;
+}
+
+.motion-thinking-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background-color: var(--primary);
+  animation: thinkingDot 1.4s ease-in-out infinite;
+}
+
+.motion-thinking-dot:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.motion-thinking-dot:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+.motion-bell-ring {
+  transform-origin: top center;
+  animation: bellRing 680ms ease-in-out;
+}
+
+.motion-star-pop {
+  animation: starPop 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.motion-status-pulse {
+  animation: statusPulse 2.2s ease-in-out infinite;
+}
+
+.motion-welcome-float {
+  animation: welcomeOrbFloat 3.6s ease-in-out infinite;
+}
+
+.motion-welcome-sparkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: welcomeSparkle 2.8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .progress::after {
     animation: none;
     width: 100%;
     opacity: 0.4;
+  }
+  .motion-page,
+  .motion-msg-user,
+  .motion-msg-reply,
+  .motion-card-pop,
+  .motion-stagger,
+  .motion-drawer,
+  .motion-backdrop,
+  .motion-thinking-dot,
+  .motion-bell-ring,
+  .motion-star-pop,
+  .motion-status-pulse,
+  .motion-welcome-float,
+  .motion-welcome-sparkle {
+    animation: none !important;
   }
 }
