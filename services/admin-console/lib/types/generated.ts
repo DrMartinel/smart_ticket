@@ -63,6 +63,8 @@ export type AgentSurface = "chat" | "console";
 
 export type AgentTurnState = "queued" | "running" | "replied" | "awaiting_confirmation" | "handed_off";
 
+export type AgentStepOutcome = "running" | "ok" | "refused" | "confirmation_required" | "drafted" | "failed" | "unknown";
+
 export type AgentConversationState = "active" | "ended";
 
 export type AgentActionKind = "confirm" | "draft";
@@ -332,6 +334,49 @@ export interface AgentConversationTurnOut {
   queued_at: string;
 }
 
+export interface AgentTraceDecisionOut {
+  step: number;
+  option: string;
+  confidence: number;
+  instead_of?: string | null;
+}
+
+export interface AgentTraceRefusalOut {
+  step: number;
+  rule: string;
+  subject: string;
+}
+
+export interface AgentTraceStepOut {
+  seq: number;
+  label: string;
+  resource?: string | null;
+  finding?: string;
+  outcome: AgentStepOutcome;
+  tool?: string | null;
+  arguments_masked?: Record<string, unknown> | null;
+  method?: string | null;
+  path?: string | null;
+  status_code?: number | null;
+  rows?: number | null;
+  duration_ms?: number | null;
+  query_sent?: string | null;
+  query_link?: string | null;
+  injection_flagged?: boolean | null;
+}
+
+export interface AgentTraceOut {
+  steps: AgentTraceStepOut[];
+  summary: string;
+  stop_reason?: string | null;
+  rejection?: string | null;
+  tokens_in?: number | null;
+  tokens_out?: number | null;
+  cost_usd?: number | null;
+  decisions?: AgentTraceDecisionOut[] | null;
+  guard_refusals?: AgentTraceRefusalOut[] | null;
+}
+
 export interface AgentTurnOut {
   turn_id: string;
   conversation_id: string;
@@ -350,6 +395,7 @@ export interface AgentTurnOut {
   finished_at: string | null;
   queries?: InfraQueryReceiptOut[];
   warnings?: string[];
+  trace?: AgentTraceOut | null;
   language: Language;
 }
 
@@ -510,6 +556,7 @@ export interface StaffTicketDetail {
   agent_handoff_reason?: string | null;
   agent_steps?: AgentStepOut[];
   agent_conversation?: AgentConversationTurnOut[];
+  agent_trace?: AgentTraceOut | null;
   customer?: TicketCustomerOut | null;
   customer_lookup?: CustomerLookup | null;
 }

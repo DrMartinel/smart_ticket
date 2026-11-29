@@ -8,6 +8,7 @@ import type {
   AgentChoiceOut,
   AgentConversationSummaryOut,
   AgentTicketIn,
+  AgentTraceOut,
   AgentTurnOut,
   ChatTurnOut,
   InfraChangeOut,
@@ -29,6 +30,13 @@ export type AgentRow =
   | { kind: "server"; key: string; turn: AgentTurnOut };
 
 const UNFINISHED = new Set(["queued", "running"]);
+
+function traceSignature(trace: AgentTraceOut | null | undefined): string {
+  if (!trace) return "";
+  return `${trace.summary}|${trace.steps
+    .map((s) => `${s.seq}:${s.outcome}:${s.resource ?? ""}:${s.finding ?? ""}`)
+    .join(";")}`;
+}
 
 // The choice kinds that name a cloud resource, which a press also records as a pick (F17 BR-F17-26).
 const RESOURCE_KINDS: ReadonlySet<string> = new Set<ResourceKind>(["server", "volume", "network"]);
@@ -210,7 +218,7 @@ export function useAgentConversation(enabled: boolean) {
         if (r.kind !== "server") continue;
         try {
           const fresh = await agentApi.turn(r.turn.turn_id);
-          if (fresh.state !== r.turn.state) {
+          if (fresh.state !== r.turn.state || traceSignature(fresh.trace) !== traceSignature(r.turn.trace)) {
             replace(r.key, { ...r, turn: fresh });
           }
         } catch (err) {

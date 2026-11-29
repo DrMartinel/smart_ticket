@@ -40,7 +40,8 @@ LOGS = {"start": START, "end": END}
 ES_DOWN = "Elasticsearch was unreachable; this answer has no logs or traces."
 PROMETHEUS_DOWN = "Prometheus was unreachable; this answer has no metrics."
 PROJECTS_UNLISTED = "The cloud's API was unreachable, so no projects could be listed; "
-QUERIES_TO_READ_A_CONVERSATION = 6
+# user, session, permissions, conversation, turns, prefetched infra_queries, prefetched steps.
+QUERIES_TO_READ_A_CONVERSATION = 7
 
 
 def post(client: Client, path: str, body: dict[str, Any]) -> Any:

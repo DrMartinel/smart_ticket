@@ -255,15 +255,25 @@ class TicketManager(models.Manager["Ticket"]):
 
     def for_detail(self) -> QuerySet[Ticket]:
         """Tickets with what the staff detail shows loaded, each list in display order."""
+        from apps.agent.models import AgentStep
         from apps.review.models import ReviewItem
 
         return self.select_related(
-            "reporter", "assigned_to", "workflow_status", "customer"
+            "reporter",
+            "assigned_to",
+            "workflow_status",
+            "customer",
+            "agent_turn",
+            "agent_turn__conversation",
         ).prefetch_related(
             models.Prefetch("routing_decisions", RoutingDecision.objects.order_by("-decided_at")),
             models.Prefetch("review_items", ReviewItem.objects.order_by("-created_at")),
             models.Prefetch("clarifications", TicketClarification.objects.order_by("asked_at")),
             models.Prefetch("ai_runs", AiRun.objects.order_by("-created_at")),
+            models.Prefetch(
+                "agent_turn__steps",
+                AgentStep.objects.select_related("infra_query").order_by("seq"),
+            ),
         )
 
     def board(

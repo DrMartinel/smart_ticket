@@ -220,6 +220,7 @@ class AgentState(BaseModel):
     tokens_out: int = 0
     cost_usd: float = 0.0
     model_used: str | None = None
+    rejection: str | None = None  # why the model's last written action was invalid, for staff
 
     # CallToolNode
     exchanges: list[Exchange] = []

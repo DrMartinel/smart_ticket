@@ -236,7 +236,11 @@ class ChooseActionNode(BaseNode[AgentState]):
             return {**update, "stop_reason": AgentStopReason.MODEL_UNAVAILABLE}
 
         if isinstance(choice, _Invalid):
-            return {**update, "stop_reason": AgentStopReason.SCHEMA_INVALID}
+            return {
+                **update,
+                "stop_reason": AgentStopReason.SCHEMA_INVALID,
+                "rejection": choice.reason,
+            }
         if isinstance(choice, HandOff) and state.result_flagged:
             return {**update, "stop_reason": AgentStopReason.INJECTION_IN_RESULT}
         if isinstance(choice, HandOff):
