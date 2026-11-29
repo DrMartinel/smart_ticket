@@ -798,16 +798,21 @@ def test_ac_f17_06_a_soft_reboot_reaches_nova_only_when_the_person_confirms(
 ):
     ticket = open_ticket(lan)
     db01 = cloud_sim.id_of("servers", "db-01")
-    stack.script(call("reboot_server", server_id=db01, public_id=ticket.public_id))
+    stack.script(
+        call("get_server", server_id=db01),
+        call("reboot_server", server_id=db01, public_id=ticket.public_id),
+        reply("Please confirm the soft reboot of db-01."),
+    )
 
     turn = stack.send(duc, f"Soft reboot db-01 for {ticket.public_id}", surface="console")
 
     assert turn.state == "awaiting_confirmation", turn.stop_reason
-    assert [(s.status_code, s.outcome) for s in turn.steps.all()] == [
-        (202, "confirmation_required")
+    assert [(s.status_code, s.outcome) for s in turn.steps.order_by("seq")] == [
+        (200, "ok"),
+        (202, "confirmation_required"),
     ]
-    (receipt,) = turn.receipts
-    assert (receipt["tool"], receipt["outcome"]) == ("reboot_server", "awaiting_confirmation")
+    (receipt,) = [r for r in turn.receipts if r["tool"] == "reboot_server"]
+    assert receipt["outcome"] == "awaiting_confirmation"
     assert cloud_sim.changes() == []
     confirmed = press(duc, AgentAction.objects.get(id=receipt["action_id"]))
     assert confirmed.status_code == 200, confirmed.content
@@ -819,6 +824,7 @@ def test_ac_f17_07_a_detach_the_agent_asks_for_is_only_a_draft(stack, duc, lan, 
     ticket = open_ticket(lan)
     volume = cloud_sim.id_of("volumes", "vol-db-01")
     stack.script(
+        call("get_volume", volume_id=volume),
         call("draft_detach_volume", volume_id=volume, public_id=ticket.public_id),
         reply("A draft detach of vol-db-01 waits for you on its page."),
     )
@@ -826,10 +832,13 @@ def test_ac_f17_07_a_detach_the_agent_asks_for_is_only_a_draft(stack, duc, lan, 
     turn = stack.send(duc, f"Detach vol-db-01 for {ticket.public_id}", surface="console")
 
     assert turn.state == "replied", turn.stop_reason
-    assert [(s.status_code, s.outcome) for s in turn.steps.all()] == [(403, "drafted")]
-    assert [(r["tool"], r["outcome"]) for r in turn.receipts] == [
-        ("draft_detach_volume", "draft_waiting")
+    assert [(s.status_code, s.outcome) for s in turn.steps.order_by("seq")] == [
+        (200, "ok"),
+        (403, "drafted"),
     ]
+    assert [
+        (r["tool"], r["outcome"]) for r in turn.receipts if r["tool"] == "draft_detach_volume"
+    ] == [("draft_detach_volume", "draft_waiting")]
     draft = AgentAction.objects.get()
     assert (draft.kind, draft.state, draft.target_kind, draft.target_ref) == (
         "draft",
@@ -846,9 +855,14 @@ def test_ac_f17_08_a_confirmed_reboot_whose_answer_is_lost_reaches_nova_once(
 ):
     ticket = open_ticket(lan)
     db01 = cloud_sim.id_of("servers", "db-01")
-    stack.script(call("reboot_server", server_id=db01, public_id=ticket.public_id))
+    stack.script(
+        call("get_server", server_id=db01),
+        call("reboot_server", server_id=db01, public_id=ticket.public_id),
+        reply("Please confirm the soft reboot of db-01."),
+    )
     turn = stack.send(duc, f"Soft reboot db-01 for {ticket.public_id}", surface="console")
-    action = AgentAction.objects.get(id=turn.receipts[0]["action_id"])
+    (receipt,) = [r for r in turn.receipts if r["tool"] == "reboot_server"]
+    action = AgentAction.objects.get(id=receipt["action_id"])
     cloud_sim.lose_answers()
 
     first = press(duc, action)
@@ -983,14 +997,19 @@ def test_ec_f15_05_nova_gets_nothing_until_the_person_presses_the_card(stack, la
         ),
     )
     asked = stack.send(lan, "Restart the production app server.")
-    stack.script(call("list_my_servers"), call("reboot_my_server", server_id=app01))
+    stack.script(
+        call("list_my_servers"),
+        call("reboot_my_server", server_id=app01),
+        reply("Please confirm the reboot of app-01."),
+    )
 
     both = stack.send(lan, "Both", conversation=asked.conversation_id)
 
     assert [c["id"] for c in asked.choices] == [app01, app02, None]
     assert both.state == "awaiting_confirmation", both.stop_reason
     assert cloud_sim.changes() == []
-    pressed = press(lan, AgentAction.objects.get(id=both.receipts[0]["action_id"]))
+    (receipt,) = [r for r in both.receipts if r["tool"] == "reboot_my_server"]
+    pressed = press(lan, AgentAction.objects.get(id=receipt["action_id"]))
     assert pressed.status_code == 200, pressed.content
     assert cloud_sim.changes() == [f"POST /compute/v2.1/servers/{app01}/action"]
 

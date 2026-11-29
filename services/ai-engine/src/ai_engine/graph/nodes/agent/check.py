@@ -47,7 +47,9 @@ class CheckNode(BaseNode[AgentState]):
         if call is not None:
             tool = TOOLS[call.tool]
             missing = (
-                self.untraced_target(state, call.tool, call.arguments) if tool.writes else None
+                self.untraced_target(state, call.tool, call.arguments)
+                if tool.writes and not state.result_flagged
+                else None
             )
         elif state.stop_reason is None and not state.choices:
             missing = self.unread_item(state)
