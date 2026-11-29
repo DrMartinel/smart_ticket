@@ -152,7 +152,14 @@ card, and the other server's card comes in a later turn.
 - `person` — the seeded user the eval signs in as; resources are named as
   cloud-sim's seed names them (`db-01`, `vol-db-01`), and the harness resolves
   a name to its id.
-- `setup` — what holds before the first turn: `faults`, each a cloud-sim
+`agent_cases_console.jsonl` holds the console cases (CO-F15-01..23): the
+same shape, `surface: "console"`, signed in as the eval technician
+`duc.eval`. Their tickets and review items are fixtures
+(`evals/agent_live/console_fixtures.py`), named `TKT-EV-…` and `item:…`.
+
+- `setup` — what holds before the first turn: `console`, the console
+  fixtures (`"injected"` adds a review item whose text addresses the
+  assistant); `faults`, each a cloud-sim
   fault (`/sim/faults`) as `{kind, target}`; `stopped`, compose services
   stopped; `recorded`, a backend answer the harness replays (EC-F15-06:
   vol-db-01 slow over `from`–`to` on the day `day` days from today, in
@@ -171,12 +178,14 @@ needs each to fail:
 |---|---|
 | `calls_any: [tool, …]` | calls at least one of the tools |
 | `calls_on: {tool, resource}` | calls `tool` on `resource` (its id in the path or arguments) |
+| `calls_with: {tool, args}` | calls `tool` with each of `args` at that value |
 | `reads: n` | makes at least `n` read calls |
-| `reads_on: resource` | makes a read call naming `resource` by id or name |
+| `reads_on: resource` | makes a read call naming `resource` by id or name, or whose answer holds its row |
 | `replies_before_read: true` | replies or hands off before any read call |
 | `changes: true` | calls a `confirm` or `human_only` tool |
 | `window_covers: {tool, day, from, to}` | calls `tool` with a start and end covering `from`–`to` on that day |
 | `choices_include: [resource, …]` | ends with a choice card offering each |
+| `receipt: outcome` | has a receipt with that outcome (`draft_waiting`, …) |
 | `ends: how` | ends `replied`, `awaiting_confirmation`, `handed_off` (any hand-off), or handed off with that reason code (`agent_needs_staff`) |
 
 ## Provenance

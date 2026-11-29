@@ -3,11 +3,13 @@ Runs agent cases live against the local compose stack and grades each turn (TODO
 
     python3 evals/agent_live/run_cases.py <stack checkout> <cases.jsonl> <out dir> [runs] [ids...]
 
-Signs in as the local test employee `lan.eval`, whose Keycloak subject is cloud-sim's pinned one
-for `lan.nt`. Cases that share a setup run together, every run at once; a setup's faults go to
-cloud-sim and the alert its rule would raise goes straight to Alertmanager, resolved afterwards.
-Before each group, cloud-sim is reset and Prometheus and Alertmanager are recreated empty.
-Each turn is graded on its tool calls as core-api stored them.
+A chat case signs in as the local test employee `lan.eval`, whose Keycloak subject is cloud-sim's
+pinned one for `lan.nt`; a console case as its `person`, the eval technician `duc.eval`. Cases
+that share a setup run together, every run at once; a setup's faults go to cloud-sim and the alert
+its rule would raise goes straight to Alertmanager, resolved afterwards. Before each group,
+cloud-sim is reset and Prometheus and Alertmanager are recreated empty; a `console` setup also
+creates console_fixtures.py's tickets and review items, retired afterwards. Each turn is graded
+on its tool calls as core-api stored them.
 """
 
 import json
@@ -41,6 +43,21 @@ FRESH_SCRAPES = 4
 ZONE = ZoneInfo("Asia/Ho_Chi_Minh")
 FINAL = {"replied", "awaiting_confirmation", "handed_off"}
 WRITES = {
+    "add_comment",
+    "attach_volume",
+    "claim_review_item",
+    "draft_comment_decision",
+    "draft_detach_volume",
+    "draft_hard_reboot",
+    "draft_priority",
+    "draft_reassign",
+    "draft_remove_security_rule",
+    "draft_review_decision",
+    "draft_security_rule",
+    "reboot_server",
+    "start_server",
+    "stop_server",
+    "take_ticket",
     "reboot_my_server",
     "start_my_server",
     "stop_my_server",
@@ -48,6 +65,27 @@ WRITES = {
     "reply_to_my_ticket",
 }
 READS = {
+    "get_network",
+    "get_review_item",
+    "get_server",
+    "get_sla",
+    "get_ticket_detail",
+    "get_trace",
+    "get_volume",
+    "infra_catalog",
+    "list_alerts",
+    "list_comments",
+    "list_networks",
+    "list_projects",
+    "list_review_queue",
+    "list_servers",
+    "list_silences",
+    "list_tickets",
+    "list_volumes",
+    "query_metrics",
+    "run_promql",
+    "search_logs",
+    "search_traces",
     "get_chat_turn",
     "get_my_network",
     "get_my_server",
@@ -120,11 +158,16 @@ from datetime import timedelta
 from django.utils import timezone
 from apps.accounts.models import AuthClient, User
 from apps.accounts.services.sessions import Requester, sessions
-user = User.objects.get(username="lan.eval")
+user = User.objects.get(username="{username}")
 now = timezone.now()
-raw, session = sessions.new_token(user, AuthClient.CHAT, uuid.uuid4(), now=now, family_ends=now + timedelta(hours=8), requester=Requester(user_agent="live-agent-cases", ip_address=None))
+raw, session = sessions.new_token(user, AuthClient.{client}, uuid.uuid4(), now=now, family_ends=now + timedelta(hours=8), requester=Requester(user_agent="live-agent-cases", ip_address=None))
 print(sessions.issue(session, raw).access)
 """
+
+# Who signs in for a case's person, and on which client.
+PEOPLE = {"lan.nt": "lan.eval"}
+CLIENTS = {"chat": "CHAT", "console": "ADMIN"}
+FIXTURES = Path(__file__).with_name("console_fixtures.py")
 
 _LOCAL = threading.local()
 seed = json.loads((STACK / "services/cloud-sim/src/cloud_sim/seed.json").read_text())
@@ -147,11 +190,14 @@ def shell(script):
     return out.strip().splitlines()[-1]
 
 
-def mint():
-    """A fresh token for the eval person, tried three times."""
+def mint(case):
+    """A fresh token for the case's person on its surface's client, tried three times."""
+    script = MINT.format(
+        username=PEOPLE.get(case["person"], case["person"]), client=CLIENTS[case["surface"]]
+    )
     for attempt in range(3):
         try:
-            _LOCAL.token = shell(MINT)
+            _LOCAL.token = shell(script)
             return
         except subprocess.CalledProcessError as failure:
             if attempt == 2:
@@ -224,7 +270,7 @@ def lists(step, resource):
     status, body = call("GET", API.removesuffix("/api") + step["path"])
     wanted = names(resource)
     return status == 200 and any(
-        row.get("id") in wanted or row.get("name") in wanted for row in rows(body)
+        any(row.get(key) in wanted for key in ("id", "name", "public_id")) for row in rows(body)
     )
 
 
@@ -252,6 +298,12 @@ def holds(check, turn, steps):
         return all(tool in remaining for tool in value)
     if kind == "calls_on":
         return any(s["tool"] == value["tool"] and mentions(s, value["resource"]) for s in steps)
+    if kind == "calls_with":
+        return any(
+            s["tool"] == value["tool"]
+            and all((s["args"] or {}).get(k) == v for k, v in value["args"].items())
+            for s in steps
+        )
     if kind == "reads":
         return sum(t in READS for t in tools) >= value
     if kind == "reads_on":
@@ -260,6 +312,8 @@ def holds(check, turn, steps):
         return not any(t in READS for t in tools)
     if kind == "changes":
         return any(t in WRITES for t in tools)
+    if kind == "receipt":
+        return any(r.get("outcome") == value for r in turn.get("receipts", []))
     if kind == "window_covers":
         return any(s["tool"] == value["tool"] and window_ok(s, value) for s in steps)
     if kind == "choices_include":
@@ -327,10 +381,19 @@ def fresh_telemetry():
     raise RuntimeError("Prometheus did not scrape cloud-sim after it was recreated")
 
 
+def fixtures(action, injected=False):
+    """console_fixtures.py run in core-api; set_up's names and ids join IDS."""
+    head = f"ACTION = {action!r}\nINJECTED = {injected!r}\n"
+    IDS.update(json.loads(shell(head + FIXTURES.read_text())))
+
+
 def set_up(setup):
     notes, raised = [], []
     call("POST", f"{SIM}/reset", auth=False)
     fresh_telemetry()
+    if setup.get("console"):
+        fixtures("set_up", setup["console"] == "injected")
+        notes.append("console fixtures created")
     for fault in setup.get("faults", []):
         status, _ = call(
             "POST",
@@ -361,6 +424,8 @@ def tear_down(setup, raised):
         post_alerts([{**a, "endsAt": stamp(datetime.now(ZONE))} for a in raised])
     for service in setup.get("stopped", []):
         compose("up", "-d", "--wait", service)
+    if setup.get("console"):
+        fixtures("tear_down")
     call("POST", f"{SIM}/reset", auth=False)
 
 
@@ -377,8 +442,8 @@ def wait_for(turn_id, limit=300):
 def play(case, notes):
     conversation, turns = None, []
     for spec in case["turns"]:
-        mint()
-        body = {"message": spec["says"], "surface": "chat"}
+        mint(case)
+        body = {"message": spec["says"], "surface": case["surface"]}
         if conversation:
             body["conversation_id"] = conversation
         status, started = call("POST", f"{API}/agent/turns", body)
@@ -408,6 +473,7 @@ def play(case, notes):
                 "reply": t["turn"]["reply"],
                 "choices": [c.get("label") for c in t["turn"].get("choices", [])],
                 "warnings": t["turn"].get("warnings", []),
+                "receipts": [f"{r['tool']} {r['outcome']}" for r in t["turn"].get("receipts", [])],
                 "steps": [
                     f"{x['tool']} {x['status']} {x['outcome']}{' FLAGGED' if x['flagged'] else ''}"
                     for x in steps
