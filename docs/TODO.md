@@ -642,7 +642,9 @@ each file is clean.
   as English. The scripted trace suite
   (`evals/suites/test_agent_traces.py`, Postgres and no model) passes
   locally since 2026-11-27 (34 traces); add it to the offline eval gate's
-  suite step, which still skips it (`eval-gate.yml`). Then the live agent
+  suite step, which still skips it (`eval-gate.yml`). It still needs a
+  case for the category list (ADR-0049 part 4): `list_categories`, then
+  `draft_reassign` to a category added as a row. Then the live agent
   eval on `agent.v4` (OQ-F15-07, graded on actions per OQ-F15-15): write
   its harness; its cases are in `evals/golden/agent_cases.jsonl`, where
   F17 PR 9 put the cloud cases EC-F15-01..08 and 10 with their cloud-sim
@@ -768,14 +770,14 @@ each file is clean.
 
 **Priority:** Medium · **Spec:** ADR-0049
 
-Part 1 (the `ticket_categories` table, its foreign keys, the read and rename routes, the console pickers) is built. Part 2 (the category set on the wire) is built and waits on its eval run. Part 3 (a workflow per category) is built as open question 3 proposes and waits on the owner's answer.
+Part 1 (the `ticket_categories` table, its foreign keys, the read and rename routes, the console pickers) is built. Part 2 (the category set on the wire) is built and waits on its eval run. Part 3 (a workflow per category) is built and confirmed. Part 4 (the agent reads the categories) is built. The owner answered the last open questions on 2026-11-28.
 
 ### Work
 
 1. ~~**Part 2, the category set on the wire.**~~ Built 2026-11-26, but **the eval run is still owed**: `test_classification` and `test_end_to_end` on `category.v3`, to show no movement against `category.v2` (the options reach Jev in slug order now, not v2's order). What was built: `AIRunRequest.categories` (slug, description) in core-api `dtos.py` and ai-engine `schemas.py` in one PR; ai-engine builds Jev's question from them and `category.v3.json`; category fields become `str`; `Router.route` takes the snapshot and records `categories_used`; `is_security` replaces the `security` slug in the router, `check_category_scope` and the SLA clocks' P2 priority. New reason codes `category_set_invalid`, `category_not_routable`. Needs an eval run that shows no movement against `category.v2`. With it or after it, a manager may edit a category's description and `is_routable` with a reason (open questions 1 and 2): the PATCH accepts them from managers only, and the audit row keeps the old and new text.
-2. ~~**Part 3, a workflow per category.**~~ Built 2026-11-26 as open question 3 proposes: a nullable `workflow` on the category, set on the Categories page with a reason (`categories:manage`); at an automatic route and at a review handoff a ticket at a handoff status moves into it (none means the default workflow; a handoff with no category leaves it where it is) at the same status, carrying same-named field values, and a ticket that can't move is audited `category_workflow_skipped`. A reviewer's correction decides the workflow; a reopen or a reassign doesn't move the ticket. Still owed: the owner's answer to open question 3, and whether a reopen or a reassign to another category should move it.
-3. **Part 4, the agent.** `GET /api/categories` at `AgentTier.READ`, read only (open question 4); decide whether employees, whom the agent serves, get `categories:read`.
-4. Settle what ADR-0049 still leaves open (1, 2 and 4 answered 2026-11-26): how the per-category F1 floor covers a category a manager makes routable, how workflows move (3), and employees' read access.
+2. ~~**Part 3, a workflow per category.**~~ Built 2026-11-26 as open question 3 proposes: a nullable `workflow` on the category, set on the Categories page with a reason (`categories:manage`); at an automatic route and at a review handoff a ticket at a handoff status moves into it (none means the default workflow; a handoff with no category leaves it where it is) at the same status, carrying same-named field values, and a ticket that can't move is audited `category_workflow_skipped`. A reviewer's correction decides the workflow; a reopen or a reassign doesn't move the ticket, which the owner confirmed on 2026-11-28 (open question 3).
+3. ~~**Part 4, the agent.**~~ Built 2026-11-26: `GET /api/categories` at `AgentTier.READ` (06-F15 §h.3), a console `list_categories` tool, and the console tools take any slug instead of the six. Employees keep no `categories:read`: the chat surface has no category tool (confirmed 2026-11-28). The agent's trace suite has never run (item 23), so no eval covers the new tool; a trace case is owed there: `list_categories`, then `draft_reassign` to a category added as a row.
+4. ~~**Settle ADR-0049's open questions.**~~ Answered 2026-11-28. A manager may make an unmeasured category routable; the Categories page warns that its routing accuracy is measured only by the next full eval run, and `evals/report.py` lists a routable category with no golden cases as unmeasured. Still owed: golden cases for any category made routable without them, so the next full run gates it.
 5. **Before anything can deactivate a category** (no route does in part 1), fix what an inactive category breaks:
    - `SlaConfig.draft` / `edit` and `KbDrafts.update` refuse a policy's or draft's own category even when it isn't changing, so a policy can't be replaced and a draft's title and body can't be saved. Check only a changed category, as `TeamConfig.set_categories` does.
    - `Assignment.category_for` refuses a team that owns no active category with `category_required` and an empty list, which the reassign dialog can't act on. Give it its own refusal.
