@@ -3,11 +3,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import { OUTCOME_UNKNOWN_TEXT } from "./infra";
-import type { AgentActionOut, AgentTurnOut } from "./types/generated";
+import type { AgentActionOut, AgentTraceOut, AgentTurnOut } from "./types/generated";
 
 // How often an unfinished turn is checked.
 const POLL_MS = 1500;
 const UNFINISHED = new Set(["queued", "running"]);
+
+function traceSignature(trace: AgentTraceOut | null | undefined): string {
+  if (!trace) return "";
+  return `${trace.summary}|${trace.steps
+    .map((s) => `${s.seq}:${s.outcome}:${s.resource ?? ""}:${s.finding ?? ""}:${s.status_code ?? ""}`)
+    .join(";")}`;
+}
 
 /** The header that applies an assistant's action with the person's own session (ADR-0046 §7–8). */
 export const AGENT_ACTION_HEADER = "X-Agent-Action";
@@ -110,7 +117,7 @@ export function useAgentConversation(enabled: boolean) {
         if (r.kind !== "server") continue;
         try {
           const fresh = await agentApi.turn(r.turn.turn_id);
-          if (fresh.state !== r.turn.state) {
+          if (fresh.state !== r.turn.state || traceSignature(fresh.trace) !== traceSignature(r.turn.trace)) {
             replace(r.key, { ...r, turn: fresh });
             if (fresh.state === "awaiting_confirmation") loadPending();
           }

@@ -513,3 +513,5 @@ class AgentTurnResponse(BaseModel):
     decisions: list[AgentDecision] = Field(default_factory=list)
     # The guard's refusals in the turn (ADR-0054).
     guard_refusals: list[GuardRefusal] = Field(default_factory=list)
+    # Why the model's last written action was invalid, on a `schema_invalid` hand-off.
+    rejection: str | None = None

@@ -18,6 +18,7 @@ import ReviewForm, { type ReviewDecisionPayload } from "@/components/ReviewForm"
 import RunbookPanel from "@/components/RunbookPanel";
 import TrustSignalsPanel, { type TrustSignalsPanelProps } from "@/components/TrustSignalsPanel";
 import AgentDrafts from "@/components/AgentDrafts";
+import AgentTrace from "@/components/AgentTrace";
 import { agentApi } from "@/lib/agent";
 import type { AgentActionOut, StaffTicketDetail } from "@/lib/types/generated";
 import { Badge } from "@/components/ui/badge";
@@ -262,21 +263,28 @@ export default function TicketPage() {
                     </p>
                   </Proposal>
                 )}
-                {(detail.agent_steps ?? []).length > 0 && (
+                {detail.agent_trace ? (
                   <div>
                     <p className="mb-1 text-xs font-medium text-muted-foreground">What the assistant checked</p>
-                    <ul className="flex flex-col gap-1">
-                      {(detail.agent_steps ?? []).map((s, i) => (
-                        <li key={i} className="flex flex-wrap items-center gap-2">
-                          <span>{humanize(s.tool)}</span>
-                          <span className="num text-xs text-muted-foreground">
-                            {s.method} {s.path}
-                          </span>
-                          <Badge variant="neutral">{humanize(s.outcome)}</Badge>
-                        </li>
-                      ))}
-                    </ul>
+                    <AgentTrace trace={detail.agent_trace} />
                   </div>
+                ) : (
+                  (detail.agent_steps ?? []).length > 0 && (
+                    <div>
+                      <p className="mb-1 text-xs font-medium text-muted-foreground">What the assistant checked</p>
+                      <ul className="flex flex-col gap-1">
+                        {(detail.agent_steps ?? []).map((s, i) => (
+                          <li key={i} className="flex flex-wrap items-center gap-2">
+                            <span>{humanize(s.tool)}</span>
+                            <span className="num text-xs text-muted-foreground">
+                              {s.method} {s.path}
+                            </span>
+                            <Badge variant="neutral">{humanize(s.outcome)}</Badge>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )
                 )}
                 {(detail.agent_conversation ?? []).length > 0 && (
                   <details>

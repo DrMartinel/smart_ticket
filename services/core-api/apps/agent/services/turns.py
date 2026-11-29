@@ -22,10 +22,7 @@ from apps.accounts.permissions import Caller
 from apps.accounts.services.sessions import SessionRefused, sessions
 from apps.accounts.domain.catalog import Permission
 from apps.agent.models import (
-    METHOD_MAX_LENGTH,
-    PATH_MAX_LENGTH,
     TICKET_AT_ONCE,
-    TOOL_MAX_LENGTH,
     AgentAction,
     AgentActionState,
     AgentConversation,
@@ -37,6 +34,7 @@ from apps.agent.models import (
     AgentTurnState,
 )
 from apps.agent.services.actions import AgentOrigin
+from apps.agent.services.steps import agent_steps
 from apps.agent.domain.vocabulary import (
     HANDOFF_TEXT,
     ON_PURPOSE,
@@ -300,21 +298,7 @@ class AgentTurns:
             locked = AgentTurn.objects.select_for_update().get(id=turn.id)
             if locked.state != AgentTurnState.RUNNING.value:
                 return
-            AgentStep.objects.bulk_create(
-                AgentStep(
-                    turn=locked,
-                    seq=step.seq,
-                    tool=step.tool[:TOOL_MAX_LENGTH],
-                    arguments_masked=step.arguments,
-                    method=step.method[:METHOD_MAX_LENGTH],
-                    path=step.path[:PATH_MAX_LENGTH],
-                    status_code=step.status_code,
-                    outcome=step.outcome,
-                    injection_flagged=step.injection_flagged,
-                    action_id=step.action_id if step.action_id in actions else None,
-                )
-                for step in response.steps
-            )
+            agent_steps.complete(locked, response.steps, actions)
             locked.receipts = [
                 {
                     "tool": step.tool,
@@ -335,6 +319,7 @@ class AgentTurns:
             locked.cost_usd = response.cost_usd
             locked.decisions = [d.model_dump() for d in response.decisions]
             locked.guard_refusals = [r.model_dump() for r in response.guard_refusals]
+            locked.rejection = response.rejection or ""
             if response.outcome != "handed_off":
                 locked.state = response.outcome
                 locked.reply_text = response.reply
@@ -351,6 +336,7 @@ class AgentTurns:
                     "cost_usd",
                     "decisions",
                     "guard_refusals",
+                    "rejection",
                     "state",
                     "reply_text",
                     "choices",
@@ -417,6 +403,7 @@ class AgentTurns:
             )
             if turn is None:
                 return
+            agent_steps.abandon(turn.id)
             conversation = turn.conversation
             user = conversation.user
             turn.state = AgentTurnState.HANDED_OFF.value

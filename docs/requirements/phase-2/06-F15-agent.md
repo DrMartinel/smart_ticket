@@ -928,8 +928,12 @@ Each departure is the smaller choice; none lets an agent do more.
 23. `agent_turns` keeps `session_family`, the sign-in its token is minted
     from, instead of `token_jti`. No token is stored or tracked by id:
     `SessionAuth` refuses a token once its turn stops running.
-24. `agent_steps` has no `duration_ms`; ai-engine's `AgentStep` does not
-    carry one.
+24. `agent_steps` initially had no `duration_ms`; ai-engine's `AgentStep` still
+    does not carry one. With live agent trace (`f15/agent-trace`), core-api's
+    route gate writes each `agent_steps` row as the call runs (`started_at`,
+    `duration_ms`, `rows`, numeric-only `finding`, safe `resource`, and
+    `infra_query`) and `AgentTurns._record` completes the same row in place
+    from ai-engine's response.
 25. `agent_actions` keeps PR 2's shape (`arguments`, `arguments_sha256`,
     `target_kind`/`target_ref`, `user` as the only person) rather than
     `body_masked`, `target_ticket`, `target_review_item` and `for_user`.

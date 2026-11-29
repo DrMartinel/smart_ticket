@@ -635,6 +635,22 @@ guard and that comment is later trimmed, the entry is the record.
   `test_reads_naming_one_step_are_refused_at_the_read_cap`,
   `test_a_poll_beyond_the_free_reads_of_its_step_counts`,
   `test_a_step_beyond_the_turn_s_steps_is_refused`.*
+- **`AgentSteps` live recording in the route gate being best-effort.** After a
+  route handler or `agent_actions.propose` commits—or when the gate refuses
+  with 403/429—an exception while writing trace telemetry must never fail the
+  caller, turn a completed write into HTTP 500 (`ToolFailed`/`OutcomeUnknown`),
+  or mask a refusal. *`apps/agent/services/steps.py`.*
+- **Numeric-only `finding`, plain-identifier `resource`, and clearing both on
+  `injection_flagged` steps.** `extract_observation` reads only counts, metric
+  values, and durations—never log messages, span attributes, or KB passages—and
+  `extract_resource` / `plain_resource` accept only plain identifiers
+  (`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`) for allow-listed single-resource tools,
+  falling back to the route's path ID when a tenant-controlled cloud resource
+  name is not plain. Both `AgentSteps.complete` and `AgentTraceStepOut.of`
+  clear `finding` and `resource` whenever `injection_flagged` is true, and
+  `AgentTraceOut.of(..., staff=False)` omits every staff-only field (args,
+  paths, queries, decisions, refusals, tokens, cost, rejection) on the chat
+  surface. *`apps/agent/tests/test_trace.py`.*
 
 ### Infra reads and queries (F17, ADR-0048)
 

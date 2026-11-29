@@ -9,6 +9,7 @@ from datetime import datetime
 
 from ninja import Field, Schema
 
+from apps.agent.response_schema import AgentTraceOut
 from apps.infra.models import CustomerLookup, CustomerTier
 from apps.sla.response_schema import SlaBadgeOut
 from apps.sla.services.clocks import Badge, sla_clocks
@@ -215,6 +216,8 @@ class StaffTicketDetail(StaffTicketRow):
     agent_steps: list[AgentStepOut] = []
     # The chat conversation that led to an agent turn's ticket, up to that turn (ADR-0059).
     agent_conversation: list[AgentConversationTurnOut] = []
+    # Full staff trace of the hand-off turn (steps, args, queries, refusals, usage, rejection).
+    agent_trace: AgentTraceOut | None = None
     # The reporter's customer company and how its lookup went (F17 BR-F17-21).
     customer: TicketCustomerOut | None = None
     customer_lookup: CustomerLookup | None = None
@@ -229,7 +232,7 @@ class StaffTicketDetail(StaffTicketRow):
             return []
         return [
             AgentStepOut(tool=s.tool, method=s.method, path=s.path, outcome=s.outcome)
-            for s in ticket.agent_turn.steps.order_by("seq")
+            for s in sorted(ticket.agent_turn.steps.all(), key=lambda s: s.seq)
         ]
 
     @staticmethod
@@ -250,6 +253,12 @@ class StaffTicketDetail(StaffTicketRow):
             )
             for t in AgentTurn.objects.leading_to(ticket.agent_turn)
         ]
+
+    @staticmethod
+    def resolve_agent_trace(ticket: Ticket) -> AgentTraceOut | None:
+        if ticket.agent_turn is None or ticket.agent_handoff_reason is None:
+            return None
+        return AgentTraceOut.of(ticket.agent_turn, staff=True)
 
     @staticmethod
     def resolve_routing(ticket: Ticket) -> list[RoutingDecision]:

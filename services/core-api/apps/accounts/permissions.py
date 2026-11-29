@@ -31,6 +31,7 @@ from apps.accounts.domain.catalog import Permission
 from apps.agent.models import (
     AgentActionKind,
     AgentConversationState,
+    AgentStepOutcome,
     AgentSurface,
     AgentTargetKind,
     AgentTurn,
@@ -43,6 +44,7 @@ from apps.agent.services.actions import (
     AgentOrigin,
     agent_actions,
 )
+from apps.agent.services.steps import agent_steps
 from apps.agent.domain.vocabulary import AgentError, AgentRefusal
 from apps.audit.context import audit_context
 from apps.audit.models import AuditLog
@@ -266,7 +268,12 @@ def require(
             caller = getattr(request, "auth", None)
             if not isinstance(caller, Caller) or not caller.user.is_authenticated:
                 raise HttpError(401, "authentication required")
-            caller.admit(gate)
+            try:
+                caller.admit(gate)
+            except AccessError as exc:
+                if caller.agent is not None:
+                    agent_steps.record_refused(caller.agent, request, exc.status)
+                raise
             if caller.agent is not None:
                 caps = settings.THRESHOLDS.agent
                 read = gate.agent_tier is AgentTier.READ
@@ -275,6 +282,7 @@ def require(
                 if step is not None and step > (
                     caps.console_max_steps if console else caps.max_steps
                 ):
+                    agent_steps.record_refused(caller.agent, request, 429)
                     raise AgentError(
                         429, AgentRefusal.TOOL_LIMIT, "this turn has taken all its steps"
                     )
@@ -285,32 +293,59 @@ def require(
                     cap=caps.max_read_calls_per_turn if read else caps.max_tool_calls_per_turn,
                     free_reads=caps.max_free_reads_per_step,
                 ):
+                    agent_steps.record_refused(caller.agent, request, 429)
                     raise AgentError(
                         429,
                         AgentRefusal.TOOL_LIMIT,
                         f"this turn has made all its {'read' if read else 'write'} calls",
                     )
+                live = agent_steps.begin(caller.agent, request)
                 match gate.agent_tier:
                     case AgentTier.READ | AgentTier.SELF:
-                        with audit_context(caller.agent.audit_fields()):
-                            return fn(request, *args, **kwargs)
+                        try:
+                            with audit_context(caller.agent.audit_fields()):
+                                result = fn(request, *args, **kwargs)
+                        except Exception as exc:
+                            agent_steps.fail_for_error(live, exc)
+                            raise
+                        agent_steps.finish(live, result)
+                        return result
                     case AgentTier.CONFIRM:
-                        raise AgentActionPending(
-                            agent_actions.propose(
+                        try:
+                            action = agent_actions.propose(
                                 AgentActionKind.CONFIRM,
                                 caller.user,
                                 AgentCall.of(request, kwargs),
                                 caller.agent,
                                 gate.target,
                             )
+                        except Exception as exc:
+                            agent_steps.fail_for_error(live, exc)
+                            raise
+                        agent_steps.finish_action(
+                            live,
+                            action,
+                            outcome=AgentStepOutcome.CONFIRMATION_REQUIRED,
+                            status_code=202,
                         )
+                        raise AgentActionPending(action)
                     case AgentTier.HUMAN_ONLY:
-                        draft = agent_actions.propose(
-                            AgentActionKind.DRAFT,
-                            caller.user,
-                            AgentCall.of(request, kwargs),
-                            caller.agent,
-                            gate.target,
+                        try:
+                            draft = agent_actions.propose(
+                                AgentActionKind.DRAFT,
+                                caller.user,
+                                AgentCall.of(request, kwargs),
+                                caller.agent,
+                                gate.target,
+                            )
+                        except Exception as exc:
+                            agent_steps.fail_for_error(live, exc)
+                            raise
+                        agent_steps.finish_action(
+                            live,
+                            draft,
+                            outcome=AgentStepOutcome.DRAFTED,
+                            status_code=403,
                         )
                         raise AccessError(
                             AccessRefusal.HUMAN_ONLY_ACTION,
@@ -346,7 +381,12 @@ class GatedAuth:
     def __call__(self, request: HttpRequest) -> Any:
         caller = self.auth(request)
         if caller:
-            caller.admit(self.gate)
+            try:
+                caller.admit(self.gate)
+            except AccessError as exc:
+                if caller.agent is not None:
+                    agent_steps.record_refused(caller.agent, request, exc.status)
+                raise
         return caller
 
     def __getattr__(self, name: str) -> Any:
