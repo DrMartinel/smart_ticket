@@ -87,6 +87,7 @@ function SidebarBody() {
             void assistant.open(id);
             router.push("/");
           }}
+          onDelete={assistant.deleteConversations}
         />
       ) : (
         <div className="flex-1" />

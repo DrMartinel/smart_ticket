@@ -44,9 +44,9 @@ export default function AssistantPage() {
   if (!user) return null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col">
       <main id="main" className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6 md:px-6">
+        <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 pt-6 pb-4 md:px-6">
           {!allowed ? (
             <EmptyState icon={Bot} title="The assistant isn't available to you">
               Ask someone on the support team to turn it on for your account.
@@ -96,21 +96,20 @@ export default function AssistantPage() {
               )}
             </>
           )}
-          <div ref={endRef} />
+          <div ref={endRef} className={allowed ? "h-36 shrink-0" : "h-2 shrink-0"} aria-hidden="true" />
         </div>
       </main>
       {allowed && (
-        <footer className="border-t border-border bg-card/60">
-          <div className="mx-auto max-w-3xl px-4 py-3 md:px-6">
+        <footer className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-background from-55% via-background/85 to-transparent px-4 pt-8 pb-3 md:px-6">
+          <div className="pointer-events-auto mx-auto w-full max-w-2xl">
             <Composer
               onSend={agent.send}
               disabled={agent.busy || agent.viewingEnded}
-              autoFocus
               minChars={AGENT_MESSAGE_MIN}
               maxChars={AGENT_MESSAGE_MAX}
               note={cloudCustomer ? NAME_THE_RESOURCE[user.language ?? "vi"] : undefined}
             />
-            <p className="mt-2 text-xs text-muted-foreground">
+            <p className="mt-2 text-center text-2xs text-muted-foreground/80">
               Answers come from approved help pages. The assistant acts only as you, and only after you choose Send.
               Anything it can&apos;t finish goes to a person.
             </p>

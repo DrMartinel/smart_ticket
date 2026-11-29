@@ -19,3 +19,11 @@ class AgentTurnIn(Schema):
     surface: AgentSurface
     # The conversation the message continues; none starts a new one.
     conversation_id: uuid.UUID | None = None
+
+
+class AgentConversationsDeleteIn(Schema):
+    """Conversations to remove in one call."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    conversation_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)

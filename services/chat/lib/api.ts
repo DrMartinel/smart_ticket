@@ -105,6 +105,13 @@ export const agentApi = {
   conversation: (id: string) => request<AgentConversationOut>(`/api/agent/conversations/${encodeURIComponent(id)}`),
   endConversation: (id: string) =>
     request<void>(`/api/agent/conversations/${encodeURIComponent(id)}/end`, { method: "POST" }),
+  deleteConversation: (id: string) =>
+    request<void>(`/api/agent/conversations/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  deleteConversations: (ids: string[]) =>
+    request<{ deleted: number }>("/api/agent/conversations/delete", {
+      method: "POST",
+      body: JSON.stringify({ conversation_ids: ids }),
+    }),
   pending: () => request<AgentActionOut[]>("/api/agent/actions?state=pending&kind=confirm"),
   dismiss: (id: string) => request<void>(`/api/agent/actions/${encodeURIComponent(id)}/dismiss`, { method: "POST" }),
   /** Sends the call the assistant proposed, unchanged, with the user's own session. */

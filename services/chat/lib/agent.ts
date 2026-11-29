@@ -113,6 +113,7 @@ export function useAgentConversation(enabled: boolean) {
   const [pendingError, setPendingError] = useState(false);
   const polling = useRef(false);
   const conversationRef = useRef<string | null>(null);
+  const viewedIdRef = useRef<string | null>(null);
   const busy = rows.some((r) => r.kind === "sending" || (r.kind === "server" && UNFINISHED.has(r.turn.state)));
   // Whether a message may be sent now: not while a turn runs, nor in an ended conversation.
   const blocked = useRef(false);
@@ -142,6 +143,7 @@ export function useAgentConversation(enabled: boolean) {
       const conversation = await agentApi.conversation(id);
       const active = conversation.state === "active";
       conversationRef.current = active ? id : null;
+      viewedIdRef.current = id;
       setViewingEnded(!active);
       setRows(conversation.turns.map((t) => ({ kind: "server" as const, key: t.turn_id, turn: t })));
     } catch {
@@ -279,6 +281,7 @@ export function useAgentConversation(enabled: boolean) {
         })
         .then((turn) => {
           conversationRef.current = turn.conversation_id;
+          viewedIdRef.current = turn.conversation_id;
           replace(key, { kind: "server", key, turn });
           void loadHistory();
           return turn;
@@ -405,15 +408,39 @@ export function useAgentConversation(enabled: boolean) {
     }
   }, []);
 
-  /** Ends the conversation on screen: the next message starts a new one. */
-  const startNew = useCallback(async () => {
-    const current = conversationRef.current;
+  /** Starts a fresh chat on screen without ending the previous conversation. */
+  const startNew = useCallback(() => {
     conversationRef.current = null;
+    viewedIdRef.current = null;
     setRows([]);
     setViewingEnded(false);
-    if (current) await agentApi.endConversation(current).catch(() => undefined);
-    void loadHistory();
-  }, [loadHistory]);
+  }, []);
+
+  /** Deletes one or more conversations; if the one on screen was deleted, clears the screen. */
+  const deleteConversations = useCallback(
+    async (ids: string[]) => {
+      const unique = Array.from(new Set(ids));
+      if (unique.length === 0) return;
+      if (unique.length === 1) {
+        await agentApi.deleteConversation(unique[0]);
+      } else {
+        await agentApi.deleteConversations(unique);
+      }
+      const removed = new Set(unique);
+      setHistory((prev) => prev.filter((c) => !removed.has(c.conversation_id)));
+      if (
+        (conversationRef.current && removed.has(conversationRef.current)) ||
+        (viewedIdRef.current && removed.has(viewedIdRef.current))
+      ) {
+        conversationRef.current = null;
+        viewedIdRef.current = null;
+        setRows([]);
+        setViewingEnded(false);
+      }
+      void loadHistory();
+    },
+    [loadHistory],
+  );
 
   return {
     rows,
@@ -437,6 +464,7 @@ export function useAgentConversation(enabled: boolean) {
     createTicket,
     openTicket,
     startNew,
+    deleteConversations,
     busy,
   };
 }
