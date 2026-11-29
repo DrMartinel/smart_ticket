@@ -16,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
+from ai_engine.core.config import settings
 from ai_engine.agent.tools import TOOLS, for_surface, infra
 from ai_engine.agent.tools.infra import CATALOG_TOOLS
 from ai_engine.agent.tools import client as tool_client
@@ -52,9 +53,11 @@ class ScriptedModel:
     def __init__(self, *actions: dict[str, Any] | str | Exception) -> None:
         self.actions = list(actions)
         self.prompts: list[str] = []
+        self.temperatures: list[float | None] = []
 
     def complete(self, system_prompt, user_prompt, *, schema_name, schema, temperature=None):
         self.prompts.append(user_prompt)
+        self.temperatures.append(temperature)
         if not self.actions:
             raise AssertionError("the model was called more often than scripted")
         action = self.actions.pop(0)
@@ -117,11 +120,11 @@ def core_api(monkeypatch):
 
 
 def call(tool: str, **arguments: Any) -> dict[str, Any]:
-    return {"action": "call_tool", "tool": tool, "arguments": arguments}
+    return {"tool": tool, "arguments": arguments}
 
 
 def reply(text: str = "Done.") -> dict[str, Any]:
-    return {"action": "reply", "text": text}
+    return {"reply": text}
 
 
 def turn(
@@ -226,6 +229,15 @@ def test_step_limit_hands_off_without_a_model_reply(model, core_api):
     assert final.reply == ""
 
 
+def test_every_agent_model_call_uses_the_configured_temperature(model, core_api):
+    llm = model(*[call("list_my_tickets")] * 3)
+    core_api(*[Reply(200, {"open": [], "recent": []})] * 3)
+
+    run(turn(max_steps=3, max_tool_calls=10))
+
+    assert llm.temperatures == [settings.agent_temperature] * 3
+
+
 def test_tool_limit_hands_off_before_the_call_is_made(model, core_api):
     model(call("list_my_tickets"), call("list_my_tickets"))
     api = core_api(Reply(200, {"open": [], "recent": []}))
@@ -322,7 +334,7 @@ def test_a_model_failure_hands_off(model, core_api):
     "action",
     [
         "not json at all",
-        json.dumps({"action": "reply", "text": ""}),
+        json.dumps({"reply": ""}),
         json.dumps(call("delete_everything")),
         json.dumps(call("get_my_ticket")),
         json.dumps(call("get_my_ticket", public_id="TK-1", extra="x")),
@@ -340,9 +352,54 @@ def test_an_invalid_action_hands_off_with_no_call(model, core_api, action):
     assert api.calls == []
 
 
+@pytest.mark.parametrize(
+    "action",
+    [
+        {"tool": "list_my_tickets", "reply": "Here are your tickets."},
+        {"action": "call_tool", "tool": "list_my_tickets", "arguments": {}},
+        {"action": "list_my_tickets"},
+        {"reply": "Hi.", "text": "Hi."},
+    ],
+    ids=["two_actions", "old_style_envelope", "tool_under_action", "unknown_key"],
+)
+def test_a_reply_that_is_not_exactly_one_action_is_invalid(model, core_api, action):
+    llm = model(action, action)
+    api = core_api()
+
+    final = run(turn())
+
+    assert final.stop_reason is AgentStopReason.SCHEMA_INVALID
+    assert len(llm.prompts) == 2
+    assert api.calls == []
+
+
+def test_text_after_the_first_object_is_never_shown(model, core_api):
+    invented = "I found no approved page on this."
+    llm = model(json.dumps(call("list_my_tickets")) + "\n\n" + json.dumps(reply(invented)), reply())
+    api = core_api(Reply(200, {"open": [], "recent": []}))
+
+    final = run(turn())
+
+    assert final.stop_reason is None
+    assert final.reply == "Done."
+    assert len(api.calls) == 1
+    assert len(llm.prompts) == 2
+    assert all(invented not in p for p in llm.prompts[1:])
+
+
+def test_leading_whitespace_before_the_object_is_accepted(model, core_api):
+    model("   \n\n" + json.dumps(call("list_my_tickets")), reply())
+    api = core_api(Reply(200, {"open": [], "recent": []}))
+
+    final = run(turn())
+
+    assert final.stop_reason is None
+    assert len(api.calls) == 1
+
+
 def test_the_flattened_envelope_is_asked_again_and_the_tool_runs(model, core_api):
     llm = model(
-        {"action": "get_my_ticket", "public_id": "TKT-1"},
+        {"tool": "get_my_ticket", "public_id": "TKT-1"},
         call("get_my_ticket", public_id="TKT-1"),
         reply(),
     )
@@ -360,7 +417,7 @@ def test_the_flattened_envelope_is_asked_again_and_the_tool_runs(model, core_api
 @pytest.mark.parametrize(
     ("invalid", "names"),
     [
-        ("not json at all", '"action": "call_tool"'),
+        ("not json at all", '"tool": "<tool name>"'),
         (call("delete_everything"), "not among the tools listed"),
         (call("get_my_ticket", public_id="TK-1", extra="x"), "extra"),
     ],
@@ -1041,11 +1098,11 @@ _VPN_TICKETS = {
 
 
 def choose(text: str = "Which one?", *refs: str) -> dict[str, Any]:
-    return {"action": "reply", "text": text, "proposed_choices": list(refs)}
+    return {"reply": text, "proposed_choices": list(refs)}
 
 
 def hand_off(text: str = "IT grants folder access.", summary: str = "Asks for access") -> dict:
-    return {"action": "hand_off", "text": text, "proposed_handoff_summary": summary}
+    return {"hand_off": text, "proposed_handoff_summary": summary}
 
 
 def test_a_choice_the_turn_never_issued_is_refused(model, core_api):
@@ -1208,8 +1265,8 @@ def test_the_console_is_never_offered_the_hand_off_shape(model, core_api):
 @pytest.mark.parametrize(
     ("invalid", "names"),
     [
-        (hand_off(text="  "), "needs a text"),
-        (hand_off(summary=" "), "needs a text"),
+        (hand_off(text="  "), "needs a message"),
+        (hand_off(summary=" "), "needs a message"),
         (hand_off(summary="x" * 81), "80 characters"),
     ],
 )
@@ -2280,7 +2337,7 @@ def test_a_note_never_offers_choices(model, core_api):
     model(
         call("list_my_servers"),
         call("reboot_my_server", server_id=_DB01),
-        {"action": "reply", "text": _NOTE, "proposed_choices": ["item_1"]},
+        {"reply": _NOTE, "proposed_choices": ["item_1"]},
     )
     core_api(Reply(200, [_server()]), _confirmed())
 
@@ -2386,7 +2443,7 @@ _DB01_ALERT = {"name": "CloudDiskAlmostFull", "labels": {"server": "db-01", "ser
 
 
 def _about(text: str, *refs: str) -> dict[str, Any]:
-    return {"action": "reply", "text": text, "proposed_about": list(refs)}
+    return {"reply": text, "proposed_about": list(refs)}
 
 
 def _refusals(state: AgentState) -> list[str]:

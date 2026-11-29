@@ -114,6 +114,7 @@ class Settings(BaseSettings):
     core_api_url: str
     agent_client_provider: Literal["vllm", "openai", "deepseek"]
     agent_prompt_version: str
+    agent_temperature: float = Field(ge=0)
     # Who chooses each step, and, under "jev", its question and the writer's prompt (ADR-0052).
     agent_decider: Literal["model", "jev"]
     agent_decide_question_version: str

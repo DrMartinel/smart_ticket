@@ -239,19 +239,19 @@ def _no_proposal(request_id: str) -> AIRunResponse:
 
 
 def call(tool: str, **arguments: Any) -> dict[str, Any]:
-    return {"action": "call_tool", "tool": tool, "arguments": arguments}
+    return {"tool": tool, "arguments": arguments}
 
 
 def reply(text: str) -> dict[str, Any]:
-    return {"action": "reply", "text": text}
+    return {"reply": text}
 
 
 def choose(text: str, *refs: str) -> dict[str, Any]:
-    return {"action": "reply", "text": text, "proposed_choices": list(refs)}
+    return {"reply": text, "proposed_choices": list(refs)}
 
 
 def hand_off(text: str, summary: str) -> dict[str, Any]:
-    return {"action": "hand_off", "text": text, "proposed_handoff_summary": summary}
+    return {"hand_off": text, "proposed_handoff_summary": summary}
 
 
 @pytest.fixture

@@ -17,7 +17,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal
 
 import httpx
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, TypeAdapter, ValidationError
 
 from ai_engine.agent.tools import for_surface
 from ai_engine.agent.tools.infra import CATALOG_TOOLS
@@ -35,37 +35,68 @@ ReplyText = Annotated[str, Field(min_length=1, max_length=4000)]
 
 
 class CallTool(BaseModel):
-    action: Literal["call_tool"]
+    model_config = ConfigDict(extra="forbid")
+
     tool: str
     arguments: dict[str, Any] = {}
 
 
 class Reply(BaseModel):
-    action: Literal["reply"]
-    text: ReplyText
+    model_config = ConfigDict(extra="forbid")
+
+    reply: ReplyText
     proposed_choices: list[str] = []
     # The refs of the items the text talks about (ADR-0054 R1).
     proposed_about: list[str] = []
 
+    @property
+    def text(self) -> str:
+        """The message to the person."""
+        return self.reply
+
 
 class HandOff(BaseModel):
-    action: Literal["hand_off"]
-    text: ReplyText
+    model_config = ConfigDict(extra="forbid")
+
+    hand_off: ReplyText
     proposed_handoff_summary: str = Field(min_length=1)
     # A change none of the tools makes, or a problem the tools and pages did not resolve.
     proposed_reason: Literal["change", "unresolved"] = "change"
     # The refs of the items the text talks about (ADR-0054 R1).
     proposed_about: list[str] = []
 
+    @property
+    def text(self) -> str:
+        """The message to the person."""
+        return self.hand_off
+
+
+# The key that names each action; a reply carries exactly one of them.
+_KEYS = ("tool", "reply", "hand_off")
+
+
+def _action_key(value: Any) -> str | None:
+    """The one action key `value` carries; none when it carries none or several."""
+    present = [k for k in _KEYS if (k in value if isinstance(value, dict) else hasattr(value, k))]
+    return present[0] if len(present) == 1 else None
+
 
 _ACTION: TypeAdapter[CallTool | Reply | HandOff] = TypeAdapter(
-    Annotated[CallTool | Reply | HandOff, Field(discriminator="action")]
+    Annotated[
+        Annotated[CallTool, Tag("tool")]
+        | Annotated[Reply, Tag("reply")]
+        | Annotated[HandOff, Tag("hand_off")],
+        Discriminator(_action_key),
+    ]
 )
 # The shapes each surface may answer with: the console has no hand-off (BR-F15-23).
 _SCHEMAS = {
     "chat": _ACTION.json_schema(),
     "console": TypeAdapter(
-        Annotated[CallTool | Reply, Field(discriminator="action")]
+        Annotated[
+            Annotated[CallTool, Tag("tool")] | Annotated[Reply, Tag("reply")],
+            Discriminator(_action_key),
+        ]
     ).json_schema(),
 }
 # The options Jev may choose besides a tool (ADR-0052), and the shape the writer answers each with.
@@ -91,14 +122,14 @@ _LIMIT_REASONS = {AgentStopReason.STEP_LIMIT, AgentStopReason.TOOL_LIMIT, AgentS
 
 
 _WRONG_SHAPE = (
-    'Reply with one JSON object in one of the shapes: {"action": "call_tool", '
-    '"tool": "<tool name>", "arguments": {...}}, {"action": "reply", "text": "...", '
-    '"proposed_choices": ["item_1", ...]} (proposed_choices is optional), or, on the chat only, '
-    '{"action": "hand_off", "text": "...", "proposed_handoff_summary": "..."}.'
+    'Reply with one JSON object in one of the shapes: {"tool": "<tool name>", '
+    '"arguments": {...}}, {"reply": "...", "proposed_choices": ["item_1", ...]} '
+    "(proposed_choices is optional), or, on the chat only, "
+    '{"hand_off": "...", "proposed_handoff_summary": "..."}.'
 )
 _UNKNOWN_TOOL = "The tool you named is not among the tools listed. Use only those."
 _NO_HAND_OFF = "hand_off is not available here. Tell the person in a reply instead."
-_BLANK_HAND_OFF = "A hand_off needs a text for the person and a proposed_handoff_summary."
+_BLANK_HAND_OFF = "A hand_off needs a message for the person and a proposed_handoff_summary."
 
 
 class ChooseActionNode(BaseNode[AgentState]):
@@ -297,11 +328,11 @@ class ChooseActionNode(BaseNode[AgentState]):
         return {
             "type": "object",
             "properties": {
-                "action": {"const": "call_tool"},
                 "tool": {"const": decided},
                 "arguments": offered[decided].Input.model_json_schema(),
             },
-            "required": ["action", "tool", "arguments"],
+            "required": ["tool", "arguments"],
+            "additionalProperties": False,
         }
 
     def _written_choice(
@@ -316,7 +347,7 @@ class ChooseActionNode(BaseNode[AgentState]):
         with a card Jev chose, the choices it proposed are dropped."""
         if card is not None:
             try:
-                written = json.loads(text)
+                written = first_object(text)
             except ValueError:
                 written = None
             if isinstance(written, dict):
@@ -365,7 +396,11 @@ class ChooseActionNode(BaseNode[AgentState]):
         update["model_calls"] += 1
         try:
             result = clients.agent.complete(
-                system, prompt, schema_name="agent_action", schema=schema
+                system,
+                prompt,
+                schema_name="agent_action",
+                schema=schema,
+                temperature=settings.agent_temperature,
             )
         except BlankReplyError as blank:
             update["tokens_in"] += blank.tokens_in
@@ -386,8 +421,8 @@ class ChooseActionNode(BaseNode[AgentState]):
         """The model's reply as a reply whose choices the turn issued, a hand-off within its
         surface and limits, or a tool call with checked arguments."""
         try:
-            action = _ACTION.validate_json(text)
-        except ValidationError:
+            action = _ACTION.validate_python(first_object(text))
+        except (ValueError, ValidationError):
             return _Invalid(_WRONG_SHAPE)
         if stray := [r for r in action_about(action) if r not in state.refs]:
             return _Invalid(
@@ -492,6 +527,13 @@ class ChooseActionNode(BaseNode[AgentState]):
         if card is not None:
             parts.append("## The card offers\n" + ("\n".join(card) or "no buttons"))
         return "\n\n".join(parts)
+
+
+def first_object(text: str) -> Any:
+    """The first JSON value in `text`, after any leading whitespace; whatever follows it is
+    dropped."""
+    value, _ = json.JSONDecoder().raw_decode(text.lstrip())
+    return value
 
 
 def action_about(action: CallTool | Reply | HandOff) -> list[str]:
