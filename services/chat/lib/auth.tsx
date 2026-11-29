@@ -39,9 +39,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
-    await signOut();
+    const endSessionUrl = await signOut(callbackUrl());
     setUser(null);
-    await endIdpSession();
+    await endIdpSession(endSessionUrl);
   };
 
   return <AuthContext.Provider value={{ user, loading, login, finishSignIn, logout }}>{children}</AuthContext.Provider>;

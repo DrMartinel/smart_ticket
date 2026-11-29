@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import threading
 import time
+from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 import httpx
 import jwt
@@ -146,7 +147,7 @@ class Keycloak:
             return self._keys.get(kid)
 
     def exchange_code(self, code: str, verifier: str, redirect_uri: str) -> str:
-        """The ID token for an authorization code; the other tokens are dropped (BR-F13-01)."""
+        """The ID token for an authorization code; the access and refresh tokens are dropped."""
         response = self.call(
             "POST",
             self.discovery()["token_endpoint"],
@@ -316,8 +317,18 @@ class Identities:
         AuditLog.objects.record(event, actor_type="system", actor_id=user.id, payload=payload)
 
 
+@dataclass(frozen=True)
+class SignedIn:
+    """A Keycloak sign-in: the core-api session, and the ID token the browser keeps for signing
+    out of Keycloak."""
+
+    session: IssuedSession
+    id_token: str
+
+
 class OidcSignIn:
-    """The Keycloak sign-in: exchange a code for a core-api session, and back-channel logout."""
+    """The Keycloak sign-in: exchange a code for a core-api session, sign-out, and back-channel
+    logout."""
 
     def __init__(self, keycloak: Keycloak, identities: Identities) -> None:
         self.keycloak = keycloak
@@ -342,14 +353,12 @@ class OidcSignIn:
         redirect_uri: str,
         client: AuthClient,
         requester: Requester,
-    ) -> IssuedSession:
+    ) -> SignedIn:
         """Verifies the ID token, finds or creates its user, and starts an ADR-0029 session."""
         if redirect_uri not in settings.OIDC_REDIRECT_URIS:
             raise SignInError(400, SignInRefusal.REDIRECT_URI_NOT_ALLOWED, "unknown redirect_uri")
-        claims = self.keycloak.verify(
-            self.keycloak.exchange_code(code, verifier, redirect_uri),
-            SignInRefusal.OIDC_TOKEN_INVALID,
-        )
+        id_token = self.keycloak.exchange_code(code, verifier, redirect_uri)
+        claims = self.keycloak.verify(id_token, SignInRefusal.OIDC_TOKEN_INVALID)
         if not nonce or claims.get("nonce") != nonce:
             raise SignInError(401, SignInRefusal.OIDC_TOKEN_INVALID, "nonce mismatch")
         glass = User.objects.filter(external_id=claims["sub"], is_break_glass=True).first()
@@ -367,7 +376,28 @@ class OidcSignIn:
             )
         with transaction.atomic():
             user = self.identities.find_or_provision(claims)
-        return sessions.start(user, client, requester, method="oidc")
+        return SignedIn(sessions.start(user, client, requester, method="oidc"), id_token)
+
+    def end_session_url(self, id_token: str | None, redirect_uri: str | None) -> str | None:
+        """Keycloak's sign-out address for the sign-in `id_token` came from, returning to
+        `redirect_uri`; None without a token, with an unknown address, or when Keycloak is
+        unreachable."""
+        if not id_token or redirect_uri not in settings.OIDC_REDIRECT_URIS:
+            return None
+        try:
+            endpoint = self.keycloak.discovery().get("end_session_endpoint")
+        except SignInError:
+            return None
+        if not isinstance(endpoint, str):
+            return None
+        query = urlencode(
+            {
+                "id_token_hint": id_token,
+                "client_id": settings.OIDC_CLIENT_ID,
+                "post_logout_redirect_uri": redirect_uri,
+            }
+        )
+        return f"{endpoint}?{query}"
 
     def backchannel_logout(self, logout_token: str) -> int:
         """Ends every sign-in of the user Keycloak logged out; returns tokens revoked."""

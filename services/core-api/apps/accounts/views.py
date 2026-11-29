@@ -5,6 +5,7 @@ token as an httpOnly cookie, one per frontend (`X-Auth-Client`).
 """
 
 import uuid
+from datetime import timedelta
 from typing import Any, Literal, cast
 
 from django.conf import settings
@@ -54,6 +55,7 @@ from apps.accounts.response_schema import (
     ExplainOut,
     HolderOut,
     ImportOut,
+    LogoutOut,
     OidcConfigOut,
     PermissionOut,
     PersonAccessOut,
@@ -657,7 +659,7 @@ def oidc_exchange(
     payload: OidcExchangeIn,
     x_auth_client: AuthClient = Header(...),
 ) -> IssuedSession:
-    issued = oidc_sign_in.exchange(
+    signed_in = oidc_sign_in.exchange(
         code=payload.code,
         verifier=payload.code_verifier,
         nonce=payload.nonce,
@@ -665,8 +667,9 @@ def oidc_exchange(
         client=x_auth_client,
         requester=requester(request),
     )
-    set_refresh_cookie(response, x_auth_client, issued)
-    return issued
+    set_refresh_cookie(response, x_auth_client, signed_in.session)
+    set_id_token_cookie(response, x_auth_client, signed_in.id_token)
+    return signed_in.session
 
 
 @auth_router.post("/oidc/backchannel-logout", auth=None, response={200: None})
@@ -691,15 +694,22 @@ def refresh(
     return Status(200, issued)
 
 
-@auth_router.post("/logout", auth=None, response={204: None})
+@auth_router.post("/logout", auth=None, response=LogoutOut)
 def logout(
-    request: HttpRequest, response: HttpResponse, x_auth_client: AuthClient = Header(...)
-) -> Status[None]:
+    request: HttpRequest,
+    response: HttpResponse,
+    x_auth_client: AuthClient = Header(...),
+    post_logout_redirect_uri: str | None = None,
+) -> LogoutOut:
     raw = request.COOKIES.get(cookie_name(x_auth_client))
     if raw:
         sessions.logout(raw, x_auth_client)
+    url = oidc_sign_in.end_session_url(
+        request.COOKIES.get(id_token_cookie_name(x_auth_client)), post_logout_redirect_uri
+    )
     response.delete_cookie(cookie_name(x_auth_client), path=COOKIE_PATH)
-    return Status(204, None)
+    response.delete_cookie(id_token_cookie_name(x_auth_client), path=COOKIE_PATH)
+    return LogoutOut(end_session_url=url)
 
 
 @auth_router.get("/sessions", auth=SessionAuth(), response=list[SignInOut])
@@ -721,11 +731,16 @@ def logout_everywhere(request: AuthedRequest, response: HttpResponse) -> Status[
     sessions.end_all(request.auth.user)
     for client in AuthClient:
         response.delete_cookie(cookie_name(client), path=COOKIE_PATH)
+        response.delete_cookie(id_token_cookie_name(client), path=COOKIE_PATH)
     return Status(204, None)
 
 
 def cookie_name(client: AuthClient) -> str:
     return f"st_refresh_{client.value}"
+
+
+def id_token_cookie_name(client: AuthClient) -> str:
+    return f"st_id_token_{client.value}"
 
 
 def set_refresh_cookie(response: HttpResponse, client: AuthClient, issued: IssuedSession) -> None:
@@ -736,6 +751,19 @@ def set_refresh_cookie(response: HttpResponse, client: AuthClient, issued: Issue
         cookie_name(client),
         issued.refresh,
         expires=issued.refresh_expires_at,
+        path=COOKIE_PATH,
+        secure=settings.AUTH_COOKIE_SECURE,
+        httponly=True,
+        samesite=cast(Literal["Lax", "Strict", "None"], settings.AUTH_COOKIE_SAMESITE),
+    )
+
+
+def set_id_token_cookie(response: HttpResponse, client: AuthClient, id_token: str) -> None:
+    """Hands the browser the Keycloak ID token for signing out, readable by no script."""
+    response.set_cookie(
+        id_token_cookie_name(client),
+        id_token,
+        max_age=timedelta(hours=settings.AUTH_SESSION_MAX_HOURS),
         path=COOKIE_PATH,
         secure=settings.AUTH_COOKIE_SECURE,
         httponly=True,

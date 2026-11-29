@@ -123,6 +123,7 @@ class FakeKeycloak:
                     "issuer": settings.OIDC_ISSUER_URL,
                     "authorization_endpoint": f"{self.base}/protocol/openid-connect/auth",
                     "token_endpoint": f"{self.base}/protocol/openid-connect/token",
+                    "end_session_endpoint": f"{self.base}/protocol/openid-connect/logout",
                     "jwks_uri": f"{self.base}/protocol/openid-connect/certs",
                 },
             )

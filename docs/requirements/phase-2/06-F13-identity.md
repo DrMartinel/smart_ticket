@@ -129,7 +129,7 @@ User account states (NEW, on `accounts_user`):
 
 | ID | Rule | Rationale | Enforced where |
 |---|---|---|---|
-| BR-F13-01 | Keycloak authenticates; core-api issues the session. No Keycloak token reaches the browser except the one-time code; core-api keeps no Keycloak token after the exchange | Keeps ADR-0029's immediate revocation and httpOnly cookie; nothing extra to steal | `OidcSignIn.exchange()` |
+| BR-F13-01 | Keycloak authenticates; core-api issues the session. No Keycloak token reaches the browser except the one-time code and, **amended by ADR-0057 (2026-11-29)**, the ID token in an httpOnly cookie that only sign-out reads (`id_token_hint`); core-api keeps no other Keycloak token after the exchange | Keeps ADR-0029's immediate revocation and httpOnly cookie; the ID token lets sign-out end the Keycloak session without Keycloak's confirmation | `OidcSignIn.exchange()`, `OidcSignIn.end_session_url()` |
 | BR-F13-02 | ~~Primary role = the one `smart-ticket` client role among `employee`, `technician`, `manager`, `security`. Zero → refused. More than one → refused and alerted~~ Superseded by ADR-0042: rights are set in the console | One role per user is today's model (`User.role`); guessing a precedence would quietly grant power | Claims mapper |
 | BR-F13-03 | ~~Capabilities = client roles among `workflow_admin`, `kb_editor`, `incident_manager`.~~ Capabilities are set in the console (ADR-0042). ~~Teams = groups under `/it/<team>`; `/it/<team>/lead` = lead.~~ Teams live in core-api (ADR-0041); groups are not read. ~~Unknown roles are ignored and logged~~ | ADR-0031 | Claims mapper |
 | BR-F13-04 | Users are identified by `sub` (`external_id`), never by username or email after linking | Usernames change; `sub` doesn't | Model unique constraint |
@@ -241,6 +241,7 @@ identity:
 |---|---|---|---|---|
 | `GET /api/auth/oidc/config` | none | — | `{issuer, client_id, authorize_url, scopes}` | — |
 | `POST /api/auth/oidc/exchange` | none; `X-Auth-Client` | `{code, code_verifier, nonce, redirect_uri}` | 200 `SessionOut` (+ cookie) — same shape as `/login` | 400 `redirect_uri_not_allowed` · 401 `oidc_token_invalid` · 403 `no_access` / `ambiguous_role` · 502 `idp_unavailable` |
+| `POST /api/auth/logout` | none; `X-Auth-Client` | query `post_logout_redirect_uri` | **CHANGED (ADR-0057)** 200 `{end_session_url}`: Keycloak's sign-out with `id_token_hint`, or null; both cookies deleted | — |
 | `POST /api/auth/oidc/backchannel-logout` | Keycloak signed logout token | form `logout_token` | 200 | 400 `logout_token_invalid` |
 | `POST /api/auth/login` | none | unchanged | unchanged | **CHANGED** every refusal is the same 401 "invalid username or password" (v0.6.3) |
 | `GET /api/accounts/me` | any | — | **CHANGED** adds `capabilities: [str]`, `teams: [{team, role}]`, `auth_source` | — |

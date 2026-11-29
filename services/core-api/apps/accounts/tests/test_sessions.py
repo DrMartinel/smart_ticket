@@ -133,7 +133,8 @@ def test_logout_revokes_the_refresh_cookie_and_the_access_token_at_once(glass_us
         "/api/auth/logout", content_type="application/json", HTTP_X_AUTH_CLIENT="admin"
     )
 
-    assert response.status_code == 204
+    assert response.status_code == 200
+    assert response.json() == {"end_session_url": None}
     assert response.cookies[COOKIE].value == ""
     assert me(access) == 401
     client.cookies[COOKIE] = raw
