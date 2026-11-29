@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from django.conf import settings
 from django.db import models
 from django.db.models import F, Prefetch
+from django.utils import timezone
 
 from apps.accounts.models import Language
 from apps.agent.domain.vocabulary import ON_PURPOSE, SOMETHING_ELSE
@@ -59,6 +60,7 @@ class AgentTurnState(StrEnum):
 
 
 class AgentStepOutcome(StrEnum):
+    RUNNING = "running"
     OK = "ok"
     REFUSED = "refused"
     CONFIRMATION_REQUIRED = "confirmation_required"
@@ -124,10 +126,13 @@ class AgentTurnQuerySet(models.QuerySet["AgentTurn"]):
         return self.filter(conversation__user=user)
 
     def with_receipts(self) -> AgentTurnQuerySet:
-        """The turns with their conversation, hand-off ticket and infra queries, oldest query
+        """The turns with their conversation, hand-off ticket, steps and infra queries, oldest
         first."""
         return self.select_related("conversation", "handoff_ticket").prefetch_related(
-            Prefetch("infra_queries", queryset=InfraQuery.objects.order_by("created_at"))
+            Prefetch("infra_queries", queryset=InfraQuery.objects.order_by("created_at")),
+            Prefetch(
+                "steps", queryset=AgentStep.objects.select_related("infra_query").order_by("seq")
+            ),
         )
 
     def unfinished(self) -> AgentTurnQuerySet:
@@ -225,6 +230,8 @@ class AgentTurn(BaseModel):
     # The passages the turn's knowledge-base searches found with the confidence an auto-reply
     # needs; None when it searched none.
     kb_pages_found = models.PositiveIntegerField(null=True, blank=True)
+    # Why the model's last written action was invalid, on a `schema_invalid` hand-off; staff only.
+    rejection = models.TextField(blank=True, default="")
     handoff_ticket = models.ForeignKey(
         "tickets.Ticket", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -294,17 +301,30 @@ class AgentTurn(BaseModel):
 
 
 class AgentStep(BaseModel):
-    """One tool call of a turn: what was sent and what core-api answered. No result body."""
+    """One tool call of a turn: what was sent and what core-api answered. No result body. The
+    gate writes it as the call is made; the turn's final response completes it."""
 
     turn = models.ForeignKey(AgentTurn, on_delete=models.CASCADE, related_name="steps")
     seq = models.PositiveIntegerField()
     tool = models.CharField(max_length=TOOL_MAX_LENGTH)
-    arguments_masked = models.JSONField()
+    arguments_masked = models.JSONField(default=dict)
     method = models.CharField(max_length=METHOD_MAX_LENGTH)
     path = models.CharField(max_length=PATH_MAX_LENGTH)
     status_code = models.PositiveSmallIntegerField(null=True, blank=True)
     outcome = models.CharField(max_length=24, choices=_choices(AgentStepOutcome))
     injection_flagged = models.BooleanField(default=False)
+    started_at = models.DateTimeField(default=timezone.now)
+    duration_ms = models.PositiveIntegerField(null=True, blank=True)
+    # The items the result held, None for a result that is not a listing.
+    rows = models.PositiveIntegerField(null=True, blank=True)
+    # One line on what the result held, from its numbers only.
+    finding = models.TextField(blank=True, default="")
+    # Short safe identifier of the single resource the step acted on (e.g. server name or ticket id).
+    resource = models.CharField(max_length=120, blank=True, default="")
+    # The infra query row recorded during this step, when it queried the cloud or observability.
+    infra_query = models.ForeignKey(
+        InfraQuery, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
     action = models.ForeignKey(
         "AgentAction", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )

@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
+import AgentTrace from "@/components/AgentTrace";
 import QueryReceipts from "@/components/infra/QueryReceipts";
 
 const OUTCOME: Record<AgentReceiptOut["outcome"], { label: string; variant: "ok" | "info" | "warn" | "danger" }> = {
@@ -176,9 +177,13 @@ function Turn({
     <div className="flex flex-col gap-2">
       <p className="ml-auto max-w-[90%] whitespace-pre-wrap rounded-md bg-muted px-3 py-2">{asked}</p>
       {row.kind === "sending" || (row.kind === "server" && (row.turn.state === "queued" || row.turn.state === "running")) ? (
-        <p role="status" className="text-muted-foreground">
-          Working on it…
-        </p>
+        row.kind === "server" && row.turn.trace ? (
+          <AgentTrace trace={row.turn.trace} running />
+        ) : (
+          <p role="status" className="text-muted-foreground">
+            Working on it…
+          </p>
+        )
       ) : row.kind === "failed" ? (
         <div className="flex flex-wrap items-center gap-2">
           <p role="alert" className="text-danger">
@@ -191,6 +196,7 @@ function Turn({
       ) : (
         <div className="flex flex-col gap-2">
           <p className="whitespace-pre-wrap">{row.turn.reply}</p>
+          {row.turn.trace && <AgentTrace trace={row.turn.trace} />}
           {row.turn.state === "replied" && (row.turn.choices ?? []).length > 0 && (
             <div role="group" aria-label="Choose one" className="flex flex-wrap gap-2">
               {(row.turn.choices ?? []).map((c) => (

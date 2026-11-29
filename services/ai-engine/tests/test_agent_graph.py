@@ -24,6 +24,7 @@ from ai_engine.agent.tools.console import categories, comments, review_queue
 from ai_engine.agent.tools.client import CoreApi, OutcomeUnknown, Reply, ToolFailed
 from ai_engine.agent.tools.projection import UNTRUSTED, WITHHELD
 from ai_engine.agent.tools.tool import Context, Tier
+from ai_engine.graph.nodes.agent.choose import _UNKNOWN_TOOL
 from ai_engine.core.providers import clients
 from ai_engine.core.providers.clients import AllLLMDownError, BlankReplyError, JevChoice, LLMResult
 from ai_engine.graph.agent import agent_graph, recursion_limit
@@ -316,6 +317,16 @@ def test_a_model_failure_hands_off(model, core_api):
     final = run(turn())
 
     assert final.stop_reason is AgentStopReason.MODEL_UNAVAILABLE
+
+
+def test_a_schema_invalid_turn_records_why(model, core_api):
+    model(json.dumps(call("delete_everything")), json.dumps(call("delete_everything")))
+    core_api()
+
+    final = run(turn())
+
+    assert final.stop_reason is AgentStopReason.SCHEMA_INVALID
+    assert final.rejection == _UNKNOWN_TOOL
 
 
 @pytest.mark.parametrize(

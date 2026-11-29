@@ -11,6 +11,7 @@ import type {
 import type { ActionResult, AgentRow } from "@/lib/agent";
 import { CLOUD_TOOL_LABEL } from "@/lib/infra";
 import AnswerText from "./AnswerText";
+import AgentTrace from "./AgentTrace";
 import { QueryReceipts, ServerChange } from "./CloudCards";
 import HelpdeskCard from "./HelpdeskCard";
 import { PLACEHOLDER, Question, Reply, Working } from "./TurnView";
@@ -126,10 +127,15 @@ export default function AgentTurnView({
       <Question text={t.message_masked} masked={PLACEHOLDER.test(t.message_masked)} at={t.queued_at} />
       <Reply>
         {t.state === "queued" || t.state === "running" ? (
-          <Working label="The assistant is working on it" />
+          t.trace ? (
+            <AgentTrace trace={t.trace} running />
+          ) : (
+            <Working label="The assistant is working on it" />
+          )
         ) : (
           <div className="motion-card-pop flex flex-col gap-3">
             <AnswerText text={t.reply} />
+            {t.trace && <AgentTrace trace={t.trace} />}
             {t.state === "replied" && (t.choices ?? []).length > 0 && (
               <ChoiceCard
                 choices={t.choices ?? []}

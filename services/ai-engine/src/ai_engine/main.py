@@ -208,6 +208,7 @@ def agent_turn(req: AgentTurnRequest) -> AgentTurnResponse:
         proposed_handoff_summary=final_state.proposed_handoff_summary if needs_staff else None,
         decisions=final_state.decisions,
         guard_refusals=final_state.refusals,
+        rejection=final_state.rejection,
         model=final_state.model_used or "n/a",
         prompt_version=settings.agent_prompt_version,
         tokens_in=final_state.tokens_in,

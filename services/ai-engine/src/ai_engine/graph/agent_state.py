@@ -232,3 +232,5 @@ class AgentState(BaseModel):
 
     # Any node that ends the turn early
     stop_reason: AgentStopReason | None = None
+    # ChooseActionNode: why the model's last written action was invalid, for staff
+    rejection: str | None = None
