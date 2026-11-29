@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from cloud_sim.cloud import Cloud
+from cloud_sim.faults import TARGETS, FaultKind, Target
 from cloud_sim.scenarios import Director, ScenarioBook, ScenarioError
 from cloud_sim.seed import Seed
 from cloud_sim.testing import Sim
@@ -238,3 +239,65 @@ def test_the_sao_mai_projects_are_unchanged() -> None:
         ("811b0337-935d-543b-9749-b721bcbb2a07", "vol-app-01", "saomai-prod", 50, 1000, "app-01"),
         ("4ea608ca-9e23-5387-bfc0-876d3a72c036", "vol-backup-01", "saomai-prod", 500, 500, None),
     }
+
+
+def _customer_of(cloud: Cloud, project_id: str) -> str:
+    return cloud.domains[cloud.projects[project_id].domain_id].name
+
+
+@pytest.mark.parametrize("kind", [k for k in FaultKind if TARGETS[k] is not Target.API])
+def test_every_fault_kind_has_targets_in_two_customers(cloud: Cloud, kind: FaultKind) -> None:
+    with cloud.reading():
+        running = [s for s in cloud.servers.values() if cloud.is_up(s)]
+        eligible: dict[Target, list[str]] = {
+            Target.SERVER: [s.project_id for s in running],
+            Target.VOLUME: [
+                v.project_id
+                for v in cloud.volumes.values()
+                if v.server_id in {s.id for s in running}
+            ],
+            Target.NETWORK: [
+                n.project_id
+                for n in cloud.networks.values()
+                if any(cloud.network_of(s).id == n.id for s in running)
+            ],
+        }
+    projects = eligible[TARGETS[kind]]
+
+    assert len(projects) >= 3
+    assert len({_customer_of(cloud, p) for p in projects}) >= 2
+
+
+def test_every_scenario_s_targets_exist() -> None:
+    seed = Seed.packaged()
+    names: dict[Target, list[str]] = {
+        Target.SERVER: [s.name for s in seed.servers],
+        Target.VOLUME: [v.name for v in seed.volumes],
+        Target.NETWORK: [n.name for n in seed.networks],
+    }
+
+    for scenario in ScenarioBook.packaged().scenarios:
+        for step in scenario.steps:
+            target = TARGETS[step.kind]
+            if target is Target.API:
+                assert step.target is None, scenario.name
+            else:
+                assert names[target].count(step.target or "") == 1, (scenario.name, step.target)
+
+
+def test_only_sao_mai_scenarios_cue_the_chat() -> None:
+    seed = Seed.packaged()
+    sao_mai = {p.name for p in seed.projects if p.domain == "Sao Mai Logistics"}
+    project_of = {
+        row.name: row.project
+        for table in (seed.servers, seed.volumes, seed.networks)
+        for row in table
+    }
+
+    for scenario in ScenarioBook.packaged().scenarios:
+        chat = any(cue.startswith("Chat as lan.nt") for cue in scenario.cues)
+        projects = {project_of[s.target] for s in scenario.steps if s.target is not None}
+        if chat:
+            assert projects <= sao_mai, scenario.name
+        else:
+            assert projects and not projects & sao_mai, scenario.name

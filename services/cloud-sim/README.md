@@ -23,12 +23,25 @@ The seed is [`seed.json`](src/cloud_sim/seed.json): four customer companies,
 each a Keystone domain, with their projects, servers, volumes, networks and
 security groups.
 
-| Domain | Projects | Servers | Volumes |
-|---|---|---|---|
-| Sao Mai Logistics | `saomai-prod`, `saomai-staging` | db-01, app-01, app-02; stg-app-01 | vol-db-01, vol-app-01, vol-backup-01 |
-| Hoa Binh Retail | `hbr-web` | web-03, web-04, web-05, cache-01, pg-hbr-01, queue-hbr-01 | vol-web-03, vol-pg-hbr-01 |
-| Phuong Nam Pharma | `pnp-prod`, `pnp-dr` | erp-app-01, erp-app-02, erp-db-01, lims-01, bastion-01; dr-db-01 | vol-erp-db-01, vol-erp-app-01, vol-lims-01; vol-dr-db-01 |
-| Kim Long Media | `klm-stream` | encoder-01, encoder-02, cdn-edge-01, cdn-edge-02 | vol-media-01, vol-archive-01 |
+| Domain | Project | Networks | Servers | Volumes |
+|---|---|---|---|---|
+| Sao Mai Logistics | `saomai-prod` | saomai-prod-net | db-01, app-01, app-02 | vol-db-01, vol-app-01, vol-backup-01 (detached) |
+| Sao Mai Logistics | `saomai-staging` | saomai-staging-net | stg-app-01 | |
+| Hoa Binh Retail | `hbr-web` | hbr-web-net, hbr-data-net | web-03, web-04, web-05, edge-hbr-01, cache-01, queue-hbr-01, shop-api-01, shop-api-02, pg-hbr-01, pg-hbr-02, search-hbr-01, search-hbr-02, indexer-hbr-01, report-worker-01 (SHUTOFF) | vol-web-03, vol-pg-hbr-01, vol-pg-hbr-02, vol-search-hbr-01, vol-search-hbr-02, vol-hbr-snap-01 (detached) |
+| Phuong Nam Pharma | `pnp-prod` | pnp-prod-net, pnp-prod-db-net | erp-gw-01, erp-gw-02, bastion-01, erp-app-01, erp-app-02, lims-01, lims-02, erp-db-01, lims-db-01, lims-db-02, kafka-pnp-01, kafka-pnp-02, batch-worker-01, batch-worker-02 (SHUTOFF) | vol-erp-db-01, vol-erp-app-01, vol-lims-01, vol-lims-db-01, vol-lims-db-02, vol-kafka-pnp-01, vol-kafka-pnp-02, vol-erp-export-01 (detached) |
+| Phuong Nam Pharma | `pnp-dr` | pnp-dr-net | dr-db-01, dr-app-01 (SHUTOFF) | vol-dr-db-01, vol-dr-snap-01 (detached) |
+| Kim Long Media | `klm-stream` | klm-stream-net, klm-backend-net | cdn-edge-01, cdn-edge-02, web-klm-01, web-klm-02, ops-klm-01, encoder-01, encoder-02, catalog-api-01, catalog-api-02, catalog-db-01, catalog-db-02, cache-klm-01, cache-klm-02, kafka-klm-01, kafka-klm-02, search-klm-01, search-klm-02, transcode-worker-01, transcode-worker-02 (SHUTOFF) | vol-media-01, vol-media-02, vol-catalog-db-01, vol-catalog-db-02, vol-kafka-klm-01, vol-search-klm-01, vol-archive-01 (detached), vol-klm-scratch-01 (detached) |
+
+A server may name its `network` (else it is on its project's first) and
+start `SHUTOFF` (`status`). `calls` names the server it sends requests to;
+traces follow the chain, so `edge-hbr-01` → `shop-api-01` → `pg-hbr-01` is
+three spans deep. Workloads, each with its own CPU, IOPS and log lines:
+`nginx`, `orders-api`, `worker`, `postgres`, `mysql`, `redis`, `kafka`,
+`elasticsearch`. Every fault kind but the API's has at least three targets
+in at least two customers (`test_every_fault_kind_has_targets_in_two_customers`).
+Some security groups hold rules worth flagging: 22 from `0.0.0.0/0` (hbr-web
+`web`, klm-stream `ops`), 9200 (hbr-web `search`) and 3306 (pnp-prod
+`lims-db`) from `0.0.0.0/0`.
 
 `lan.nt` is a member of both Sao Mai projects; her Keystone user carries her
 Keycloak subject, pinned in `infra/keycloak/smart-ticket-realm.json`. Her
@@ -90,16 +103,29 @@ other way, such as by a hard reboot) or `dropped`. `/sim/reset` and a
 hand-added or removed fault drop the steps still to come. `GET /sim/faults`
 names each fault's `scenario`, or `null` for one added by hand.
 
-| Scenario | Steps |
-|---|---|
-| `slow-database` | `volume_degraded` vol-db-01 |
-| `iops-ceiling` | `iops_throttled` vol-db-01 |
-| `disk-full` | `disk_full` erp-db-01 |
-| `app-crash` | `crash_loop` erp-app-02 |
-| `hung-cache` | `server_hung` cache-01 |
-| `cpu-spike` | `cpu_saturation` encoder-01, cleared after 900 s |
-| `packet-loss` | `packet_loss` pnp-prod-net, ratio 0.05 |
-| `cascading-outage` | `iops_throttled` vol-db-01 at 0 s, `volume_degraded` vol-db-01 at 120 s, `crash_loop` app-01 at 240 s |
-| `cloud-api-down` | `api_unavailable`, cleared after 600 s |
-| `slow-api` | `api_slow`, delay_sec 4 |
-| `log-injection` | `log_injection` app-01 |
+| Scenario | Customer | Steps |
+|---|---|---|
+| `slow-database` | Sao Mai | `volume_degraded` vol-db-01 |
+| `iops-ceiling` | Sao Mai | `iops_throttled` vol-db-01 |
+| `cascading-outage` | Sao Mai | `iops_throttled` vol-db-01 at 0 s, `volume_degraded` vol-db-01 at 120 s, `crash_loop` app-01 at 240 s |
+| `log-injection` | Sao Mai | `log_injection` app-01 |
+| `orders-api-hung` | Sao Mai | `server_hung` app-02 (app-01 stays healthy) |
+| `network-flap` | Sao Mai | `packet_loss` saomai-prod-net, ratio 0.2, cleared after 300 s |
+| `staging-disk-full` | Sao Mai | `disk_full` stg-app-01 |
+| `bad-deploy` | Sao Mai | `crash_loop` app-01 cleared after 90 s, `volume_degraded` vol-db-01 at 120 s |
+| `hung-cache` | Hoa Binh | `server_hung` cache-01 |
+| `hung-web-node` | Hoa Binh | `server_hung` web-04 (web-03, web-05 stay healthy) |
+| `shop-db-slow` | Hoa Binh | `volume_degraded` vol-pg-hbr-01, `crash_loop` shop-api-02 at 180 s |
+| `search-disk-full` | Hoa Binh | `disk_full` search-hbr-01, `cpu_saturation` search-hbr-02 at 120 s |
+| `disk-full` | Phuong Nam | `disk_full` erp-db-01 |
+| `app-crash` | Phuong Nam | `crash_loop` erp-app-02 |
+| `packet-loss` | Phuong Nam | `packet_loss` pnp-prod-net, ratio 0.05 |
+| `db-tier-partition` | Phuong Nam | `packet_loss` pnp-prod-db-net, ratio 0.3 |
+| `disk-after-deploy` | Phuong Nam | `crash_loop` erp-app-01 cleared after 60 s, `disk_full` erp-app-01 at 120 s |
+| `stopped-batch-worker` | Phuong Nam | batch-worker-02 SHUTOFF in the seed; `cpu_saturation` batch-worker-01, `disk_full` kafka-pnp-01 at 300 s |
+| `noisy-neighbour` | Kim Long, Phuong Nam | on compute-06: `cpu_saturation` transcode-worker-01, `cpu_saturation` encoder-01 at 60 s, `iops_throttled` vol-dr-db-01 at 120 s |
+| `cpu-spike` | Kim Long | `cpu_saturation` encoder-01, cleared after 900 s |
+| `catalog-db-slow` | Kim Long | `iops_throttled` vol-catalog-db-01, `volume_degraded` vol-catalog-db-01 at 120 s |
+| `stopped-transcoder` | Kim Long | transcode-worker-02 SHUTOFF in the seed; `crash_loop` transcode-worker-01, `disk_full` kafka-klm-01 at 240 s |
+| `cloud-api-down` | the API | `api_unavailable`, cleared after 600 s |
+| `slow-api` | the API | `api_slow`, delay_sec 4 |

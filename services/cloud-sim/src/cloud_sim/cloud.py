@@ -95,6 +95,7 @@ class Server:
     workload: str
     security_groups: list[str]
     port_id: str
+    network_id: str
     ip: str
     mac: str
     created: datetime
@@ -279,7 +280,7 @@ class Cloud:
 
     def network_of(self, server: Server) -> Network:
         """The network the server's one port is on."""
-        return next(n for n in self.networks.values() if n.project_id == server.project_id)
+        return self.networks[server.network_id]
 
     def has_fault(self, kind: FaultKind, target_id: str | None) -> bool:
         return self.fault_on(kind, target_id) is not None
@@ -537,23 +538,35 @@ class Cloud:
             )
             for g in seed.security_groups
         }
+        network_by_name = {n.name: n.id for n in seed.networks}
         self.servers = {}
         for s in seed.servers:
             flavor = seed.flavors[s.flavor]
             port = uuid.uuid5(uuid.UUID(s.id), "port")
+            project_id = project_by_name[s.project]
+            if s.network is None:
+                network_id = next(
+                    n.id for n in self.networks.values() if n.project_id == project_id
+                )
+            else:
+                network_id = network_by_name[s.network]
+                if self.networks[network_id].project_id != project_id:
+                    raise ValueError(f"{s.name}'s network {s.network} is in another project")
             self.servers[s.id] = Server(
                 id=s.id,
                 name=s.name,
-                project_id=project_by_name[s.project],
+                project_id=project_id,
                 host=s.host,
                 flavor=Flavor(s.flavor, flavor.vcpus, flavor.ram_mb, flavor.disk_gb),
                 workload=s.workload,
                 security_groups=s.security_groups,
                 port_id=str(port),
+                network_id=network_id,
                 ip=s.ip,
                 mac="fa:16:3e:" + ":".join(port.hex[i : i + 2] for i in (0, 2, 4)),
                 created=now,
                 calls=s.calls,
+                status=ServerStatus(s.status),
             )
         server_by_name = {s.name: s.id for s in seed.servers}
         self.volumes = {}

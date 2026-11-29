@@ -189,3 +189,76 @@ def test_shutdown_sends_what_is_still_batched(sim: Sim) -> None:
     assert len({s.server_id for s in planned}) > 1
     assert len(sim.spans.get_finished_spans()) == len(planned)
     assert len(sim.logs.get_finished_logs()) == len(emission.logs)
+
+
+def test_a_trace_follows_the_call_chain(cloud: Cloud) -> None:
+    edge = _id(cloud, "servers", "edge-hbr-01")
+
+    trace = next(t for t in plan(cloud, 1, cloud.now()).traces if t.server_id == edge)
+
+    hops = [cloud.servers[span.server_id].name for span in _walk(trace)]
+    assert hops == ["edge-hbr-01", "shop-api-01", "pg-hbr-01"]
+    assert (
+        trace.duration_ms
+        > trace.children[0].duration_ms
+        > trace.children[0].children[0].duration_ms
+    )
+
+
+def test_a_slow_volume_two_hops_down_slows_the_whole_trace(cloud: Cloud) -> None:
+    edge = _id(cloud, "servers", "edge-hbr-01")
+    healthy = next(t for t in plan(cloud, 1, cloud.now()).traces if t.server_id == edge)
+
+    cloud.add_fault(FaultKind.VOLUME_DEGRADED, _id(cloud, "volumes", "vol-pg-hbr-01"), {})
+    slow = next(t for t in plan(cloud, 1, cloud.now()).traces if t.server_id == edge)
+
+    assert slow.duration_ms > healthy.duration_ms + 50
+
+
+def test_a_lossy_network_times_out_callers_on_another_network(cloud: Cloud) -> None:
+    caller = _id(cloud, "servers", "lims-02")
+    cloud.add_fault(FaultKind.PACKET_LOSS, _id(cloud, "networks", "pnp-prod-db-net"), {})
+
+    bodies = [line.body for line in plan(cloud, 1, cloud.now()).logs if line.server_id == caller]
+
+    assert "upstream lims-db-01 timed out after 5000ms" in bodies
+
+
+def test_a_lossy_network_leaves_the_other_tier_alone(cloud: Cloud) -> None:
+    erp = _id(cloud, "servers", "erp-app-01")
+    cloud.add_fault(FaultKind.PACKET_LOSS, _id(cloud, "networks", "pnp-prod-db-net"), {})
+
+    lines = [line for line in plan(cloud, 1, cloud.now()).logs if line.server_id == erp]
+
+    assert all(line.severity is Severity.INFO for line in lines)
+
+
+def test_a_stopped_server_emits_nothing_until_started(cloud: Cloud) -> None:
+    worker = _id(cloud, "servers", "batch-worker-02")
+    stopped = plan(cloud, 1, cloud.now())
+
+    cloud.start(worker)
+    started = plan(cloud, 1, cloud.now())
+
+    assert not any(line.server_id == worker for line in stopped.logs)
+    assert any(line.server_id == worker for line in started.logs)
+
+
+def test_every_running_server_logs_within_a_few_ticks(cloud: Cloud) -> None:
+    logged = {line.server_id for tick in range(12) for line in plan(cloud, tick, cloud.now()).logs}
+
+    with cloud.reading():
+        running = {s.id for s in cloud.servers.values() if cloud.is_up(s)}
+    assert running - logged == set()
+
+
+def test_every_workload_logs_a_full_disk(cloud: Cloud) -> None:
+    servers = {s.workload: s for s in cloud.servers.values() if cloud.is_up(s)}
+    for server in servers.values():
+        cloud.add_fault(FaultKind.DISK_FULL, server.id, {})
+
+    lines = plan(cloud, 1, cloud.now()).logs
+
+    for workload, server in servers.items():
+        bodies = [line.body for line in lines if line.server_id == server.id]
+        assert any("No space left on device" in b or "flood stage" in b for b in bodies), workload

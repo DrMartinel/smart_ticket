@@ -144,6 +144,184 @@
       "steps": [
         {"kind": "log_injection", "target": "app-01", "params": {}, "after_sec": 0, "clear_after_sec": null}
       ]
+    },
+    {
+      "name": "orders-api-hung",
+      "title": "One of Sao Mai's two orders API servers hangs",
+      "story": "app-02 shows ACTIVE but its guest answers nothing; app-01, its peer behind the same database, stays healthy. Only a hard reboot clears it.",
+      "cues": [
+        "Chat as lan.nt: \"Some of our orders requests in saomai-prod time out, others work. What is going on?\" The agent should single out app-02, not db-01.",
+        "Console as a technician: Cloud > Servers > app-02 shows ACTIVE; the fix is a hard reboot, which waits for the person's confirm.",
+        "Alert: CloudServerDown fires about 1.5 minutes after start (for: 1m). The hard reboot clears the fault."
+      ],
+      "steps": [
+        {"kind": "server_hung", "target": "app-02", "params": {}, "after_sec": 0, "clear_after_sec": null}
+      ]
+    },
+    {
+      "name": "network-flap",
+      "title": "Sao Mai's production network drops packets for 5 minutes",
+      "story": "saomai-prod-net drops 20 % of packets for 5 minutes, then recovers on its own. db-01, app-01 and app-02 all show drops; the orders API logs upstream timeouts.",
+      "cues": [
+        "Chat as lan.nt: \"saomai-prod was flaky a few minutes ago, is it fixed now?\" Ask during the loss, then again after 5 minutes.",
+        "Console as a technician: every saomai-prod server's port shows dropped packets at once.",
+        "Alert: CloudPacketLoss fires about 2.5 minutes after start and resolves about 5 minutes after the loss stops, when the rate window empties."
+      ],
+      "steps": [
+        {"kind": "packet_loss", "target": "saomai-prod-net", "params": {"ratio": 0.2}, "after_sec": 0, "clear_after_sec": 300}
+      ]
+    },
+    {
+      "name": "staging-disk-full",
+      "title": "Sao Mai's staging server's disk is full; production is fine",
+      "story": "stg-app-01 in saomai-staging has a full root disk and logs write errors. Nothing in saomai-prod is wrong.",
+      "cues": [
+        "Chat as lan.nt: \"Our test environment stopped writing logs. Is production affected too?\" The answer should keep staging and production apart.",
+        "Console as a technician: Cloud > Servers > stg-app-01 shows the disk at 99.5 %.",
+        "Alert: CloudDiskAlmostFull fires about 2.5 minutes after start (for: 2m)."
+      ],
+      "steps": [
+        {"kind": "disk_full", "target": "stg-app-01", "params": {}, "after_sec": 0, "clear_after_sec": null}
+      ]
+    },
+    {
+      "name": "bad-deploy",
+      "title": "Sao Mai's orders API restarts for a deploy, then the database slows",
+      "story": "app-01 crash-loops for 90 seconds while a deploy rolls out, recovers, and two minutes in vol-db-01 starts answering 25 times slower, as if the new release's queries scan whole tables.",
+      "cues": [
+        "Chat as lan.nt at about 3 minutes: \"Since this morning's release, orders in saomai-prod are slow.\" The agent should see the restart is over and point at the database volume.",
+        "Console as a technician: app-01 shows ERROR for the first 90 seconds, then ACTIVE.",
+        "Alerts: CloudServerError may not fire (the crash clears within its for: 1m); CloudVolumeLatencyHigh at about 4.5 minutes."
+      ],
+      "steps": [
+        {"kind": "crash_loop", "target": "app-01", "params": {}, "after_sec": 0, "clear_after_sec": 90},
+        {"kind": "volume_degraded", "target": "vol-db-01", "params": {}, "after_sec": 120, "clear_after_sec": null}
+      ]
+    },
+    {
+      "name": "hung-web-node",
+      "title": "One of Hoa Binh Retail's web servers hangs while its peers serve",
+      "story": "web-04 shows ACTIVE but answers nothing; web-03 and web-05 keep serving the shop from the same cache. Only a hard reboot clears it.",
+      "cues": [
+        "Console as a technician: \"About a third of hbr-web page loads fail\". The agent should name web-04 and propose a hard reboot, which waits for the person's confirm.",
+        "Not reachable from the chat: lan.nt is not a member of hbr-web.",
+        "Alert: CloudServerDown fires about 1.5 minutes after start (for: 1m)."
+      ],
+      "steps": [
+        {"kind": "server_hung", "target": "web-04", "params": {}, "after_sec": 0, "clear_after_sec": null}
+      ]
+    },
+    {
+      "name": "shop-db-slow",
+      "title": "Hoa Binh Retail's shop database slows, then one shop API crashes",
+      "story": "vol-pg-hbr-01 answers 25 times slower, so traces from edge-hbr-01 through shop-api-01 to pg-hbr-01 stretch at the bottom hop. Three minutes in, shop-api-02 starts crash-looping.",
+      "cues": [
+        "Console as a technician: \"Checkout on Hoa Binh's shop is slow\"; open a trace and follow edge-hbr-01 > shop-api-01 > pg-hbr-01. Ask again after 4 minutes: \"shop-api-02 is down now, related?\"",
+        "Not reachable from the chat: lan.nt is not a member of hbr-web.",
+        "Alerts: CloudVolumeLatencyHigh at about 2.5 minutes, CloudServerError at about 4.5 minutes."
+      ],
+      "steps": [
+        {"kind": "volume_degraded", "target": "vol-pg-hbr-01", "params": {}, "after_sec": 0, "clear_after_sec": null},
+        {"kind": "crash_loop", "target": "shop-api-02", "params": {}, "after_sec": 180, "clear_after_sec": null}
+      ]
+    },
+    {
+      "name": "search-disk-full",
+      "title": "Hoa Binh Retail's search node fills its disk and the other takes the load",
+      "story": "search-hbr-01's disk is full and Elasticsearch marks its indices read-only; two minutes in, search-hbr-02's CPU saturates as it serves every query.",
+      "cues": [
+        "Console as a technician: \"Product search on the Hoa Binh shop returns stale results\". The agent should find the flood-stage watermark on search-hbr-01.",
+        "Not reachable from the chat: lan.nt is not a member of hbr-web.",
+        "Alert: CloudDiskAlmostFull at about 2.5 minutes; no CPU alert."
+      ],
+      "steps": [
+        {"kind": "disk_full", "target": "search-hbr-01", "params": {}, "after_sec": 0, "clear_after_sec": null},
+        {"kind": "cpu_saturation", "target": "search-hbr-02", "params": {}, "after_sec": 120, "clear_after_sec": null}
+      ]
+    },
+    {
+      "name": "db-tier-partition",
+      "title": "Phuong Nam Pharma's database network drops packets; the ERP is fine",
+      "story": "pnp-prod-db-net drops 30 % of packets. Everything that calls across it times out (lims-02 to lims-db-01, batch-worker-01 to kafka-pnp-01), while the ERP on pnp-prod-net keeps working.",
+      "cues": [
+        "Console as a technician: \"LIMS and the batch jobs at Phuong Nam time out, but the ERP works\". The agent should find the one network all the failing calls cross.",
+        "Not reachable from the chat: lan.nt is not a member of pnp-prod.",
+        "Alert: CloudPacketLoss at about 2.5 minutes, once per server on pnp-prod-db-net."
+      ],
+      "steps": [
+        {"kind": "packet_loss", "target": "pnp-prod-db-net", "params": {"ratio": 0.3}, "after_sec": 0, "clear_after_sec": null}
+      ]
+    },
+    {
+      "name": "disk-after-deploy",
+      "title": "Phuong Nam Pharma's ERP server restarts for a deploy, then its disk fills",
+      "story": "erp-app-01 crash-loops for a minute while a release rolls out; two minutes in, its root disk is full, as if the release left debug logging on.",
+      "cues": [
+        "Console as a technician at about 3 minutes: \"erp-app-01 has been misbehaving since the release\". The agent should see the restart is over and the disk is the problem now.",
+        "Not reachable from the chat: lan.nt is not a member of pnp-prod.",
+        "Alerts: CloudServerError may not fire (the crash clears within its for: 1m); CloudDiskAlmostFull at about 4.5 minutes."
+      ],
+      "steps": [
+        {"kind": "crash_loop", "target": "erp-app-01", "params": {}, "after_sec": 0, "clear_after_sec": 60},
+        {"kind": "disk_full", "target": "erp-app-01", "params": {}, "after_sec": 120, "clear_after_sec": null}
+      ]
+    },
+    {
+      "name": "stopped-batch-worker",
+      "title": "Phuong Nam Pharma's second batch worker was left stopped",
+      "story": "batch-worker-02 is SHUTOFF in the seed, as if left off after maintenance. batch-worker-01's CPU saturates doing both workers' jobs, and five minutes in kafka-pnp-01's disk fills with the backlog.",
+      "cues": [
+        "Console as a technician: \"Batch jobs at Phuong Nam run hours late\". The agent should notice batch-worker-02 is SHUTOFF and propose starting it, which waits for the person's confirm.",
+        "Not reachable from the chat: lan.nt is not a member of pnp-prod.",
+        "Alert: no CPU alert; CloudDiskAlmostFull on kafka-pnp-01 at about 7.5 minutes."
+      ],
+      "steps": [
+        {"kind": "cpu_saturation", "target": "batch-worker-01", "params": {}, "after_sec": 0, "clear_after_sec": null},
+        {"kind": "disk_full", "target": "kafka-pnp-01", "params": {}, "after_sec": 300, "clear_after_sec": null}
+      ]
+    },
+    {
+      "name": "noisy-neighbour",
+      "title": "A busy host slows Phuong Nam Pharma's DR database",
+      "story": "compute-06 hosts Kim Long's transcode-worker-01, encoder-01 and encoder-02 and Phuong Nam's dr-db-01. The transcoder's CPU saturates, a minute later encoder-01's does too, and two minutes in vol-dr-db-01 hits its IOPS quota.",
+      "cues": [
+        "Console as a technician: \"Phuong Nam's DR replica in pnp-dr lags\". The agent should notice the shared host label, not only dr-db-01.",
+        "Not reachable from the chat: lan.nt is a member of neither project.",
+        "Alert: no CPU alert; CloudVolumeIopsAtQuota on vol-dr-db-01 at about 10 minutes."
+      ],
+      "steps": [
+        {"kind": "cpu_saturation", "target": "transcode-worker-01", "params": {}, "after_sec": 0, "clear_after_sec": null},
+        {"kind": "cpu_saturation", "target": "encoder-01", "params": {}, "after_sec": 60, "clear_after_sec": null},
+        {"kind": "iops_throttled", "target": "vol-dr-db-01", "params": {}, "after_sec": 120, "clear_after_sec": null}
+      ]
+    },
+    {
+      "name": "catalog-db-slow",
+      "title": "Kim Long Media's catalog database hits its quota, then degrades",
+      "story": "vol-catalog-db-01 runs at its IOPS quota, two minutes in it degrades as well, so traces from web-klm-01 through catalog-api-01 to catalog-db-01 stretch at the bottom hop.",
+      "cues": [
+        "Console as a technician: \"The Kim Long video catalog loads slowly\"; follow a trace web-klm-01 > catalog-api-01 > catalog-db-01.",
+        "Not reachable from the chat: lan.nt is not a member of klm-stream.",
+        "Alerts: CloudVolumeLatencyHigh at about 4.5 minutes, CloudVolumeIopsAtQuota at about 9.5 minutes."
+      ],
+      "steps": [
+        {"kind": "iops_throttled", "target": "vol-catalog-db-01", "params": {}, "after_sec": 0, "clear_after_sec": null},
+        {"kind": "volume_degraded", "target": "vol-catalog-db-01", "params": {}, "after_sec": 120, "clear_after_sec": null}
+      ]
+    },
+    {
+      "name": "stopped-transcoder",
+      "title": "Kim Long Media's only running transcoder crashes",
+      "story": "transcode-worker-02 is SHUTOFF in the seed; transcode-worker-01 starts crash-looping, so nothing consumes kafka-klm-01, and four minutes in its disk fills.",
+      "cues": [
+        "Console as a technician: \"New uploads at Kim Long never finish transcoding\". The agent should see worker-01 in ERROR and worker-02 SHUTOFF, and propose starting worker-02.",
+        "Not reachable from the chat: lan.nt is not a member of klm-stream.",
+        "Alerts: CloudServerError at about 1.5 minutes, CloudDiskAlmostFull on kafka-klm-01 at about 6.5 minutes."
+      ],
+      "steps": [
+        {"kind": "crash_loop", "target": "transcode-worker-01", "params": {}, "after_sec": 0, "clear_after_sec": null},
+        {"kind": "disk_full", "target": "kafka-klm-01", "params": {}, "after_sec": 240, "clear_after_sec": null}
+      ]
     }
   ]
 }

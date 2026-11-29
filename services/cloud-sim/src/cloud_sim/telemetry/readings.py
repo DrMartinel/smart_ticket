@@ -9,8 +9,26 @@ from cloud_sim.cloud import Cloud, Server, Volume, VolumeStatus
 from cloud_sim.faults import FaultKind
 
 # A workload's usual CPU share and the IOPS its data volume sees.
-_CPU = {"postgres": 0.35, "orders-api": 0.25, "nginx": 0.15, "redis": 0.10}
-_IOPS = {"postgres": 1800.0, "orders-api": 300.0, "nginx": 150.0, "redis": 50.0}
+_CPU = {
+    "postgres": 0.35,
+    "orders-api": 0.25,
+    "nginx": 0.15,
+    "redis": 0.10,
+    "mysql": 0.30,
+    "kafka": 0.30,
+    "elasticsearch": 0.45,
+    "worker": 0.40,
+}
+_IOPS = {
+    "postgres": 1800.0,
+    "orders-api": 300.0,
+    "nginx": 150.0,
+    "redis": 50.0,
+    "mysql": 1500.0,
+    "kafka": 900.0,
+    "elasticsearch": 1200.0,
+    "worker": 200.0,
+}
 # A healthy volume's latency in seconds, and how much a fault multiplies it.
 _READ_LATENCY, _WRITE_LATENCY = 0.004, 0.006
 _LATENCY_FACTOR = {FaultKind.VOLUME_DEGRADED: 25.0, FaultKind.IOPS_THROTTLED: 8.0}

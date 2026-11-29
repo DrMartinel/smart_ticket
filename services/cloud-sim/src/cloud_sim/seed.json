@@ -117,6 +117,24 @@
       "name": "klm-stream-net",
       "project": "klm-stream",
       "cidr": "10.40.0.0/24"
+    },
+    {
+      "id": "f55a8ad2-f28d-53d3-8b80-4e2cf32a0375",
+      "name": "hbr-data-net",
+      "project": "hbr-web",
+      "cidr": "10.21.0.0/24"
+    },
+    {
+      "id": "39170e52-6c45-525a-9018-95f5d9f72d3d",
+      "name": "pnp-prod-db-net",
+      "project": "pnp-prod",
+      "cidr": "10.32.0.0/24"
+    },
+    {
+      "id": "67f9d904-835a-56b9-8a6c-1df8e29be85e",
+      "name": "klm-backend-net",
+      "project": "klm-stream",
+      "cidr": "10.41.0.0/24"
     }
   ],
   "security_groups": [
@@ -293,6 +311,165 @@
       "rules": [
         {
           "id": "3cc45d65-5fbb-51b0-af5b-3261659ed93e",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 8080,
+          "port_max": 8080,
+          "remote_ip_prefix": "10.40.0.0/24"
+        }
+      ]
+    },
+    {
+      "id": "48f39abd-4d96-5061-ac4a-3753a23c7bfd",
+      "name": "search",
+      "project": "hbr-web",
+      "rules": [
+        {
+          "id": "992c9b6c-c8a3-55f9-9e70-28290ff4a970",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 9200,
+          "port_max": 9200,
+          "remote_ip_prefix": "0.0.0.0/0"
+        }
+      ]
+    },
+    {
+      "id": "13467c6b-bc90-554f-a44b-8628b648c510",
+      "name": "worker",
+      "project": "hbr-web",
+      "rules": [
+        {
+          "id": "ac0f8b04-401f-5e76-9152-863bd52dc6a5",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 9100,
+          "port_max": 9100,
+          "remote_ip_prefix": "10.21.0.0/24"
+        }
+      ]
+    },
+    {
+      "id": "7ba05bd5-7cd9-5567-968f-1978eb3d6b78",
+      "name": "lims-db",
+      "project": "pnp-prod",
+      "rules": [
+        {
+          "id": "b3cf451e-7d43-5566-b7e0-40e6d00bbf47",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 3306,
+          "port_max": 3306,
+          "remote_ip_prefix": "0.0.0.0/0"
+        }
+      ]
+    },
+    {
+      "id": "601927af-3b66-5b2b-921f-449ec11950cb",
+      "name": "kafka",
+      "project": "pnp-prod",
+      "rules": [
+        {
+          "id": "000628be-b732-580d-9782-892792eb2844",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 9092,
+          "port_max": 9092,
+          "remote_ip_prefix": "10.30.0.0/24"
+        }
+      ]
+    },
+    {
+      "id": "30ed9cad-9955-5f9c-b16e-188a67dfe2f6",
+      "name": "edge",
+      "project": "pnp-prod",
+      "rules": [
+        {
+          "id": "16526141-6b58-5b5d-88d4-dbae78e010cc",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 443,
+          "port_max": 443,
+          "remote_ip_prefix": "0.0.0.0/0"
+        }
+      ]
+    },
+    {
+      "id": "af43dc72-84b1-5f01-bf4c-17fd3328a7e6",
+      "name": "app",
+      "project": "pnp-dr",
+      "rules": [
+        {
+          "id": "997d041f-3077-5de8-aa5d-7ee04bc476b3",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 8080,
+          "port_max": 8080,
+          "remote_ip_prefix": "10.31.0.0/24"
+        }
+      ]
+    },
+    {
+      "id": "7d284a91-3ab4-5489-9c4b-0c1d826c1e20",
+      "name": "ops",
+      "project": "klm-stream",
+      "rules": [
+        {
+          "id": "dcb1417a-1701-5aee-99dd-84ad237e7d3a",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 22,
+          "port_max": 22,
+          "remote_ip_prefix": "0.0.0.0/0"
+        }
+      ]
+    },
+    {
+      "id": "92bc2825-5950-50f2-b7b7-39e8caf8cbf6",
+      "name": "backend",
+      "project": "klm-stream",
+      "rules": [
+        {
+          "id": "cc10c687-d007-5262-819f-71c9c1410c70",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 3306,
+          "port_max": 3306,
+          "remote_ip_prefix": "10.41.0.0/24"
+        },
+        {
+          "id": "75af8b07-006b-5482-8973-8639893610e4",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 9092,
+          "port_max": 9092,
+          "remote_ip_prefix": "10.41.0.0/24"
+        },
+        {
+          "id": "5720cb01-99b0-5a86-8ef2-cdeff762e7f0",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 6379,
+          "port_max": 6379,
+          "remote_ip_prefix": "10.41.0.0/24"
+        },
+        {
+          "id": "d072c9ac-83be-52cc-983e-353e7f27a344",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 9200,
+          "port_max": 9200,
+          "remote_ip_prefix": "10.41.0.0/24"
+        }
+      ]
+    },
+    {
+      "id": "61b72cf1-79c2-5326-9f33-33cfda26b74e",
+      "name": "api",
+      "project": "klm-stream",
+      "rules": [
+        {
+          "id": "189f0919-580e-5551-b514-a33d1e6ba121",
           "direction": "ingress",
           "protocol": "tcp",
           "port_min": 8080,
@@ -552,6 +729,442 @@
       ],
       "ip": "10.40.0.12",
       "calls": "encoder-02"
+    },
+    {
+      "id": "2696cabf-873f-5e8b-afc9-3ed58210ec44",
+      "name": "edge-hbr-01",
+      "project": "hbr-web",
+      "host": "compute-07",
+      "flavor": "m1.small",
+      "workload": "nginx",
+      "security_groups": [
+        "web"
+      ],
+      "ip": "10.20.0.16",
+      "calls": "shop-api-01"
+    },
+    {
+      "id": "e4ad28d6-8044-5dbe-a08f-6dadc21c95a6",
+      "name": "shop-api-01",
+      "project": "hbr-web",
+      "host": "compute-01",
+      "flavor": "m1.medium",
+      "workload": "orders-api",
+      "security_groups": [
+        "web"
+      ],
+      "ip": "10.20.0.21",
+      "calls": "pg-hbr-01"
+    },
+    {
+      "id": "688af450-3bec-5663-8575-e9c25f10f186",
+      "name": "shop-api-02",
+      "project": "hbr-web",
+      "host": "compute-07",
+      "flavor": "m1.medium",
+      "workload": "orders-api",
+      "security_groups": [
+        "web"
+      ],
+      "ip": "10.20.0.22",
+      "calls": "pg-hbr-01"
+    },
+    {
+      "id": "36d49c3f-a95f-5ee1-b471-91c59543367a",
+      "name": "pg-hbr-02",
+      "project": "hbr-web",
+      "host": "compute-08",
+      "flavor": "m1.large",
+      "workload": "postgres",
+      "security_groups": [
+        "db"
+      ],
+      "ip": "10.21.0.42",
+      "network": "hbr-data-net"
+    },
+    {
+      "id": "c52ae91f-d85a-57e3-8e14-a96e0649f94b",
+      "name": "search-hbr-01",
+      "project": "hbr-web",
+      "host": "compute-07",
+      "flavor": "m1.large",
+      "workload": "elasticsearch",
+      "security_groups": [
+        "search"
+      ],
+      "ip": "10.21.0.51",
+      "network": "hbr-data-net"
+    },
+    {
+      "id": "13d01a9b-96a5-5114-a753-e62852cdcb96",
+      "name": "search-hbr-02",
+      "project": "hbr-web",
+      "host": "compute-08",
+      "flavor": "m1.large",
+      "workload": "elasticsearch",
+      "security_groups": [
+        "search"
+      ],
+      "ip": "10.21.0.52",
+      "network": "hbr-data-net"
+    },
+    {
+      "id": "f09a52bf-29f9-5c5d-9ffa-450397196f65",
+      "name": "indexer-hbr-01",
+      "project": "hbr-web",
+      "host": "compute-08",
+      "flavor": "m1.medium",
+      "workload": "worker",
+      "security_groups": [
+        "worker"
+      ],
+      "ip": "10.21.0.61",
+      "calls": "search-hbr-01",
+      "network": "hbr-data-net"
+    },
+    {
+      "id": "78c9b911-fbe5-5787-a13d-c419bd3146fe",
+      "name": "report-worker-01",
+      "project": "hbr-web",
+      "host": "compute-08",
+      "flavor": "m1.medium",
+      "workload": "worker",
+      "security_groups": [
+        "worker"
+      ],
+      "ip": "10.21.0.62",
+      "calls": "pg-hbr-02",
+      "status": "SHUTOFF",
+      "network": "hbr-data-net"
+    },
+    {
+      "id": "1d49db1e-9d40-5413-bd1e-4fb2f1dd95b7",
+      "name": "erp-gw-01",
+      "project": "pnp-prod",
+      "host": "compute-04",
+      "flavor": "m1.small",
+      "workload": "nginx",
+      "security_groups": [
+        "edge"
+      ],
+      "ip": "10.30.0.6",
+      "calls": "erp-app-01"
+    },
+    {
+      "id": "be13d673-57db-5cd2-b6d9-3719e333ba50",
+      "name": "erp-gw-02",
+      "project": "pnp-prod",
+      "host": "compute-05",
+      "flavor": "m1.small",
+      "workload": "nginx",
+      "security_groups": [
+        "edge"
+      ],
+      "ip": "10.30.0.7",
+      "calls": "erp-app-02"
+    },
+    {
+      "id": "06b501f5-7d83-59dd-a558-1d7062002e4f",
+      "name": "lims-02",
+      "project": "pnp-prod",
+      "host": "compute-04",
+      "flavor": "m1.medium",
+      "workload": "orders-api",
+      "security_groups": [
+        "erp"
+      ],
+      "ip": "10.30.0.32",
+      "calls": "lims-db-01"
+    },
+    {
+      "id": "ea842c8b-8217-5f7e-b716-a35156868d0c",
+      "name": "lims-db-01",
+      "project": "pnp-prod",
+      "host": "compute-05",
+      "flavor": "m1.large",
+      "workload": "mysql",
+      "security_groups": [
+        "lims-db"
+      ],
+      "ip": "10.32.0.11",
+      "network": "pnp-prod-db-net"
+    },
+    {
+      "id": "3efe2f4e-de6d-5b14-9cc6-f114fa88d2ec",
+      "name": "lims-db-02",
+      "project": "pnp-prod",
+      "host": "compute-07",
+      "flavor": "m1.large",
+      "workload": "mysql",
+      "security_groups": [
+        "lims-db"
+      ],
+      "ip": "10.32.0.12",
+      "network": "pnp-prod-db-net"
+    },
+    {
+      "id": "6e617531-c72d-5734-a536-be4c11fd49fb",
+      "name": "kafka-pnp-01",
+      "project": "pnp-prod",
+      "host": "compute-05",
+      "flavor": "m1.large",
+      "workload": "kafka",
+      "security_groups": [
+        "kafka"
+      ],
+      "ip": "10.32.0.21",
+      "network": "pnp-prod-db-net"
+    },
+    {
+      "id": "7411e422-317c-550e-8bdc-6e71ca2c83e7",
+      "name": "kafka-pnp-02",
+      "project": "pnp-prod",
+      "host": "compute-07",
+      "flavor": "m1.large",
+      "workload": "kafka",
+      "security_groups": [
+        "kafka"
+      ],
+      "ip": "10.32.0.22",
+      "network": "pnp-prod-db-net"
+    },
+    {
+      "id": "722aef7f-43f7-5e56-a96d-a82f3561c96b",
+      "name": "batch-worker-01",
+      "project": "pnp-prod",
+      "host": "compute-04",
+      "flavor": "m1.medium",
+      "workload": "worker",
+      "security_groups": [
+        "erp"
+      ],
+      "ip": "10.30.0.41",
+      "calls": "kafka-pnp-01"
+    },
+    {
+      "id": "8b98d9ef-f579-5a6a-a28c-9faabab32924",
+      "name": "batch-worker-02",
+      "project": "pnp-prod",
+      "host": "compute-05",
+      "flavor": "m1.medium",
+      "workload": "worker",
+      "security_groups": [
+        "erp"
+      ],
+      "ip": "10.30.0.42",
+      "calls": "kafka-pnp-01",
+      "status": "SHUTOFF"
+    },
+    {
+      "id": "ae6d7722-2f84-524b-9367-97b1287dd883",
+      "name": "dr-app-01",
+      "project": "pnp-dr",
+      "host": "compute-06",
+      "flavor": "m1.medium",
+      "workload": "orders-api",
+      "security_groups": [
+        "app"
+      ],
+      "ip": "10.31.0.21",
+      "calls": "dr-db-01",
+      "status": "SHUTOFF"
+    },
+    {
+      "id": "98160c40-236d-5286-8b3c-b93e9b1181e5",
+      "name": "web-klm-01",
+      "project": "klm-stream",
+      "host": "compute-02",
+      "flavor": "m1.small",
+      "workload": "nginx",
+      "security_groups": [
+        "edge"
+      ],
+      "ip": "10.40.0.13",
+      "calls": "catalog-api-01"
+    },
+    {
+      "id": "afb9ce83-1338-569d-a179-a1445710b8bc",
+      "name": "web-klm-02",
+      "project": "klm-stream",
+      "host": "compute-03",
+      "flavor": "m1.small",
+      "workload": "nginx",
+      "security_groups": [
+        "edge"
+      ],
+      "ip": "10.40.0.14",
+      "calls": "cache-klm-01"
+    },
+    {
+      "id": "750ace25-100f-5527-94e8-fa2226e9c543",
+      "name": "catalog-api-01",
+      "project": "klm-stream",
+      "host": "compute-07",
+      "flavor": "m1.medium",
+      "workload": "orders-api",
+      "security_groups": [
+        "api"
+      ],
+      "ip": "10.40.0.31",
+      "calls": "catalog-db-01"
+    },
+    {
+      "id": "8c9622c5-766c-5c56-bdcc-e55a7a498890",
+      "name": "catalog-api-02",
+      "project": "klm-stream",
+      "host": "compute-08",
+      "flavor": "m1.medium",
+      "workload": "orders-api",
+      "security_groups": [
+        "api"
+      ],
+      "ip": "10.40.0.32",
+      "calls": "search-klm-01"
+    },
+    {
+      "id": "311bb52c-7858-54f3-b5ab-cbc1c2d96fa7",
+      "name": "catalog-db-01",
+      "project": "klm-stream",
+      "host": "compute-07",
+      "flavor": "m1.large",
+      "workload": "mysql",
+      "security_groups": [
+        "backend"
+      ],
+      "ip": "10.41.0.11",
+      "network": "klm-backend-net"
+    },
+    {
+      "id": "7e1701ca-ea4a-599c-adbd-c62056fd76f4",
+      "name": "catalog-db-02",
+      "project": "klm-stream",
+      "host": "compute-08",
+      "flavor": "m1.large",
+      "workload": "mysql",
+      "security_groups": [
+        "backend"
+      ],
+      "ip": "10.41.0.12",
+      "network": "klm-backend-net"
+    },
+    {
+      "id": "c690bba7-6228-596b-8cac-b9a5a6b646c4",
+      "name": "cache-klm-01",
+      "project": "klm-stream",
+      "host": "compute-07",
+      "flavor": "m1.small",
+      "workload": "redis",
+      "security_groups": [
+        "backend"
+      ],
+      "ip": "10.41.0.21",
+      "network": "klm-backend-net"
+    },
+    {
+      "id": "8e0ee805-5113-5c75-88b9-a7aac665c34d",
+      "name": "cache-klm-02",
+      "project": "klm-stream",
+      "host": "compute-08",
+      "flavor": "m1.small",
+      "workload": "redis",
+      "security_groups": [
+        "backend"
+      ],
+      "ip": "10.41.0.22",
+      "network": "klm-backend-net"
+    },
+    {
+      "id": "dc9f1394-542f-55d4-8895-b4ff95d186cb",
+      "name": "kafka-klm-01",
+      "project": "klm-stream",
+      "host": "compute-06",
+      "flavor": "m1.large",
+      "workload": "kafka",
+      "security_groups": [
+        "backend"
+      ],
+      "ip": "10.41.0.31",
+      "network": "klm-backend-net"
+    },
+    {
+      "id": "ab9d836c-aae5-5baa-8f19-800f6611504e",
+      "name": "kafka-klm-02",
+      "project": "klm-stream",
+      "host": "compute-08",
+      "flavor": "m1.large",
+      "workload": "kafka",
+      "security_groups": [
+        "backend"
+      ],
+      "ip": "10.41.0.32",
+      "network": "klm-backend-net"
+    },
+    {
+      "id": "e969d51a-a815-5a14-85df-f9cb04987b71",
+      "name": "search-klm-01",
+      "project": "klm-stream",
+      "host": "compute-08",
+      "flavor": "m1.large",
+      "workload": "elasticsearch",
+      "security_groups": [
+        "backend"
+      ],
+      "ip": "10.41.0.41",
+      "network": "klm-backend-net"
+    },
+    {
+      "id": "ab426b1f-b076-520e-9e0b-d6331d19ab0c",
+      "name": "transcode-worker-01",
+      "project": "klm-stream",
+      "host": "compute-06",
+      "flavor": "m1.large",
+      "workload": "worker",
+      "security_groups": [
+        "backend"
+      ],
+      "ip": "10.41.0.51",
+      "calls": "kafka-klm-01",
+      "network": "klm-backend-net"
+    },
+    {
+      "id": "8aaf6021-0174-5a76-899a-9aa670437581",
+      "name": "transcode-worker-02",
+      "project": "klm-stream",
+      "host": "compute-06",
+      "flavor": "m1.large",
+      "workload": "worker",
+      "security_groups": [
+        "backend"
+      ],
+      "ip": "10.41.0.52",
+      "calls": "kafka-klm-01",
+      "status": "SHUTOFF",
+      "network": "klm-backend-net"
+    },
+    {
+      "id": "5cb22b8d-89e8-53f3-8c23-594ead7f14bd",
+      "name": "ops-klm-01",
+      "project": "klm-stream",
+      "host": "compute-03",
+      "flavor": "m1.small",
+      "workload": "nginx",
+      "security_groups": [
+        "ops"
+      ],
+      "ip": "10.40.0.5"
+    },
+    {
+      "id": "45c40b1a-194e-58f5-847c-3d2a67c8eb4f",
+      "name": "search-klm-02",
+      "project": "klm-stream",
+      "host": "compute-07",
+      "flavor": "m1.large",
+      "workload": "elasticsearch",
+      "security_groups": [
+        "backend"
+      ],
+      "ip": "10.41.0.42",
+      "network": "klm-backend-net"
     }
   ],
   "volumes": [
@@ -641,6 +1254,134 @@
       "project": "klm-stream",
       "size_gb": 4000,
       "iops_quota": 500,
+      "attached_to": null
+    },
+    {
+      "id": "5118fc5e-f57e-56d1-933c-d1284912074a",
+      "name": "vol-pg-hbr-02",
+      "project": "hbr-web",
+      "size_gb": 200,
+      "iops_quota": 3000,
+      "attached_to": "pg-hbr-02"
+    },
+    {
+      "id": "f7db63ac-7057-5a41-85a9-7a40ac4a634a",
+      "name": "vol-search-hbr-01",
+      "project": "hbr-web",
+      "size_gb": 500,
+      "iops_quota": 3000,
+      "attached_to": "search-hbr-01"
+    },
+    {
+      "id": "a06f998d-cbe1-5931-acfd-9691609ce8b0",
+      "name": "vol-search-hbr-02",
+      "project": "hbr-web",
+      "size_gb": 500,
+      "iops_quota": 3000,
+      "attached_to": "search-hbr-02"
+    },
+    {
+      "id": "2cc1e229-f12a-5c35-bcd9-d27e9f23aa05",
+      "name": "vol-hbr-snap-01",
+      "project": "hbr-web",
+      "size_gb": 300,
+      "iops_quota": 500,
+      "attached_to": null
+    },
+    {
+      "id": "816e5c61-11d0-5633-9cd1-396700c752a7",
+      "name": "vol-lims-db-01",
+      "project": "pnp-prod",
+      "size_gb": 300,
+      "iops_quota": 3000,
+      "attached_to": "lims-db-01"
+    },
+    {
+      "id": "3ee2ce67-b118-5536-b401-cc027349fbcc",
+      "name": "vol-lims-db-02",
+      "project": "pnp-prod",
+      "size_gb": 300,
+      "iops_quota": 3000,
+      "attached_to": "lims-db-02"
+    },
+    {
+      "id": "29e8bf2d-c449-5068-9a7a-ffb0500b7337",
+      "name": "vol-kafka-pnp-01",
+      "project": "pnp-prod",
+      "size_gb": 1000,
+      "iops_quota": 2000,
+      "attached_to": "kafka-pnp-01"
+    },
+    {
+      "id": "3b04c476-62df-5b2d-8e1d-3684171c4acb",
+      "name": "vol-kafka-pnp-02",
+      "project": "pnp-prod",
+      "size_gb": 1000,
+      "iops_quota": 2000,
+      "attached_to": "kafka-pnp-02"
+    },
+    {
+      "id": "e545d767-561a-5197-a5c2-9b19dda4442b",
+      "name": "vol-erp-export-01",
+      "project": "pnp-prod",
+      "size_gb": 200,
+      "iops_quota": 500,
+      "attached_to": null
+    },
+    {
+      "id": "c8934c2e-27b1-51ce-8036-e4e4e0b7996c",
+      "name": "vol-dr-snap-01",
+      "project": "pnp-dr",
+      "size_gb": 500,
+      "iops_quota": 500,
+      "attached_to": null
+    },
+    {
+      "id": "606181ac-12ed-57a5-850b-248d9078c860",
+      "name": "vol-media-02",
+      "project": "klm-stream",
+      "size_gb": 2000,
+      "iops_quota": 6000,
+      "attached_to": "encoder-02"
+    },
+    {
+      "id": "148d2e66-1b24-519e-bdae-9e6bc18770b1",
+      "name": "vol-catalog-db-01",
+      "project": "klm-stream",
+      "size_gb": 200,
+      "iops_quota": 2000,
+      "attached_to": "catalog-db-01"
+    },
+    {
+      "id": "462af86c-b127-5f43-8404-579d16fe50d1",
+      "name": "vol-catalog-db-02",
+      "project": "klm-stream",
+      "size_gb": 200,
+      "iops_quota": 2000,
+      "attached_to": "catalog-db-02"
+    },
+    {
+      "id": "f7fe7c06-5ebd-5a77-ad16-9cd44292aa1a",
+      "name": "vol-kafka-klm-01",
+      "project": "klm-stream",
+      "size_gb": 1000,
+      "iops_quota": 2000,
+      "attached_to": "kafka-klm-01"
+    },
+    {
+      "id": "6e9da112-4a70-5e98-86b6-b72256d9cc0b",
+      "name": "vol-search-klm-01",
+      "project": "klm-stream",
+      "size_gb": 500,
+      "iops_quota": 3000,
+      "attached_to": "search-klm-01"
+    },
+    {
+      "id": "f3b4d255-8514-5ba7-8916-789f160df1aa",
+      "name": "vol-klm-scratch-01",
+      "project": "klm-stream",
+      "size_gb": 1000,
+      "iops_quota": 1000,
       "attached_to": null
     }
   ],

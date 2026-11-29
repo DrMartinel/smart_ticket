@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from importlib import resources
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -67,6 +68,9 @@ class ServerSeed(_Strict):
     ip: str
     # The server this one sends requests to, for traces.
     calls: str | None = None
+    status: Literal["ACTIVE", "SHUTOFF"] = "ACTIVE"
+    # The network the server's port is on; the project's first network when absent.
+    network: str | None = None
 
 
 class VolumeSeed(_Strict):
