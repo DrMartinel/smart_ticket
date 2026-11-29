@@ -1,125 +1,157 @@
-"""Which workflow a ticket enters at handoff: rules in order, then its category's, then the
-default. No database."""
+"""Which workflow a ticket enters at handoff: the most specific matching trigger, else the
+default; and the tickets two workflows' triggers would tie on. No database."""
 
 from __future__ import annotations
 
 import uuid
 
-from apps.lifecycle.domain.selection import select_workflow
-from apps.lifecycle.models import WorkflowRule
+from apps.lifecycle.domain.selection import select_workflow, ties
+from apps.lifecycle.models import WorkflowTrigger
 
-CATEGORY_WF = uuid.uuid4()
 DEFAULT_WF = uuid.uuid4()
 
 
-def rule(
-    order: int,
+def trigger(
     *,
     category: str | None = None,
     branch: str | None = None,
     priority: str | None = None,
     active: bool = True,
-) -> WorkflowRule:
-    return WorkflowRule(
+    workflow: uuid.UUID | None = None,
+) -> WorkflowTrigger:
+    return WorkflowTrigger(
         id=uuid.uuid4(),
-        order=order,
         category_id=category,
         branch=branch,
         priority=priority,
-        workflow_id=uuid.uuid4(),
+        workflow_id=workflow or uuid.uuid4(),
         is_active=active,
     )
 
 
-def select(
-    rules, category="network", branch="auto_route", priority="P1", *, category_wf=CATEGORY_WF
-):
-    return select_workflow(
-        rules,
-        category,
-        branch,
-        priority,
-        category_workflow=category_wf,
-        default_workflow=DEFAULT_WF,
-    )
+def select(triggers, category="network", branch="auto_route", priority="P1", **kw):
+    return select_workflow(triggers, category, branch, priority, default_workflow=DEFAULT_WF, **kw)
 
 
-def test_the_first_matching_rule_in_order_wins_over_a_later_one():
-    later = rule(2, category="network")
-    first = rule(1, priority="P1")
+# ── selection ──
 
-    chosen = select([later, first])
 
-    assert (chosen.workflow_id, chosen.selected_by, chosen.rule) == (
-        first.workflow_id,
-        str(first.id),
-        first,
+def test_a_more_specific_trigger_wins_over_a_broader_one():
+    broad = trigger(category="network")
+    specific = trigger(category="network", priority="P1")
+
+    chosen = select([broad, specific])
+
+    assert (chosen.workflow_id, chosen.selected_by, chosen.trigger) == (
+        specific.workflow_id,
+        str(specific.id),
+        specific,
     )
 
 
 def test_a_null_key_matches_any_value():
-    anything = rule(1)
+    anything = trigger()
 
-    assert select([anything], category=None, branch=None, priority=None).rule == anything
-
-
-def test_a_rule_needs_every_key_it_sets_to_match():
-    p1_network = rule(1, category="network", priority="P1")
-
-    assert select([p1_network], priority="P2").rule is None
-    assert select([p1_network], category="software").rule is None
-    assert select([p1_network]).rule == p1_network
+    assert select([anything], category=None, branch=None, priority=None).trigger == anything
 
 
-def test_a_branch_rule_does_not_match_another_branch():
-    reviewed = rule(1, branch="hitl")
+def test_a_trigger_needs_every_key_it_sets_to_match():
+    p1_network = trigger(category="network", priority="P1")
 
-    assert select([reviewed], branch="auto_route").rule is None
-    assert select([reviewed], branch="hitl").rule == reviewed
-
-
-def test_a_rule_does_not_match_a_ticket_missing_that_key():
-    p1 = rule(1, priority="P1")
-
-    assert select([p1], priority=None).rule is None
+    assert select([p1_network], priority="P2").trigger is None
+    assert select([p1_network], category="software").trigger is None
+    assert select([p1_network]).trigger == p1_network
 
 
-def test_an_inactive_rule_is_skipped():
-    off = rule(1, category="network", active=False)
-    on = rule(2, category="network")
+def test_a_branch_trigger_does_not_match_another_branch():
+    reviewed = trigger(branch="hitl")
 
-    assert select([off, on]).rule == on
-
-
-def test_a_preview_can_count_an_inactive_rule():
-    off = rule(1, category="network", active=False)
-
-    chosen = select_workflow(
-        [off],
-        "network",
-        "auto_route",
-        "P1",
-        category_workflow=CATEGORY_WF,
-        default_workflow=DEFAULT_WF,
-        include_inactive=True,
-    )
-
-    assert chosen.rule == off
+    assert select([reviewed], branch="auto_route").trigger is None
+    assert select([reviewed], branch="hitl").trigger == reviewed
 
 
-def test_no_matching_rule_falls_back_to_the_categorys_workflow():
-    chosen = select([rule(1, priority="P4")])
+def test_an_inactive_trigger_never_matches():
+    off = trigger(category="network", active=False)
 
-    assert (chosen.workflow_id, chosen.selected_by, chosen.rule) == (CATEGORY_WF, "category", None)
-
-
-def test_no_matching_rule_and_no_category_keeps_the_current_workflow():
-    chosen = select([rule(1, category="network")], category=None)
-
-    assert (chosen.workflow_id, chosen.selected_by, chosen.rule) == (None, "current", None)
-
-
-def test_no_rules_and_no_category_workflow_gives_the_default():
-    chosen = select([], category_wf=None)
+    chosen = select([off])
 
     assert (chosen.workflow_id, chosen.selected_by) == (DEFAULT_WF, "default")
+
+
+def test_the_preview_can_include_inactive_triggers():
+    off = trigger(category="network", active=False)
+
+    assert select([off], include_inactive=True).trigger == off
+
+
+def test_no_match_with_a_category_enters_the_default():
+    chosen = select([trigger(category="software")])
+
+    assert (chosen.workflow_id, chosen.selected_by, chosen.trigger) == (DEFAULT_WF, "default", None)
+
+
+def test_no_match_without_a_category_stays_in_the_current_workflow():
+    chosen = select([trigger(category="software")], category=None)
+
+    assert (chosen.workflow_id, chosen.selected_by) == (None, "current")
+
+
+def test_no_triggers_at_all_enters_the_default():
+    assert select([]).workflow_id == DEFAULT_WF
+
+
+def test_the_choice_does_not_depend_on_the_triggers_order():
+    w = uuid.uuid4()
+    a, b = trigger(category="network", workflow=w), trigger(priority="P1", workflow=w)
+
+    assert select([a, b]).workflow_id == select([b, a]).workflow_id == w
+
+
+# ── ties ──
+
+
+def test_two_workflows_with_the_same_trigger_tie():
+    a, b = trigger(category="network"), trigger(category="network")
+
+    found = ties([a, b])
+
+    assert [(t.category, t.branch, t.priority) for t in found] != []
+    assert all(set(t.workflow_ids) == {a.workflow_id, b.workflow_id} for t in found)
+    assert all(t.category == "network" for t in found)
+
+
+def test_two_one_key_triggers_on_different_keys_tie_where_they_overlap():
+    network = trigger(category="network")
+    p1 = trigger(priority="P1")
+
+    found = ties([network, p1])
+
+    assert [(t.category, t.branch, t.priority) for t in found] == [("network", None, "P1")]
+
+
+def test_a_more_specific_trigger_breaks_a_tie():
+    network = trigger(category="network")
+    p1 = trigger(priority="P1")
+    both = trigger(category="network", priority="P1", workflow=network.workflow_id)
+
+    assert ties([network, p1, both]) == []
+
+
+def test_overlapping_triggers_on_one_workflow_are_not_a_tie():
+    w = uuid.uuid4()
+
+    assert ties([trigger(category="network", workflow=w), trigger(priority="P1", workflow=w)]) == []
+
+
+def test_an_inactive_trigger_cannot_tie():
+    assert ties([trigger(category="network"), trigger(category="network", active=False)]) == []
+
+
+def test_a_catch_all_on_each_of_two_workflows_ties_on_every_ticket():
+    found = ties([trigger(), trigger()])
+
+    assert [(t.category, t.branch, t.priority) for t in found] == [(None, None, None)]
+
+
+def test_no_triggers_have_no_ties():
+    assert ties([]) == []

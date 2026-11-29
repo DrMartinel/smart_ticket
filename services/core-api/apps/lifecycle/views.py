@@ -5,7 +5,7 @@ change, and ticket moves, field values, retries and approvals.
 
 import uuid
 
-from django.db.models import QuerySet
+from django.db.models import Prefetch, QuerySet
 from django.shortcuts import get_object_or_404
 from ninja import Header, Router, Status
 
@@ -21,7 +21,7 @@ from apps.lifecycle.models import (
     Transfer,
     Transition,
     Workflow,
-    WorkflowRule,
+    WorkflowTrigger,
     WorkflowStatus,
 )
 from apps.lifecycle.request_schema import (
@@ -41,10 +41,9 @@ from apps.lifecycle.request_schema import (
     ValidateFieldsIn,
     WorkflowIn,
     WorkflowPatch,
-    WorkflowRuleDeleteIn,
-    WorkflowRuleIn,
-    WorkflowRulePatch,
-    WorkflowRuleReorderIn,
+    WorkflowTriggerDeleteIn,
+    WorkflowTriggerIn,
+    WorkflowTriggerPatch,
 )
 from apps.lifecycle.response_schema import (
     AdoptOut,
@@ -56,15 +55,15 @@ from apps.lifecycle.response_schema import (
     TransferOut,
     TransitionOut,
     ValidationOut,
-    WorkflowRulePreviewOut,
+    WorkflowTriggerPreviewOut,
     WorkflowDetailOut,
     WorkflowOut,
-    WorkflowRuleOut,
+    WorkflowTriggerOut,
 )
 from apps.lifecycle.services.config import Catalog, workflow_config
 from apps.lifecycle.services.engine import Adoption, lifecycle
 from apps.lifecycle.services.fields import FieldCheck, field_values
-from apps.lifecycle.services.workflow_rules import Preview, workflow_rules
+from apps.lifecycle.services.triggers import Preview, workflow_triggers
 from apps.lifecycle.domain.resolver import MoveOption
 from apps.sla.models import Priority
 from apps.tickets.domain.router import Branch
@@ -93,6 +92,7 @@ def _workflow(workflow_id: uuid.UUID) -> Workflow:
             "transitions__actions",
             "fields__rules",
             "fields__events__actions",
+            Prefetch("triggers", queryset=WorkflowTrigger.objects.shown()),
         ),
         pk=workflow_id,
     )
@@ -101,7 +101,9 @@ def _workflow(workflow_id: uuid.UUID) -> Workflow:
 @router.get("/workflows", auth=SessionAuth(), response=list[WorkflowOut])
 @require(Permission.WORKFLOWS_READ, agent=AgentTier.NONE)
 def list_workflows(request: AuthedRequest) -> QuerySet[Workflow]:
-    return Workflow.objects.all()
+    return Workflow.objects.prefetch_related(
+        Prefetch("triggers", queryset=WorkflowTrigger.objects.shown())
+    )
 
 
 @router.post("/workflows", auth=SessionAuth(), response={201: WorkflowDetailOut})
@@ -147,64 +149,75 @@ def adopt_tickets(request: AuthedRequest, workflow_id: uuid.UUID, payload: Adopt
     )
 
 
-# ── workflow rules (ADR-0055) ──
+# ── workflow triggers (ADR-0058) ──
 
 
-@router.get("/workflow-rules", auth=SessionAuth(), response=list[WorkflowRuleOut])
-@require(Permission.WORKFLOWS_READ, agent=AgentTier.NONE)
-def list_workflow_rules(request: AuthedRequest) -> QuerySet[WorkflowRule]:
-    return WorkflowRule.objects.in_order()
-
-
-@router.post("/workflow-rules", auth=SessionAuth(), response={201: WorkflowRuleOut})
+@router.post(
+    "/workflows/{workflow_id}/triggers", auth=SessionAuth(), response={201: WorkflowTriggerOut}
+)
 @require(Permission.WORKFLOWS_MANAGE, agent=AgentTier.NONE)
-def create_workflow_rule(request: AuthedRequest, payload: WorkflowRuleIn) -> Status[WorkflowRule]:
-    rule = workflow_rules.create(request.auth.user, payload.model_dump(mode="json"))
-    return Status(201, rule)
+def create_workflow_trigger(
+    request: AuthedRequest, workflow_id: uuid.UUID, payload: WorkflowTriggerIn
+) -> Status[WorkflowTrigger]:
+    trigger = workflow_triggers.create(
+        request.auth.user,
+        get_object_or_404(Workflow, pk=workflow_id),
+        payload.model_dump(mode="json"),
+    )
+    return Status(201, trigger)
 
 
-@router.get("/workflow-rules/preview", auth=SessionAuth(), response=WorkflowRulePreviewOut)
+@router.patch(
+    "/workflows/{workflow_id}/triggers/{trigger_id}",
+    auth=SessionAuth(),
+    response=WorkflowTriggerOut,
+)
+@require(Permission.WORKFLOWS_MANAGE, agent=AgentTier.NONE)
+def update_workflow_trigger(
+    request: AuthedRequest,
+    workflow_id: uuid.UUID,
+    trigger_id: uuid.UUID,
+    payload: WorkflowTriggerPatch,
+) -> WorkflowTrigger:
+    return workflow_triggers.edit(
+        request.auth.user,
+        get_object_or_404(Workflow, pk=workflow_id),
+        trigger_id,
+        payload.model_dump(mode="json", exclude_unset=True),
+    )
+
+
+@router.delete(
+    "/workflows/{workflow_id}/triggers/{trigger_id}", auth=SessionAuth(), response={204: None}
+)
+@require(Permission.WORKFLOWS_MANAGE, agent=AgentTier.NONE)
+def delete_workflow_trigger(
+    request: AuthedRequest,
+    workflow_id: uuid.UUID,
+    trigger_id: uuid.UUID,
+    payload: WorkflowTriggerDeleteIn,
+) -> Status[None]:
+    workflow_triggers.delete(
+        request.auth.user, get_object_or_404(Workflow, pk=workflow_id), trigger_id, payload.reason
+    )
+    return Status(204, None)
+
+
+@router.get("/triggers/preview", auth=SessionAuth(), response=WorkflowTriggerPreviewOut)
 @require(Permission.WORKFLOWS_READ, agent=AgentTier.NONE)
-def preview_workflow_rules(
+def preview_workflow_triggers(
     request: AuthedRequest,
     category: str | None = None,
     branch: Branch | None = None,
     priority: Priority | None = None,
     include_inactive: bool = False,
 ) -> Preview:
-    return workflow_rules.preview(
+    return workflow_triggers.preview(
         category,
         branch.value if branch else None,
         priority.value if priority else None,
         include_inactive=include_inactive,
     )
-
-
-@router.post("/workflow-rules/reorder", auth=SessionAuth(), response=list[WorkflowRuleOut])
-@require(Permission.WORKFLOWS_MANAGE, agent=AgentTier.NONE)
-def reorder_workflow_rules(
-    request: AuthedRequest, payload: WorkflowRuleReorderIn
-) -> list[WorkflowRule]:
-    return workflow_rules.reorder(request.auth.user, payload.ids, payload.reason)
-
-
-@router.patch("/workflow-rules/{rule_id}", auth=SessionAuth(), response=WorkflowRuleOut)
-@require(Permission.WORKFLOWS_MANAGE, agent=AgentTier.NONE)
-def update_workflow_rule(
-    request: AuthedRequest, rule_id: uuid.UUID, payload: WorkflowRulePatch
-) -> WorkflowRule:
-    return workflow_rules.edit(
-        request.auth.user, rule_id, payload.model_dump(mode="json", exclude_unset=True)
-    )
-
-
-@router.delete("/workflow-rules/{rule_id}", auth=SessionAuth(), response={204: None})
-@require(Permission.WORKFLOWS_MANAGE, agent=AgentTier.NONE)
-def delete_workflow_rule(
-    request: AuthedRequest, rule_id: uuid.UUID, payload: WorkflowRuleDeleteIn
-) -> Status[None]:
-    workflow_rules.delete(request.auth.user, rule_id, payload.reason)
-    return Status(204, None)
 
 
 # ── statuses ──

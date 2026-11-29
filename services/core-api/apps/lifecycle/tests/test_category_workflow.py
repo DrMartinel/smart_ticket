@@ -1,14 +1,13 @@
-"""A category's workflow: the ticket moves into it at handoff (ADR-0049 part 3)."""
+"""A trigger on a category: the ticket moves into its workflow at handoff (ADR-0058)."""
 
 from __future__ import annotations
 
 import pytest
 
 from apps.audit.models import AuditLog
-from apps.categories.models import Category
 from apps.lifecycle.domain.errors import LifecycleError
 from apps.lifecycle.domain.vocabulary import PipelineStatus, Trigger
-from apps.lifecycle.models import Transfer, Workflow
+from apps.lifecycle.models import Transfer, Workflow, WorkflowTrigger
 from apps.lifecycle.request_schema import FieldIn, StatusIn, WorkflowIn
 from apps.lifecycle.services.config import workflow_config
 from apps.lifecycle.services.engine import lifecycle
@@ -36,8 +35,8 @@ def workflow_of(ticket: Ticket) -> Workflow:
     return status.workflow
 
 
-def give(slug: str, workflow: Workflow | None) -> None:
-    Category.objects.filter(slug=slug).update(workflow=workflow)
+def give(slug: str, workflow: Workflow) -> WorkflowTrigger:
+    return WorkflowTrigger.objects.create(workflow=workflow, category_id=slug, change_reason="test")
 
 
 def skipped() -> list[dict]:
@@ -68,7 +67,7 @@ def approve(item: ReviewItem, reviewer, **choice) -> None:
 # ── the engine ──
 
 
-def test_a_ticket_in_the_default_workflow_stays_when_its_category_names_none(employee_user):
+def test_a_ticket_in_the_default_workflow_stays_when_no_trigger_matches(employee_user):
     ticket = make_ticket(employee_user)
     before = ticket.workflow_status
 
@@ -232,14 +231,14 @@ def test_a_workflow_that_lost_a_pipeline_status_gets_it_back(employee_user, mana
     assert reload(ticket).workflow_status == status_of(workflow, "pending_review")
 
 
-def test_a_workflow_a_category_names_cannot_be_deleted(manager_user, strict: StrictFlow):
-    give("network", strict.workflow)
+def test_a_workflow_with_a_trigger_cannot_be_deleted(manager_user, strict: StrictFlow):
+    trigger = give("network", strict.workflow)
 
     with pytest.raises(LifecycleError) as refused:
         workflow_config.delete_workflow(strict.workflow, actor=manager_user)
 
     assert refused.value.status == 409
-    assert refused.value.details == {"categories": ["network"]}
+    assert refused.value.details == {"triggers": [str(trigger.id)]}
     assert Workflow.objects.filter(pk=strict.workflow.pk).exists()
 
 
@@ -302,7 +301,7 @@ def test_a_category_jev_chose_and_the_reviewer_confirmed_uses_its_workflow(
     assert reload(ticket).workflow_status == status_of(strict.workflow, "pending_review")
 
 
-def test_a_correction_to_a_category_with_no_workflow_returns_the_ticket_to_the_default(
+def test_a_correction_to_a_category_no_trigger_names_returns_the_ticket_to_the_default(
     employee_user, technician_user, strict: StrictFlow
 ):
     give("network", strict.workflow)

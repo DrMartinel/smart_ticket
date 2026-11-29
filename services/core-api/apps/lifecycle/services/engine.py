@@ -22,7 +22,6 @@ from django.utils.crypto import constant_time_compare
 
 from apps.accounts.models import User
 from apps.audit.models import AuditLog
-from apps.categories.models import Category
 from apps.infra.services.cues import cues
 from apps.lifecycle.models import (
     ActionRun,
@@ -31,7 +30,7 @@ from apps.lifecycle.models import (
     Transition,
     TransitionRule,
     Workflow,
-    WorkflowRule,
+    WorkflowTrigger,
     WorkflowStatus,
 )
 from apps.lifecycle.domain.selection import Selection, select_workflow
@@ -798,15 +797,13 @@ class Lifecycle:
         *,
         include_inactive: bool = False,
     ) -> Selection:
-        """The workflow the rules, else the category, else the default choose for a ticket handed
-        off with these keys (ADR-0055)."""
-        category_workflow = Category.objects.workflow_of(category)
+        """The workflow the triggers, else the default choose for a ticket handed off with these
+        keys (ADR-0058)."""
         return select_workflow(
-            WorkflowRule.objects.all(),
+            WorkflowTrigger.objects.all(),
             category,
             branch,
             priority,
-            category_workflow=category_workflow.id if category_workflow else None,
             default_workflow=Workflow.objects.default().id,
             include_inactive=include_inactive,
         )
@@ -814,9 +811,9 @@ class Lifecycle:
     def enter_handoff_workflow(
         self, ticket: Ticket, category: str | None, *, actor: User | None
     ) -> None:
-        """Moves a ticket at a handoff status into the workflow chosen for its category, the
-        branch it was handed off on and its priority, and updates the caller's instance
-        (ADR-0055)."""
+        """Moves a ticket at a handoff status into the workflow its triggers choose for its
+        category, the branch it was handed off on and its priority, and updates the caller's
+        instance (ADR-0058)."""
         moved: Ticket | None = None
         detail: dict[str, Any] = {}
         try:
