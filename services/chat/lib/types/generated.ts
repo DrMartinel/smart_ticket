@@ -662,6 +662,7 @@ export interface WorkflowTriggerPreviewOut {
   workflow_name: string | null;
   selected_by: string;
   trigger_id: string | null;
+  tied_workflows: string[];
 }
 
 export interface WorkflowTriggerIn {

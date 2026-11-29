@@ -44,15 +44,15 @@ interface Tie {
 }
 
 const ANY: Keys = { category: "", branch: "", priority: "" };
+/** What the default workflow takes besides its own triggers. */
+export const DEFAULT_TAKES = "Every ticket with a category that no other workflow's trigger takes";
 
 function failure(err: unknown, fallback: string): string {
   if (!(err instanceof ApiError)) return fallback;
   const details = err.details as { statuses?: string[]; tickets?: Tie[] } | null;
   if (details?.statuses) return `${err.message}: ${details.statuses.join(", ")}`;
   if (details?.tickets) {
-    const shown = details.tickets.map(
-      (t) => `${keyWords(t).join(", ") || "every ticket"} (${t.workflows.join(" and ")})`,
-    );
+    const shown = details.tickets.map((t) => `${tieWords(t).join(", ")} (${t.workflows.join(" and ")})`);
     return `${err.message}: ${shown.join("; ")}`;
   }
   return err.message;
@@ -64,6 +64,15 @@ function keyWords(keys: { category: string | null; branch: string | null; priori
     keys.branch && (BRANCH_LABEL[keys.branch] ?? keys.branch).toLowerCase(),
     keys.priority,
   ].filter(Boolean) as string[];
+}
+
+// In a tie, a key left out stands for every value no trigger names.
+function tieWords(tie: Tie): string[] {
+  return [
+    tie.category ? `category ${tie.category}` : "any other category",
+    tie.branch ? (BRANCH_LABEL[tie.branch] ?? tie.branch).toLowerCase() : "any other handoff",
+    tie.priority ?? "any other priority",
+  ];
 }
 
 /** A trigger's keys as chips; "Every ticket" when it sets none. */
@@ -84,9 +93,9 @@ export function TriggerKeys({ trigger }: { trigger: WorkflowTriggerOut }) {
 /** One line naming what a workflow's triggers start it on. */
 export function triggerSummary(workflow: Workflow): string {
   const active = workflow.triggers.filter((t) => t.is_active);
-  if (active.length === 0) return workflow.is_default ? "Every ticket no trigger takes" : "No active trigger";
+  if (active.length === 0) return workflow.is_default ? DEFAULT_TAKES : "No active trigger";
   const lines = active.map((t) => keyWords(t).join(" · ") || "every ticket");
-  return workflow.is_default ? `${lines.join("; ")}; and every ticket no trigger takes` : lines.join("; ");
+  return workflow.is_default ? `${lines.join("; ")}; and ${DEFAULT_TAKES.toLowerCase()}` : lines.join("; ");
 }
 
 function KeyPickers({
@@ -262,7 +271,11 @@ export function TriggerPreview({ workflows }: { workflows: Workflow[] }) {
         setPreview(answer);
         setError(null);
       })
-      .catch((err) => current && setError(failure(err, "Couldn't run the preview.")));
+      .catch((err) => {
+        if (!current) return;
+        setPreview(null);
+        setError(failure(err, "Couldn't run the preview."));
+      });
     return () => {
       current = false;
     };
@@ -292,6 +305,11 @@ export function TriggerPreview({ workflows }: { workflows: Workflow[] }) {
             <>
               It would enter <span className="font-semibold">{preview.workflow_name}</span>
               {preview.trigger_id ? ", by its trigger." : ", the default: no trigger matches."}
+              {preview.tied_workflows.length > 0 && (
+                <span className="block text-warn">
+                  {preview.tied_workflows.join(" and ")} tie here: turning both triggers on would be refused.
+                </span>
+              )}
             </>
           ) : (
             "No trigger matches and there is no category: it would stay in the workflow it is in."

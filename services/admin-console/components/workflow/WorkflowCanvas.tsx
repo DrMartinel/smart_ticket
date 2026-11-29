@@ -21,7 +21,7 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { TriggerKeys } from "@/components/workflow/Triggers";
+import { DEFAULT_TAKES, TriggerKeys } from "@/components/workflow/Triggers";
 import { KIND_LABEL, POINTS, POINT_PLACEMENT, parseCoordinates, type Point, type Status, type Transition } from "@/lib/lifecycle";
 import type { WorkflowTriggerOut } from "@/lib/types/generated";
 
@@ -134,11 +134,11 @@ function TriggerNodeView({ data }: NodeProps<TriggerNode>) {
         ))}
         {triggers.length === 0 && (
           <li className="px-1 py-1 text-xs text-muted-foreground">
-            {isDefault ? "Every ticket no other workflow's trigger takes." : "No trigger: no ticket enters at handoff."}
+            {isDefault ? `${DEFAULT_TAKES}.` : "No trigger: no ticket enters at handoff."}
           </li>
         )}
         {triggers.length > 0 && isDefault && (
-          <li className="px-1 pt-1 text-xs text-muted-foreground">And every ticket no other workflow&apos;s trigger takes.</li>
+          <li className="px-1 pt-1 text-xs text-muted-foreground">And {DEFAULT_TAKES.toLowerCase()}.</li>
         )}
       </ul>
     </div>
