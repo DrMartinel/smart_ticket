@@ -81,6 +81,27 @@ def resource_ref(context: Context, kind: str, row: dict[str, Any]) -> dict[str, 
     return {"ref": ref(context, kind, item_id, label)}
 
 
+# The resources a label set names by id: the kind, the id label and the name label.
+_LABELLED = (
+    ("server", "server_id", "server"),
+    ("volume", "volume_id", "volume"),
+    ("network", "network_id", "network"),
+)
+
+
+def label_refs(context: Context, labels: Any) -> dict[str, list[str]]:
+    """The refs of the resources `labels` names by id (ADR-0054 decision 2)."""
+    if not isinstance(labels, dict):
+        return {}
+    issued = [
+        resource_ref(context, kind, {"id": labels.get(id_key), "name": labels.get(name_key)})
+        for kind, id_key, name_key in _LABELLED
+        if labels.get(id_key)
+    ]
+    refs = [r["ref"] for r in issued if r]
+    return {"refs": refs} if refs else {}
+
+
 # ── resources ──
 
 
@@ -216,12 +237,14 @@ def networks(body: Any, context: Context) -> list[dict[str, Any]]:
 
 
 def alerts(body: Any, context: Context) -> list[dict[str, Any]]:
-    """Firing alerts, with their summary and description untrusted."""
+    """Firing alerts, with their summary and description untrusted and the refs of the
+    resources their labels name."""
     return [
         {
             **{name: row.get(name) for name in ("state", "project_id", "starts_at")},
             **{name: cloud_name(row.get(name)) for name in ("name", "severity")},
             "labels": cloud_labels(row.get("labels")),
+            **label_refs(context, row.get("labels")),
             "summary": cloud_text(row.get("summary")),
             "description": cloud_text(row.get("description")),
         }
@@ -280,11 +303,16 @@ def catalog(body: Any, context: Context) -> dict[str, Any]:
 
 
 def metric_answer(body: Any, context: Context) -> dict[str, Any]:
-    """A metric query's series and the id of its recorded query."""
+    """A metric query's series, each with the refs of the resources its labels name, and the id
+    of its recorded query."""
     return {
         "query_id": body.get("query_id"),
         "series": [
-            {"labels": cloud_labels(s.get("labels")), "points": s.get("points")}
+            {
+                "labels": cloud_labels(s.get("labels")),
+                **label_refs(context, s.get("labels")),
+                "points": s.get("points"),
+            }
             for s in body.get("series") or []
         ],
         "truncated": body.get("truncated"),
@@ -427,6 +455,8 @@ _FOR_TICKET = "public_id names the open ticket it is for."
 _CATALOG = (
     "List the metrics, labels, log datasets, fields and functions a query may name, and its caps."
 )
+# The catalog tools, not offered on a turn that carries its catalog (ADR-0052 decision 10).
+CATALOG_TOOLS = frozenset({"infra_catalog", "my_infra_catalog"})
 _METRICS = (
     "Query one metric from the catalog over a time range, filtered on its labels, optionally "
     f"through a range function and an aggregate. {_WINDOW}"

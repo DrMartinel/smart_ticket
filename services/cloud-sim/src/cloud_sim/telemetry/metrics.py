@@ -12,7 +12,7 @@ from cloud_sim.cloud import Cloud, ServerStatus
 from cloud_sim.telemetry.readings import port_reading, server_reading, volume_reading
 
 _SERVER_LABELS = ["project", "project_name", "server_id", "server", "host"]
-_VOLUME_LABELS = ["project", "project_name", "volume_id", "volume", "server_id"]
+_VOLUME_LABELS = ["project", "project_name", "volume_id", "volume", "server_id", "server"]
 _PORT_LABELS = ["project", "project_name", "port_id", "network_id", "server_id", "server"]
 
 
@@ -106,7 +106,15 @@ class CloudCollector(Collector):
                 dropped.add_metric(port_labels, totals["dropped", server.port_id])
             for volume in cloud.volumes.values():
                 project = cloud.projects[volume.project_id]
-                labels = [project.id, project.name, volume.id, volume.name, volume.server_id or ""]
+                attached = cloud.servers.get(volume.server_id) if volume.server_id else None
+                labels = [
+                    project.id,
+                    project.name,
+                    volume.id,
+                    volume.name,
+                    volume.server_id or "",
+                    attached.name if attached else "",
+                ]
                 volume_now = volume_reading(cloud, volume, tick)
                 read.add_metric(labels, volume_now.read_latency)
                 write.add_metric(labels, volume_now.write_latency)

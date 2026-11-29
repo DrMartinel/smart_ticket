@@ -31,20 +31,20 @@ from apps.infra.clients.backends import (
 )
 from apps.infra.domain.catalog import Catalog, Surface
 from apps.infra.domain.cues import (
+    RANKED,
     TEMPLATES,
     USAGE,
     Clock,
     CueTemplate,
     Finding,
+    Ranked,
     Ratios,
     about,
     alerts_finding,
-    cpu_peaks,
     cut_short,
     error_counts,
     error_lines,
     failed,
-    highest_cpu,
     iops_finding,
     iops_queries,
     iops_ratios,
@@ -244,11 +244,12 @@ class Collector:
             None,
             lambda: nearest_quota(self.ratios(None, None, iops_step), top, iops_step),
         )
-        self.store(
-            CueTemplate.OVERVIEW_CPU,
-            None,
-            lambda: highest_cpu(self.metrics(cpu_peaks(self.window), None), top),
-        )
+        for template, ranked in RANKED.items():
+            self.store(template, None, partial(self.ranked, ranked, top))
+
+    def ranked(self, ranked: Ranked, top: int) -> Finding:
+        """The resources `ranked` lists highest over the run's window."""
+        return ranked.finding(self.metrics(ranked.query(self.window), None), top)
 
 
 class Cues:

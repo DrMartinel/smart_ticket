@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-019"
+version: "CR-2026-021"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 routing:
@@ -329,6 +329,20 @@ agent:
   # BR-F15-23). 🔧 assumptions, not measured.
   max_choices: 8
   max_handoff_summary_chars: 500
+  # The probability below which Jev's choice of a step hands the turn off
+  # (agent_decision_low_confidence), when AGENT_DECIDER is jev (ADR-0052). null
+  # for no floor until the logged probabilities set one. 🔧
+  min_decision_confidence: null
+  # The probability at which Jev's yes/no question puts an item the turn
+  # offered on a reply's card, when AGENT_DECIDER is jev (ADR-0052); null
+  # leaves the card to the agent model's proposed_choices. 🔧 0.4 from the
+  # 2026-11-27 runs: the item meant scored 0.43 to 0.77, the others 0.10 to 0.26.
+  min_choice_confidence: 0.4
+  # The times the guard may refuse a turn's reply or change, each refusal sent
+  # back to the next step, before the next refusal hands the turn off
+  # (agent_guard_unmet, ADR-0054). 🔧 an assumption: room for the read that
+  # was missing, and one more try.
+  max_guard_refusals: 2
 
 infra:
   # Caps on one structured query of the cloud's metrics, logs or traces
@@ -350,6 +364,11 @@ infra:
   # either is refused. 🔧
   max_regex_kib: 256
   max_regex_matchers: 10
+  # How many minutes past now a query's range may end; a range that starts
+  # after now, or has a time with no UTC offset, is refused too, with
+  # infra_query_refused reason window (ADR-0054 R4). 🔧 room for clock skew
+  # and a range a person rounded up.
+  max_future_minutes: 5
 
 cues:
   # A ticket's cues (F17 §o, BR-F17-14, BR-F17-24): their window starts this

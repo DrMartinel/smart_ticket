@@ -5,7 +5,7 @@ BR-F17-05..07, BR-F17-10, BR-F17-12, AC-F17-01, AC-F17-02, AC-F17-05)."""
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -217,6 +217,9 @@ def test_a_failed_membership_lookup_refuses_a_query_without_reaching_a_backend(
         (latency(aggregate="avg", by=["project"]), "field"),
         (latency(start=END, end=START), "range"),
         (latency(start="2026-11-01T00:00:00Z"), "range"),
+        (latency(start="2099-01-01T00:00:00Z", end="2099-01-01T01:00:00Z"), "window"),
+        (latency(end="2099-01-01T00:00:00Z"), "window"),
+        (latency(start="2026-11-26T08:00:00", end="2026-11-26T10:00:00"), "window"),
         (latency(step_seconds=5), "step"),
         (latency(metric="cloud_volume_iops_total", function="rate", function_seconds=5), "step"),
     ],
@@ -240,6 +243,8 @@ def test_a_metric_query_outside_the_catalog_or_the_caps_is_refused(
         ("/logs/search", logs(filters={"user": ["lan"]}), "field"),
         ("/logs/search", logs(size=101), "size"),
         ("/logs/search", logs(start="2026-11-01T00:00:00Z"), "range"),
+        ("/logs/search", logs(start="2099-01-01T00:00:00Z", end="2099-01-01T01:00:00Z"), "window"),
+        ("/traces/search", logs(end="2099-01-01T00:00:00Z"), "window"),
         ("/traces/search", logs(filters={"db.statement": ["x"]}), "field"),
         ("/traces/search", logs(size=501), "size"),
     ],
@@ -531,3 +536,44 @@ def test_an_agent_s_post_query_counts_as_a_read_never_a_write(
     turn = AgentTurn.objects.get()
     assert (turn.read_calls, turn.write_calls) == (1, 0)
     assert turn.ran_a_read()
+
+
+def test_a_range_ending_inside_the_future_margin_is_not_refused(settings):
+    now = datetime(2026, 11, 28, 10, 0, tzinfo=UTC)
+    caps = settings.THRESHOLDS.infra
+    margin = timedelta(minutes=caps.max_future_minutes)
+
+    Window(now - timedelta(hours=1), now + margin).check_against(now, caps)
+
+    with pytest.raises(QueryRefused):
+        Window(now - timedelta(hours=1), now + margin + timedelta(seconds=1)).check_against(
+            now, caps
+        )
+
+
+@pytest.mark.parametrize(
+    ("path", "query"),
+    [
+        ("/metrics/query", latency(filters={"volume": ["vol-web-03"]})),
+        ("/logs/search", logs(filters={"server": ["web-03"]})),
+    ],
+)
+def test_a_customer_s_filter_naming_another_company_s_resource_is_not_found(
+    api_as, customer, cloud_sim: CloudSim, prom: FakePrometheus, es: FakeElasticsearch, path, query
+):
+    reply = api_as(customer).post(f"{MINE}{path}", data=query, content_type="application/json")
+
+    assert reply.status_code == 404 and reply.json()["code"] == "infra_not_found"
+    assert prom.queries == [] and es.searches == []
+
+
+def test_a_customer_s_filter_naming_their_own_resource_runs(
+    api_as, customer, cloud_sim: CloudSim, prom: FakePrometheus
+):
+    reply = api_as(customer).post(
+        f"{MINE}/metrics/query",
+        data=latency(filters={"volume": ["vol-db-01"]}),
+        content_type="application/json",
+    )
+
+    assert reply.status_code == 200 and len(prom.queries) == 1

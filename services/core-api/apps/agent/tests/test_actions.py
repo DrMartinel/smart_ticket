@@ -380,3 +380,51 @@ def test_an_agent_call_with_an_overlong_path_is_refused_and_audited(manager_user
     row = AuditLog.objects.get(event="agent_call_refused")
     assert row.payload["reason"] == "agent_action_path_too_long"
     assert row.payload["via"] == "agent"
+
+
+def test_a_second_confirm_on_a_target_with_one_waiting_is_refused_and_audited(
+    technician_user, employee_user
+):
+    item = runbook_item(employee_user)
+    client = as_agent(technician_user, "claim_review_item")
+    first = client.post(f"/api/review/items/{item.id}/claim")
+
+    again = client.post(f"/api/review/items/{item.id}/claim")
+
+    assert first.status_code == 202 and again.status_code == 409
+    assert again.json()["code"] == "agent_action_pending"
+    assert [str(i) for i in AgentAction.objects.values_list("id", flat=True)] == [
+        first.json()["action_id"]
+    ]
+    row = AuditLog.objects.get(event="agent_call_refused")
+    assert row.payload["reason"] == "agent_action_pending"
+
+
+@pytest.mark.parametrize("ended", ["applied", "expired"])
+def test_a_confirm_no_longer_waiting_does_not_block_a_new_one(
+    technician_user, employee_user, ended
+):
+    item = runbook_item(employee_user)
+    client = as_agent(technician_user, "claim_review_item")
+    first = AgentAction.objects.get(
+        id=client.post(f"/api/review/items/{item.id}/claim").json()["action_id"]
+    )
+    if ended == "applied":
+        AgentAction.objects.filter(id=first.id).update(state=AgentActionState.APPLIED.value)
+    else:
+        AgentAction.objects.filter(id=first.id).update(
+            expires_at=timezone.now() - timedelta(minutes=1)
+        )
+
+    second = client.post(f"/api/review/items/{item.id}/claim")
+
+    assert second.status_code == 202
+
+
+def test_a_confirm_on_another_target_is_not_blocked(technician_user, employee_user):
+    client = as_agent(technician_user, "claim_review_item")
+    client.post(f"/api/review/items/{runbook_item(employee_user).id}/claim")
+
+    other = client.post(f"/api/review/items/{runbook_item(employee_user).id}/claim")
+
+    assert other.status_code == 202

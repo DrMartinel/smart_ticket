@@ -4,17 +4,19 @@ the agent did, and handing a stopped turn to a person (F15, ADR-0046)."""
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from typing import Any, cast
 
 from asgiref.sync import async_to_sync
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Exists, Max, OuterRef
+from django.db.models import Exists, F, Max, OuterRef, Value
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from pydantic import SecretStr
 
+from apps.accounts.domain.access import Access
 from apps.accounts.models import User
 from apps.accounts.permissions import Caller
 from apps.accounts.services.sessions import SessionRefused, sessions
@@ -37,12 +39,14 @@ from apps.agent.models import (
 from apps.agent.services.actions import AgentOrigin
 from apps.agent.domain.vocabulary import (
     HANDOFF_TEXT,
+    ON_PURPOSE,
     STOP_REASONS,
     AgentError,
     AgentRefusal,
 )
 from apps.audit.models import AuditLog
 from apps.chat.services.conversations import conversations
+from apps.infra.domain.catalog import Catalog, Surface
 from apps.rollout.services.rollout import rollout
 from apps.rollout.domain.vocabulary import FlagBranch
 from apps.security.services.alerts import security_alerts
@@ -55,6 +59,8 @@ from apps.tickets.domain.patterns import PIILevel
 from apps.tickets.domain.router import ReasonCode
 from infrastructure.ai_engine import AIEngineUnavailable, ai_engine
 from infrastructure.dtos import (
+    AgentCatalog,
+    AgentChoice,
     AgentEarlierTurn,
     AgentHandoffReason,
     AgentLimits,
@@ -63,6 +69,11 @@ from infrastructure.dtos import (
 )
 
 _FLAGS = {AgentSurface.CHAT: FlagBranch.AGENT_CHAT, AgentSurface.CONSOLE: FlagBranch.AGENT_CONSOLE}
+# The catalog each surface's turn carries, and the permission its catalog route needs.
+_CATALOGS = {
+    AgentSurface.CHAT: (Surface.CUSTOMER, Permission.INFRA_READ_OWN),
+    AgentSurface.CONSOLE: (Surface.STAFF, Permission.INFRA_READ),
+}
 # What a write step's outcome shows the person (BR-F15-12); a read shows no receipt.
 _RECEIPTS = {
     "ok": "done",
@@ -225,11 +236,15 @@ class AgentTurns:
                 ),
                 max_choices=th.max_choices,
                 max_handoff_summary_chars=th.max_handoff_summary_chars,
+                min_decision_confidence=th.min_decision_confidence,
+                min_choice_confidence=th.min_choice_confidence,
+                max_guard_refusals=th.max_guard_refusals,
             ),
             chat_conversation_id=chat_conversation.id if chat_conversation else None,
             actor_id=user.id,
             actor_username=user.username,
             token=SecretStr(token),
+            catalog=self.catalog(user, AgentSurface(conversation.surface)),
         )
         try:
             response = ai_engine.agent_turn(request)
@@ -237,6 +252,15 @@ class AgentTurns:
             self._hand_off(turn.id, ReasonCode.AGENT_ENGINE_UNAVAILABLE)
             return
         self._record(turn, response)
+
+    @staticmethod
+    def catalog(user: User, surface: AgentSurface) -> AgentCatalog | None:
+        """The surface's query catalog, for a person who may read it (ADR-0052 decision 10)."""
+        side, permission = _CATALOGS[surface]
+        if not Access.of(user).holds(permission):
+            return None
+        listing = Catalog(side).listing(settings.THRESHOLDS.infra)
+        return AgentCatalog.model_validate(asdict(listing))
 
     def earlier_turns(self, turn: AgentTurn) -> list[AgentEarlierTurn]:
         """The finished turns before `turn` that it carries, oldest first (BR-F15-17); a turn
@@ -258,8 +282,8 @@ class AgentTurns:
                 reply="\n".join(
                     ([] if t.read_flagged else [t.reply_text])
                     + [f"[{r['outcome']}] {r['method']} {r['path']}" for r in t.receipts]
-                    + [f"[choice] {c['label']}" for c in t.offered()]
                 ),
+                choices=[AgentChoice.model_validate(c) for c in t.offered()],
             )
             for t in reversed(earlier)
         ]
@@ -308,6 +332,8 @@ class AgentTurns:
             locked.tokens_in = response.tokens_in
             locked.tokens_out = response.tokens_out
             locked.cost_usd = response.cost_usd
+            locked.decisions = [d.model_dump() for d in response.decisions]
+            locked.guard_refusals = [r.model_dump() for r in response.guard_refusals]
             if response.outcome != "handed_off":
                 locked.state = response.outcome
                 locked.reply_text = response.reply
@@ -322,6 +348,8 @@ class AgentTurns:
                     "tokens_in",
                     "tokens_out",
                     "cost_usd",
+                    "decisions",
+                    "guard_refusals",
                     "state",
                     "reply_text",
                     "choices",
@@ -335,16 +363,14 @@ class AgentTurns:
                 else ReasonCode.AGENT_SCHEMA_INVALID
             )
             summary = response.proposed_handoff_summary or ""
-            if reason is ReasonCode.AGENT_NEEDS_STAFF and not (
+            if reason in ON_PURPOSE and not (
                 turn.conversation.surface == AgentSurface.CHAT.value
                 and response.reply.strip()
                 and summary.strip()
                 and len(summary) <= settings.THRESHOLDS.agent.max_handoff_summary_chars
             ):
                 reason = ReasonCode.AGENT_SCHEMA_INVALID
-            elif reason is ReasonCode.AGENT_NEEDS_STAFF and any(
-                step.injection_flagged for step in response.steps
-            ):
+            elif reason in ON_PURPOSE and any(step.injection_flagged for step in response.steps):
                 reason = ReasonCode.AGENT_INJECTION_IN_RESULT
             self._hand_off(turn.id, reason, text=response.reply, summary=summary)
 
@@ -353,8 +379,8 @@ class AgentTurns:
     def _hand_off(
         self, turn_id: uuid.UUID, reason: ReasonCode, *, text: str = "", summary: str = ""
     ) -> None:
-        """Ends a running turn with `reason` and its message in the message's language, or, for
-        `agent_needs_staff`, the model's `text` and its `summary` for staff; on the chat surface, a
+        """Ends a running turn with `reason` and its message in the message's language, or, for a
+        hand-off in `ON_PURPOSE`, the model's `text` and its `summary` for staff; on the chat surface, a
         turn whose masking failed or that holds critical PII becomes a ticket at once."""
         with transaction.atomic():
             turn = (
@@ -369,7 +395,7 @@ class AgentTurns:
             user = conversation.user
             turn.state = AgentTurnState.HANDED_OFF.value
             turn.stop_reason = reason.value
-            if reason is ReasonCode.AGENT_NEEDS_STAFF:
+            if reason in ON_PURPOSE:
                 turn.reply_text = text
                 turn.proposed_handoff_summary = summary
             else:
@@ -426,10 +452,13 @@ class AgentTurns:
                 raise AgentError(404, AgentRefusal.CONVERSATION_NOT_FOUND, "no such turn")
             if turn.handoff_ticket_id is not None:
                 return turn
-            if turn.stop_reason is None or not turn.offers_ticket():
+            if not turn.offers_ticket():
                 raise AgentError(409, AgentRefusal.NO_TICKET_OFFERED, "this turn offers no ticket")
             origin = AgentOrigin(turn.conversation_id, turn.id, "").audit_fields()
-            ticket = self._open_ticket(turn, ReasonCode(turn.stop_reason), origin)
+            reason = (
+                ReasonCode(turn.stop_reason) if turn.stop_reason else ReasonCode.AGENT_UNRESOLVED
+            )
+            ticket = self._open_ticket(turn, reason, origin)
             AuditLog.objects.record(
                 "agent_handoff_ticket_requested",
                 actor_type="human",
@@ -439,6 +468,15 @@ class AgentTurns:
             )
         ticket_intake.queue(ticket)
         return turn
+
+    def kb_searched(self, origin: AgentOrigin | None, pages: int) -> None:
+        """Counts the passages an agent turn's knowledge-base search found with the confidence
+        an auto-reply needs; a search that failed found none (ADR-0053)."""
+        if origin is None:
+            return
+        AgentTurn.objects.filter(id=origin.turn).update(
+            kb_pages_found=Coalesce(F("kb_pages_found"), Value(0)) + pages
+        )
 
     def _open_ticket(self, turn: AgentTurn, reason: ReasonCode, origin: dict[str, str]) -> Ticket:
         """Opens the turn's hand-off ticket and links it to the turn; the caller queues it."""

@@ -17,7 +17,10 @@ from uuid import UUID
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from ai_engine.graph.agent_state import (
+    AgentCatalog,
     AgentChoice,
+    AgentDecision,
+    GuardRefusal,
     AgentEarlierTurn,
     AgentLimits,
     AgentStep,
@@ -26,7 +29,7 @@ from ai_engine.graph.agent_state import (
 
 from ai_engine.graph.nodes.emit_signals.signals import EngineSignals
 from ai_engine.graph.nodes.infer.proposals import LLMProposalEnvelope
-from ai_engine.graph.ticket import CategoryOption, TicketMasked
+from ai_engine.graph.ticket import CategoryOption, PIILevel, TicketMasked
 
 
 # --- POST /v1/analyze (spec §6) ------------------------------------------
@@ -64,6 +67,34 @@ class AIRunResponse(BaseModel):
     cost_usd: float = 0.0
     latency_ms: int = 0
     degraded_reason: str | None = None
+
+
+# --- POST /v1/kb/search (ADR-0053) -------------------------------------------
+# A knowledge-base search for the agent: the triage graph's retrieval, nothing after it.
+
+
+class KbSearchRequest(BaseModel):
+    request_id: str
+    query_masked: str = Field(min_length=1, max_length=2000)
+    pii_level: PIILevel
+    retrieval_floor: float = Field(ge=0, le=1)
+
+
+class KbSearchHit(BaseModel):
+    chunk_id: UUID
+    article_id: UUID
+    kb_slug: str
+    content: str
+    rerank_score: float
+
+
+class KbSearchResponse(BaseModel):
+    request_id: str
+    # Why the search stopped before retrieving; None when it ran.
+    stopped: Literal["injection", "mask_failed"] | None = None
+    hits: list[KbSearchHit] = Field(default_factory=list)
+    # Jev's probability that some passage fixes the problem.
+    rerank_total: float = 0.0
 
 
 # --- POST /v1/embed and POST /v1/pii/detect (ADR-0012) ---------------------
@@ -110,6 +141,8 @@ class AgentTurnRequest(BaseModel):
     actor_id: UUID | None = None
     actor_username: str = ""
     token: SecretStr
+    # The surface's query catalog, for a person who may query it (ADR-0052 decision 10).
+    catalog: AgentCatalog | None = None
 
 
 AgentOutcome = Literal["replied", "awaiting_confirmation", "handed_off"]
@@ -129,3 +162,7 @@ class AgentTurnResponse(BaseModel):
     choices: list[AgentChoice] = Field(default_factory=list)
     # The model's summary of a `needs_staff` request, for staff only (BR-F15-25).
     proposed_handoff_summary: str | None = None
+    # Jev's choice of each step, under AGENT_DECIDER=jev (ADR-0052).
+    decisions: list[AgentDecision] = Field(default_factory=list)
+    # The guard's refusals in the turn (ADR-0054).
+    guard_refusals: list[GuardRefusal] = Field(default_factory=list)

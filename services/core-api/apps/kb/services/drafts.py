@@ -52,6 +52,9 @@ class KbRefusal(StrEnum):
     OVERRIDE_EXISTS = "override_exists"
     SELF_EDGE = "self_edge"
     ALREADY_PENDING = "already_pending"
+    SEARCH_MASK_FAILED = "kb_search_mask_failed"
+    SEARCH_REFUSED = "kb_search_refused"
+    SEARCH_UNAVAILABLE = "kb_search_unavailable"
 
 
 class KbError(CodedError):

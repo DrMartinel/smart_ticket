@@ -34,6 +34,10 @@ class CueTemplate(StrEnum):
     OVERVIEW_ERROR_LOGS = "overview.error_logs"
     OVERVIEW_IOPS_QUOTA = "overview.iops_quota"
     OVERVIEW_CPU = "overview.cpu"
+    OVERVIEW_MEMORY = "overview.memory"
+    OVERVIEW_DISK = "overview.disk"
+    OVERVIEW_READ_LATENCY = "overview.read_latency"
+    OVERVIEW_DROPPED = "overview.dropped_packets"
 
 
 TEMPLATES: dict[ResourceKind, tuple[CueTemplate, ...]] = {
@@ -59,6 +63,10 @@ OVERVIEW = (
     CueTemplate.OVERVIEW_ERROR_LOGS,
     CueTemplate.OVERVIEW_IOPS_QUOTA,
     CueTemplate.OVERVIEW_CPU,
+    CueTemplate.OVERVIEW_MEMORY,
+    CueTemplate.OVERVIEW_DISK,
+    CueTemplate.OVERVIEW_READ_LATENCY,
+    CueTemplate.OVERVIEW_DROPPED,
 )
 
 # Each template's source, as a summary names it, and what its cue is about.
@@ -79,6 +87,10 @@ SOURCES: dict[CueTemplate, tuple[str, str]] = {
     CueTemplate.OVERVIEW_ERROR_LOGS: ("Elasticsearch", "log"),
     CueTemplate.OVERVIEW_IOPS_QUOTA: ("Prometheus", "IOPS"),
     CueTemplate.OVERVIEW_CPU: ("Prometheus", "CPU"),
+    CueTemplate.OVERVIEW_MEMORY: ("Prometheus", "memory"),
+    CueTemplate.OVERVIEW_DISK: ("Prometheus", "disk"),
+    CueTemplate.OVERVIEW_READ_LATENCY: ("Prometheus", "read latency"),
+    CueTemplate.OVERVIEW_DROPPED: ("Prometheus", "dropped packets"),
 }
 
 _BACKENDS = {
@@ -261,16 +273,90 @@ def step_for(window: Window, step: int, points: int) -> int:
     return max(step, math.ceil(window.seconds() / (points - 1)))
 
 
-def cpu_peaks(window: Window) -> MetricQuery:
-    """Every server's highest CPU over `window`: one value per server, at the window's end."""
-    seconds = window.seconds()
-    return MetricQuery(
-        USAGE[CueTemplate.SERVER_CPU].metric,
-        window,
-        seconds,
-        function="max_over_time",
-        function_seconds=seconds,
-    )
+@dataclass(frozen=True)
+class Ranked:
+    """An overview metric: one value a resource over the whole window, its peak for a gauge or
+    its average rate for a counter, the highest listed first."""
+
+    title: str
+    usage: Usage
+    kind: ResourceKind
+    by: str
+    name: str
+
+    def query(self, window: Window) -> MetricQuery:
+        seconds = window.seconds()
+        return MetricQuery(
+            self.usage.metric,
+            window,
+            seconds,
+            function=self.usage.function,
+            function_seconds=seconds,
+        )
+
+    def finding(self, series: list[Series], top: int) -> Finding:
+        """The `top` resources whose value, the last point of each series, is highest; a
+        resource with several series shows once, at its highest."""
+        highest: dict[str, tuple[str, str, float]] = {}
+        for s in series:
+            found = peak_of(merged([s]))
+            if found is None:
+                continue
+            name, resource_id = s.labels.get(self.name, ""), s.labels.get(self.by, "")
+            key = resource_id or name
+            if key not in highest or found.latest > highest[key][2]:
+                highest[key] = (name, resource_id, found.latest)
+        peaks = sorted(highest.values(), key=lambda p: (-p[2], p[0]))[:top]
+        rows = f"{self.kind.value}s"
+        if not peaks:
+            label = self.usage.label.lower()
+            return Finding(CueStatus.EMPTY, f"No {label} data in these projects", {rows: []})
+        return Finding(
+            CueStatus.OK,
+            f"{self.title}: "
+            + ", ".join(f"{name} {self.usage.show(value)}" for name, _, value in peaks),
+            {
+                rows: [
+                    {**linkable(self.kind, resource_id, name), "peak": value}
+                    for name, resource_id, value in peaks
+                ]
+            },
+        )
+
+
+RANKED = {
+    CueTemplate.OVERVIEW_CPU: Ranked(
+        "Highest CPU", USAGE[CueTemplate.SERVER_CPU], ResourceKind.SERVER, "server_id", "server"
+    ),
+    CueTemplate.OVERVIEW_MEMORY: Ranked(
+        "Highest memory",
+        USAGE[CueTemplate.SERVER_MEMORY],
+        ResourceKind.SERVER,
+        "server_id",
+        "server",
+    ),
+    CueTemplate.OVERVIEW_DISK: Ranked(
+        "Fullest root disk",
+        Usage("Disk", "cloud_server_disk_used_ratio", "server_id", percent, "max_over_time"),
+        ResourceKind.SERVER,
+        "server_id",
+        "server",
+    ),
+    CueTemplate.OVERVIEW_READ_LATENCY: Ranked(
+        "Slowest reads",
+        USAGE[CueTemplate.VOLUME_READ_LATENCY],
+        ResourceKind.VOLUME,
+        "volume_id",
+        "volume",
+    ),
+    CueTemplate.OVERVIEW_DROPPED: Ranked(
+        "Most dropped packets",
+        Usage("Dropped packets", "cloud_port_rx_dropped_total", "server_id", per_second, "rate"),
+        ResourceKind.SERVER,
+        "server_id",
+        "server",
+    ),
+}
 
 
 # ── IOPS against quota ──
@@ -508,30 +594,6 @@ def nearest_quota(ratios: list[Ratios], top: int, step: int) -> Finding:
             "volumes": [
                 {**linkable(ResourceKind.VOLUME, r.volume_id, r.name), "peak_ratio": p}
                 for r, p in peaks
-            ]
-        },
-    )
-
-
-def highest_cpu(series: list[Series], top: int) -> Finding:
-    """The servers whose `cpu_peaks` value, the last point of each series, is highest."""
-    peaks = sorted(
-        (
-            (s.labels.get("server", ""), s.labels.get("server_id", ""), found.latest)
-            for s in series
-            if (found := peak_of(merged([s]))) is not None
-        ),
-        key=lambda p: (-p[2], p[0]),
-    )[:top]
-    if not peaks:
-        return Finding(CueStatus.EMPTY, "No CPU data in these projects", {"servers": []})
-    return Finding(
-        CueStatus.OK,
-        "Highest CPU: " + ", ".join(f"{name} {percent(value)}" for name, _, value in peaks),
-        {
-            "servers": [
-                {**linkable(ResourceKind.SERVER, server_id, name), "peak": value}
-                for name, server_id, value in peaks
             ]
         },
     )

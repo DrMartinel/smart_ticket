@@ -178,6 +178,13 @@ export default function AgentTurnView({
                 onOpen={() => onOpenTicket(t.turn_id)}
               />
             )}
+            {t.state !== "handed_off" && t.ticket_offered && !t.handoff_ticket && (
+              <TicketOffer
+                busy={creating === t.turn_id}
+                error={createError[t.turn_id]}
+                onOpen={() => onOpenTicket(t.turn_id)}
+              />
+            )}
             {t.state === "handed_off" && !t.needs_staff && t.ticket_offered && !t.handoff_ticket && (
               <TicketOffer
                 busy={creating === t.turn_id}
@@ -185,7 +192,7 @@ export default function AgentTurnView({
                 onOpen={() => onOpenTicket(t.turn_id)}
               />
             )}
-            {t.state === "handed_off" && !t.needs_staff && t.handoff_ticket && (
+            {(t.state === "handed_off" ? !t.needs_staff : true) && t.handoff_ticket && (
               <Handoff
                 publicId={t.handoff_ticket}
                 ticket={handoff}

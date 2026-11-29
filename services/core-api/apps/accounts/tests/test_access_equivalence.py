@@ -23,6 +23,7 @@ WITHDRAWN_SINCE_SNAPSHOT = {
 
 ADDED_SINCE_SNAPSHOT: dict[str, Permission] = {
     "GET /api/categories": Permission.CATEGORIES_READ,
+    "POST /api/requester/kb/search": Permission.REQUESTER_CHAT,
     "PATCH /api/categories/{slug}": Permission.CATEGORIES_MANAGE,
     "GET /api/lifecycle/workflow-rules": Permission.WORKFLOWS_READ,
     "POST /api/lifecycle/workflow-rules": Permission.WORKFLOWS_MANAGE,

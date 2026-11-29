@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from dataclasses import asdict
 from datetime import timedelta
 from typing import Any
 
@@ -15,6 +16,8 @@ import pytest
 from django.test import Client
 from django.utils import timezone
 
+from apps.accounts.domain.access import Access
+from apps.accounts.domain.catalog import Permission
 from apps.accounts.models import Language, RefreshSession
 from apps.accounts.testing import agent_token_for
 from apps.agent.models import (
@@ -26,11 +29,12 @@ from apps.agent.models import (
     AgentTurn,
     AgentTurnState,
 )
-from apps.agent.services.actions import AGENT_ACTION_HEADER
+from apps.agent.services.actions import AGENT_ACTION_HEADER, AgentOrigin
 from apps.agent.services.turns import agent_turns
 from apps.agent.testing import as_agent
 from apps.audit.models import AuditLog
 from apps.core.testing import api_client_with
+from apps.infra.domain.catalog import Catalog, Surface
 from apps.rollout.models import RolloutFlag
 from apps.rollout.domain.vocabulary import FlagBranch
 from apps.rollout.testing import flags_off
@@ -451,6 +455,7 @@ def test_a_console_hand_off_opens_no_ticket(technician_user, api_as, engine, que
         ("injection_in_result", "agent_injection_in_result"),
         ("model_unavailable", "agent_model_unavailable"),
         ("schema_invalid", "agent_schema_invalid"),
+        ("decision_low_confidence", "agent_decision_low_confidence"),
     ],
 )
 def test_each_stop_hands_off_with_its_reason_and_drops_the_models_text(
@@ -791,6 +796,9 @@ def test_ai_engine_gets_the_limits_language_and_no_access(
         "max_model_tokens": th.max_model_tokens_per_turn,
         "max_choices": th.max_choices,
         "max_handoff_summary_chars": th.max_handoff_summary_chars,
+        "min_decision_confidence": th.min_decision_confidence,
+        "min_choice_confidence": th.min_choice_confidence,
+        "max_guard_refusals": th.max_guard_refusals,
     }
     assert (body["surface"], body["language"], body["message_masked"]) == (
         "chat",
@@ -815,6 +823,111 @@ def test_a_console_turn_gets_the_console_s_step_and_token_caps(
         th.console_max_model_tokens_per_turn,
     )
     assert body["limits"]["max_read_calls"] == th.max_read_calls_per_turn
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("person", "surface", "side"),
+    [("employee_user", "chat", Surface.CUSTOMER), ("technician_user", "console", Surface.STAFF)],
+)
+def test_a_turn_carries_its_surface_s_query_catalog(
+    request, api_as, engine, queued, settings, person, surface, side
+):
+    turn = _start(api_as(request.getfixturevalue(person)), surface=surface)
+
+    agent_turns.run(turn.id)
+
+    (body,) = engine.turn_bodies
+    listing = asdict(Catalog(side).listing(settings.THRESHOLDS.infra))
+    assert body["catalog"] == json.loads(json.dumps(listing))
+
+
+@pytest.mark.django_db
+def test_a_person_who_may_not_read_the_catalog_is_sent_none(
+    employee_user, api_as, engine, queued, monkeypatch
+):
+    turn = _start(api_as(employee_user))
+    holds = Access.holds
+    monkeypatch.setattr(
+        Access,
+        "holds",
+        lambda self, permission: (
+            permission is not Permission.INFRA_READ_OWN and holds(self, permission)
+        ),
+    )
+
+    agent_turns.run(turn.id)
+
+    (body,) = engine.turn_bodies
+    assert body["catalog"] is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "reply",
+    [
+        _replied(
+            "Done.",
+            decisions=[
+                {
+                    "step": 1,
+                    "option": "reply",
+                    "confidence": 0.81,
+                    "offers": {"s-1": 0.7},
+                    "answered": 0.9,
+                    "instead_of": None,
+                }
+            ],
+        ),
+        _handed_off(
+            "decision_low_confidence",
+            decisions=[
+                {
+                    "step": 1,
+                    "option": "list_my_tickets",
+                    "confidence": 0.31,
+                    "offers": {},
+                    "answered": 0.2,
+                    "instead_of": "reply",
+                }
+            ],
+        ),
+    ],
+)
+def test_a_turn_stores_jev_s_choice_of_each_step(employee_user, api_as, engine, queued, reply):
+    engine.reply = reply
+    turn = _start(api_as(employee_user))
+
+    agent_turns.run(turn.id)
+
+    turn.refresh_from_db()
+    assert turn.decisions == reply["decisions"]
+
+
+@pytest.mark.django_db
+def test_a_turn_the_guard_stopped_hands_off_as_agent_guard_unmet(
+    employee_user, api_as, engine, queued
+):
+    refusals = [{"step": 2, "rule": "R1", "subject": "app-01 (3b18855e)"}]
+    engine.reply = _handed_off("guard_unmet", guard_refusals=refusals)
+    turn = _start(api_as(employee_user))
+
+    agent_turns.run(turn.id)
+
+    turn.refresh_from_db()
+    assert turn.stop_reason == ReasonCode.AGENT_GUARD_UNMET.value
+    assert turn.guard_refusals == refusals
+
+
+@pytest.mark.django_db
+def test_a_turn_carries_the_decision_floor(employee_user, api_as, engine, queued, settings):
+    _agent_caps(settings, min_decision_confidence=0.6)
+    turn = _start(api_as(employee_user))
+
+    agent_turns.run(turn.id)
+
+    (body,) = engine.turn_bodies
+    assert body["limits"]["min_decision_confidence"] == 0.6
 
 
 @pytest.mark.django_db
@@ -972,7 +1085,9 @@ def test_a_hand_off_ticket_is_audited_as_the_agent_s(employee_user, api_as, engi
 def test_every_hand_off_reason_has_a_message_in_both_languages():
     from apps.agent.domain.vocabulary import HANDOFF_TEXT
 
-    assert set(HANDOFF_TEXT) == AGENT_HANDOFF_REASONS - {ReasonCode.AGENT_NEEDS_STAFF} | {
+    from apps.agent.domain.vocabulary import ON_PURPOSE
+
+    assert set(HANDOFF_TEXT) == AGENT_HANDOFF_REASONS - ON_PURPOSE | {
         ReasonCode.AGENT_TOKEN_REFUSED,
         ReasonCode.AGENT_OFF,
         ReasonCode.AGENT_CONVERSATION_ENDED,
@@ -1040,18 +1155,22 @@ def test_a_turn_s_writes_beyond_the_cap_are_refused(employee_user, settings, eng
     _agent_caps(settings, max_tool_calls_per_turn=1)
     token = agent_token_for(employee_user)
     client = api_client_with(token)
-    client.defaults["HTTP_X_AGENT_TOOL"] = "ask_helpdesk"
+    client.defaults["HTTP_X_AGENT_TOOL"] = "reply_to_my_ticket"
 
     for _ in range(3):
         assert client.get("/api/requester/tickets").status_code == 200
     first = client.post(
-        "/api/chat/ask", {"message": "VPN drops every ten minutes"}, content_type="application/json"
+        "/api/requester/tickets/TKT-2026-000001/replies",
+        {"body": "Any news?"},
+        content_type="application/json",
     )
     second = client.post(
-        "/api/chat/ask", {"message": "VPN drops every ten minutes"}, content_type="application/json"
+        "/api/requester/tickets/TKT-2026-000001/replies",
+        {"body": "Any news?"},
+        content_type="application/json",
     )
 
-    assert first.status_code == 200
+    assert first.status_code == 202
     assert (second.status_code, second.json()["code"]) == (429, "agent_tool_limit")
     assert AgentTurn.objects.get().write_calls == 1
 
@@ -1087,21 +1206,23 @@ def test_without_max_read_calls_core_api_caps_no_read(employee_user, settings):
 
 
 @pytest.mark.django_db
-def test_twenty_polls_of_ask_helpdesk_leave_the_turn_able_to_read(
+def test_twenty_reads_in_a_write_s_step_leave_the_turn_able_to_read(
     employee_user, settings, engine, queued
 ):
     _agent_caps(settings, max_read_calls_per_turn=1, max_tool_calls_per_turn=1)
-    client = as_agent(employee_user, tool="ask_helpdesk", step=1)
+    client = as_agent(employee_user, tool="reply_to_my_ticket", step=1)
 
     asked = client.post(
-        "/api/chat/ask", {"message": "VPN drops every ten minutes"}, content_type="application/json"
+        "/api/requester/tickets/TKT-2026-000001/replies",
+        {"body": "Any news?"},
+        content_type="application/json",
     )
-    polls = [client.get(f"/api/chat/tickets/{asked.json()['public_id']}") for _ in range(20)]
+    polls = [client.get("/api/requester/tickets") for _ in range(20)]
     only_asked = AgentTurn.objects.get().ran_a_read()
     client.defaults.update(HTTP_X_AGENT_TOOL="list_my_tickets", HTTP_X_AGENT_STEP="2")
     read = client.get("/api/requester/tickets")
 
-    assert asked.status_code == 200
+    assert asked.status_code == 202
     assert {p.status_code for p in polls} == {200}
     assert only_asked is False
     assert read.status_code == 200
@@ -1112,13 +1233,20 @@ def test_twenty_polls_of_ask_helpdesk_leave_the_turn_able_to_read(
 @pytest.mark.django_db
 def test_a_write_counts_whatever_step_it_names(employee_user, settings, engine, queued):
     _agent_caps(settings, max_tool_calls_per_turn=1)
-    client = as_agent(employee_user, tool="ask_helpdesk", step=1)
-    ask = {"message": "VPN drops every ten minutes"}
+    client = as_agent(employee_user, tool="reply_to_my_ticket", step=1)
 
-    first = client.post("/api/chat/ask", ask, content_type="application/json")
-    again = client.post("/api/chat/ask", ask, content_type="application/json")
+    first = client.post(
+        "/api/requester/tickets/TKT-2026-000001/replies",
+        {"body": "Any news?"},
+        content_type="application/json",
+    )
+    again = client.post(
+        "/api/requester/tickets/TKT-2026-000001/replies",
+        {"body": "Any news?"},
+        content_type="application/json",
+    )
 
-    assert first.status_code == 200
+    assert first.status_code == 202
     assert (again.status_code, again.json()["code"]) == (429, "agent_tool_limit")
     assert AgentTurn.objects.get().write_calls == 1
 
@@ -1139,11 +1267,13 @@ def test_a_poll_beyond_the_free_reads_of_its_step_counts(employee_user, settings
     _agent_caps(
         settings, max_free_reads_per_step=50, max_read_calls_per_turn=1, max_tool_calls_per_turn=1
     )
-    client = as_agent(employee_user, tool="ask_helpdesk", step=1)
-    asked = client.post(
-        "/api/chat/ask", {"message": "VPN drops every ten minutes"}, content_type="application/json"
+    client = as_agent(employee_user, tool="reply_to_my_ticket", step=1)
+    client.post(
+        "/api/requester/tickets/TKT-2026-000001/replies",
+        {"body": "Any news?"},
+        content_type="application/json",
     )
-    poll = f"/api/chat/tickets/{asked.json()['public_id']}"
+    poll = "/api/requester/tickets"
 
     free = {client.get(poll).status_code for _ in range(50)}
     free_reads = AgentTurn.objects.get().read_calls
@@ -1367,29 +1497,6 @@ def test_an_action_is_dismissed_once(employee_user, technician_user, api_as, eng
     assert (second.status_code, second.json()["code"]) == (409, "not_pending")
 
 
-@pytest.mark.django_db
-def test_a_ticket_the_agent_asks_for_carries_the_turns_quarantine_entries(
-    employee_user, api_as, engine, queued
-):
-    turn = _start(api_as(employee_user), f"Call me on {PHONE}, my VPN is down")
-    AgentTurn.objects.filter(id=turn.id).update(state="running")
-    (placeholder,) = turn.pii_map
-    client = api_client_with(agent_token_for(employee_user, turn=turn.id))
-    client.defaults["HTTP_X_AGENT_TOOL"] = "ask_helpdesk"
-
-    response = client.post(
-        "/api/chat/ask",
-        {"message": f"VPN drops every ten minutes. Contact: {placeholder}"},
-        content_type="application/json",
-    )
-
-    ticket = Ticket.objects.get(public_id=response.json()["public_id"])
-    assert ticket.agent_turn_id == turn.id
-    copy = PiiQuarantine.objects.get(ref=ticket.pii_map[placeholder])
-    assert copy.ticket_id == ticket.id
-    assert copy.ciphertext == PiiQuarantine.objects.get(ref=turn.pii_map[placeholder]).ciphertext
-
-
 # ── history (F15) ──
 
 
@@ -1452,8 +1559,15 @@ FOLDER = "Give me access to the Finance Reports folder"
 FOLDER_TEXT = "Folder access is granted by IT after your manager approves it."
 
 
-def _needs_staff(text: str = FOLDER_TEXT, **extra: Any) -> dict[str, Any]:
-    return _handed_off("needs_staff", reply=text, proposed_handoff_summary=SUMMARY, **extra)
+def _needs_staff(
+    text: str = FOLDER_TEXT, stop: str = "needs_staff", **extra: Any
+) -> dict[str, Any]:
+    return _handed_off(stop, reply=text, proposed_handoff_summary=SUMMARY, **extra)
+
+
+ON_PURPOSE_STOPS = pytest.mark.parametrize(
+    ("stop", "reason"), [("needs_staff", "agent_needs_staff"), ("unresolved", "agent_unresolved")]
+)
 
 
 def _choice(n: int) -> dict[str, str]:
@@ -1471,10 +1585,11 @@ def _choice(n: int) -> dict[str, str]:
     ],
     ids=["blank text", "no summary", "blank summary", "summary over the cap"],
 )
-def test_a_needs_staff_hand_off_missing_its_text_or_summary_is_schema_invalid(
-    employee_user, api_as, engine, queued, broken
+@ON_PURPOSE_STOPS
+def test_an_on_purpose_hand_off_missing_its_text_or_summary_is_schema_invalid(
+    employee_user, api_as, engine, queued, broken, stop, reason
 ):
-    engine.reply = {**_needs_staff(), **broken}
+    engine.reply = {**_needs_staff(stop=stop), **broken}
     client = api_as(employee_user)
     turn = _start(client, FOLDER)
 
@@ -1487,10 +1602,11 @@ def test_a_needs_staff_hand_off_missing_its_text_or_summary_is_schema_invalid(
 
 
 @pytest.mark.django_db
-def test_a_needs_staff_hand_off_after_a_flagged_result_is_injection_in_result(
-    employee_user, api_as, engine, queued
+@ON_PURPOSE_STOPS
+def test_an_on_purpose_hand_off_after_a_flagged_result_is_injection_in_result(
+    employee_user, api_as, engine, queued, stop, reason
 ):
-    engine.reply = _needs_staff(steps=[_step(1, "GET", injection_flagged=True)])
+    engine.reply = _needs_staff(stop=stop, steps=[_step(1, "GET", injection_flagged=True)])
     client = api_as(employee_user)
     turn = _start(client, FOLDER)
 
@@ -1532,16 +1648,19 @@ def test_console_surface_has_no_hand_off(technician_user, api_as, engine, queued
 
 
 @pytest.mark.django_db
-def test_needs_staff_reply_has_the_code_written_parts(employee_user, api_as, engine, queued):
+@ON_PURPOSE_STOPS
+def test_an_on_purpose_reply_has_the_code_written_parts(
+    employee_user, api_as, engine, queued, stop, reason
+):
     engine.reads = ["/api/requester/tickets"]
-    engine.reply = _needs_staff(steps=[_step(1, "GET")])
+    engine.reply = _needs_staff(stop=stop, steps=[_step(1, "GET")])
     client = api_as(employee_user)
     turn = _start(client, FOLDER)
 
     agent_turns.run(turn.id)
     shown = client.get(f"/api/agent/turns/{turn.id}").json()
 
-    assert (shown["state"], shown["stop_reason"]) == ("handed_off", "agent_needs_staff")
+    assert (shown["state"], shown["stop_reason"]) == ("handed_off", reason)
     assert (shown["reply"], shown["ticket_offered"]) == (FOLDER_TEXT, True)
     assert shown["needs_staff"] == {
         "checked": "What I checked above goes with the ticket, so you won't need to explain again.",
@@ -1572,10 +1691,11 @@ def test_a_needs_staff_turn_that_read_nothing_has_no_checked_line(
 
 
 @pytest.mark.django_db
-def test_needs_staff_ticket_keeps_the_person_s_words_and_the_summary_for_staff(
-    employee_user, api_as, engine, queued
+@ON_PURPOSE_STOPS
+def test_an_on_purpose_ticket_keeps_the_person_s_words_and_the_summary_for_staff(
+    employee_user, api_as, engine, queued, stop, reason
 ):
-    engine.reply = _needs_staff()
+    engine.reply = _needs_staff(stop=stop)
     client = api_as(employee_user)
     turn = _start(client, FOLDER)
     agent_turns.run(turn.id)
@@ -1585,10 +1705,7 @@ def test_needs_staff_ticket_keeps_the_person_s_words_and_the_summary_for_staff(
 
     assert turn.proposed_handoff_summary == SUMMARY
     assert (ticket.subject_masked, ticket.body_masked) == (FOLDER, FOLDER)
-    assert (ticket.agent_handoff_reason, ticket.proposed_handoff_summary) == (
-        "agent_needs_staff",
-        SUMMARY,
-    )
+    assert (ticket.agent_handoff_reason, ticket.proposed_handoff_summary) == (reason, SUMMARY)
     assert queued.tickets == [str(ticket.id)]
 
 
@@ -1654,9 +1771,11 @@ def test_an_earlier_turn_carries_the_choices_its_card_offered(
 
     (earlier,) = agent_turns.earlier_turns(second)
 
-    assert earlier.reply == (
-        "Which one?\n[choice] TKT-2026-000415 · VPN 5\n[choice] TKT-2026-000417 · VPN 7"
-    )
+    assert earlier.reply == "Which one?"
+    assert [(c.kind, c.id, c.label) for c in earlier.choices] == [
+        ("ticket", "TKT-2026-000415", "TKT-2026-000415 · VPN 5"),
+        ("ticket", "TKT-2026-000417", "TKT-2026-000417 · VPN 7"),
+    ]
 
 
 @pytest.mark.django_db
@@ -1694,3 +1813,57 @@ def test_the_summary_is_shown_to_staff_and_never_to_the_requester(
     assert [r["proposed_handoff_summary"] for r in rows] == [SUMMARY]
     assert [(s["tool"], s["method"]) for s in detail["agent_steps"]] == [("my_tickets", "GET")]
     assert own.status_code == 200 and SUMMARY not in own.content.decode()
+
+
+# ── a reply after the knowledge base found no page (ADR-0053) ──
+
+
+def _searched(turn: AgentTurn, pages: int) -> None:
+    agent_turns.kb_searched(AgentOrigin(turn.conversation_id, turn.id, "search_knowledge"), pages)
+
+
+@pytest.mark.django_db
+def test_a_reply_after_searches_that_found_no_page_offers_a_ticket(
+    employee_user, api_as, engine, queued
+):
+    client = api_as(employee_user)
+    turn = _start(client)
+    _searched(turn, 0)
+    _searched(turn, 0)
+    agent_turns.run(turn.id)
+
+    shown = client.get(f"/api/agent/conversations/{turn.conversation_id}").json()
+    ticket = _ask(client, turn)
+
+    assert shown["turns"][-1]["ticket_offered"] is True
+    assert ticket.agent_handoff_reason == ReasonCode.AGENT_UNRESOLVED.value
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("pages", [None, 2], ids=["no search", "a page found"])
+def test_a_reply_without_a_failed_search_offers_no_ticket(
+    employee_user, api_as, engine, queued, pages
+):
+    client = api_as(employee_user)
+    turn = _start(client)
+    if pages is not None:
+        _searched(turn, pages)
+    agent_turns.run(turn.id)
+
+    response = client.post(f"/api/agent/turns/{turn.id}/ticket")
+
+    assert response.status_code == 409 and response.json()["code"] == "no_ticket_offered"
+
+
+@pytest.mark.django_db
+def test_a_reply_with_a_card_offers_no_ticket_even_after_a_failed_search(
+    employee_user, api_as, engine, queued
+):
+    choice = {"kind": "server", "id": "s-1", "label": "db-01 (s-1)"}
+    engine.reply = _replied("Which one?", choices=[choice])
+    turn = _start(api_as(employee_user))
+    _searched(turn, 0)
+    agent_turns.run(turn.id)
+
+    turn.refresh_from_db()
+    assert not turn.offers_ticket()

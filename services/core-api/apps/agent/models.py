@@ -13,7 +13,7 @@ from django.db import models
 from django.db.models import F, Prefetch
 
 from apps.accounts.models import Language
-from apps.agent.domain.vocabulary import SOMETHING_ELSE
+from apps.agent.domain.vocabulary import ON_PURPOSE, SOMETHING_ELSE
 from apps.core.models import BaseModel
 from apps.infra.models import InfraQuery
 from apps.tickets.domain.router import AGENT_HANDOFF_REASONS, ReasonCode
@@ -218,6 +218,13 @@ class AgentTurn(BaseModel):
     tokens_in = models.PositiveIntegerField(default=0)
     tokens_out = models.PositiveIntegerField(default=0)
     cost_usd = models.DecimalField(max_digits=10, decimal_places=6, default=0)
+    # Jev's choice of each step (step, option, confidence), under AGENT_DECIDER=jev (ADR-0052).
+    decisions = models.JSONField(default=list, blank=True)
+    # Each refusal of the agent's guard: step, rule, subject (ADR-0054).
+    guard_refusals = models.JSONField(default=list, blank=True)
+    # The passages the turn's knowledge-base searches found with the confidence an auto-reply
+    # needs; None when it searched none.
+    kb_pages_found = models.PositiveIntegerField(null=True, blank=True)
     handoff_ticket = models.ForeignKey(
         "tickets.Ticket", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -242,18 +249,28 @@ class AgentTurn(BaseModel):
         return self.state not in (AgentTurnState.QUEUED.value, AgentTurnState.RUNNING.value)
 
     def offers_ticket(self) -> bool:
-        """Whether the turn handed off on the chat surface and waits for its person to ask for a
-        ticket."""
+        """Whether the turn, on the chat surface, waits for its person to ask for a ticket: it
+        handed off, or it replied without a card after its knowledge-base searches found no
+        page (ADR-0053)."""
+        if (
+            self.handoff_ticket_id is not None
+            or self.conversation.surface != AgentSurface.CHAT.value
+        ):
+            return False
+        if self.state == AgentTurnState.HANDED_OFF.value:
+            return self.stop_reason in TICKET_ON_REQUEST
         return (
-            self.state == AgentTurnState.HANDED_OFF.value
-            and self.handoff_ticket_id is None
-            and self.conversation.surface == AgentSurface.CHAT.value
-            and self.stop_reason in TICKET_ON_REQUEST
+            self.state == AgentTurnState.REPLIED.value and self.found_no_page() and not self.choices
         )
 
+    def found_no_page(self) -> bool:
+        """Whether the turn searched the knowledge base and every search found no page."""
+        return self.kb_pages_found == 0
+
     def needs_staff(self) -> bool:
-        """Whether the turn handed off on purpose, for a change none of its person's tools makes."""
-        return self.stop_reason == ReasonCode.AGENT_NEEDS_STAFF.value
+        """Whether the turn handed off on purpose: for a change none of its person's tools makes,
+        or a problem its tools and the knowledge base did not resolve."""
+        return self.stop_reason in {reason.value for reason in ON_PURPOSE}
 
     def ran_a_read(self) -> bool:
         """Whether the turn read anything before it ended."""

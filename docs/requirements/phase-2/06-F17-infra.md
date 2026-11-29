@@ -777,6 +777,10 @@ It shows numbers, not judgements: "highest CPU 12 %" is a fact, not an all-clear
 | Error logs | Elasticsearch, the customer log allowlist | The servers with the most error lines, and their counts |
 | Volumes nearest their quota | Prometheus `cloud_volume_iops_total` ÷ `cloud_volume_iops_quota` | The volumes with the highest peak %, and their peaks |
 | Highest CPU | Prometheus `cloud_server_cpu_utilization_ratio` | The servers with the highest peak %, and their peaks |
+| Highest memory | Prometheus `cloud_server_memory_used_ratio` | The servers with the highest peak %, and their peaks (ADR-0056) |
+| Fullest root disk | Prometheus `cloud_server_disk_used_ratio` | The servers with the highest peak %, and their peaks (ADR-0056) |
+| Slowest reads | Prometheus `cloud_volume_read_latency_seconds` | The volumes with the highest peak latency, and their peaks (ADR-0056) |
+| Most dropped packets | Prometheus `cloud_port_rx_dropped_total` | The servers whose ports drop the most packets a second, averaged over the window (ADR-0056) |
 
 ### o.7 Functional requirements
 

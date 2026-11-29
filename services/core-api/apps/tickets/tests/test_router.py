@@ -177,6 +177,9 @@ def make_thresholds(**overrides) -> Thresholds:
             history_limit=20,
             max_choices=8,
             max_handoff_summary_chars=500,
+            min_decision_confidence=None,
+            min_choice_confidence=0.5,
+            max_guard_refusals=2,
         ),
         infra=InfraThresholds(
             max_range_hours=168,
@@ -188,6 +191,7 @@ def make_thresholds(**overrides) -> Thresholds:
             max_selectors=10,
             max_regex_kib=256,
             max_regex_matchers=10,
+            max_future_minutes=5,
         ),
         cues=CuesThresholds(
             lookback_minutes=60,

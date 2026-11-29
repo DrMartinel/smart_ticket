@@ -237,6 +237,7 @@ def test_an_agent_turn_sends_the_token_itself_not_its_mask():
             max_model_tokens=1000,
             max_choices=3,
             max_handoff_summary_chars=80,
+            max_guard_refusals=2,
         ),
         token=SecretStr("the-agent-token"),
     )

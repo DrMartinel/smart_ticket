@@ -121,6 +121,12 @@ class ReasonCode(StrEnum):
     AGENT_ENGINE_UNAVAILABLE = "agent_engine_unavailable"
     # The person asked the chat agent for a change none of their tools makes (F15 amendment)
     AGENT_NEEDS_STAFF = "agent_needs_staff"
+    # Jev chose the agent's next step with a probability below the floor (ADR-0052)
+    AGENT_DECISION_LOW_CONFIDENCE = "agent_decision_low_confidence"
+    # The agent could not resolve the person's problem and offered a ticket (ADR-0053)
+    AGENT_UNRESOLVED = "agent_unresolved"
+    # The guard refused the agent's reply or change past its cap (ADR-0054)
+    AGENT_GUARD_UNMET = "agent_guard_unmet"
 
 
 AGENT_HANDOFF_REASONS = frozenset(
@@ -138,6 +144,9 @@ AGENT_HANDOFF_REASONS = frozenset(
         ReasonCode.AGENT_PII_CRITICAL,
         ReasonCode.AGENT_ENGINE_UNAVAILABLE,
         ReasonCode.AGENT_NEEDS_STAFF,
+        ReasonCode.AGENT_DECISION_LOW_CONFIDENCE,
+        ReasonCode.AGENT_UNRESOLVED,
+        ReasonCode.AGENT_GUARD_UNMET,
     }
 )
 """The reasons a ticket the agent handed off may carry."""

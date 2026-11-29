@@ -572,6 +572,12 @@ class AgentThresholds(BaseModel):
     # Buttons on one choice card, and the characters a hand-off's summary may hold (BR-F15-21, -23).
     max_choices: int = Field(ge=1)
     max_handoff_summary_chars: int = Field(ge=1)
+    # The probability below which Jev's choice of a step hands the turn off, None for none (ADR-0052).
+    min_decision_confidence: float | None = Field(ge=0, le=1)
+    # The probability at which Jev's yes/no puts an item on a reply's card, None for the model's own.
+    min_choice_confidence: float | None = Field(ge=0, le=1)
+    # The guard refusals one turn may take before the next hands it off (ADR-0054).
+    max_guard_refusals: int = Field(ge=0)
 
 
 class InfraThresholds(BaseModel):
@@ -587,6 +593,8 @@ class InfraThresholds(BaseModel):
     # RE2's memory for one raw PromQL regex, and the most regex matchers one query may hold.
     max_regex_kib: int = Field(ge=1)
     max_regex_matchers: int = Field(ge=1)
+    # How far past now a query's range may end (ADR-0054 R4).
+    max_future_minutes: int = Field(ge=0)
 
 
 class CuesThresholds(BaseModel):
