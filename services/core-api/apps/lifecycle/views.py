@@ -101,9 +101,7 @@ def _workflow(workflow_id: uuid.UUID) -> Workflow:
 @router.get("/workflows", auth=SessionAuth(), response=list[WorkflowOut])
 @require(Permission.WORKFLOWS_READ, agent=AgentTier.NONE)
 def list_workflows(request: AuthedRequest) -> QuerySet[Workflow]:
-    return Workflow.objects.prefetch_related(
-        Prefetch("triggers", queryset=WorkflowTrigger.objects.shown())
-    )
+    return Workflow.objects.with_triggers()
 
 
 @router.post("/workflows", auth=SessionAuth(), response={201: WorkflowDetailOut})
@@ -125,7 +123,9 @@ def update_workflow(
     request: AuthedRequest, workflow_id: uuid.UUID, payload: WorkflowPatch
 ) -> Workflow:
     return workflow_config.update_workflow(
-        get_object_or_404(Workflow, pk=workflow_id), payload, actor=request.auth.user
+        get_object_or_404(Workflow.objects.with_triggers(), pk=workflow_id),
+        payload,
+        actor=request.auth.user,
     )
 
 

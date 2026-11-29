@@ -110,15 +110,56 @@ def test_the_rules_and_the_categories_workflows_become_triggers():
     assert "ADR-0058" in triggers[1].change_reason
 
 
-def test_a_tie_stops_the_migration():
+def test_a_rule_and_the_same_category_workflow_become_one_trigger():
+    old = migrate(RULES)
+    desk, _ = two_workflows(old)
+    old.get_model("categories", "Category").objects.filter(slug="network").update(workflow=desk)
+    old.get_model("lifecycle", "WorkflowRule").objects.create(
+        order=1, category_id="network", workflow=desk, change_reason="network"
+    )
+
+    new = migrate(TRIGGERS)
+
+    triggers = new.get_model("lifecycle", "WorkflowTrigger").objects.all()
+    assert [(t.workflow.name, t.category_id, t.change_reason) for t in triggers] == [
+        ("Network desk", "network", "network")
+    ]
+
+
+def p1_rule_beats_the_category(rule, pick, desk, major):
+    pick("network", desk)
+    rule(1, major, priority="P1")
+
+
+def p1_before_a_network_p1_rule(rule, pick, desk, major):
+    rule(1, major, priority="P1")
+    rule(2, desk, category_id="network", priority="P1")
+
+
+def catch_all_before_a_category(rule, pick, desk, major):
+    pick("network", desk)
+    rule(1, major)
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [p1_rule_beats_the_category, p1_before_a_network_p1_rule, catch_all_before_a_category],
+)
+def test_a_setup_whose_tickets_would_move_stops_the_migration(setup):
     old = migrate(RULES)
     desk, major = two_workflows(old)
     Category = old.get_model("categories", "Category")
     WorkflowRule = old.get_model("lifecycle", "WorkflowRule")
-    Category.objects.filter(slug="network").update(workflow=desk)
-    WorkflowRule.objects.create(order=1, priority="P1", workflow=major, change_reason="P1s")
+
+    def rule(order, workflow, **keys):
+        WorkflowRule.objects.create(order=order, workflow=workflow, change_reason="x", **keys)
+
+    def pick(slug, workflow):
+        Category.objects.filter(slug=slug).update(workflow=workflow)
+
+    setup(rule, pick, desk, major)
     try:
-        with pytest.raises(RuntimeError, match="two workflows"):
+        with pytest.raises(RuntimeError, match="would change where these tickets go"):
             migrate(TRIGGERS)
     finally:
         WorkflowRule.objects.all().delete()

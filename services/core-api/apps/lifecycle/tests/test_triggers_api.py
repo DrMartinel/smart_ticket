@@ -360,3 +360,13 @@ def test_the_preview_keeps_a_ticket_with_no_category_and_no_trigger_where_it_is(
     body = admin.get(PREVIEW).json()
 
     assert (body["workflow_id"], body["selected_by"]) == (None, "current")
+
+
+def test_the_preview_names_workflows_whose_inactive_triggers_tie(admin, major, minor):
+    create(admin, major, category="network", is_active=False)
+    create(admin, minor, category="network", is_active=False)
+
+    asked = admin.get(PREVIEW, {"category": "network", "include_inactive": True}).json()
+
+    assert asked["tied_workflows"] == ["Major", "Minor"]
+    assert admin.get(PREVIEW, {"category": "network"}).json()["tied_workflows"] == []

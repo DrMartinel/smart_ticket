@@ -155,3 +155,13 @@ def test_a_catch_all_on_each_of_two_workflows_ties_on_every_ticket():
 
 def test_no_triggers_have_no_ties():
     assert ties([]) == []
+
+
+def test_the_preview_notes_inactive_triggers_on_two_workflows_that_tie():
+    a = trigger(category="network", active=False)
+    b = trigger(category="network", active=False)
+
+    chosen = select([a, b], include_inactive=True)
+
+    assert set(chosen.tied) == {a.workflow_id, b.workflow_id}
+    assert select([a, b]).tied == ()

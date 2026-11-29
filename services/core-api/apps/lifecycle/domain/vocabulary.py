@@ -24,14 +24,13 @@ COMPLETED_PIPELINE_STATUSES = frozenset({PipelineStatus.AUTO_REPLIED})
 # Statuses where the pipeline or the requester owns the ticket: no person moves it out.
 TRIAGE_STATUSES = frozenset({PipelineStatus.NEW, PipelineStatus.AWAITING_REQUESTER})
 
-# Pipeline statuses a ticket is handed off at: it moves into its category's workflow only from
-# one of these (ADR-0049).
+# Pipeline statuses a ticket is handed off at, the only ones it moves into the workflow its
+# triggers choose from (ADR-0058).
 HANDOFF_STATUSES = frozenset(
     {PipelineStatus.AUTO_ROUTED, PipelineStatus.PENDING_REVIEW, PipelineStatus.ESCALATED}
 )
 
-# Pipeline statuses a ticket can be at in its category's workflow: a strict one needs a way out
-# of each (ADR-0049).
+# Pipeline statuses a handed-off ticket can be at in the workflow it entered (ADR-0058).
 CATEGORY_WORKFLOW_STATUSES = HANDOFF_STATUSES | {PipelineStatus.REOPENED}
 
 

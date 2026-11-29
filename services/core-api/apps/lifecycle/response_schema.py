@@ -122,7 +122,7 @@ class WorkflowOut(Schema):
 
     @staticmethod
     def resolve_triggers(workflow: Workflow) -> list[WorkflowTrigger]:
-        return sorted(workflow.triggers.all(), key=lambda t: (t.created_at, str(t.id)))
+        return list(workflow.triggers.all())
 
 
 class WorkflowDetailOut(WorkflowOut):
@@ -296,3 +296,4 @@ class WorkflowTriggerPreviewOut(Schema):
     workflow_name: str | None
     selected_by: str
     trigger_id: uuid.UUID | None
+    tied_workflows: list[str]

@@ -57,6 +57,12 @@ class WorkflowManager(models.Manager["Workflow"]):
 
         return seed_default_workflow(Workflow, WorkflowStatus)
 
+    def with_triggers(self) -> QuerySet[Workflow]:
+        """Every workflow with its triggers loaded."""
+        return self.prefetch_related(
+            models.Prefetch("triggers", queryset=WorkflowTrigger.objects.shown())
+        )
+
     def of_ticket(self, ticket: Ticket) -> Workflow:
         """The workflow `ticket` is in; the default one for a ticket that predates workflows."""
         if ticket.workflow_status_id is None:
@@ -286,10 +292,6 @@ class WorkflowAction(BaseModel):
 
 
 class WorkflowTriggerQuerySet(QuerySet["WorkflowTrigger"]):
-    def active(self) -> WorkflowTriggerQuerySet:
-        """The triggers that can match a ticket."""
-        return self.filter(is_active=True)
-
     def shown(self) -> WorkflowTriggerQuerySet:
         """Every trigger with its workflow and last editor, in a stable order."""
         return self.select_related("workflow", "changed_by").order_by("created_at", "id")

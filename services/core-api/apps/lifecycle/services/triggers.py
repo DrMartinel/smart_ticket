@@ -31,6 +31,8 @@ class Preview:
     workflow_name: str | None
     selected_by: str
     trigger_id: uuid.UUID | None
+    # The workflows whose triggers tie on these keys; only inactive ones can.
+    tied_workflows: list[str]
 
 
 class WorkflowTriggers:
@@ -102,12 +104,13 @@ class WorkflowTriggers:
         selection = lifecycle.choose_workflow(
             category, branch, priority, include_inactive=include_inactive
         )
-        workflow = Workflow.objects.get(pk=selection.workflow_id) if selection.workflow_id else None
+        names = dict(Workflow.objects.values_list("id", "name"))
         return Preview(
             workflow_id=selection.workflow_id,
-            workflow_name=workflow.name if workflow else None,
+            workflow_name=names[selection.workflow_id] if selection.workflow_id else None,
             selected_by=selection.selected_by,
             trigger_id=selection.trigger.id if selection.trigger else None,
+            tied_workflows=sorted(names[w] for w in selection.tied),
         )
 
     # ── checks ──
