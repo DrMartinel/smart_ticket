@@ -218,7 +218,7 @@ class StaffTicketDetail(StaffTicketRow):
             return []
         return [
             AgentStepOut(tool=s.tool, method=s.method, path=s.path, outcome=s.outcome)
-            for s in ticket.agent_turn.steps.order_by("seq")
+            for s in sorted(ticket.agent_turn.steps.all(), key=lambda s: s.seq)
         ]
 
     @staticmethod

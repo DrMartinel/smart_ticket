@@ -106,8 +106,6 @@ class AgentTraceStepOut(Schema):
     query_sent: str | None = None
     query_link: str | None = None
     injection_flagged: bool | None = None
-    decision_option: str | None = None
-    decision_confidence: float | None = None
 
     @classmethod
     def of(
@@ -116,7 +114,6 @@ class AgentTraceStepOut(Schema):
         *,
         language: Language,
         staff: bool,
-        decision: dict[str, Any] | None = None,
     ) -> AgentTraceStepOut:
         flagged = bool(step.injection_flagged)
         resource = None if flagged else (step.resource or None)
@@ -146,10 +143,6 @@ class AgentTraceStepOut(Schema):
             query_sent=(infra.compiled or None) if infra is not None else None,
             query_link=(infra.link or None) if infra is not None else None,
             injection_flagged=flagged,
-            decision_option=str(decision["option"]) if decision and "option" in decision else None,
-            decision_confidence=(
-                float(decision["confidence"]) if decision and "confidence" in decision else None
-            ),
         )
 
 
@@ -170,29 +163,13 @@ class AgentTraceOut(Schema):
     @classmethod
     def of(cls, turn: AgentTurn, *, staff: bool) -> AgentTraceOut | None:
         steps = sorted(turn.steps.all(), key=lambda s: s.seq)
-        has_staff_notes = staff and bool(turn.rejection or turn.guard_refusals)
+        has_staff_notes = staff and bool(turn.rejection or turn.guard_refusals or turn.decisions)
         if not steps and not has_staff_notes:
             return None
         language = turn.language()
         decisions_raw = [d for d in (turn.decisions or []) if isinstance(d, dict)]
-        decisions_by_step = {int(d["step"]): d for d in decisions_raw if "step" in d}
-        last = steps[-1] if steps else None
-        summary = trace_summary(
-            running=not turn.is_finished(),
-            step_count=len(steps),
-            last_seq=last.seq if last is not None else None,
-            last_tool=last.tool if last is not None else "",
-            language=language,
-        )
-        step_items = [
-            AgentTraceStepOut.of(
-                s,
-                language=language,
-                staff=staff,
-                decision=decisions_by_step.get(s.seq),
-            )
-            for s in steps
-        ]
+        summary = trace_summary(not turn.is_finished(), steps, language)
+        step_items = [AgentTraceStepOut.of(s, language=language, staff=staff) for s in steps]
         if not staff:
             return cls(steps=step_items, summary=summary)
         refusals_raw = [r for r in (turn.guard_refusals or []) if isinstance(r, dict)]

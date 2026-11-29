@@ -32,7 +32,9 @@ export default function AgentTrace({ trace, running = false }: { trace: AgentTra
           className={cn("size-3.5 shrink-0 transition-transform duration-150", open && "rotate-90")}
         />
         {running && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary animate-pulse" />}
-        <span className="num">{trace.summary}</span>
+        <span className="num" role={running ? "status" : undefined} aria-live={running ? "polite" : undefined}>
+          {trace.summary}
+        </span>
       </button>
       {open && trace.steps.length > 0 && (
         <ol

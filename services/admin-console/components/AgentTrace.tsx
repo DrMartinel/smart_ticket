@@ -23,6 +23,7 @@ const STEP_BADGE: Record<
 /** Folded-by-default staff trace for an agent turn (console panel and hand-off ticket page). */
 export default function AgentTrace({ trace, running = false }: { trace: AgentTraceOut; running?: boolean }) {
   const [open, setOpen] = useState(false);
+  const decisions = trace.decisions ?? [];
   const refusals = trace.guard_refusals ?? [];
   const hasUsage = (trace.tokens_in ?? 0) > 0 || (trace.tokens_out ?? 0) > 0 || (trace.cost_usd ?? 0) > 0;
 
@@ -39,7 +40,9 @@ export default function AgentTrace({ trace, running = false }: { trace: AgentTra
           className={cn("size-3.5 shrink-0 transition-transform duration-150", open && "rotate-90")}
         />
         {running && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary animate-pulse" />}
-        <span className="num">{trace.summary}</span>
+        <span className="num" role={running ? "status" : undefined} aria-live={running ? "polite" : undefined}>
+          {trace.summary}
+        </span>
       </button>
       {open && (
         <div className="ml-2 flex flex-col gap-2.5 border-l border-border pl-3">
@@ -53,10 +56,6 @@ export default function AgentTrace({ trace, running = false }: { trace: AgentTra
                 if (step.status_code != null) meta.push(`HTTP ${step.status_code}`);
                 if (step.rows != null) meta.push(`${step.rows} ${step.rows === 1 ? "row" : "rows"}`);
                 if (step.duration_ms != null) meta.push(`${step.duration_ms} ms`);
-                if (step.decision_confidence != null) {
-                  const pct = `${Math.round(step.decision_confidence * 100)}%`;
-                  meta.push(step.decision_option ? `${step.decision_option} (${pct})` : `conf ${pct}`);
-                }
                 return (
                   <li key={step.seq} className="flex flex-col gap-1">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -118,6 +117,25 @@ export default function AgentTrace({ trace, running = false }: { trace: AgentTra
                 );
               })}
             </ol>
+          )}
+          {decisions.length > 0 && (
+            <div className="flex flex-col gap-1 border-t border-border pt-2">
+              <p className="font-medium text-muted-foreground">Decider choices</p>
+              <ul className="flex flex-col gap-0.5 text-[11px] text-muted-foreground">
+                {decisions.map((d, i) => (
+                  <li key={i} className="num">
+                    Turn {d.step} · <span className="font-mono text-foreground">{d.option}</span> (
+                    {Math.round(d.confidence * 100)}%)
+                    {d.instead_of ? (
+                      <>
+                        {" "}
+                        instead of <span className="font-mono">{d.instead_of}</span>
+                      </>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {refusals.length > 0 && (
             <div className="flex flex-col gap-1 border-t border-border pt-2">

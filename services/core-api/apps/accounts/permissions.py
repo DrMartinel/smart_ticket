@@ -48,7 +48,7 @@ from apps.agent.services.steps import agent_steps
 from apps.agent.domain.vocabulary import AgentError, AgentRefusal
 from apps.audit.context import audit_context
 from apps.audit.models import AuditLog
-from apps.core.errors import CodedError, OutcomeUnknownError
+from apps.core.errors import CodedError
 
 
 # The headers an agent's call names its tool and its step in, and the shape of each.
@@ -305,31 +305,8 @@ def require(
                         try:
                             with audit_context(caller.agent.audit_fields()):
                                 result = fn(request, *args, **kwargs)
-                        except OutcomeUnknownError as exc:
-                            agent_steps.fail(
-                                live, status_code=exc.status, outcome=AgentStepOutcome.UNKNOWN
-                            )
-                            raise
-                        except CodedError as exc:
-                            outcome = (
-                                AgentStepOutcome.REFUSED
-                                if 400 <= exc.status < 500
-                                else AgentStepOutcome.FAILED
-                            )
-                            agent_steps.fail(live, status_code=exc.status, outcome=outcome)
-                            raise
-                        except HttpError as exc:
-                            outcome = (
-                                AgentStepOutcome.REFUSED
-                                if 400 <= exc.status_code < 500
-                                else AgentStepOutcome.FAILED
-                            )
-                            agent_steps.fail(live, status_code=exc.status_code, outcome=outcome)
-                            raise
-                        except Exception:
-                            agent_steps.fail(
-                                live, status_code=None, outcome=AgentStepOutcome.FAILED
-                            )
+                        except Exception as exc:
+                            agent_steps.fail_for_error(live, exc)
                             raise
                         agent_steps.finish(live, result)
                         return result
@@ -342,13 +319,8 @@ def require(
                                 caller.agent,
                                 gate.target,
                             )
-                        except CodedError as exc:
-                            outcome = (
-                                AgentStepOutcome.REFUSED
-                                if 400 <= exc.status < 500
-                                else AgentStepOutcome.FAILED
-                            )
-                            agent_steps.fail(live, status_code=exc.status, outcome=outcome)
+                        except Exception as exc:
+                            agent_steps.fail_for_error(live, exc)
                             raise
                         agent_steps.finish_action(
                             live,
@@ -366,13 +338,8 @@ def require(
                                 caller.agent,
                                 gate.target,
                             )
-                        except CodedError as exc:
-                            outcome = (
-                                AgentStepOutcome.REFUSED
-                                if 400 <= exc.status < 500
-                                else AgentStepOutcome.FAILED
-                            )
-                            agent_steps.fail(live, status_code=exc.status, outcome=outcome)
+                        except Exception as exc:
+                            agent_steps.fail_for_error(live, exc)
                             raise
                         agent_steps.finish_action(
                             live,

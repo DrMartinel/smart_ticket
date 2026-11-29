@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import math
 import re
 from typing import Any
 
 from apps.accounts.models import Language
+
+# Plain identifier shape allowed in a step's `resource` (matches ai-engine's plain cloud names).
+_PLAIN_RESOURCE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 # Safe resource id segments for single-resource routes; never includes URL paths or query text.
 _RESOURCE_PATTERNS = (
@@ -312,20 +316,6 @@ _LIST_NOUNS: dict[str, tuple[str, str]] = {
 _ERROR_LEVELS = frozenset({"error", "fatal", "critical", "err"})
 
 
-def _plural(n: int, singular: str, plural: str) -> str:
-    return f"{n} {singular if n == 1 else plural}"
-
-
-def _fmt_number(value: float) -> str:
-    if not math.isfinite(value):
-        return "0"
-    if abs(value) >= 100 or value == int(value):
-        return f"{value:.1f}".rstrip("0").rstrip(".")
-    if abs(value) >= 1:
-        return f"{value:.2f}".rstrip("0").rstrip(".")
-    return f"{value:.4f}".rstrip("0").rstrip(".")
-
-
 def tool_label(tool: str, language: Language) -> str:
     """Human-readable label for `tool` in `language`."""
     found = _TOOL_LABELS.get(tool)
@@ -336,52 +326,47 @@ def tool_label(tool: str, language: Language) -> str:
     return tool.replace("_", " ").capitalize()
 
 
-def trace_summary(
-    *,
-    running: bool,
-    step_count: int,
-    last_seq: int | None,
-    last_tool: str,
-    language: Language,
-) -> str:
+def trace_summary(running: bool, steps: Sequence[Any], language: Language) -> str:
     """One-line summary for the collapsed trace header."""
-    if running and last_seq is not None:
-        action = tool_label(last_tool, language).lower()
+    if running and steps:
+        last = steps[-1]
+        action = tool_label(last.tool, language).lower()
         if language is Language.VI:
-            return f"Đang xử lý · bước {last_seq} · {action}"
-        return f"Working · step {last_seq} · {action}"
+            return f"Đang xử lý · bước {last.seq} · {action}"
+        return f"Working · step {last.seq} · {action}"
     if running:
         return "Đang xử lý" if language is Language.VI else "Working"
-    if step_count == 0:
+    if not steps:
         return "Chưa chạy bước nào" if language is Language.VI else "No steps taken"
     if language is Language.VI:
-        return f"Đã kiểm tra {step_count} bước"
-    return f"Checked {_plural(step_count, 'step', 'steps')}"
+        return f"Đã kiểm tra {len(steps)} bước"
+    return f"Checked {_plural(len(steps), 'step', 'steps')}"
+
+
+def plain_resource(candidate: Any) -> str:
+    """`candidate` when it is a plain identifier safe to show in a trace, else empty."""
+    if isinstance(candidate, str) and _PLAIN_RESOURCE.match(candidate):
+        return candidate
+    return ""
 
 
 def extract_resource(tool: str, path: str, value: Any = None) -> str:
-    """Short safe identifier of the single resource `tool` acted on; empty for listings/queries."""
-    if tool and tool not in _SINGLE_RESOURCE_TOOLS:
+    """Short plain identifier of the single resource `tool` acted on; empty for listings/queries."""
+    if tool not in _SINGLE_RESOURCE_TOOLS:
         return ""
     if value is not None:
-        # Only read structured identifier fields from known resource/ticket objects, never free text.
-        public_id = getattr(value, "public_id", None)
-        if isinstance(public_id, str) and public_id and "/" not in public_id:
-            return public_id[:120]
-        target_name = getattr(value, "target_name", None)
-        if isinstance(target_name, str) and target_name and "/" not in target_name:
-            return target_name[:120]
-        if (
-            hasattr(value, "project_id")
-            and isinstance(getattr(value, "name", None), str)
-            and value.name
-            and "/" not in value.name
-        ):
-            return str(value.name)[:120]
+        for attr in ("public_id", "target_name"):
+            plain = plain_resource(getattr(value, attr, None))
+            if plain:
+                return plain
+        if hasattr(value, "project_id"):
+            plain = plain_resource(getattr(value, "name", None))
+            if plain:
+                return plain
     for pattern in _RESOURCE_PATTERNS:
         match = pattern.match(path)
         if match:
-            return match.group(1)[:120]
+            return match.group(1)
     return ""
 
 
@@ -539,3 +524,17 @@ def extract_observation(tool: str, value: Any) -> tuple[int | None, str]:
         return rows, _plural(rows, singular, plural)
 
     return None, ""
+
+
+def _plural(n: int, singular: str, plural: str) -> str:
+    return f"{n} {singular if n == 1 else plural}"
+
+
+def _fmt_number(value: float) -> str:
+    if not math.isfinite(value):
+        return "0"
+    if abs(value) >= 100 or value == int(value):
+        return f"{value:.1f}".rstrip("0").rstrip(".")
+    if abs(value) >= 1:
+        return f"{value:.2f}".rstrip("0").rstrip(".")
+    return f"{value:.4f}".rstrip("0").rstrip(".")

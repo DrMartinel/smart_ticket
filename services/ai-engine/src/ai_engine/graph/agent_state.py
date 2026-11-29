@@ -217,6 +217,7 @@ class AgentState(BaseModel):
     tokens_out: int = 0
     cost_usd: float = 0.0
     model_used: str | None = None
+    rejection: str | None = None  # why the model's last written action was invalid, for staff
 
     # CallToolNode
     exchanges: list[Exchange] = []
@@ -232,5 +233,3 @@ class AgentState(BaseModel):
 
     # Any node that ends the turn early
     stop_reason: AgentStopReason | None = None
-    # ChooseActionNode: why the model's last written action was invalid, for staff
-    rejection: str | None = None

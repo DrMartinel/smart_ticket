@@ -377,6 +377,7 @@ class AgentTurns:
             )
             if turn is None:
                 return
+            agent_steps.abandon(turn.id)
             conversation = turn.conversation
             user = conversation.user
             turn.state = AgentTurnState.HANDED_OFF.value

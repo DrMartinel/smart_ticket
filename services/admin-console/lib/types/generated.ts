@@ -343,8 +343,6 @@ export interface AgentTraceStepOut {
   query_sent?: string | null;
   query_link?: string | null;
   injection_flagged?: boolean | null;
-  decision_option?: string | null;
-  decision_confidence?: number | null;
 }
 
 export interface AgentTraceOut {
