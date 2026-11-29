@@ -12,6 +12,14 @@
     {
       "id": "52c86fa9-0f2c-52f7-882e-15b1696ab041",
       "name": "Hoa Binh Retail"
+    },
+    {
+      "id": "fcfad0b6-8d00-54d0-bf5f-0e0c5a305ace",
+      "name": "Phuong Nam Pharma"
+    },
+    {
+      "id": "faa32a56-583f-53d7-9362-e4dc2a4673e9",
+      "name": "Kim Long Media"
     }
   ],
   "projects": [
@@ -31,6 +39,24 @@
       "id": "44eee881-c3d7-51f1-a36d-cb4cb480d7c7",
       "name": "hbr-web",
       "domain": "Hoa Binh Retail",
+      "environment": "prod"
+    },
+    {
+      "id": "8cd06ba3-ec67-5744-bc8a-5a7ec6a56798",
+      "name": "pnp-prod",
+      "domain": "Phuong Nam Pharma",
+      "environment": "prod"
+    },
+    {
+      "id": "01c23c17-dcf5-5524-a534-2beccbfad03d",
+      "name": "pnp-dr",
+      "domain": "Phuong Nam Pharma",
+      "environment": "dr"
+    },
+    {
+      "id": "9f87448b-e7e3-5081-b643-ed7085dddbdb",
+      "name": "klm-stream",
+      "domain": "Kim Long Media",
       "environment": "prod"
     }
   ],
@@ -73,6 +99,24 @@
       "name": "hbr-web-net",
       "project": "hbr-web",
       "cidr": "10.20.0.0/24"
+    },
+    {
+      "id": "d6bd1aad-ce44-5aee-a2db-9e01905e9935",
+      "name": "pnp-prod-net",
+      "project": "pnp-prod",
+      "cidr": "10.30.0.0/24"
+    },
+    {
+      "id": "cf2d1273-bd45-5ae5-b683-e229cf7a1aa3",
+      "name": "pnp-dr-net",
+      "project": "pnp-dr",
+      "cidr": "10.31.0.0/24"
+    },
+    {
+      "id": "ebd11a56-006e-54c9-8690-99e59270f5c1",
+      "name": "klm-stream-net",
+      "project": "klm-stream",
+      "cidr": "10.40.0.0/24"
     }
   ],
   "security_groups": [
@@ -141,6 +185,119 @@
           "port_min": 22,
           "port_max": 22,
           "remote_ip_prefix": "0.0.0.0/0"
+        }
+      ]
+    },
+    {
+      "id": "b1d86c9e-974e-5ea4-b5d4-1633de504761",
+      "name": "db",
+      "project": "hbr-web",
+      "rules": [
+        {
+          "id": "30cd07e9-4d21-56f2-bc4c-07d844c41cb0",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 5432,
+          "port_max": 5432,
+          "remote_ip_prefix": "10.20.0.0/24"
+        }
+      ]
+    },
+    {
+      "id": "5a691cde-4533-52c1-a2a3-a8822de9d93f",
+      "name": "erp",
+      "project": "pnp-prod",
+      "rules": [
+        {
+          "id": "cc27e38c-a542-543f-868d-21cc439b6e67",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 8080,
+          "port_max": 8080,
+          "remote_ip_prefix": "10.30.0.0/24"
+        }
+      ]
+    },
+    {
+      "id": "42bb0c90-0f94-524f-b5d1-8e97a141dff7",
+      "name": "db",
+      "project": "pnp-prod",
+      "rules": [
+        {
+          "id": "f3139682-c800-58e1-9676-d4e44cf92de6",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 5432,
+          "port_max": 5432,
+          "remote_ip_prefix": "10.30.0.0/24"
+        }
+      ]
+    },
+    {
+      "id": "3245387c-424a-587a-801d-55fad8b5b22c",
+      "name": "bastion",
+      "project": "pnp-prod",
+      "rules": [
+        {
+          "id": "fdb4da0d-06c6-5862-b08d-ddaaac87187b",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 22,
+          "port_max": 22,
+          "remote_ip_prefix": "203.0.113.0/24"
+        }
+      ]
+    },
+    {
+      "id": "0884109f-d6e5-5192-af12-698fae6b2184",
+      "name": "db",
+      "project": "pnp-dr",
+      "rules": [
+        {
+          "id": "b21c5f79-f62a-5f3b-82c8-2dce30351573",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 5432,
+          "port_max": 5432,
+          "remote_ip_prefix": "10.31.0.0/24"
+        }
+      ]
+    },
+    {
+      "id": "ee22de2f-0005-5c72-8d2a-5d472be725d3",
+      "name": "edge",
+      "project": "klm-stream",
+      "rules": [
+        {
+          "id": "f91a390f-f043-5993-9aa6-e706b2b61cf5",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 443,
+          "port_max": 443,
+          "remote_ip_prefix": "0.0.0.0/0"
+        },
+        {
+          "id": "1dcc817b-8fd5-5feb-8006-e843619c69fd",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 80,
+          "port_max": 80,
+          "remote_ip_prefix": "0.0.0.0/0"
+        }
+      ]
+    },
+    {
+      "id": "aaa01b67-aba1-55de-a3ec-59dcd304ce6b",
+      "name": "encoder",
+      "project": "klm-stream",
+      "rules": [
+        {
+          "id": "3cc45d65-5fbb-51b0-af5b-3261659ed93e",
+          "direction": "ingress",
+          "protocol": "tcp",
+          "port_min": 8080,
+          "port_max": 8080,
+          "remote_ip_prefix": "10.40.0.0/24"
         }
       ]
     }
@@ -233,6 +390,168 @@
         "web"
       ],
       "ip": "10.20.0.31"
+    },
+    {
+      "id": "ed854be4-bac5-58cd-a6b3-1eefad5d1caf",
+      "name": "web-05",
+      "project": "hbr-web",
+      "host": "compute-02",
+      "flavor": "m1.medium",
+      "workload": "nginx",
+      "security_groups": [
+        "web"
+      ],
+      "ip": "10.20.0.15",
+      "calls": "cache-01"
+    },
+    {
+      "id": "f74154a3-6963-5044-91b9-9bf705706c58",
+      "name": "pg-hbr-01",
+      "project": "hbr-web",
+      "host": "compute-03",
+      "flavor": "m1.large",
+      "workload": "postgres",
+      "security_groups": [
+        "db"
+      ],
+      "ip": "10.20.0.41"
+    },
+    {
+      "id": "d17c3aa1-08c8-5f06-85d0-328205a8d3ac",
+      "name": "queue-hbr-01",
+      "project": "hbr-web",
+      "host": "compute-01",
+      "flavor": "m1.small",
+      "workload": "redis",
+      "security_groups": [
+        "db"
+      ],
+      "ip": "10.20.0.32"
+    },
+    {
+      "id": "1c8e0d10-d09b-5568-9c1a-d44597cfc735",
+      "name": "erp-app-01",
+      "project": "pnp-prod",
+      "host": "compute-04",
+      "flavor": "m1.medium",
+      "workload": "orders-api",
+      "security_groups": [
+        "erp"
+      ],
+      "ip": "10.30.0.21",
+      "calls": "erp-db-01"
+    },
+    {
+      "id": "9472c80c-3edc-538b-a4f9-c6e86a1ea705",
+      "name": "erp-app-02",
+      "project": "pnp-prod",
+      "host": "compute-05",
+      "flavor": "m1.medium",
+      "workload": "orders-api",
+      "security_groups": [
+        "erp"
+      ],
+      "ip": "10.30.0.22",
+      "calls": "erp-db-01"
+    },
+    {
+      "id": "ee3ff54c-c12d-5403-812a-bbd72019ad2b",
+      "name": "erp-db-01",
+      "project": "pnp-prod",
+      "host": "compute-04",
+      "flavor": "m1.large",
+      "workload": "postgres",
+      "security_groups": [
+        "db"
+      ],
+      "ip": "10.30.0.11"
+    },
+    {
+      "id": "b176f150-7ed8-5e3f-924d-8f411734a747",
+      "name": "lims-01",
+      "project": "pnp-prod",
+      "host": "compute-05",
+      "flavor": "m1.medium",
+      "workload": "orders-api",
+      "security_groups": [
+        "erp"
+      ],
+      "ip": "10.30.0.31",
+      "calls": "erp-db-01"
+    },
+    {
+      "id": "546ab40c-4ed2-5b54-872c-c40831af1441",
+      "name": "bastion-01",
+      "project": "pnp-prod",
+      "host": "compute-04",
+      "flavor": "m1.small",
+      "workload": "nginx",
+      "security_groups": [
+        "bastion"
+      ],
+      "ip": "10.30.0.5"
+    },
+    {
+      "id": "04b3f8f1-1f45-5571-8a1a-152f5527c1e0",
+      "name": "dr-db-01",
+      "project": "pnp-dr",
+      "host": "compute-06",
+      "flavor": "m1.large",
+      "workload": "postgres",
+      "security_groups": [
+        "db"
+      ],
+      "ip": "10.31.0.11"
+    },
+    {
+      "id": "b6f1c3b6-8c4a-5265-b677-b78bc62c4961",
+      "name": "encoder-01",
+      "project": "klm-stream",
+      "host": "compute-06",
+      "flavor": "m1.large",
+      "workload": "orders-api",
+      "security_groups": [
+        "encoder"
+      ],
+      "ip": "10.40.0.21"
+    },
+    {
+      "id": "5a3ca443-1cd9-5656-971a-83f602520c35",
+      "name": "encoder-02",
+      "project": "klm-stream",
+      "host": "compute-06",
+      "flavor": "m1.large",
+      "workload": "orders-api",
+      "security_groups": [
+        "encoder"
+      ],
+      "ip": "10.40.0.22"
+    },
+    {
+      "id": "0997756c-4037-5577-84de-5b235f51015a",
+      "name": "cdn-edge-01",
+      "project": "klm-stream",
+      "host": "compute-02",
+      "flavor": "m1.medium",
+      "workload": "nginx",
+      "security_groups": [
+        "edge"
+      ],
+      "ip": "10.40.0.11",
+      "calls": "encoder-01"
+    },
+    {
+      "id": "8b0f61c8-8d55-57da-a3f6-5899219600cc",
+      "name": "cdn-edge-02",
+      "project": "klm-stream",
+      "host": "compute-03",
+      "flavor": "m1.medium",
+      "workload": "nginx",
+      "security_groups": [
+        "edge"
+      ],
+      "ip": "10.40.0.12",
+      "calls": "encoder-02"
     }
   ],
   "volumes": [
@@ -267,6 +586,62 @@
       "size_gb": 40,
       "iops_quota": 1000,
       "attached_to": "web-03"
+    },
+    {
+      "id": "71569899-8b2f-51af-a50c-02d645577e6e",
+      "name": "vol-pg-hbr-01",
+      "project": "hbr-web",
+      "size_gb": 200,
+      "iops_quota": 3000,
+      "attached_to": "pg-hbr-01"
+    },
+    {
+      "id": "a3a0c418-dd6a-59e0-9188-7aa2ca025afc",
+      "name": "vol-erp-db-01",
+      "project": "pnp-prod",
+      "size_gb": 500,
+      "iops_quota": 4000,
+      "attached_to": "erp-db-01"
+    },
+    {
+      "id": "85b64e8f-a860-569b-86a9-8c5702ba273e",
+      "name": "vol-erp-app-01",
+      "project": "pnp-prod",
+      "size_gb": 40,
+      "iops_quota": 1000,
+      "attached_to": "erp-app-01"
+    },
+    {
+      "id": "3c0c6944-e61f-5382-b1cf-213010bde67d",
+      "name": "vol-lims-01",
+      "project": "pnp-prod",
+      "size_gb": 100,
+      "iops_quota": 1500,
+      "attached_to": "lims-01"
+    },
+    {
+      "id": "21ca3582-d09a-56fe-94a5-c584701bc1e0",
+      "name": "vol-dr-db-01",
+      "project": "pnp-dr",
+      "size_gb": 500,
+      "iops_quota": 2000,
+      "attached_to": "dr-db-01"
+    },
+    {
+      "id": "27e8f3db-f3e1-55c0-be53-fd42eedf75b5",
+      "name": "vol-media-01",
+      "project": "klm-stream",
+      "size_gb": 2000,
+      "iops_quota": 6000,
+      "attached_to": "encoder-01"
+    },
+    {
+      "id": "a0fb59fb-9230-5a29-a81d-c4422fb81f35",
+      "name": "vol-archive-01",
+      "project": "klm-stream",
+      "size_gb": 4000,
+      "iops_quota": 500,
+      "attached_to": null
     }
   ],
   "flavors": {

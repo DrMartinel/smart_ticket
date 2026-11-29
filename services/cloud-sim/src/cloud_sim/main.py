@@ -16,6 +16,7 @@ from cloud_sim.api import compute, errors, identity, network, sim, volume
 from cloud_sim.cloud import Clock, Cloud
 from cloud_sim.config import Settings
 from cloud_sim.faults import FaultKind
+from cloud_sim.scenarios import Director, ScenarioBook
 from cloud_sim.seed import Seed
 from cloud_sim.telemetry.export import Exporter
 from cloud_sim.telemetry.metrics import CloudCollector, Telemetry
@@ -38,7 +39,7 @@ def create_app(
     exporter: Callable[[Cloud], Exporter] | None = None,
     tick: bool = True,
 ) -> FastAPI:
-    """The app, with its cloud built from the packaged seed."""
+    """The app, with its cloud built from the packaged seed and its packaged scenarios."""
     cloud = Cloud(
         Seed.packaged(),
         clock=clock,
@@ -46,6 +47,7 @@ def create_app(
         service_user=settings.service_user,
         service_password=settings.service_password.get_secret_value(),
     )
+    director = Director(cloud, ScenarioBook.packaged())
     telemetry = Telemetry()
     registry = CollectorRegistry()
     registry.register(CloudCollector(cloud, telemetry))
@@ -57,6 +59,7 @@ def create_app(
         while True:
             await asyncio.sleep(settings.tick_sec)
             try:
+                director.advance()
                 telemetry.advance(cloud, settings.tick_sec)
                 emission = plan(cloud, telemetry.tick, cloud.now())
                 await asyncio.to_thread(sender.send, emission)
@@ -73,6 +76,7 @@ def create_app(
 
     app = FastAPI(title="cloud-sim", lifespan=lifespan)
     app.state.cloud = cloud
+    app.state.director = director
     app.state.telemetry = telemetry
     app.state.exporter = sender
     app.state.tokens = identity.Tokens(cloud, settings.token_ttl_sec)

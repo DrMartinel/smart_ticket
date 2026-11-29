@@ -20,6 +20,7 @@ Then keep these nearby:
 | [`status.md`](status.md) | What is genuinely done vs. what merely has code, plus known gaps |
 | [`TODO.md`](TODO.md) | Prioritized open work, each item self-contained enough to pick up |
 | [`runbooks/on-call.md`](runbooks/on-call.md) | When it breaks in a running deployment |
+| [`demo.md`](demo.md) | Showing the agent against the simulated cloud: bring-up, the named failure scenarios, what to ask |
 | [`../evals/HISTORY.md`](../evals/HISTORY.md) | Every full eval run and probe: its configuration, its numbers, and what they meant |
 | [`../requirement.md`](../requirement.md) | The original architecture specification (Vietnamese). The source of truth for *intent* — section numbers (§5, §8, §10.3) are cited throughout the code. |
 

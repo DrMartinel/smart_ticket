@@ -29,7 +29,10 @@ def test_servers_filter_by_project(sim: Sim) -> None:
         headers=sim.headers,
     )
 
-    assert {s["name"] for s in reply.json()["servers"]} == {"web-03", "web-04", "cache-01"}
+    assert {s["name"] for s in reply.json()["servers"]} == {
+        s.name for s in sim.cloud.servers.values() if s.project_id == project
+    }
+    assert "db-01" not in {s["name"] for s in reply.json()["servers"]}
 
 
 def test_an_unknown_server_is_404(sim: Sim) -> None:
@@ -248,5 +251,8 @@ def test_volumes_list_without_a_project_in_the_path(sim: Sim) -> None:
     )
 
     assert len(every.json()["volumes"]) == len(sim.cloud.volumes)
-    assert {v["name"] for v in one.json()["volumes"]} == {"vol-web-03"}
+    assert {v["name"] for v in one.json()["volumes"]} == {
+        v.name for v in sim.cloud.volumes.values() if v.project_id == project
+    }
+    assert "vol-db-01" not in {v["name"] for v in one.json()["volumes"]}
     assert volume.json()["volume"]["name"] == "vol-web-03"

@@ -36,6 +36,7 @@ def sim() -> Iterator[Sim]:
             {"X-Auth-Token": reply.headers["X-Subject-Token"]},
             spans,
             logs,
+            app.state.director,
         )
 
 

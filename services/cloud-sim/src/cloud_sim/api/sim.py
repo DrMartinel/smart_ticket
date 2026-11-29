@@ -1,4 +1,4 @@
-"""The simulator's own routes: inject and clear faults, reset the cloud, check health."""
+"""The simulator's own routes: inject and clear faults, play scenarios, reset the cloud, check health."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from cloud_sim.api.errors import ApiError
 from cloud_sim.api.identity import cloud_of
 from cloud_sim.cloud import Invalid, NotFound
 from cloud_sim.faults import Fault, FaultKind
+from cloud_sim.scenarios import Director, UnknownScenario
 
 router = APIRouter(prefix="/sim")
 
@@ -32,22 +33,27 @@ def health() -> dict[str, str]:
 def list_faults(request: Request) -> dict[str, Any]:
     cloud = cloud_of(request)
     with cloud.reading():
-        return {"faults": [fault_view(f) for f in cloud.faults.values()]}
+        faults = list(cloud.faults.values())
+    director = director_of(request)
+    return {"faults": [fault_view(f, director) for f in faults]}
 
 
 @router.post("/faults", status_code=201)
 def add_fault(request: Request, body: FaultIn) -> dict[str, Any]:
+    director = director_of(request)
+    director.abandon()
     try:
         fault = cloud_of(request).add_fault(body.kind, body.target_id, body.params)
     except NotFound as e:
         raise ApiError(404, {"message": str(e)}) from None
     except Invalid as e:
         raise ApiError(400, {"message": str(e)}) from None
-    return {"fault": fault_view(fault)}
+    return {"fault": fault_view(fault, director)}
 
 
 @router.delete("/faults/{fault_id}", status_code=204)
 def remove_fault(request: Request, fault_id: str) -> Response:
+    director_of(request).abandon()
     try:
         cloud_of(request).remove_fault(fault_id)
     except NotFound as e:
@@ -57,11 +63,41 @@ def remove_fault(request: Request, fault_id: str) -> Response:
 
 @router.post("/reset", status_code=204)
 def reset(request: Request) -> Response:
+    director_of(request).abandon()
     cloud_of(request).reset()
     return Response(status_code=204)
 
 
-def fault_view(fault: Fault) -> dict[str, Any]:
+@router.get("/scenarios")
+def list_scenarios(request: Request) -> dict[str, Any]:
+    return {"scenarios": [s.model_dump(mode="json") for s in director_of(request).scenarios()]}
+
+
+@router.get("/scenarios/active")
+def active_scenario(request: Request) -> dict[str, Any]:
+    return {"scenario": director_of(request).active()}
+
+
+@router.delete("/scenarios/active", status_code=204)
+def stop_scenario(request: Request) -> Response:
+    director_of(request).stop()
+    return Response(status_code=204)
+
+
+@router.post("/scenarios/{name}")
+def start_scenario(request: Request, name: str) -> dict[str, Any]:
+    try:
+        return {"scenario": director_of(request).start(name)}
+    except UnknownScenario:
+        raise ApiError(404, {"message": f"Scenario {name} could not be found"}) from None
+
+
+def director_of(request: Request) -> Director:
+    director: Director = request.app.state.director
+    return director
+
+
+def fault_view(fault: Fault, director: Director) -> dict[str, Any]:
     return {
         "id": fault.id,
         "kind": fault.kind.value,
@@ -69,4 +105,5 @@ def fault_view(fault: Fault) -> dict[str, Any]:
         "target_id": fault.target_id,
         "started_at": fault.started_at.isoformat(),
         "params": fault.params,
+        "scenario": director.scenario_of(fault.id),
     }

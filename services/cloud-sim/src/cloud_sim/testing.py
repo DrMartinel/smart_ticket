@@ -12,6 +12,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from cloud_sim.cloud import Cloud
 from cloud_sim.config import Settings
+from cloud_sim.scenarios import Director
 
 SERVICE_USER, SERVICE_PASSWORD = "smart-ticket-test", "test-only-password"
 TRANSITION_SEC = 10.0
@@ -32,7 +33,7 @@ class FakeClock:
 
 @dataclass
 class Sim:
-    """A running app with its cloud, clock, admin headers and exporters."""
+    """A running app with its cloud, clock, admin headers, exporters and scenario director."""
 
     client: TestClient
     cloud: Cloud
@@ -40,6 +41,7 @@ class Sim:
     headers: dict[str, str]
     spans: InMemorySpanExporter
     logs: InMemoryLogRecordExporter
+    director: Director
 
     def id_of(self, kind: str, name: str) -> str:
         """The seed id of a server, volume, network or project by its name."""
