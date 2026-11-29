@@ -81,6 +81,7 @@ export const CHECK_TEXT: Record<QueryCheck, string> = {
   selectors: "It has more selectors than allowed.",
   unsupported: "It is written in a form that can't be checked; simplify it.",
   backend_refused: "The source refused it.",
+  window: "Its time range reaches into the future.",
 };
 
 /** What a refused query, or one whose source didn't answer, tells the person; null when it ran. */
