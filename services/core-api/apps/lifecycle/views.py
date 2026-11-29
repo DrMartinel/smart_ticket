@@ -5,7 +5,7 @@ change, and ticket moves, field values, retries and approvals.
 
 import uuid
 
-from django.db.models import Prefetch, QuerySet
+from django.db.models import QuerySet
 from django.shortcuts import get_object_or_404
 from ninja import Header, Router, Status
 
@@ -86,13 +86,12 @@ def get_catalog(request: AuthedRequest) -> Catalog:
 
 def _workflow(workflow_id: uuid.UUID) -> Workflow:
     return get_object_or_404(
-        Workflow.objects.prefetch_related(
+        Workflow.objects.with_triggers().prefetch_related(
             "statuses__actions",
             "transitions__rules",
             "transitions__actions",
             "fields__rules",
             "fields__events__actions",
-            Prefetch("triggers", queryset=WorkflowTrigger.objects.shown()),
         ),
         pk=workflow_id,
     )

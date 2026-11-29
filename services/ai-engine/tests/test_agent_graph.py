@@ -729,7 +729,6 @@ def test_the_category_list_shows_active_categories_with_their_text_untrusted():
         "is_routable": True,
         "sort_order": 3,
         "version": 2,
-        "workflow_id": None,
     }
     body = [row, {**row, "slug": "billing", "is_active": False}]
 

@@ -126,7 +126,7 @@ function TriggerNodeView({ data }: NodeProps<TriggerNode>) {
                 e.stopPropagation();
                 onEdit(t);
               }}
-              title={t.is_active ? "Edit trigger" : "Off: matches no ticket"}
+              title={t.is_active ? (editable ? "Edit trigger" : undefined) : "Off: matches no ticket"}
             >
               <TriggerKeys trigger={t} />
             </button>

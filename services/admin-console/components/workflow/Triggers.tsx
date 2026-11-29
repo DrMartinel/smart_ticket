@@ -4,6 +4,7 @@
 // trigger sets, the dialog that adds, edits and deletes one, and the preview of what they choose.
 
 import { useEffect, useState } from "react";
+import { CategoryReadError } from "@/components/CategorySelect";
 import Modal, { Labeled } from "@/components/Modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -102,15 +103,23 @@ function KeyPickers({
   keys,
   onChange,
   categories,
+  categoryError,
+  onRetryCategories,
 }: {
   keys: Keys;
   onChange: (keys: Keys) => void;
   categories: { slug: string; name: string }[];
+  categoryError: string | null;
+  onRetryCategories: () => void;
 }) {
   return (
     <>
       <Labeled label="Category">
-        <NativeSelect value={keys.category} onChange={(e) => onChange({ ...keys, category: e.target.value })}>
+        <NativeSelect
+          value={keys.category}
+          aria-invalid={categoryError ? true : undefined}
+          onChange={(e) => onChange({ ...keys, category: e.target.value })}
+        >
           <option value="">Any category</option>
           {categories.map((c) => (
             <option key={c.slug} value={c.slug}>
@@ -118,6 +127,7 @@ function KeyPickers({
             </option>
           ))}
         </NativeSelect>
+        {categoryError && <CategoryReadError error={categoryError} onRetry={onRetryCategories} />}
       </Labeled>
       <Labeled label="How it was handed off">
         <NativeSelect value={keys.branch} onChange={(e) => onChange({ ...keys, branch: e.target.value })}>
@@ -157,10 +167,11 @@ export function TriggerDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { categories } = useCategories();
+  const { categories, error: categoriesError, retry: retryCategories } = useCategories();
   const [keys, setKeys] = useState<Keys>(ANY);
   const [active, setActive] = useState(true);
   const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -176,6 +187,8 @@ export function TriggerDialog({
   const url = `/api/lifecycle/workflows/${workflow.id}/triggers`;
 
   const save = async () => {
+    if (busy) return;
+    setBusy(true);
     setError(null);
     const body = {
       category: keys.category || null,
@@ -190,24 +203,36 @@ export function TriggerDialog({
       onSaved();
     } catch (err) {
       setError(failure(err, "Couldn't save the trigger."));
+    } finally {
+      setBusy(false);
     }
   };
 
   const remove = async () => {
-    if (!trigger) return;
+    if (!trigger || busy) return;
+    setBusy(true);
     setError(null);
     try {
       await api.delete(`${url}/${trigger.id}`, { reason: reason.trim() } satisfies WorkflowTriggerDeleteIn);
       onSaved();
     } catch (err) {
       setError(failure(err, "Couldn't delete the trigger."));
+    } finally {
+      setBusy(false);
     }
   };
 
-  const shownCategories =
-    keys.category && !categories.some((c) => c.slug === keys.category)
-      ? [...categories, { slug: keys.category, name: `${keys.category} (inactive)` }]
-      : categories;
+  const missingCategory =
+    trigger?.category && !categories.some((c) => c.slug === trigger.category) ? trigger.category : null;
+  const shownCategories = missingCategory
+    ? [
+        ...categories,
+        {
+          slug: missingCategory,
+          name: categoriesError || categories.length === 0 ? missingCategory : `${missingCategory} (inactive)`,
+        },
+      ]
+    : categories;
 
   return (
     <Modal
@@ -218,21 +243,32 @@ export function TriggerDialog({
       footer={
         <>
           {trigger && (
-            <Button variant="destructive" className="mr-auto" disabled={!reason.trim()} onClick={() => void remove()}>
+            <Button
+              variant="destructive"
+              className="mr-auto"
+              disabled={busy || !reason.trim()}
+              onClick={() => void remove()}
+            >
               Delete
             </Button>
           )}
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!reason.trim()} onClick={() => void save()}>
+          <Button disabled={busy || !reason.trim()} onClick={() => void save()}>
             Save
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3">
-        <KeyPickers keys={keys} onChange={setKeys} categories={shownCategories} />
+        <KeyPickers
+          keys={keys}
+          onChange={setKeys}
+          categories={shownCategories}
+          categoryError={categoriesError}
+          onRetryCategories={retryCategories}
+        />
         <label className="flex items-start gap-2 text-sm">
           <Checkbox className="mt-0.5" checked={active} onCheckedChange={(on) => setActive(on === true)} />
           <span>
@@ -251,7 +287,7 @@ export function TriggerDialog({
 
 /** Which workflow a ticket handed off now with the chosen keys would enter. */
 export function TriggerPreview({ workflows }: { workflows: Workflow[] }) {
-  const { categories } = useCategories();
+  const { categories, error: categoriesError, retry: retryCategories } = useCategories();
   const [probe, setProbe] = useState<Keys>(ANY);
   const [withInactive, setWithInactive] = useState(false);
   const [preview, setPreview] = useState<WorkflowTriggerPreviewOut | null>(null);
@@ -292,7 +328,13 @@ export function TriggerPreview({ workflows }: { workflows: Workflow[] }) {
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
-        <KeyPickers keys={probe} onChange={setProbe} categories={categories} />
+        <KeyPickers
+          keys={probe}
+          onChange={setProbe}
+          categories={categories}
+          categoryError={categoriesError}
+          onRetryCategories={retryCategories}
+        />
       </div>
       <label className="flex items-center gap-2 text-sm">
         <Checkbox checked={withInactive} onCheckedChange={(on) => setWithInactive(on === true)} />

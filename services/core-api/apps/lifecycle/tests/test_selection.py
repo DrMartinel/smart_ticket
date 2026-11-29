@@ -103,8 +103,22 @@ def test_no_triggers_at_all_enters_the_default():
 def test_the_choice_does_not_depend_on_the_triggers_order():
     w = uuid.uuid4()
     a, b = trigger(category="network", workflow=w), trigger(priority="P1", workflow=w)
+    first, second = select([a, b]), select([b, a])
 
-    assert select([a, b]).workflow_id == select([b, a]).workflow_id == w
+    assert (first.workflow_id, first.selected_by, first.trigger) == (
+        second.workflow_id,
+        second.selected_by,
+        second.trigger,
+    )
+    assert first.workflow_id == w
+
+    broad = trigger(category="network")
+    specific = trigger(category="network", priority="P1")
+    assert (
+        select([broad, specific]).selected_by
+        == select([specific, broad]).selected_by
+        == str(specific.id)
+    )
 
 
 # ── ties ──
