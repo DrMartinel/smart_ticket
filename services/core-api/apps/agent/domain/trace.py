@@ -10,7 +10,7 @@ from typing import Any
 from apps.accounts.models import Language
 
 # Plain identifier shape allowed in a step's `resource` (matches ai-engine's plain cloud names).
-_PLAIN_RESOURCE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_PLAIN_RESOURCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 # Safe resource id segments for single-resource routes; never includes URL paths or query text.
 _RESOURCE_PATTERNS = (
@@ -345,7 +345,7 @@ def trace_summary(running: bool, steps: Sequence[Any], language: Language) -> st
 
 def plain_resource(candidate: Any) -> str:
     """`candidate` when it is a plain identifier safe to show in a trace, else empty."""
-    if isinstance(candidate, str) and _PLAIN_RESOURCE.match(candidate):
+    if isinstance(candidate, str) and _PLAIN_RESOURCE.fullmatch(candidate):
         return candidate
     return ""
 
@@ -524,6 +524,23 @@ def extract_observation(tool: str, value: Any) -> tuple[int | None, str]:
         return rows, _plural(rows, singular, plural)
 
     return None, ""
+
+
+def fallback_finding(step: Any, infra: Any) -> str:
+    """Numeric finding for `step`, falling back to row counts for pre-migration steps."""
+    if getattr(step, "injection_flagged", False):
+        return ""
+    finding = getattr(step, "finding", "") or ""
+    if finding:
+        return str(finding)
+    rows = getattr(step, "rows", None)
+    if isinstance(rows, int):
+        return _plural(rows, "result", "results")
+    if infra is not None and getattr(infra, "outcome", None) == "ok":
+        infra_rows = getattr(infra, "rows", None)
+        if isinstance(infra_rows, int):
+            return _plural(infra_rows, "result", "results")
+    return ""
 
 
 def _plural(n: int, singular: str, plural: str) -> str:

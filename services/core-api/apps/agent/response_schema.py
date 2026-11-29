@@ -9,7 +9,7 @@ from typing import Any, Literal
 from ninja import Schema
 
 from apps.accounts.models import Language
-from apps.agent.domain.trace import tool_label, trace_summary
+from apps.agent.domain.trace import fallback_finding, tool_label, trace_summary
 from apps.agent.domain.vocabulary import CHECKED_GOES_WITH_TICKET, OPEN_TICKET, TICKET_OPENED
 from apps.agent.models import (
     AgentAction,
@@ -23,6 +23,7 @@ from apps.agent.models import (
     AgentTurn,
     AgentTurnState,
 )
+from apps.infra.models import InfraQuery
 from apps.infra.response_schema import InfraQueryReceiptOut
 from apps.infra.services.recording import missing_sources
 
@@ -129,10 +130,12 @@ class AgentTraceStepOut(Schema):
         *,
         language: Language,
         staff: bool,
+        infra: InfraQuery | None = None,
     ) -> AgentTraceStepOut:
         flagged = bool(step.injection_flagged)
+        linked = step.infra_query if step.infra_query is not None else infra
         resource = None if flagged else (step.resource or None)
-        finding = "" if flagged else (step.finding or "")
+        finding = fallback_finding(step, linked)
         if not staff:
             return cls(
                 seq=step.seq,
@@ -141,7 +144,6 @@ class AgentTraceStepOut(Schema):
                 finding=finding,
                 outcome=AgentStepOutcome(step.outcome),
             )
-        infra = step.infra_query
         return cls(
             seq=step.seq,
             label=tool_label(step.tool, language),
@@ -153,10 +155,14 @@ class AgentTraceStepOut(Schema):
             method=step.method,
             path=step.path,
             status_code=step.status_code,
-            rows=step.rows,
-            duration_ms=step.duration_ms,
-            query_sent=(infra.compiled or None) if infra is not None else None,
-            query_link=(infra.link or None) if infra is not None else None,
+            rows=step.rows if step.rows is not None else (linked.rows if linked else None),
+            duration_ms=(
+                step.duration_ms
+                if step.duration_ms is not None
+                else (linked.duration_ms if linked else None)
+            ),
+            query_sent=(linked.compiled or None) if linked is not None else None,
+            query_link=(linked.link or None) if linked is not None else None,
             injection_flagged=flagged,
         )
 
@@ -184,7 +190,22 @@ class AgentTraceOut(Schema):
         language = turn.language()
         decisions_raw = [d for d in (turn.decisions or []) if isinstance(d, dict)]
         summary = trace_summary(not turn.is_finished(), steps, language)
-        step_items = [AgentTraceStepOut.of(s, language=language, staff=staff) for s in steps]
+        legacy_infra: dict[int, InfraQuery] = {}
+        unlinked = [
+            s
+            for s in steps
+            if s.infra_query_id is None
+            and not s.finding
+            and s.path.startswith(("/api/infra/", "/api/requester/infra/"))
+        ]
+        if unlinked:
+            queries = list(turn.infra_queries.all())
+            if len(unlinked) == len(queries):
+                legacy_infra = {s.seq: q for s, q in zip(unlinked, queries, strict=True)}
+        step_items = [
+            AgentTraceStepOut.of(s, language=language, staff=staff, infra=legacy_infra.get(s.seq))
+            for s in steps
+        ]
         if not staff:
             return cls(steps=step_items, summary=summary)
         refusals_raw = [r for r in (turn.guard_refusals or []) if isinstance(r, dict)]

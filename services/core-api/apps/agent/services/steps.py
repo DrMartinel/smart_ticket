@@ -55,7 +55,7 @@ class AgentSteps:
 
     def begin(self, origin: AgentOrigin, request: HttpRequest) -> LiveStep | None:
         """Creates a `running` step row for `origin`'s call using `origin.step` as `seq` when
-        available; best-effort so trace recording never fails the route call."""
+        available."""
         try:
             row = self._create_row(origin, request, outcome=AgentStepOutcome.RUNNING)
         except Exception:  # noqa: BLE001

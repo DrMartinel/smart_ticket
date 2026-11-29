@@ -230,7 +230,10 @@ function Turn({
               })}
             </ul>
           )}
-          <QueryReceipts queries={row.turn.queries ?? []} warnings={row.turn.warnings ?? []} />
+          <QueryReceipts
+            queries={row.turn.trace ? [] : (row.turn.queries ?? [])}
+            warnings={row.turn.warnings ?? []}
+          />
           {row.turn.receipts.flatMap((r) =>
             r.outcome === "awaiting_confirmation"
               ? pending

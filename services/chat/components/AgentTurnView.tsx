@@ -151,7 +151,11 @@ export default function AgentTurnView({
             {helpdesk.map((id) => (
               <HelpdeskCard key={id} publicId={id} onAnswer={onAsk} />
             ))}
-            <QueryReceipts queries={t.queries ?? []} warnings={t.warnings ?? []} language={t.language} />
+            <QueryReceipts
+              queries={t.trace ? [] : (t.queries ?? [])}
+              warnings={t.warnings ?? []}
+              language={t.language}
+            />
             {acts.length > 0 && (
               <ul aria-label="What the assistant did" className="flex flex-col gap-1.5 border-t border-border pt-3">
                 {acts.map((r, i) => (

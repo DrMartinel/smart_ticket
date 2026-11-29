@@ -168,6 +168,14 @@ def test_non_plain_resource_name_falls_back_to_safe_path_id_and_empty_tool_is_re
     )
     assert extract_resource("", "/api/requester/infra/servers/srv-42", plain_server) == ""
     assert extract_resource("search_my_logs", "/api/requester/infra/logs/search") == ""
+    assert (
+        extract_resource(
+            "get_my_server",
+            "/api/requester/infra/servers/srv-42",
+            SimpleNamespace(project_id="proj-1", name="orders-api-01\n"),
+        )
+        == "srv-42"
+    )
 
 
 # ── live step recording, best-effort safety, and no duplicates ──
@@ -805,3 +813,49 @@ def test_no_steps_produces_no_trace(employee_user, technician_user, api_as, engi
     console_turn = _start(console_client, "Hi", surface=AgentSurface.CONSOLE.value)
     agent_turns.run(console_turn.id)
     assert console_client.get(f"/api/agent/turns/{console_turn.id}").json()["trace"] is None
+
+
+@pytest.mark.django_db
+def test_legacy_infra_step_without_finding_falls_back_to_query_row_count(
+    employee_user, api_as, engine, queued
+):
+    client = api_as(employee_user)
+    engine.reply = _replied(
+        "Checked.",
+        steps=[
+            _step(
+                1,
+                "GET",
+                tool="list_my_servers",
+                path="/api/requester/infra/servers",
+                read=True,
+            ),
+            _step(
+                2,
+                "POST",
+                tool="query_my_metrics",
+                path="/api/requester/infra/metrics/query",
+                read=True,
+            ),
+        ],
+    )
+    turn = _start(client, "Check my servers")
+    agent_turns.run(turn.id)
+    for backend in (InfraBackend.CLOUD.value, InfraBackend.PROMETHEUS.value):
+        InfraQuery.objects.create(
+            actor=employee_user,
+            via=InfraVia.AGENT.value,
+            agent_turn=turn,
+            backend=backend,
+            kind=InfraQueryKind.RESOURCE.value,
+            compiled="secret query",
+            projects=["p1"],
+            outcome=InfraOutcome.OK.value,
+            rows=4,
+            duration_ms=25,
+        )
+
+    body = client.get(f"/api/agent/turns/{turn.id}").json()
+    steps = body["trace"]["steps"]
+    assert [s["finding"] for s in steps] == ["4 results", "4 results"]
+    assert all(s["query_sent"] is None for s in steps)

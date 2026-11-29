@@ -124,7 +124,7 @@ export default function AgentTrace({ trace, running = false }: { trace: AgentTra
               <ul className="flex flex-col gap-0.5 text-[11px] text-muted-foreground">
                 {decisions.map((d, i) => (
                   <li key={i} className="num">
-                    Turn {d.step} · <span className="font-mono text-foreground">{d.option}</span> (
+                    Step {d.step} · <span className="font-mono text-foreground">{d.option}</span> (
                     {Math.round(d.confidence * 100)}%)
                     {d.instead_of ? (
                       <>
