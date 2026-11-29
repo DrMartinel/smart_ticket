@@ -1,6 +1,7 @@
 "use client";
 
-// The workflow diagram: statuses as draggable nodes, transitions as edges between their connection points.
+// The workflow diagram: its triggers as the node tickets enter by, statuses as draggable nodes, and
+// transitions as edges between their connection points.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -20,10 +21,25 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import { TriggerKeys } from "@/components/workflow/Triggers";
 import { KIND_LABEL, POINTS, POINT_PLACEMENT, parseCoordinates, type Point, type Status, type Transition } from "@/lib/lifecycle";
+import type { WorkflowTriggerOut } from "@/lib/types/generated";
 
 type StatusNodeData = { status: Status; used: Set<Point>; editable: boolean; selected: boolean };
 type StatusNode = Node<StatusNodeData, "status">;
+type TriggerNodeData = {
+  triggers: WorkflowTriggerOut[];
+  isDefault: boolean;
+  editable: boolean;
+  onEdit: (trigger: WorkflowTriggerOut | null) => void;
+};
+type TriggerNode = Node<TriggerNodeData, "trigger">;
+type CanvasNode = StatusNode | TriggerNode;
+
+const TRIGGER_NODE = "triggers";
+// The statuses a handed-off ticket enters a workflow at.
+const HANDOFF_KEYS = new Set(["auto_routed", "pending_review", "escalated"]);
+const TRIGGER_COLOR = "#8a6d3b";
 
 const SIDE: Record<string, Position> = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left };
 const GRID = 16;
@@ -78,11 +94,64 @@ function StatusNodeView({ data }: NodeProps<StatusNode>) {
   );
 }
 
-const nodeTypes = { status: StatusNodeView };
+function TriggerNodeView({ data }: NodeProps<TriggerNode>) {
+  const { triggers, isDefault, editable, onEdit } = data;
+  return (
+    <div className="w-[240px] rounded-lg border-2 border-dashed bg-card text-left shadow-sm" style={{ borderColor: `${TRIGGER_COLOR}99` }}>
+      <Handle id="out" type="source" position={Position.Right} isConnectable={false} style={{ background: TRIGGER_COLOR, borderColor: TRIGGER_COLOR }} />
+      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+        <span className="text-[13px] font-semibold">⚡ When a ticket is handed off</span>
+        {editable && (
+          <button
+            type="button"
+            className="nodrag rounded px-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit(null);
+            }}
+            aria-label="Add trigger"
+          >
+            + Add
+          </button>
+        )}
+      </div>
+      <ul className="flex flex-col gap-1 p-2">
+        {triggers.map((t) => (
+          <li key={t.id}>
+            <button
+              type="button"
+              disabled={!editable}
+              className={`nodrag w-full rounded-md border border-border px-2 py-1.5 text-left text-xs enabled:hover:bg-muted ${t.is_active ? "" : "opacity-50"}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onEdit(t);
+              }}
+              title={t.is_active ? "Edit trigger" : "Off: matches no ticket"}
+            >
+              <TriggerKeys trigger={t} />
+            </button>
+          </li>
+        ))}
+        {triggers.length === 0 && (
+          <li className="px-1 py-1 text-xs text-muted-foreground">
+            {isDefault ? "Every ticket no other workflow's trigger takes." : "No trigger: no ticket enters at handoff."}
+          </li>
+        )}
+        {triggers.length > 0 && isDefault && (
+          <li className="px-1 pt-1 text-xs text-muted-foreground">And every ticket no other workflow&apos;s trigger takes.</li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+const nodeTypes = { status: StatusNodeView, trigger: TriggerNodeView };
 
 export default function WorkflowCanvas({
   statuses,
   transitions,
+  triggers,
+  isDefault,
   editable,
   selected,
   onSelect,
@@ -90,9 +159,12 @@ export default function WorkflowCanvas({
   onConnect,
   onEditStatus,
   onEditTransition,
+  onEditTrigger,
 }: {
   statuses: Status[];
   transitions: Transition[];
+  triggers: WorkflowTriggerOut[];
+  isDefault: boolean;
   editable: boolean;
   selected: { kind: "status" | "transition"; id: string } | null;
   onSelect: (sel: { kind: "status" | "transition"; id: string } | null) => void;
@@ -100,6 +172,7 @@ export default function WorkflowCanvas({
   onConnect: (c: { from: string; to: string; pointStart: Point; pointEnd: Point }) => void;
   onEditStatus: (status: Status) => void;
   onEditTransition: (transition: Transition) => void;
+  onEditTrigger: (trigger: WorkflowTriggerOut | null) => void;
 }) {
   const [dark, setDark] = useState(false);
   useEffect(() => {
@@ -110,32 +183,55 @@ export default function WorkflowCanvas({
     return () => q.removeEventListener("change", on);
   }, []);
 
-  const builtNodes = useMemo<StatusNode[]>(() => {
+  const builtNodes = useMemo<CanvasNode[]>(() => {
     const ordered = [...statuses].sort((a, b) => a.order - b.order);
     const placed = ordered.map((s) => parseCoordinates(s.coordinates)).filter((p) => p !== null);
     const top = placed.length ? Math.max(...placed.map((p) => p.y)) + ROW : 0;
     const left = placed.length ? Math.min(...placed.map((p) => p.x)) : 0;
     let unplaced = 0;
-    return ordered.map((status) => {
+    const positions = new Map(ordered.map((s) => [s.id, parseCoordinates(s.coordinates) ?? autoPlace(unplaced++, left, top)]));
+    const handoffY = ordered.filter((s) => HANDOFF_KEYS.has(s.key)).map((s) => positions.get(s.id)!.y);
+    const trigger: TriggerNode = {
+      id: TRIGGER_NODE,
+      type: "trigger",
+      position: { x: left - COLUMN - 96, y: handoffY.length ? Math.min(...handoffY) : 0 },
+      draggable: false,
+      selectable: false,
+      data: { triggers, isDefault, editable, onEdit: onEditTrigger },
+    };
+    return [trigger, ...ordered.map((status): StatusNode => {
       const used = new Set<Point>();
       for (const t of transitions) {
         if (t.from_status_id === status.id) used.add(t.point_start);
         if (t.to_status_id === status.id) used.add(t.point_end);
       }
-      const position = parseCoordinates(status.coordinates) ?? autoPlace(unplaced++, left, top);
       return {
         id: status.id,
         type: "status",
-        position,
+        position: positions.get(status.id)!,
         draggable: editable,
         data: { status, used, editable, selected: selected?.kind === "status" && selected.id === status.id },
       };
-    });
-  }, [statuses, transitions, editable, selected]);
+    })];
+  }, [statuses, transitions, triggers, isDefault, editable, selected, onEditTrigger]);
 
   const builtEdges = useMemo<Edge[]>(() => {
     const colorOf = Object.fromEntries(statuses.map((s) => [s.id, s.color || "#6b665c"]));
-    return transitions.map((t) => {
+    const entries: Edge[] = statuses
+      .filter((s) => HANDOFF_KEYS.has(s.key))
+      .map((s) => ({
+        id: `${TRIGGER_NODE}-${s.id}`,
+        source: TRIGGER_NODE,
+        sourceHandle: "out",
+        target: s.id,
+        targetHandle: "8",
+        type: "smoothstep",
+        selectable: false,
+        focusable: false,
+        style: { stroke: TRIGGER_COLOR, strokeWidth: 1.5, strokeDasharray: "6 4" },
+        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: TRIGGER_COLOR },
+      }));
+    return [...entries, ...transitions.map((t): Edge => {
       const isSelected = selected?.kind === "transition" && selected.id === t.id;
       const stroke = isSelected ? "var(--foreground)" : colorOf[t.from_status_id];
       const marker = { type: MarkerType.ArrowClosed, width: 14, height: 14, color: isSelected ? (dark ? "#ece9e2" : "#1f1d1a") : colorOf[t.from_status_id] };
@@ -156,10 +252,10 @@ export default function WorkflowCanvas({
         markerEnd: marker,
         markerStart: t.is_bidirectional ? marker : undefined,
       };
-    });
+    })];
   }, [statuses, transitions, selected, dark]);
 
-  const [nodes, setNodes, onNodesChange] = useNodesState<StatusNode>(builtNodes);
+  const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(builtNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(builtEdges);
   useEffect(
     () =>
@@ -167,7 +263,7 @@ export default function WorkflowCanvas({
         const previous = new Map(current.map((n) => [n.id, n]));
         return builtNodes.map((n) => {
           const before = previous.get(n.id);
-          return before ? { ...before, position: n.position, draggable: n.draggable, data: n.data } : n;
+          return before ? ({ ...before, position: n.position, draggable: n.draggable, data: n.data } as CanvasNode) : n;
         });
       }),
     [builtNodes, setNodes],
@@ -202,10 +298,12 @@ export default function WorkflowCanvas({
       onEdgesChange={onEdgesChange}
       onNodeDragStop={(_, node) => byId[node.id] && onMove(byId[node.id], node.position)}
       onNodeClick={(_, node) => {
+        if (node.type === "trigger") return;
         onSelect({ kind: "status", id: node.id });
         if (isSecondClick(node.id) && byId[node.id]) onEditStatus(byId[node.id]);
       }}
       onEdgeClick={(_, edge) => {
+        if (edge.source === TRIGGER_NODE) return;
         onSelect({ kind: "transition", id: edge.id });
         if (isSecondClick(edge.id) && transitionById[edge.id]) onEditTransition(transitionById[edge.id]);
       }}
@@ -227,7 +325,7 @@ export default function WorkflowCanvas({
     >
       <Background gap={GRID} size={1} color="var(--border)" />
       <Controls showInteractive={false} />
-      <MiniMap pannable zoomable nodeColor={(n) => (n.data as StatusNodeData).status.color || "#6b665c"} className="!bg-card" />
+      <MiniMap pannable zoomable nodeColor={(n) => (n.type === "trigger" ? TRIGGER_COLOR : (n.data as StatusNodeData).status.color || "#6b665c")} className="!bg-card" />
     </ReactFlow>
   );
 }

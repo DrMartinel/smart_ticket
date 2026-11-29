@@ -14,6 +14,7 @@ import { Tabs } from "@/components/Modal";
 import WorkflowCanvas from "@/components/workflow/WorkflowCanvas";
 import FieldDialog from "@/components/workflow/FieldDialog";
 import { DeleteDialog, ReorderDialog, StatusDialog, TransitionDialog, type TransitionDraft } from "@/components/workflow/Dialogs";
+import { TriggerDialog } from "@/components/workflow/Triggers";
 import { KIND_LABEL, type Action, type Catalog, type Field, type Status, type Transition, type Workflow, type WorkflowDetail } from "@/lib/lifecycle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { P, can } from "@/lib/permissions";
+import type { WorkflowTriggerOut } from "@/lib/types/generated";
 
 type Selection = { kind: "status" | "transition"; id: string } | null;
 type Open =
@@ -29,6 +31,7 @@ type Open =
   | { kind: "reorder" }
   | { kind: "field"; field: Field | null }
   | { kind: "delete"; status?: Status; transition?: Transition }
+  | { kind: "trigger"; trigger: WorkflowTriggerOut | null }
   | null;
 
 export default function WorkflowEditorPage() {
@@ -60,6 +63,8 @@ export default function WorkflowEditorPage() {
   useEffect(() => {
     if (user) void load();
   }, [user, load]);
+
+  const onEditTrigger = useCallback((trigger: WorkflowTriggerOut | null) => setOpen({ kind: "trigger", trigger }), []);
 
   const context = useMemo(
     () => ({ fields: wf?.fields ?? [], statuses: wf?.statuses ?? [], workflows: workflows.filter((w) => w.id !== id) }),
@@ -159,6 +164,9 @@ export default function WorkflowEditorPage() {
         />
         {canEdit && tab === "diagram" && (
           <div className="mb-3 flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setOpen({ kind: "trigger", trigger: null })}>
+              Add trigger
+            </Button>
             <Button variant="outline" onClick={() => setOpen({ kind: "status", status: null })}>
               Add status
             </Button>
@@ -183,6 +191,8 @@ export default function WorkflowEditorPage() {
             <WorkflowCanvas
               statuses={wf.statuses}
               transitions={wf.transitions}
+              triggers={wf.triggers}
+              isDefault={wf.is_default}
               editable={canEdit}
               selected={selected}
               onSelect={setSelected}
@@ -196,10 +206,11 @@ export default function WorkflowEditorPage() {
               }}
               onEditStatus={(s) => canEdit && setOpen({ kind: "status", status: s })}
               onEditTransition={(t) => canEdit && setOpen({ kind: "transition", transition: t })}
+              onEditTrigger={onEditTrigger}
             />
             {canEdit && (
               <p className="pointer-events-none absolute left-3 top-3 rounded-md bg-card/90 px-2 py-1 text-xs text-muted-foreground">
-                Drag from a status's edge to another status to connect them. Double-click to edit.
+                Drag from a status's edge to another status to connect them. Double-click to edit. Click a trigger to change it.
               </p>
             )}
           </Card>
@@ -267,6 +278,13 @@ export default function WorkflowEditorPage() {
         draft={open?.kind === "transition" ? open.draft : undefined}
         catalog={catalog}
         context={context}
+      />
+      <TriggerDialog
+        open={open?.kind === "trigger"}
+        onClose={close}
+        onSaved={saved}
+        workflow={wf}
+        trigger={open?.kind === "trigger" ? open.trigger : null}
       />
       <ReorderDialog open={open?.kind === "reorder"} onClose={close} onSaved={saved} workflow={wf} />
       <FieldDialog

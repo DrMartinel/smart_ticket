@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { P, can } from "@/lib/permissions";
 import type { Workflow } from "@/lib/lifecycle";
-import WorkflowRules from "@/components/workflow/WorkflowRules";
+import { TriggerPreview, triggerSummary } from "@/components/workflow/Triggers";
 
 export default function WorkflowsPage() {
   const user = useRequireAuth();
@@ -60,6 +60,7 @@ export default function WorkflowsPage() {
         eyebrow="Admin / Settings"
         title="Workflows"
         description={<>The stages a ticket moves through after triage, which moves are allowed, and what runs when they happen.
+            Each workflow&apos;s triggers say which handed-off tickets enter it; set them on its diagram.
             Every workflow keeps the triage statuses; only the triage pipeline moves tickets into them.</>}
         actions={
       <>
@@ -105,6 +106,7 @@ export default function WorkflowsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Workflow</TableHead>
+                <TableHead>Starts on</TableHead>
                 <TableHead>Moves</TableHead>
                 <TableHead className="text-right">Updated</TableHead>
               </TableRow>
@@ -119,19 +121,20 @@ export default function WorkflowsPage() {
                     {w.is_default && <Badge variant="info" className="ml-2">Default for new tickets</Badge>}
                     {w.description && <p className="text-xs text-muted-foreground">{w.description}</p>}
                   </TableCell>
+                  <TableCell className="py-3 text-sm">{triggerSummary(w)}</TableCell>
                   <TableCell className="py-3 text-muted-foreground">
                     {w.transition_policy === "strict" ? "Defined transitions only" : "Any to any"}
                   </TableCell>
                   <TableCell className="py-3 text-right text-muted-foreground">{relativeTime(w.updated_at)}</TableCell>
                 </TableRow>
               ))}
-              <TableStatus colSpan={3} rows={workflows} empty={<EmptyState compact title="No workflows yet" />} />
+              <TableStatus colSpan={4} rows={workflows} empty={<EmptyState compact title="No workflows yet" />} />
             </TableBody>
           </Table>
         </Card>
       )}
 
-      {workflows && <WorkflowRules workflows={workflows} canEdit={canEdit} />}
+      {workflows && <TriggerPreview workflows={workflows} />}
     </Page>
   );
 }
