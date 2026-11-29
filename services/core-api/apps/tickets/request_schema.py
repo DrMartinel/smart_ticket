@@ -4,13 +4,18 @@ Request bodies for the tickets endpoints.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from datetime import UTC, datetime
 from enum import StrEnum
 
 from ninja import Schema
 from pydantic import ConfigDict, Field, field_validator
+
+
+# A submitted ticket's subject and body, wherever a person sends one.
+TicketSubject = Annotated[str, Field(min_length=3, max_length=200)]
+TicketBody = Annotated[str, Field(min_length=10, max_length=10_000)]
 
 
 class TicketIn(Schema):
@@ -22,8 +27,8 @@ class TicketIn(Schema):
 
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
-    subject: str = Field(min_length=3, max_length=200)
-    body: str = Field(min_length=10, max_length=10_000)
+    subject: TicketSubject
+    body: TicketBody
     attachments: list[str] = Field(default_factory=list[str], max_length=5)
 
 

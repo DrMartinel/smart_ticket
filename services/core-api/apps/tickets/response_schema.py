@@ -13,7 +13,7 @@ from apps.infra.models import CustomerLookup, CustomerTier
 from apps.sla.response_schema import SlaBadgeOut
 from apps.sla.services.clocks import Badge, sla_clocks
 from apps.tickets.models import PiiAccessLog, RoutingDecision, Ticket, TicketComment
-from apps.tickets.domain.patterns import placeholder_level
+from apps.tickets.domain.patterns import PIILevel, placeholder_level
 
 
 class TicketSubmitOut(Schema):
@@ -178,6 +178,18 @@ class TicketCustomerOut(Schema):
     tier: CustomerTier
 
 
+class AgentConversationTurnOut(Schema):
+    """One turn of the chat conversation that led to the ticket, as staff read it (ADR-0059)."""
+
+    seq: int
+    # The person's masked message; none when it could not be masked or held critical data.
+    message_masked: str | None
+    reply: str
+    state: str
+    stop_reason: str | None
+    queued_at: datetime
+
+
 class AgentStepOut(Schema):
     """One call the agent made, as the person, in the turn that handed the ticket off."""
 
@@ -201,6 +213,8 @@ class StaffTicketDetail(StaffTicketRow):
     agent_handoff_reason: str | None = None
     # What that turn called before it handed off, oldest first (F15 OQ-F15-13).
     agent_steps: list[AgentStepOut] = []
+    # The chat conversation that led to an agent turn's ticket, up to that turn (ADR-0059).
+    agent_conversation: list[AgentConversationTurnOut] = []
     # The reporter's customer company and how its lookup went (F17 BR-F17-21).
     customer: TicketCustomerOut | None = None
     customer_lookup: CustomerLookup | None = None
@@ -216,6 +230,25 @@ class StaffTicketDetail(StaffTicketRow):
         return [
             AgentStepOut(tool=s.tool, method=s.method, path=s.path, outcome=s.outcome)
             for s in ticket.agent_turn.steps.order_by("seq")
+        ]
+
+    @staticmethod
+    def resolve_agent_conversation(ticket: Ticket) -> list[AgentConversationTurnOut]:
+        if ticket.agent_turn is None:
+            return []
+        from apps.agent.models import AgentTurn
+
+        withheld = {PIILevel.MASK_FAILED.value, PIILevel.CRITICAL.value}
+        return [
+            AgentConversationTurnOut(
+                seq=t.seq,
+                message_masked=None if t.pii_level in withheld else t.message_masked,
+                reply=t.reply_text,
+                state=t.state,
+                stop_reason=t.stop_reason,
+                queued_at=t.queued_at,
+            )
+            for t in AgentTurn.objects.leading_to(ticket.agent_turn)
         ]
 
     @staticmethod

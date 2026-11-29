@@ -239,19 +239,28 @@ def _no_proposal(request_id: str) -> AIRunResponse:
 
 
 def call(tool: str, **arguments: Any) -> dict[str, Any]:
-    return {"action": "call_tool", "tool": tool, "arguments": arguments}
+    return {"tool": tool, "arguments": arguments}
 
 
 def reply(text: str) -> dict[str, Any]:
-    return {"action": "reply", "text": text}
+    return {"reply": text}
 
 
 def choose(text: str, *refs: str) -> dict[str, Any]:
-    return {"action": "reply", "text": text, "proposed_choices": list(refs)}
+    return {"reply": text, "proposed_choices": list(refs)}
+
+
+DRAFT_SUBJECT = "Access to the Finance Reports folder"
+DRAFT_BODY = "I need read access to the Finance Reports folder for the month-end close."
 
 
 def hand_off(text: str, summary: str) -> dict[str, Any]:
-    return {"action": "hand_off", "text": text, "proposed_handoff_summary": summary}
+    return {
+        "hand_off": text,
+        "proposed_handoff_summary": summary,
+        "proposed_ticket_subject": DRAFT_SUBJECT,
+        "proposed_ticket_body": DRAFT_BODY,
+    }
 
 
 @pytest.fixture
@@ -288,7 +297,9 @@ def test_ac_f15_01_an_employee_s_ticket_is_opened_through_the_router(stack, linh
 
     assert (turn.state, turn.stop_reason) == ("handed_off", "agent_unresolved")
     assert turn.handoff_ticket is None and turn.offers_ticket()
-    opened = api_client_for(linh).post(f"/api/agent/turns/{turn.id}/ticket")
+    opened = api_client_for(linh).post(
+        f"/api/agent/turns/{turn.id}/ticket", {}, content_type="application/json"
+    )
     assert opened.status_code == 200, opened.content
     stack.run_pipelines()
     turn.refresh_from_db()
@@ -398,7 +409,9 @@ def test_ac_f15_05_a_turn_at_the_step_limit_hands_off_to_the_router(stack, linh,
     assert (turn.state, turn.stop_reason) == ("handed_off", "agent_step_limit")
     assert "list_my_tickets" not in turn.reply_text
     assert turn.handoff_ticket is None and turn.offers_ticket()
-    opened = api_client_for(linh).post(f"/api/agent/turns/{turn.id}/ticket")
+    opened = api_client_for(linh).post(
+        f"/api/agent/turns/{turn.id}/ticket", {}, content_type="application/json"
+    )
     assert opened.status_code == 200, opened.content
     stack.run_pipelines()
     turn.refresh_from_db()
@@ -500,7 +513,7 @@ def test_ac_f15_13_a_change_the_chat_can_t_make_is_explained_and_offered_as_a_ti
 
 
 @pytest.mark.django_db
-def test_ac_f15_14_the_ticket_keeps_the_person_s_words_and_the_summary_stays_with_staff(
+def test_ac_f15_14_the_ticket_is_what_the_person_sent_and_the_summary_stays_with_staff(
     stack, linh, monkeypatch
 ):
     sent: list[str] = []
@@ -513,7 +526,9 @@ def test_ac_f15_14_the_ticket_keeps_the_person_s_words_and_the_summary_stays_wit
     stack.script(call("list_my_tickets"), hand_off(FOLDER_TEXT, SUMMARY))
     turn = stack.send(linh, FOLDER)
 
-    opened = api_client_for(linh).post(f"/api/agent/turns/{turn.id}/ticket")
+    opened = api_client_for(linh).post(
+        f"/api/agent/turns/{turn.id}/ticket", {}, content_type="application/json"
+    )
     stack.run_pipelines()
 
     assert opened.status_code == 200, opened.content
@@ -523,7 +538,7 @@ def test_ac_f15_14_the_ticket_keeps_the_person_s_words_and_the_summary_stays_wit
         "button": "Open a ticket",
         "opened": f"Opened ticket {ticket.public_id}. You can follow it under My tickets.",
     }
-    assert (ticket.subject_masked, ticket.body_masked) == (FOLDER, FOLDER)
+    assert (ticket.subject_masked, ticket.body_masked) == (DRAFT_SUBJECT, DRAFT_BODY)
     assert (ticket.agent_handoff_reason, ticket.proposed_handoff_summary) == (
         "agent_needs_staff",
         SUMMARY,

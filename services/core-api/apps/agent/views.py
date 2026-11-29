@@ -20,10 +20,11 @@ from apps.agent.models import (
     AgentTargetKind,
     AgentTurn,
 )
-from apps.agent.request_schema import AgentTurnIn
+from apps.agent.request_schema import AgentConversationsDeleteIn, AgentTicketIn, AgentTurnIn
 from apps.agent.response_schema import (
     AgentActionOut,
     AgentConversationOut,
+    AgentConversationsDeleteOut,
     AgentConversationSummaryOut,
     AgentTurnOut,
 )
@@ -53,8 +54,8 @@ def turn(request: AuthedRequest, turn_id: uuid.UUID) -> AgentTurnOut:
 
 @router.post("/turns/{turn_id}/ticket", auth=SessionAuth(), response=AgentTurnOut)
 @require(Permission.AGENT_USE, agent=AgentTier.NONE)
-def open_ticket(request: AuthedRequest, turn_id: uuid.UUID) -> AgentTurnOut:
-    opened = agent_turns.open_ticket(request.auth.user, turn_id)
+def open_ticket(request: AuthedRequest, turn_id: uuid.UUID, payload: AgentTicketIn) -> AgentTurnOut:
+    opened = agent_turns.open_ticket(request.auth.user, turn_id, payload.ticket_in())
     return AgentTurnOut.of(AgentTurn.objects.with_receipts().get(id=opened.id))
 
 
@@ -70,6 +71,15 @@ def conversations(request: AuthedRequest) -> list[AgentConversationSummaryOut]:
     return [AgentConversationSummaryOut.of(c) for c in rows]
 
 
+@router.post("/conversations/delete", auth=SessionAuth(), response=AgentConversationsDeleteOut)
+@require(Permission.AGENT_USE, agent=AgentTier.NONE)
+def delete_conversations(
+    request: AuthedRequest, payload: AgentConversationsDeleteIn
+) -> AgentConversationsDeleteOut:
+    deleted = agent_turns.delete_many_by_user(request.auth.user, payload.conversation_ids)
+    return AgentConversationsDeleteOut(deleted=deleted)
+
+
 @router.get("/conversations/{conversation_id}", auth=SessionAuth(), response=AgentConversationOut)
 @require(Permission.AGENT_USE, agent=AgentTier.NONE)
 def conversation(request: AuthedRequest, conversation_id: uuid.UUID) -> AgentConversationOut:
@@ -77,6 +87,13 @@ def conversation(request: AuthedRequest, conversation_id: uuid.UUID) -> AgentCon
     if found is None:
         raise AgentError(404, AgentRefusal.CONVERSATION_NOT_FOUND, "no such conversation")
     return AgentConversationOut.of(found)
+
+
+@router.delete("/conversations/{conversation_id}", auth=SessionAuth(), response={204: None})
+@require(Permission.AGENT_USE, agent=AgentTier.NONE)
+def delete_conversation(request: AuthedRequest, conversation_id: uuid.UUID) -> Status[None]:
+    agent_turns.delete_by_user(request.auth.user, conversation_id)
+    return Status(204, None)
 
 
 @router.post("/conversations/{conversation_id}/end", auth=SessionAuth(), response={204: None})

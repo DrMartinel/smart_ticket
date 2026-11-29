@@ -318,22 +318,28 @@ class AgentTurnResponse(BaseModel):
     cost_usd: float = 0.0
 ```
 
-The model's own output is one closed union, validated in ai-engine:
+The model's own output is one closed union, validated in ai-engine. Each
+action is named by its own key, and a reply carries exactly one of them
+(`agent.v10`; before it, an `"action"` key named the kind, 2026-11-29):
 
 ```python
-class CallTool(BaseModel):
-    action: Literal["call_tool"]
+class CallTool(BaseModel):  # {"tool": ..., "arguments": {...}}
     tool: ToolName
     arguments: dict[str, Any]
 
 
-class Reply(BaseModel):
-    action: Literal["reply"]
-    text: str = Field(max_length=4000)
+class Reply(BaseModel):  # {"reply": "..."}
+    reply: str = Field(max_length=4000)
 
 
-AgentAction = Annotated[CallTool | Reply, Field(discriminator="action")]
+AgentAction = Annotated[
+    Annotated[CallTool, Tag("tool")] | Annotated[Reply, Tag("reply")],
+    Discriminator(<the one key present>),
+]
 ```
+
+Only the first JSON object of the model's text is read; anything after it is
+dropped.
 
 `arguments` is then validated against the named tool's input model (§h.1);
 a mismatch is `schema_invalid`. There is no confidence field, and nothing
@@ -371,7 +377,7 @@ VPN rớt khoảng 10 phút một lần từ sáng, gọi em qua 0912 345 678 nh
 **4. The model's first step** (`choose_action`, validated as `CallTool`)
 
 ```json
-{ "action": "call_tool", "tool": "ask_helpdesk",
+{ "tool": "ask_helpdesk",
   "arguments": { "message": "VPN rớt khoảng 10 phút một lần từ sáng. Liên hệ: [PHONE_VN_1]" } }
 ```
 
@@ -404,7 +410,7 @@ Third poll, 41 s later: `"state": "suggest_ticket"` (router: `hitl`, `rerank_low
 **8. Second step → request**
 
 ```json
-{ "action": "call_tool", "tool": "request_ticket", "arguments": { "public_id": "TKT-2026-000441" } }
+{ "tool": "request_ticket", "arguments": { "public_id": "TKT-2026-000441" } }
 ```
 
 ```
@@ -418,8 +424,7 @@ Model sees: `{"tool": "request_ticket", "status": 200, "result": {"public_id": "
 **9. Third step and the final reply**
 
 ```json
-{ "action": "reply",
-  "text": "Em đã mở phiếu TKT-2026-000441 cho chị. Đội hỗ trợ sẽ liên hệ qua số chị để lại." }
+{ "reply": "Em đã mở phiếu TKT-2026-000441 cho chị. Đội hỗ trợ sẽ liên hệ qua số chị để lại." }
 ```
 
 `GET /api/agent/turns/at-77c2` (what the chat renders):
@@ -1235,10 +1240,11 @@ and 10 need F17's chat tools, so they run once F17 PR 6 lands; EC-F15-09 runs no
     And no "what I checked" line, since no read ran
 
   @BR-F15-25
-  Scenario: AC-F15-14 The ticket keeps the person's words and the summary stays with staff
+  Scenario: AC-F15-14 The ticket is what the person sent and the summary stays with staff
     Given a needs_staff hand-off
-    When lan.nt presses "Open a ticket"
-    Then the ticket's subject and body are her message
+    When lan.nt checks the drafted ticket and presses "Open a ticket"
+    Then the ticket's subject and body are what she sent (ADR-0059): the draft as
+      she left or changed it, or her message when the model drafted none
     And its proposed_handoff_summary is the model's summary
     And the AI run request sent for it carries no summary
     And the router sends it to HITL with agent_needs_staff

@@ -123,6 +123,10 @@ class AgentTurnQuerySet(models.QuerySet["AgentTurn"]):
     def of_user(self, user: User) -> AgentTurnQuerySet:
         return self.filter(conversation__user=user)
 
+    def leading_to(self, turn: AgentTurn) -> AgentTurnQuerySet:
+        """The turns of `turn`'s conversation up to and including it, oldest first (ADR-0059)."""
+        return self.filter(conversation_id=turn.conversation_id, seq__lte=turn.seq).order_by("seq")
+
     def with_receipts(self) -> AgentTurnQuerySet:
         """The turns with their conversation, hand-off ticket and infra queries, oldest query
         first."""
@@ -205,6 +209,9 @@ class AgentTurn(BaseModel):
     choices = models.JSONField(null=True, blank=True)
     # The model's summary of what a `needs_staff` turn asked for, for staff only (BR-F15-25).
     proposed_handoff_summary = models.TextField(null=True, blank=True)
+    # The ticket the model drafted for its person at a hand-off, blank for none (ADR-0059).
+    proposed_ticket_subject = models.TextField(blank=True, default="")
+    proposed_ticket_body = models.TextField(blank=True, default="")
     receipts = models.JSONField(default=list)
     tool_calls = models.PositiveIntegerField(default=0)
     write_calls = models.PositiveIntegerField(default=0)
@@ -247,6 +254,19 @@ class AgentTurn(BaseModel):
 
     def is_finished(self) -> bool:
         return self.state not in (AgentTurnState.QUEUED.value, AgentTurnState.RUNNING.value)
+
+    def has_ticket_draft(self) -> bool:
+        """Whether the model drafted this turn's ticket at its hand-off (ADR-0059)."""
+        return bool(self.proposed_ticket_subject.strip() and self.proposed_ticket_body.strip())
+
+    def ticket_draft(self) -> tuple[str, str]:
+        """The subject and body the turn's ticket is offered with: the model's draft, or else its
+        message on one line and in full (ADR-0059)."""
+        from apps.chat.services.turns import subject_of
+
+        if self.has_ticket_draft():
+            return self.proposed_ticket_subject, self.proposed_ticket_body
+        return subject_of(self.message_masked), self.message_masked
 
     def offers_ticket(self) -> bool:
         """Whether the turn, on the chat surface, waits for its person to ask for a ticket: it

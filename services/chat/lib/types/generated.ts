@@ -312,6 +312,26 @@ export interface AgentNeedsStaffOut {
   opened: string | null;
 }
 
+export interface AgentTicketDraftOut {
+  subject: string;
+  body: string;
+  drafted: boolean;
+}
+
+export interface AgentTicketIn {
+  subject?: string | null;
+  body?: string | null;
+}
+
+export interface AgentConversationTurnOut {
+  seq: number;
+  message_masked: string | null;
+  reply: string;
+  state: string;
+  stop_reason: string | null;
+  queued_at: string;
+}
+
 export interface AgentTurnOut {
   turn_id: string;
   conversation_id: string;
@@ -323,6 +343,7 @@ export interface AgentTurnOut {
   stop_reason: string | null;
   handoff_ticket: string | null;
   ticket_offered?: boolean;
+  ticket_draft?: AgentTicketDraftOut | null;
   choices?: AgentChoiceOut[];
   needs_staff?: AgentNeedsStaffOut | null;
   queued_at: string;
@@ -488,6 +509,7 @@ export interface StaffTicketDetail {
   clarifications: ClarificationOut[];
   agent_handoff_reason?: string | null;
   agent_steps?: AgentStepOut[];
+  agent_conversation?: AgentConversationTurnOut[];
   customer?: TicketCustomerOut | null;
   customer_lookup?: CustomerLookup | null;
 }

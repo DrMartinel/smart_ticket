@@ -506,6 +506,9 @@ class AgentTurnResponse(BaseModel):
     choices: list[AgentChoice] = Field(default_factory=list)
     # The model's summary of a `needs_staff` request, for staff only (BR-F15-25).
     proposed_handoff_summary: str | None = None
+    # The ticket a `needs_staff` or `unresolved` hand-off drafts for its person (ADR-0059).
+    proposed_ticket_subject: str | None = None
+    proposed_ticket_body: str | None = None
     # Jev's choice of each step, under AGENT_DECIDER=jev (ADR-0052).
     decisions: list[AgentDecision] = Field(default_factory=list)
     # The guard's refusals in the turn (ADR-0054).

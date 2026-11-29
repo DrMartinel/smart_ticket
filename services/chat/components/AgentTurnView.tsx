@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import type {
   AgentActionOut,
   AgentChoiceOut,
   AgentNeedsStaffOut,
   AgentReceiptOut,
+  AgentTicketDraftOut,
+  AgentTicketIn,
   ChatTurnOut,
 } from "@/lib/types/generated";
 import type { ActionResult, AgentRow } from "@/lib/agent";
@@ -18,6 +21,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ErrorState } from "@/components/ui/states";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 
 // What each chat tool is called in a receipt or a confirmation card.
 const TOOL_LABEL: Record<string, string> = {
@@ -80,7 +85,7 @@ export default function AgentTurnView({
   onConfirm: (action: AgentActionOut) => void;
   onDismiss: (action: AgentActionOut) => void;
   onCreateTicket: (publicId: string) => void;
-  onOpenTicket: (turnId: string) => void;
+  onOpenTicket: (turnId: string, sent?: AgentTicketIn) => void;
   onRetry: (key: string) => void;
   onAsk: (text: string) => void;
   onChoose: (choice: AgentChoiceOut) => void;
@@ -173,23 +178,26 @@ export default function AgentTurnView({
                 parts={t.needs_staff}
                 offered={t.ticket_offered ?? false}
                 ticket={t.handoff_ticket}
+                draft={t.ticket_draft}
                 busy={creating === t.turn_id}
                 error={createError[t.turn_id]}
-                onOpen={() => onOpenTicket(t.turn_id)}
+                onOpen={(sent) => onOpenTicket(t.turn_id, sent)}
               />
             )}
             {t.state !== "handed_off" && t.ticket_offered && !t.handoff_ticket && (
               <TicketOffer
+                draft={t.ticket_draft}
                 busy={creating === t.turn_id}
                 error={createError[t.turn_id]}
-                onOpen={() => onOpenTicket(t.turn_id)}
+                onOpen={(sent) => onOpenTicket(t.turn_id, sent)}
               />
             )}
             {t.state === "handed_off" && !t.needs_staff && t.ticket_offered && !t.handoff_ticket && (
               <TicketOffer
+                draft={t.ticket_draft}
                 busy={creating === t.turn_id}
                 error={createError[t.turn_id]}
-                onOpen={() => onOpenTicket(t.turn_id)}
+                onOpen={(sent) => onOpenTicket(t.turn_id, sent)}
               />
             )}
             {(t.state === "handed_off" ? !t.needs_staff : true) && t.handoff_ticket && (
@@ -289,7 +297,7 @@ function Handoff({
   );
   if (!ticket || ticket.state === "thinking") return <Working label="Passing this to the helpdesk" />;
   if (ticket.state === "suggest_ticket") {
-    return <TicketOffer busy={busy} error={error} onOpen={() => onCreateTicket(publicId)} />;
+    return <TicketOffer draft={null} busy={busy} error={error} onOpen={() => onCreateTicket(publicId)} />;
   }
   return <p className="border-t border-border pt-3 text-sm">Your message is with support as {link}.</p>;
 }
@@ -327,6 +335,7 @@ function NeedsStaff({
   parts,
   offered,
   ticket,
+  draft,
   busy,
   error,
   onOpen,
@@ -334,9 +343,10 @@ function NeedsStaff({
   parts: AgentNeedsStaffOut;
   offered: boolean;
   ticket: string | null;
+  draft: AgentTicketDraftOut | null | undefined;
   busy: boolean;
   error: string | undefined;
-  onOpen: () => void;
+  onOpen: (sent?: AgentTicketIn) => void;
 }) {
   const [before, after] = ticket && parts.opened ? parts.opened.split(ticket, 2) : [parts.opened, undefined];
   return (
@@ -362,11 +372,7 @@ function NeedsStaff({
                 {error}
               </p>
             )}
-            <div>
-              <Button size="sm" onClick={onOpen} disabled={busy}>
-                {parts.button}
-              </Button>
-            </div>
+            <TicketDraft draft={draft} busy={busy} label={parts.button} onOpen={onOpen} />
           </>
         )
       )}
@@ -374,21 +380,89 @@ function NeedsStaff({
   );
 }
 
-/** Offers to open a ticket with the person's message. */
-function TicketOffer({ busy, error, onOpen }: { busy: boolean; error: string | undefined; onOpen: () => void }) {
+// A placeholder that stands for a hidden personal detail, such as [PHONE_VN_1].
+const HIDDEN_DETAIL = /\[[A-Z]+(?:_[A-Z]+)*_\d+\]/;
+
+/** The ticket on offer, for the person to check, change and send (ADR-0059). */
+function TicketDraft({
+  draft,
+  busy,
+  label,
+  onOpen,
+}: {
+  draft: AgentTicketDraftOut | null | undefined;
+  busy: boolean;
+  label: string;
+  onOpen: (sent?: AgentTicketIn) => void;
+}) {
+  const [subject, setSubject] = useState(draft?.subject ?? "");
+  const [body, setBody] = useState(draft?.body ?? "");
+  if (!draft) {
+    return (
+      <div>
+        <Button size="sm" onClick={() => onOpen()} disabled={busy}>
+          {label}
+        </Button>
+      </div>
+    );
+  }
+  const sendable = subject.trim().length >= 3 && body.trim().length >= 10;
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (sendable) onOpen({ subject: subject.trim(), body: body.trim() });
+      }}
+    >
+      <p className="text-xs text-muted-foreground">
+        {draft.drafted
+          ? "I drafted your ticket from our conversation. Check it and change anything before you send it."
+          : "Your ticket, from your message. Change anything before you send it."}
+      </p>
+      <label className="flex flex-col gap-1">
+        <span className="text-xs font-medium">Subject</span>
+        <Input value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} />
+      </label>
+      <label className="flex flex-col gap-1">
+        <span className="text-xs font-medium">Details</span>
+        <Textarea rows={5} value={body} maxLength={10000} onChange={(e) => setBody(e.target.value)} />
+      </label>
+      {HIDDEN_DETAIL.test(`${subject} ${body}`) && (
+        <p className="text-xs text-muted-foreground">
+          Items in brackets, like [PHONE_VN_1], stand for details we keep hidden. Leave them as they are.
+        </p>
+      )}
+      <div>
+        <Button size="sm" type="submit" disabled={busy || !sendable}>
+          {label}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Offers to open a ticket, as drafted or as the person changes it. */
+function TicketOffer({
+  draft,
+  busy,
+  error,
+  onOpen,
+}: {
+  draft: AgentTicketDraftOut | null | undefined;
+  busy: boolean;
+  error: string | undefined;
+  onOpen: (sent?: AgentTicketIn) => void;
+}) {
   return (
     <div className="flex flex-col gap-2 border-t border-border pt-3 text-sm">
-      <p>A person can take this from here. Open a ticket with your message?</p>
+      <p>A person can take this from here. Open a ticket?</p>
       {error && (
         <p role="alert" className="text-danger">
           {error}
         </p>
       )}
-      <div>
-        <Button size="sm" onClick={onOpen} disabled={busy}>
-          Open a ticket
-        </Button>
-      </div>
+      <TicketDraft draft={draft} busy={busy} label="Open a ticket" onOpen={onOpen} />
     </div>
   );
 }

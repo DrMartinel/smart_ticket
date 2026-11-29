@@ -67,6 +67,21 @@ class AgentNeedsStaffOut(Schema):
         )
 
 
+class AgentTicketDraftOut(Schema):
+    """The subject and body a turn's ticket is offered with, for its person to check and send
+    (ADR-0059)."""
+
+    subject: str
+    body: str
+    # Whether the assistant wrote them, rather than the turn's message being used as is.
+    drafted: bool
+
+    @classmethod
+    def of(cls, turn: AgentTurn) -> AgentTicketDraftOut:
+        subject, body = turn.ticket_draft()
+        return cls(subject=subject, body=body, drafted=turn.has_ticket_draft())
+
+
 class AgentTurnOut(Schema):
     turn_id: uuid.UUID
     conversation_id: uuid.UUID
@@ -78,6 +93,8 @@ class AgentTurnOut(Schema):
     stop_reason: str | None
     handoff_ticket: str | None
     ticket_offered: bool = False
+    # The ticket on offer, while the turn offers one.
+    ticket_draft: AgentTicketDraftOut | None = None
     # The reply's choice card, "Something else" last (BR-F15-22).
     choices: list[AgentChoiceOut] = []
     needs_staff: AgentNeedsStaffOut | None = None
@@ -104,6 +121,7 @@ class AgentTurnOut(Schema):
             stop_reason=turn.stop_reason,
             handoff_ticket=turn.handoff_ticket.public_id if turn.handoff_ticket else None,
             ticket_offered=turn.offers_ticket(),
+            ticket_draft=AgentTicketDraftOut.of(turn) if turn.offers_ticket() else None,
             choices=[AgentChoiceOut(**c) for c in turn.choices or []],
             needs_staff=AgentNeedsStaffOut.of(turn) if turn.needs_staff() else None,
             queued_at=turn.queued_at,
@@ -153,6 +171,12 @@ class AgentConversationOut(Schema):
             end_reason=conversation.end_reason,
             turns=[AgentTurnOut.of(t) for t in turns],
         )
+
+
+class AgentConversationsDeleteOut(Schema):
+    """How many conversations were deleted."""
+
+    deleted: int
 
 
 class AgentActionOut(Schema):

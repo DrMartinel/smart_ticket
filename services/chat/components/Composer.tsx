@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import { SendHorizontal } from "lucide-react";
 
 // Mirrors ChatAskIn.message in core-api (apps/chat/request_schema.py):
 // shorter is a 422 there, so it is caught here first.
 const MIN_CHARS = 10;
 const MAX_CHARS = 10_000;
+const EXPANDED_MIN_HEIGHT = 76;
+const MAX_TEXTAREA_HEIGHT = 200;
 
 export default function Composer({
   onSend,
@@ -28,39 +30,71 @@ export default function Composer({
   note?: string;
 }) {
   const [text, setText] = useState("");
+  const [focused, setFocused] = useState(Boolean(autoFocus));
   const ref = useRef<HTMLTextAreaElement>(null);
   const trimmed = text.trim();
   const tooShort = trimmed.length > 0 && trimmed.length < minChars;
   const canSend = !disabled && trimmed.length >= minChars;
+  const expanded = focused || text.length > 0;
 
-  // Grow with the text, up to a cap; scroll past that.
+  // Keep empty compact/expanded transitions pure CSS so height animates smoothly;
+  // once there is text, auto-grow up to the cap and scroll past it.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    if (!expanded || text.length === 0) {
+      el.style.height = "";
+      return;
+    }
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
-  }, [text]);
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, EXPANDED_MIN_HEIGHT), MAX_TEXTAREA_HEIGHT)}px`;
+  }, [text, expanded]);
 
-  const send = () => {
+  const send = (keepFocus = false) => {
     if (!canSend) return;
     onSend(trimmed);
     setText("");
+    if (!keepFocus) {
+      setFocused(false);
+    }
   };
 
   return (
-    <Card className="transition-[border-color,box-shadow] duration-200 hover:border-border-strong focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20">
+    <div
+      onFocus={() => setFocused(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setFocused(false);
+        }
+      }}
+      className={cn(
+        "relative border bg-card/95 text-card-foreground shadow-float backdrop-blur-md transition-[border-color,box-shadow,border-radius] duration-200 ease-out",
+        expanded
+          ? "rounded-3xl border-ring/80 ring-2 ring-ring/15"
+          : "rounded-[26px] border-border-strong/70 hover:border-border-strong",
+      )}
+    >
       <label htmlFor="composer" className="sr-only">
         Describe your problem
       </label>
       {note && (
-        <p id="composer-note" className="px-3.5 pt-2.5 text-xs text-muted-foreground">
-          {note}
-        </p>
+        <div
+          className={cn(
+            "grid transition-[grid-template-rows,opacity] duration-200 ease-out",
+            expanded ? "grid-rows-[1fr] opacity-100" : "pointer-events-none grid-rows-[0fr] opacity-0",
+          )}
+        >
+          <div className="overflow-hidden">
+            <p id="composer-note" className="px-5 pt-3 text-xs text-muted-foreground">
+              {note}
+            </p>
+          </div>
+        </div>
       )}
       <Textarea
         id="composer"
         ref={ref}
-        rows={2}
+        rows={1}
         value={text}
         maxLength={maxChars}
         autoFocus={autoFocus}
@@ -69,25 +103,61 @@ export default function Composer({
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
-            send();
+            send(true);
+          } else if (e.key === "Escape" && !text) {
+            ref.current?.blur();
           }
         }}
-        placeholder="Describe the problem: what you tried, what happened, any error message."
-        className="block max-h-[200px] min-h-[64px] resize-none rounded-none border-0 bg-transparent px-3.5 pt-3 text-[15px] leading-6 shadow-none transition-[height] duration-150 focus-visible:ring-0 md:text-[15px]"
+        placeholder={
+          expanded
+            ? "Describe the problem: what you tried, what happened, any error message."
+            : "Describe your problem…"
+        }
+        className={cn(
+          "block w-full resize-none rounded-none border-0 bg-transparent text-[15px] leading-6 shadow-none [field-sizing:fixed] transition-[height,padding] duration-200 ease-out focus-visible:ring-0 md:text-[15px]",
+          expanded
+            ? "h-[76px] max-h-[200px] min-h-[76px] overflow-y-auto px-5 pt-3.5 pb-2"
+            : "h-[52px] max-h-[52px] min-h-[52px] overflow-hidden py-3.5 pl-5 pr-14 [@media(pointer:coarse)]:h-[56px] [@media(pointer:coarse)]:max-h-[56px] [@media(pointer:coarse)]:min-h-[56px] [@media(pointer:coarse)]:py-4",
+        )}
       />
-      <div className="flex items-center justify-between gap-3 border-t border-border px-3.5 py-2">
-        <p className="text-xs text-muted-foreground transition-colors duration-150" aria-live="polite">
-          {tooShort ? `Add a little more detail (${minChars}+ characters).` : (
-            <>
-              <span className="hidden sm:inline">Enter to send, Shift+Enter for a new line</span>
-              <span className="sm:hidden">Describe it in a sentence or two</span>
-            </>
-          )}
-        </p>
-        <Button type="button" onClick={send} disabled={!canSend} className="group">
-          <SendHorizontal aria-hidden className="transition-transform duration-150 group-hover:translate-x-0.5" /> Send
-        </Button>
+      <div
+        className={cn(
+          "grid transition-[grid-template-rows,opacity] duration-200 ease-out",
+          expanded ? "grid-rows-[1fr] opacity-100" : "pointer-events-none grid-rows-[0fr] opacity-0",
+        )}
+        aria-hidden={!expanded}
+      >
+        <div className="overflow-hidden">
+          <div className="flex min-h-12 items-center gap-3 px-5 pt-1 pb-2.5 pr-28 [@media(pointer:coarse)]:min-h-[56px]">
+            <p className="text-xs text-muted-foreground transition-colors duration-150" aria-live="polite">
+              {tooShort ? (
+                `Add a little more detail (${minChars}+ characters).`
+              ) : (
+                <>
+                  <span className="hidden sm:inline">Enter to send, Shift+Enter for a new line</span>
+                  <span className="sm:hidden">Describe it in a sentence or two</span>
+                </>
+              )}
+            </p>
+          </div>
+        </div>
       </div>
-    </Card>
+      <Button
+        type="button"
+        size={expanded ? "sm" : "icon"}
+        onClick={() => send(false)}
+        disabled={!canSend}
+        aria-label="Send"
+        className={cn(
+          "group absolute rounded-full transition-[right,bottom,padding,background-color,color,opacity,transform] duration-200 ease-out",
+          expanded
+            ? "right-2.5 bottom-2 h-8 px-3.5"
+            : "right-2 bottom-2 size-9 [@media(pointer:coarse)]:right-1.5 [@media(pointer:coarse)]:bottom-1.5",
+        )}
+      >
+        <SendHorizontal aria-hidden className="size-4 transition-transform duration-150 group-hover:translate-x-0.5" />
+        {expanded && <span>Send</span>}
+      </Button>
+    </div>
   );
 }
