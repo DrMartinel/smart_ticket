@@ -283,8 +283,14 @@ guard and that comment is later trimmed, the entry is the record.
 - **`enter_handoff_workflow` called after the move into the handoff status, and
   reading the priority from the row it locks.** The SLA clocks set the starting
   priority when that move commits (`sla_clocks.start`); called earlier, or reading the
-  caller's instance, a priority rule would see an empty priority and silently never
+  caller's instance, a priority trigger would see an empty priority and silently never
   match (ADR-0055). *`test_the_priority_the_clocks_set_at_handoff_is_the_one_matched`.*
+- **The tie check on every trigger change, turning off and deleting included, under
+  one advisory lock.** Turning off or deleting the trigger that broke a tie leaves two
+  workflows claiming the same tickets, and the selector would quietly pick one by id
+  (ADR-0058). Without the lock, two saves could each pass the check and tie together.
+  *`test_removing_the_trigger_that_broke_a_tie_is_refused`,
+  `test_a_tie_between_two_workflows_is_refused`.*
 - **The handoff branch read through `RoutingDecision.handed_off_as()`, not
   `.branch`.** A held-back decision (ADR-0051) still says `auto_route` or
   `auto_reply` though a reviewer handled the ticket; read raw, an `auto_route`

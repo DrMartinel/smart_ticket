@@ -1,5 +1,7 @@
 // Shapes the lifecycle endpoints return, and the canvas's connection-point geometry.
 
+import type { WorkflowTriggerOut } from "@/lib/types/generated";
+
 export type StatusKind = "backlog" | "active" | "completed";
 
 export const STATUS_KINDS: StatusKind[] = ["backlog", "active", "completed"];
@@ -86,6 +88,7 @@ export interface Workflow {
   transition_policy: "strict" | "open";
   is_default: boolean;
   updated_at: string;
+  triggers: WorkflowTriggerOut[];
 }
 
 export interface WorkflowDetail extends Workflow {

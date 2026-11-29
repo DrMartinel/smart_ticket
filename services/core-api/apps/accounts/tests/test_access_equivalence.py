@@ -25,12 +25,14 @@ ADDED_SINCE_SNAPSHOT: dict[str, Permission] = {
     "GET /api/categories": Permission.CATEGORIES_READ,
     "POST /api/requester/kb/search": Permission.REQUESTER_CHAT,
     "PATCH /api/categories/{slug}": Permission.CATEGORIES_MANAGE,
-    "GET /api/lifecycle/workflow-rules": Permission.WORKFLOWS_READ,
-    "POST /api/lifecycle/workflow-rules": Permission.WORKFLOWS_MANAGE,
-    "GET /api/lifecycle/workflow-rules/preview": Permission.WORKFLOWS_READ,
-    "POST /api/lifecycle/workflow-rules/reorder": Permission.WORKFLOWS_MANAGE,
-    "PATCH /api/lifecycle/workflow-rules/{rule_id}": Permission.WORKFLOWS_MANAGE,
-    "DELETE /api/lifecycle/workflow-rules/{rule_id}": Permission.WORKFLOWS_MANAGE,
+    "POST /api/lifecycle/workflows/{workflow_id}/triggers": Permission.WORKFLOWS_MANAGE,
+    "PATCH /api/lifecycle/workflows/{workflow_id}/triggers/{trigger_id}": (
+        Permission.WORKFLOWS_MANAGE
+    ),
+    "DELETE /api/lifecycle/workflows/{workflow_id}/triggers/{trigger_id}": (
+        Permission.WORKFLOWS_MANAGE
+    ),
+    "GET /api/lifecycle/triggers/preview": Permission.WORKFLOWS_READ,
     "POST /api/rollout/off": Permission.ROLLOUT_FLAG_OFF,
     "PUT /api/accounts/people/{username}/base-role": Permission.ACCESS_GRANT,
     "GET /api/access/holders": Permission.ACCESS_READ,
@@ -60,6 +62,8 @@ ADDED_SINCE_SNAPSHOT: dict[str, Permission] = {
     "GET /api/agent/turns/{turn_id}": Permission.AGENT_USE,
     "GET /api/agent/conversations": Permission.AGENT_USE,
     "GET /api/agent/conversations/{conversation_id}": Permission.AGENT_USE,
+    "DELETE /api/agent/conversations/{conversation_id}": Permission.AGENT_USE,
+    "POST /api/agent/conversations/delete": Permission.AGENT_USE,
     "POST /api/agent/conversations/{conversation_id}/end": Permission.AGENT_USE,
     "GET /api/agent/actions": Permission.AGENT_USE,
     "POST /api/agent/actions/{action_id}/dismiss": Permission.AGENT_USE,

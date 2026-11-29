@@ -657,7 +657,6 @@ export interface CategoryOut {
   is_routable: boolean;
   sort_order: number;
   version: number;
-  workflow_id: string | null;
 }
 
 export interface CategoryPatch {
@@ -665,55 +664,46 @@ export interface CategoryPatch {
   sort_order?: number | null;
   description?: string | null;
   is_routable?: boolean | null;
-  workflow_id?: string | null;
   reason?: string;
 }
 
-export interface WorkflowRuleOut {
+export interface WorkflowTriggerOut {
   id: string;
-  order: number;
+  workflow_id: string;
   category: string | null;
   branch: string | null;
   priority: string | null;
-  workflow_id: string;
-  workflow_name: string;
   is_active: boolean;
   changed_by: string | null;
   change_reason: string;
   updated_at: string;
 }
 
-export interface WorkflowRulePreviewOut {
+export interface WorkflowTriggerPreviewOut {
   workflow_id: string | null;
   workflow_name: string | null;
   selected_by: string;
-  rule_id: string | null;
+  trigger_id: string | null;
+  tied_workflows: string[];
 }
 
-export interface WorkflowRuleIn {
+export interface WorkflowTriggerIn {
   category?: string | null;
   branch?: Branch | null;
   priority?: Priority | null;
-  workflow_id: string;
   is_active?: boolean;
   reason?: string;
 }
 
-export interface WorkflowRulePatch {
+export interface WorkflowTriggerPatch {
   category?: string | null;
   branch?: Branch | null;
   priority?: Priority | null;
-  workflow_id?: string | null;
   is_active?: boolean | null;
   reason?: string;
 }
 
-export interface WorkflowRuleReorderIn {
-  ids: string[];
-  reason?: string;
-}
-
-export interface WorkflowRuleDeleteIn {
+export interface WorkflowTriggerDeleteIn {
   reason?: string;
 }
 

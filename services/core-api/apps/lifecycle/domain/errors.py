@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from apps.core.errors import CodedError
-from apps.lifecycle.domain.vocabulary import FailureCode, RuleRefusal
+from apps.lifecycle.domain.vocabulary import FailureCode, TriggerRefusal
 
 
 class LifecycleError(CodedError):
@@ -19,12 +19,12 @@ class LifecycleError(CodedError):
         super().__init__(status, code, message, details)
 
 
-class WorkflowRuleError(CodedError):
-    """A workflow rule request core-api refuses (ADR-0055)."""
+class WorkflowTriggerError(CodedError):
+    """A workflow trigger request core-api refuses (ADR-0058)."""
 
-    code: RuleRefusal
+    code: TriggerRefusal
 
     def __init__(
-        self, status: int, code: RuleRefusal, message: str = "", details: Any = None
+        self, status: int, code: TriggerRefusal, message: str = "", details: Any = None
     ) -> None:
         super().__init__(status, code, message, details)

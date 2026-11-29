@@ -1,8 +1,8 @@
 """
 Workflow configuration (workflows, statuses, transitions,
-custom fields, rules, events, actions), the rules that choose a ticket's
+custom fields, rules, events, actions), the triggers that choose a ticket's
 workflow at handoff, and the lifecycle's runtime records (transfers, action
-runs). ADR-0028, ADR-0055.
+runs). ADR-0028, ADR-0058.
 """
 
 from __future__ import annotations
@@ -56,6 +56,12 @@ class WorkflowManager(models.Manager["Workflow"]):
         from apps.lifecycle.seed import seed_default_workflow
 
         return seed_default_workflow(Workflow, WorkflowStatus)
+
+    def with_triggers(self) -> QuerySet[Workflow]:
+        """Every workflow with its triggers loaded."""
+        return self.prefetch_related(
+            models.Prefetch("triggers", queryset=WorkflowTrigger.objects.shown())
+        )
 
     def of_ticket(self, ticket: Ticket) -> Workflow:
         """The workflow `ticket` is in; the default one for a ticket that predates workflows."""
@@ -285,22 +291,17 @@ class WorkflowAction(BaseModel):
         ]
 
 
-class WorkflowRuleQuerySet(QuerySet["WorkflowRule"]):
-    def in_order(self) -> WorkflowRuleQuerySet:
-        """Every rule, in the order they are tried."""
-        return self.select_related("workflow", "changed_by").order_by("order")
-
-    def next_order(self) -> int:
-        """The order a rule added now takes: after every other one."""
-        last = self.aggregate(last=models.Max("order"))["last"]
-        return 1 if last is None else last + 1
+class WorkflowTriggerQuerySet(QuerySet["WorkflowTrigger"]):
+    def shown(self) -> WorkflowTriggerQuerySet:
+        """Every trigger with its workflow and last editor, in a stable order."""
+        return self.select_related("workflow", "changed_by").order_by("created_at", "id")
 
 
-class WorkflowRule(BaseModel):
-    """Chooses `workflow` for a ticket handed off with this category, branch and priority; a null
-    key matches any (ADR-0055)."""
+class WorkflowTrigger(BaseModel):
+    """Starts `workflow` for a ticket handed off with this category, branch and priority; a null
+    key matches any (ADR-0058)."""
 
-    order = models.PositiveIntegerField()
+    workflow = models.ForeignKey(Workflow, on_delete=models.PROTECT, related_name="triggers")
     category = models.ForeignKey(
         "categories.Category",
         to_field="slug",
@@ -308,11 +309,10 @@ class WorkflowRule(BaseModel):
         on_delete=models.PROTECT,
         null=True,
         blank=True,
-        related_name="workflow_rules",
+        related_name="workflow_triggers",
     )
     branch = models.CharField(max_length=20, null=True, blank=True)
     priority = models.CharField(max_length=2, null=True, blank=True, choices=_PRIORITIES)
-    workflow = models.ForeignKey(Workflow, on_delete=models.PROTECT, related_name="rules")
     is_active = models.BooleanField(default=True)
     changed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
@@ -321,29 +321,25 @@ class WorkflowRule(BaseModel):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    objects = WorkflowRuleQuerySet.as_manager()
+    objects = WorkflowTriggerQuerySet.as_manager()
 
     class Meta(BaseModel.Meta):
-        db_table = "workflow_rules"
-        ordering = ["order"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["order"],
-                name="uq_workflow_rule_order",
-                deferrable=models.Deferrable.DEFERRED,
-            ),
-        ]
+        db_table = "workflow_triggers"
+
+    def keys(self) -> tuple[str | None, str | None, str | None]:
+        """The category, branch and priority it sets, each none for any."""
+        return (self.category_id, self.branch, self.priority)
 
     def matches(self, category: str | None, branch: str | None, priority: str | None) -> bool:
-        """Whether every key this rule sets equals the ticket's."""
+        """Whether every key this trigger sets equals the ticket's."""
         return all(
             key is None or key == value
-            for key, value in (
-                (self.category_id, category),
-                (self.branch, branch),
-                (self.priority, priority),
-            )
+            for key, value in zip(self.keys(), (category, branch, priority), strict=True)
         )
+
+    def specificity(self) -> int:
+        """How many keys it sets."""
+        return sum(key is not None for key in self.keys())
 
 
 class TicketFieldValue(BaseModel):

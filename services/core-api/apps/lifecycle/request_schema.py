@@ -200,38 +200,31 @@ class CallbackIn(In):
     output: dict[str, Any] | None = None
 
 
-# ── workflow rules (ADR-0055) ──
+# ── workflow triggers (ADR-0058) ──
 
 Reason = Annotated[str, StringConstraints(max_length=500)]
 CategoryKey = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20)]
 
 
-class WorkflowRuleIn(In):
-    """A new workflow rule; a key left out or null matches any."""
+class WorkflowTriggerIn(In):
+    """A new trigger on a workflow; a key left out or null matches any."""
 
     category: CategoryKey | None = None
     branch: Branch | None = None
     priority: Priority | None = None
-    workflow_id: uuid.UUID
     is_active: bool = True
     reason: Reason = ""
 
 
-class WorkflowRulePatch(In):
-    """A change to a workflow rule; a key sent as null matches any, one left out is kept."""
+class WorkflowTriggerPatch(In):
+    """A change to a trigger; a key sent as null matches any, one left out is kept."""
 
     category: CategoryKey | None = None
     branch: Branch | None = None
     priority: Priority | None = None
-    workflow_id: uuid.UUID | None = None
     is_active: bool | None = None
     reason: Reason = ""
 
 
-class WorkflowRuleReorderIn(In):
-    ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
-    reason: Reason = ""
-
-
-class WorkflowRuleDeleteIn(In):
+class WorkflowTriggerDeleteIn(In):
     reason: Reason = ""

@@ -8,7 +8,7 @@ from typing import Any
 
 from ninja import Schema
 
-from apps.lifecycle.models import Transfer, TicketFieldValue, WorkflowRule
+from apps.lifecycle.models import Transfer, TicketFieldValue, Workflow, WorkflowTrigger
 from apps.lifecycle.domain.resolver import MoveOption
 
 
@@ -90,6 +90,26 @@ class FieldOut(Schema):
     events: list[FieldEventOut]
 
 
+class WorkflowTriggerOut(Schema):
+    id: uuid.UUID
+    workflow_id: uuid.UUID
+    category: str | None
+    branch: str | None
+    priority: str | None
+    is_active: bool
+    changed_by: str | None
+    change_reason: str
+    updated_at: datetime
+
+    @staticmethod
+    def resolve_category(trigger: WorkflowTrigger) -> str | None:
+        return trigger.category_id
+
+    @staticmethod
+    def resolve_changed_by(trigger: WorkflowTrigger) -> str | None:
+        return trigger.changed_by.username if trigger.changed_by else None
+
+
 class WorkflowOut(Schema):
     id: uuid.UUID
     name: str
@@ -98,6 +118,11 @@ class WorkflowOut(Schema):
     is_default: bool
     created_at: datetime
     updated_at: datetime
+    triggers: list[WorkflowTriggerOut]
+
+    @staticmethod
+    def resolve_triggers(workflow: Workflow) -> list[WorkflowTrigger]:
+        return list(workflow.triggers.all())
 
 
 class WorkflowDetailOut(WorkflowOut):
@@ -263,37 +288,12 @@ class ValidationOut(Schema):
     violations: list[ViolationOut]
 
 
-class WorkflowRuleOut(Schema):
-    id: uuid.UUID
-    order: int
-    category: str | None
-    branch: str | None
-    priority: str | None
-    workflow_id: uuid.UUID
-    workflow_name: str
-    is_active: bool
-    changed_by: str | None
-    change_reason: str
-    updated_at: datetime
-
-    @staticmethod
-    def resolve_category(rule: WorkflowRule) -> str | None:
-        return rule.category_id
-
-    @staticmethod
-    def resolve_workflow_name(rule: WorkflowRule) -> str:
-        return rule.workflow.name
-
-    @staticmethod
-    def resolve_changed_by(rule: WorkflowRule) -> str | None:
-        return rule.changed_by.username if rule.changed_by else None
-
-
-class WorkflowRulePreviewOut(Schema):
-    """The workflow the rules would choose, none to stay in the current one; `selected_by` is a
-    rule's id, `category`, `default` or `current`."""
+class WorkflowTriggerPreviewOut(Schema):
+    """The workflow the triggers would choose, none to stay in the current one; `selected_by` is
+    a trigger's id, `default` or `current`."""
 
     workflow_id: uuid.UUID | None
     workflow_name: str | None
     selected_by: str
-    rule_id: uuid.UUID | None
+    trigger_id: uuid.UUID | None
+    tied_workflows: list[str]

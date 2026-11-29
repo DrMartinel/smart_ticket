@@ -775,7 +775,7 @@ Part 1 (the `ticket_categories` table, its foreign keys, the read and rename rou
 ### Work
 
 1. ~~**Part 2, the category set on the wire.**~~ Built 2026-11-26, but **the eval run is still owed**: `test_classification` and `test_end_to_end` on `category.v3`, to show no movement against `category.v2` (the options reach Jev in slug order now, not v2's order). What was built: `AIRunRequest.categories` (slug, description) in core-api `dtos.py` and ai-engine `schemas.py` in one PR; ai-engine builds Jev's question from them and `category.v3.json`; category fields become `str`; `Router.route` takes the snapshot and records `categories_used`; `is_security` replaces the `security` slug in the router, `check_category_scope` and the SLA clocks' P2 priority. New reason codes `category_set_invalid`, `category_not_routable`. Needs an eval run that shows no movement against `category.v2`. With it or after it, a manager may edit a category's description and `is_routable` with a reason (open questions 1 and 2): the PATCH accepts them from managers only, and the audit row keeps the old and new text.
-2. ~~**Part 3, a workflow per category.**~~ Built 2026-11-26 as open question 3 proposes: a nullable `workflow` on the category, set on the Categories page with a reason (`categories:manage`); at an automatic route and at a review handoff a ticket at a handoff status moves into it (none means the default workflow; a handoff with no category leaves it where it is) at the same status, carrying same-named field values, and a ticket that can't move is audited `category_workflow_skipped`. A reviewer's correction decides the workflow; a reopen or a reassign doesn't move the ticket, which the owner confirmed on 2026-11-28 (open question 3).
+2. ~~**Part 3, a workflow per category.**~~ Superseded 2026-11-29 by [ADR-0058](adr/0058-a-workflow-s-triggers-choose-it.md): the category's workflow is gone, and a trigger on the category carries it (item 29). Built 2026-11-26 as open question 3 proposes: a nullable `workflow` on the category, set on the Categories page with a reason (`categories:manage`); at an automatic route and at a review handoff a ticket at a handoff status moves into it (none means the default workflow; a handoff with no category leaves it where it is) at the same status, carrying same-named field values, and a ticket that can't move is audited `category_workflow_skipped`. A reviewer's correction decides the workflow; a reopen or a reassign doesn't move the ticket, which the owner confirmed on 2026-11-28 (open question 3).
 3. ~~**Part 4, the agent.**~~ Built 2026-11-26: `GET /api/categories` at `AgentTier.READ` (06-F15 §h.3), a console `list_categories` tool, and the console tools take any slug instead of the six. Employees keep no `categories:read`: the chat surface has no category tool (confirmed 2026-11-28). The agent's trace suite has never run (item 23), so no eval covers the new tool; a trace case is owed there: `list_categories`, then `draft_reassign` to a category added as a row.
 4. ~~**Settle ADR-0049's open questions.**~~ Answered 2026-11-28. A manager may make an unmeasured category routable; the Categories page warns that its routing accuracy is measured only by the next full eval run, and `evals/report.py` lists a routable category with no golden cases as unmeasured. Still owed: golden cases for any category made routable without them, so the next full run gates it.
 5. **Before anything can deactivate a category** (no route does in part 1), fix what an inactive category breaks:
@@ -828,20 +828,21 @@ The chat shows three outcomes, the agent asks for missing context and asks the h
 The owner has decided each of the three, and the decisions are recorded in
 an ADR that amends or supersedes 0051.
 
-## 29. Workflow rules: what ADR-0055 leaves (ADR-0055)
+## 29. Workflow triggers: what ADR-0058 leaves (ADR-0058)
 
-**Priority:** Low · **ADR:** [0055](adr/0055-workflow-rules-choose-a-ticket-s-workflow.md) (Proposed; the owner answered all four questions 2026-11-28)
+**Priority:** Low · **ADR:** [0058](adr/0058-a-workflow-s-triggers-choose-it.md) (Proposed; replaces ADR-0055's rules, the owner chose the design 2026-11-29)
 
 ### Work
 
-1. Mark ADR-0055 Accepted once the owner has looked at the build.
-2. Route a ticket through the full stack with a rule on, at both handoffs, and check the transfer's audit row (`selected_by`, branch, priority). Only unit tests and a console check on an empty database have run.
-3. If ADR-0050 removes `clarify`, a rule on that branch never matches again: refuse new ones and list the old ones for a workflow admin.
-4. The rule checks run when a rule is saved, as part 3's do: a later edit that makes its workflow strict with no way out, or deactivates its category, is not checked again.
+1. Mark ADR-0058 Accepted once the owner has looked at the build, and ADR-0055 Accepted for the decisions it keeps.
+2. Open a workflow's diagram in the browser: add, edit, turn off and delete a trigger, and see a tie refused with its tickets. Only unit tests and a console build have run.
+3. Route a ticket through the full stack with a trigger on, at both handoffs, and check the transfer's audit row (`selected_by`, branch, priority).
+4. If ADR-0050 removes `clarify`, a trigger on that branch never matches again: refuse new ones and list the old ones for a workflow admin.
+5. The way-out check runs when a trigger is added or turned on: a later edit that makes its workflow strict with no way out is not checked again.
 
 ### Done when
 
-A rule has chosen a real ticket's workflow at both handoffs, and a rule can't be left pointing at a branch or category that no longer reaches a handoff.
+A trigger has chosen a real ticket's workflow at both handoffs, the canvas has been used in a browser, and a trigger can't be left pointing at a branch that no longer reaches a handoff.
 
 ## 30. The drafted hand-off ticket: what ADR-0059 leaves (ADR-0059)
 
@@ -857,4 +858,3 @@ A rule has chosen a real ticket's workflow at both handoffs, and a rule can't be
 ### Done when
 
 A real hand-off has opened a drafted ticket the person changed, staff have read its conversation on the ticket, and the agent eval has run on v11.
-

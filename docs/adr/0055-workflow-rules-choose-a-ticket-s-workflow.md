@@ -2,7 +2,10 @@
 
 **Status:** Proposed (2026-11-28). The owner took every recommendation on
 the open questions the same day (*Owner's answers*). Built 2026-11-28 as
-the build plan sets out (*As built*).
+the build plan sets out (*As built*). Decisions 1, 2 and 7's order are
+superseded by [ADR-0058](0058-a-workflow-s-triggers-choose-it.md)
+(2026-11-29): each workflow's triggers, the most specific match winning,
+replace the ordered rules and the category's workflow.
 **Date:** 2026-11-28
 **Amends:** ADR-0049 part 3 (a category names the workflow its tickets enter):
 the category's workflow becomes the fallback, after the rules

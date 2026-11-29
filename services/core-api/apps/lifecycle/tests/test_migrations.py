@@ -1,5 +1,6 @@
 """Migration 0006: each workflow status takes its kind from the system status it was based on.
-Migration 0007: no saved action holds a move for an approver."""
+Migration 0007: no saved action holds a move for an approver.
+Migration 0009: the workflow rules and the categories' workflows become triggers."""
 
 from __future__ import annotations
 
@@ -79,3 +80,87 @@ def test_a_saved_approval_action_is_dropped():
     new = migrate([("lifecycle", "0007_drop_approvals")])
 
     assert not new.get_model("lifecycle", "WorkflowAction").objects.filter(pk=action.pk).exists()
+
+
+RULES = [("lifecycle", "0008_workflow_rules"), ("categories", "0004_category_workflow")]
+TRIGGERS = [("lifecycle", "0009_workflow_triggers")]
+
+
+def two_workflows(apps):
+    Workflow = apps.get_model("lifecycle", "Workflow")
+    return Workflow.objects.create(name="Network desk"), Workflow.objects.create(name="Major")
+
+
+def test_the_rules_and_the_categories_workflows_become_triggers():
+    old = migrate(RULES)
+    desk, major = two_workflows(old)
+    old.get_model("categories", "Category").objects.filter(slug="network").update(workflow=desk)
+    old.get_model("lifecycle", "WorkflowRule").objects.create(
+        order=1, category_id="network", priority="P1", workflow=major, change_reason="P1s"
+    )
+
+    new = migrate(TRIGGERS)
+
+    triggers = new.get_model("lifecycle", "WorkflowTrigger").objects.order_by("created_at")
+    assert [(t.workflow.name, t.category_id, t.priority) for t in triggers] == [
+        ("Major", "network", "P1"),
+        ("Network desk", "network", None),
+    ]
+    assert triggers[0].change_reason == "P1s"
+    assert "ADR-0058" in triggers[1].change_reason
+
+
+def test_a_rule_and_the_same_category_workflow_become_one_trigger():
+    old = migrate(RULES)
+    desk, _ = two_workflows(old)
+    old.get_model("categories", "Category").objects.filter(slug="network").update(workflow=desk)
+    old.get_model("lifecycle", "WorkflowRule").objects.create(
+        order=1, category_id="network", workflow=desk, change_reason="network"
+    )
+
+    new = migrate(TRIGGERS)
+
+    triggers = new.get_model("lifecycle", "WorkflowTrigger").objects.all()
+    assert [(t.workflow.name, t.category_id, t.change_reason) for t in triggers] == [
+        ("Network desk", "network", "network")
+    ]
+
+
+def p1_rule_beats_the_category(rule, pick, desk, major):
+    pick("network", desk)
+    rule(1, major, priority="P1")
+
+
+def p1_before_a_network_p1_rule(rule, pick, desk, major):
+    rule(1, major, priority="P1")
+    rule(2, desk, category_id="network", priority="P1")
+
+
+def catch_all_before_a_category(rule, pick, desk, major):
+    pick("network", desk)
+    rule(1, major)
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [p1_rule_beats_the_category, p1_before_a_network_p1_rule, catch_all_before_a_category],
+)
+def test_a_setup_whose_tickets_would_move_stops_the_migration(setup):
+    old = migrate(RULES)
+    desk, major = two_workflows(old)
+    Category = old.get_model("categories", "Category")
+    WorkflowRule = old.get_model("lifecycle", "WorkflowRule")
+
+    def rule(order, workflow, **keys):
+        WorkflowRule.objects.create(order=order, workflow=workflow, change_reason="x", **keys)
+
+    def pick(slug, workflow):
+        Category.objects.filter(slug=slug).update(workflow=workflow)
+
+    setup(rule, pick, desk, major)
+    try:
+        with pytest.raises(RuntimeError, match="would change where these tickets go"):
+            migrate(TRIGGERS)
+    finally:
+        WorkflowRule.objects.all().delete()
+        Category.objects.update(workflow=None)

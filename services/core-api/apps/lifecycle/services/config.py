@@ -250,27 +250,19 @@ class WorkflowConfig:
         self.check_unreferenced(
             self.actions_naming_workflow(workflow), FailureCode.WORKFLOW_IN_USE, "deleted"
         )
-        categories = list(workflow.categories.values_list("slug", flat=True))
-        if categories:
+        triggers = [str(i) for i in workflow.triggers.values_list("id", flat=True)]
+        if triggers:
             raise LifecycleError(
                 409,
                 FailureCode.WORKFLOW_IN_USE,
-                "categories move their tickets into this workflow",
-                details={"categories": categories},
-            )
-        rules = [str(i) for i in workflow.rules.values_list("id", flat=True)]
-        if rules:
-            raise LifecycleError(
-                409,
-                FailureCode.WORKFLOW_IN_USE,
-                "workflow rules choose this workflow",
-                details={"rules": rules},
+                "delete this workflow's triggers first",
+                details={"triggers": triggers},
             )
         self.audit("workflow_deleted", workflow, actor)
         workflow.delete()
 
     def category_dead_ends(self, workflow: Workflow) -> list[str]:
-        """The statuses a ticket can be at in a category's strict workflow with no way out."""
+        """The statuses a handed-off ticket can be at in a strict workflow with no way out."""
         if workflow.transition_policy != TransitionPolicy.STRICT.value:
             return []
         exits = set(workflow.transitions.values_list("from_status__key", flat=True))
