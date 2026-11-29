@@ -28,7 +28,6 @@ from infrastructure.dtos import (
     CategoryOption,
     ClassificationSignals,
     EngineSignals,
-    GenerationSignals,
     RetrievalSignals,
     TicketMasked,
 )
@@ -52,13 +51,6 @@ def _run_response(request_id: str) -> dict:
         proposal=None,
         signals=EngineSignals(
             retrieval=RetrievalSignals(rerank_top1=0, rerank_margin=0, docs_above_floor=0),
-            generation=GenerationSignals(
-                quote_match_ratio=0,
-                quote_source_in_topk=False,
-                quote_applicable=True,
-                clarify_options_in_topk=False,
-                negation_consistent=False,
-            ),
             classification=ClassificationSignals(category_choice=None, category_confidence=0.0),
             injection_detected=False,
         ),

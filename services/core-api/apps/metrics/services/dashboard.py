@@ -43,15 +43,6 @@ def percentile(values: Sequence[float], p: float) -> float | None:
 def quality_metrics(window_days: int = 30) -> dict[str, Any]:
     since = timezone.now() - timedelta(days=window_days)
 
-    autoreplied = Ticket.objects.filter(
-        routing_decisions__branch="auto_reply", created_at__gte=since
-    ).distinct()
-    reopen_rate_after_autoreply = (
-        autoreplied.filter(reopened_count__gt=0).count() / autoreplied.count()
-        if autoreplied.count()
-        else None
-    )
-
     decisions = ReviewDecision.objects.filter(decided_at__gte=since)
     total_decisions = decisions.count()
     overrides = decisions.exclude(action_taken="approve").count()
@@ -65,13 +56,6 @@ def quality_metrics(window_days: int = 30) -> dict[str, Any]:
     refused = routed.filter(reason_code="retrieval_below_floor").count()
     refusal_rate = refused / total_routed if total_routed else None
 
-    quote_caught = routed.filter(
-        reason_code__in=["quote_invalid", "quote_source_not_in_topk", "negation_mismatch"]
-    ).count()
-    autoreply_attempts = routed.filter(
-        branch__in=["auto_reply", "hitl"], gate_failed__isnull=True
-    ).count()
-
     override_by_category = list(
         decisions.exclude(action_taken="approve")
         .values("review_item__ticket__category")
@@ -80,14 +64,10 @@ def quality_metrics(window_days: int = 30) -> dict[str, Any]:
     )
 
     return {
-        "reopen_rate_after_autoreply": reopen_rate_after_autoreply,
         "override_rate": override_rate,
         "override_rate_by_category": override_by_category,
         "reroute_rate": reroute_rate,
         "refusal_rate": refusal_rate,
-        "hallucination_catch_rate": (quote_caught / autoreply_attempts)
-        if autoreply_attempts
-        else None,
     }
 
 
@@ -183,7 +163,7 @@ def business_metrics(window_days: int = 30) -> dict[str, Any]:
     since = timezone.now() - timedelta(days=window_days)
     routed = RoutingDecision.objects.filter(decided_at__gte=since)
     total = routed.count()
-    automated = routed.filter(branch__in=["auto_reply", "auto_route"])
+    automated = routed.filter(branch="auto_route")
     would_have = automated.count() / total if total else None
 
     return {

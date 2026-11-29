@@ -1321,6 +1321,35 @@ def test_a_console_step_beyond_the_console_s_steps_is_refused(technician_user, s
     assert (beyond.status_code, beyond.json()["code"]) == (429, "agent_tool_limit")
 
 
+@pytest.mark.django_db
+def test_null_call_caps_allow_unlimited_steps_reads_and_writes(
+    employee_user, settings, engine, queued
+):
+    _agent_caps(
+        settings,
+        max_steps=None,
+        console_max_steps=None,
+        max_tool_calls_per_turn=None,
+        max_read_calls_per_turn=None,
+    )
+    client = as_agent(employee_user, tool="reply_to_my_ticket", step=999)
+
+    reads = [client.get("/api/requester/tickets").status_code for _ in range(3)]
+    writes = [
+        client.post(
+            f"/api/requester/tickets/TKT-2026-00000{i}/replies",
+            {"body": "Any news?"},
+            content_type="application/json",
+        ).status_code
+        for i in (1, 2)
+    ]
+
+    assert reads == [200, 200, 200]
+    assert writes == [202, 202]
+    turn = AgentTurn.objects.get()
+    assert (turn.read_calls, turn.write_calls) == (3, 2)
+
+
 # ── agent.sweep (FR-F15-019) ──
 
 
@@ -1536,28 +1565,6 @@ def test_the_history_is_capped_at_the_threshold(employee_user, api_as, engine, q
         AgentConversation.objects.create(user=employee_user, surface="chat")
 
     assert len(api_as(employee_user).get("/api/agent/conversations").json()) == limit
-
-
-@pytest.mark.django_db
-def test_an_ask_helpdesk_receipt_carries_the_chat_turn(employee_user, api_as, engine, queued):
-    turn = _start(api_as(employee_user))
-    engine.reply = _replied(
-        "Here you go.",
-        [
-            _step(
-                1,
-                "POST",
-                tool="ask_helpdesk",
-                path="/api/chat/ask",
-                result_ref="TKT-2026-000123",
-            )
-        ],
-    )
-
-    agent_turns.run(turn.id)
-
-    receipt = api_as(employee_user).get(f"/api/agent/turns/{turn.id}").json()["receipts"][0]
-    assert receipt["chat_turn"] == "TKT-2026-000123"
 
 
 # ── choices and the hand-off on purpose (F15 amendment, BR-F15-20..25) ──

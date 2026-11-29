@@ -19,6 +19,12 @@ from config.urls import api
 SNAPSHOT = json.loads((Path(__file__).parent / "gate_snapshot.json").read_text())
 WITHDRAWN_SINCE_SNAPSHOT = {
     "PUT /api/accounts/people/{username}/rights",
+    "POST /api/chat/ask",
+    "GET /api/chat/tickets",
+    "POST /api/chat/conversations/{conversation_id}/end",
+    "POST /api/chat/tickets/{public_id}/clarify",
+    "POST /api/chat/tickets/{public_id}/create-ticket",
+    "POST /api/tickets/submit",
 }
 
 ADDED_SINCE_SNAPSHOT: dict[str, Permission] = {

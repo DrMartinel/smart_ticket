@@ -192,7 +192,7 @@ def test_an_agent_cannot_change_a_category(manager_user):
 
     assert response.status_code == 403
     assert response.json()["code"] == "agent_not_allowed"
-    assert Category.objects.get(slug="network").name == "Network"
+    assert Category.objects.get(slug="network").name == "Networking"
 
 
 def test_a_human_only_route_stores_a_draft_and_runs_nothing(technician_user, employee_user):

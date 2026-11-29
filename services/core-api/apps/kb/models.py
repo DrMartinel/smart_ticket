@@ -17,7 +17,7 @@ from django.utils import timezone
 from pgvector.django import VectorField
 
 from apps.core.models import BaseModel
-from apps.tickets.domain.router import RiskTier
+from apps.kb.domain.vocabulary import RiskTier
 
 from apps.accounts.models import User
 from apps.kb.utils.chunking import chunk_sections

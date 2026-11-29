@@ -352,8 +352,10 @@ def test_confirm_and_human_only_steps_record_live_and_complete_without_duplicate
 
 @pytest.mark.django_db
 def test_refused_step_and_step_cap_429_are_recorded_live(
-    employee_user, api_as, serve_ai_engine, queued
+    employee_user, api_as, serve_ai_engine, queued, settings
 ):
+    agent = settings.THRESHOLDS.agent.model_copy(update={"max_steps": 16})
+    settings.THRESHOLDS = settings.THRESHOLDS.model_copy(update={"agent": agent})
     client = api_as(employee_user)
     seen_live: list[dict[str, Any]] = []
 

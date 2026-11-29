@@ -43,7 +43,7 @@ class AIRunRequest(BaseModel):
     ticket: TicketMasked
     retrieval_floor: float = Field(ge=0, le=1)
     categories: list[CategoryOption] = Field(min_length=1)
-    prompt_version: str = "propose.v10"
+    prompt_version: str = "propose.v11"
 
     @field_validator("categories")
     @classmethod

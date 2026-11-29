@@ -18,7 +18,6 @@ from apps.lifecycle.domain.vocabulary import TriggerRefusal
 from apps.lifecycle.models import Workflow, WorkflowTrigger
 from apps.lifecycle.services.config import workflow_config
 from apps.lifecycle.services.engine import lifecycle
-from apps.tickets.domain.router import Branch
 
 _LOCK = "workflow_triggers"
 
@@ -120,7 +119,7 @@ class WorkflowTriggers:
         if "category" in data and data["category"] != trigger.category_id:
             trigger.category_id = self.category(data["category"])
         if "branch" in data and data["branch"] != trigger.branch:
-            trigger.branch = self.branch(data["branch"])
+            trigger.branch = data["branch"]
         if "priority" in data:
             trigger.priority = data["priority"]
         if data.get("is_active") is not None:
@@ -135,16 +134,6 @@ class WorkflowTriggers:
                 422, TriggerRefusal.UNKNOWN_CATEGORY, f"no active category {slug!r}"
             )
         return slug
-
-    def branch(self, branch: str | None) -> str | None:
-        """`branch`; refuses `auto_reply`."""
-        if branch == Branch.AUTO_REPLY.value:
-            raise WorkflowTriggerError(
-                422,
-                TriggerRefusal.BRANCH_NEVER_HANDS_OFF,
-                "an auto-replied ticket is never handed off",
-            )
-        return branch
 
     def check_way_out(self, workflow: Workflow) -> None:
         """Refuses a strict workflow a handed-off ticket could be stuck in."""

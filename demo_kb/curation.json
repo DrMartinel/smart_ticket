@@ -1,11 +1,13 @@
 {
   "_comment": "People's decisions about the demo KB, applied by `manage.py load_demo_kb`. Risk tiers are set when an article is first created; after that only KbArticle.set_risk_tier changes them. Each auto_reply approval is pinned to the SHA-256 (from manifest.json) of the text that was reviewed: if the page changes, the loader does not apply it and revokes an existing one. Only risk tiers 'low' and 'medium' may be approved (ADR-0027).",
   "category_risk_tier": {
-    "access": "medium",
+    "compute": "medium",
+    "storage": "medium",
     "network": "medium",
-    "hardware": "medium",
-    "software": "medium",
+    "platform": "medium",
+    "access": "medium",
     "security": "high",
+    "billing": "medium",
     "other": "high"
   },
   "risk_tiers": {

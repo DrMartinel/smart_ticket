@@ -21,8 +21,6 @@ class GateValueOut(Schema):
     phase: str
     value: float | None
     met: bool
-    entered: bool
-    evidence: str
 
 
 class GateOut(Schema):

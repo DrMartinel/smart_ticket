@@ -40,10 +40,7 @@ class WeeklyReport:
                 f"K4 Thời gian giao việc (trung vị, phút làm việc) · Time to assign: "
                 f"{number(s.time_to_assign_median_min)}",
                 f"K5 Tỷ lệ chuyển nhóm · Reassignment rate: {percent(s.reassignment_rate)}",
-                f"K6 CSAT tự động / nhân viên · auto / person: {number(s.csat_auto)} / "
-                f"{number(s.csat_person)}",
-                f"K7 Mở lại sau trả lời tự động · Reopen after auto-reply: "
-                f"{percent(s.reopen_rate_after_autoreply)}",
+                f"K6 CSAT: {number(s.csat)}",
             ]
         )
 

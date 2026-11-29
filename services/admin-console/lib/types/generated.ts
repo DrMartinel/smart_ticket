@@ -3,9 +3,9 @@
 
 export type PIILevel = "routine" | "sensitive" | "critical" | "mask_failed";
 
-export type Branch = "auto_reply" | "auto_route" | "hitl" | "block" | "escalate" | "clarify";
+export type Branch = "auto_route" | "hitl" | "block" | "escalate";
 
-export type ReviewQueue = "pii_verify" | "low_confidence" | "injection" | "mask_failed" | "runbook_approval" | "clarification";
+export type ReviewQueue = "pii_verify" | "low_confidence" | "injection" | "mask_failed" | "runbook_approval";
 
 export type ReviewAction = "approve" | "edit_and_send" | "reject" | "reroute" | "escalate";
 
@@ -17,7 +17,7 @@ export type Capability = "workflow_admin" | "kb_editor" | "incident_manager";
 
 export type RiskTier = "low" | "medium" | "high";
 
-export type ChatState = "thinking" | "answered" | "clarify" | "suggest_ticket" | "with_support";
+export type ChatState = "thinking" | "with_support";
 
 export type CommentState = "shown" | "checking" | "discarded";
 
@@ -55,7 +55,7 @@ export type TargetRule = "reporter" | "any";
 
 export type RunbookRisk = "low" | "high";
 
-export type ReasonCode = "injection_detected" | "pii_critical" | "pii_mask_failed" | "schema_invalid" | "mass_incident" | "retrieval_below_floor" | "kb_not_authorized" | "quote_invalid" | "quote_source_not_in_topk" | "negation_mismatch" | "rerank_disagrees" | "rerank_low_confidence" | "trust_below_auto_threshold" | "trust_below_route_threshold" | "category_low_confidence" | "category_set_invalid" | "category_not_routable" | "clarify_security" | "clarify_options_not_shown" | "clarify_round_cap" | "ai_engine_unavailable" | "embedding_unavailable" | "budget_exceeded" | "all_llm_down" | "circuit_open" | "all_checks_passed" | "agent_step_limit" | "agent_tool_limit" | "agent_budget_exceeded" | "agent_tool_failed" | "agent_tool_outcome_unknown" | "agent_injection_detected" | "agent_injection_in_result" | "agent_model_unavailable" | "agent_schema_invalid" | "agent_token_refused" | "agent_off" | "agent_conversation_ended" | "agent_mask_failed" | "agent_pii_critical" | "agent_engine_unavailable" | "agent_needs_staff" | "agent_decision_low_confidence" | "agent_unresolved" | "agent_guard_unmet";
+export type ReasonCode = "injection_detected" | "pii_critical" | "pii_mask_failed" | "schema_invalid" | "mass_incident" | "retrieval_below_floor" | "trust_below_route_threshold" | "category_low_confidence" | "category_set_invalid" | "category_not_routable" | "ai_engine_unavailable" | "embedding_unavailable" | "budget_exceeded" | "all_llm_down" | "circuit_open" | "all_checks_passed" | "agent_step_limit" | "agent_tool_limit" | "agent_budget_exceeded" | "agent_tool_failed" | "agent_tool_outcome_unknown" | "agent_injection_detected" | "agent_injection_in_result" | "agent_model_unavailable" | "agent_schema_invalid" | "agent_token_refused" | "agent_off" | "agent_conversation_ended" | "agent_mask_failed" | "agent_pii_critical" | "agent_engine_unavailable" | "agent_needs_staff" | "agent_decision_low_confidence" | "agent_unresolved" | "agent_guard_unmet";
 
 export type Language = "vi" | "en";
 
@@ -116,16 +116,6 @@ export interface TicketMasked {
 
 export interface PriorTurn {
   question_masked: string;
-  outcome: "answered" | "with_support" | "clarify" | "suggest_ticket";
-  answer_excerpt?: string;
-}
-
-export interface AutoReplyProposal {
-  proposed_intent: "auto_reply";
-  kb_slug: string;
-  verbatim_quote: string;
-  answer_draft: string;
-  self_confidence: number;
 }
 
 export interface RouteProposal {
@@ -156,22 +146,10 @@ export interface RetrievalSignals {
   rerank_total?: number;
 }
 
-export interface GenerationSignals {
-  quote_match_ratio: number;
-  quote_source_in_topk: boolean;
-  negation_consistent: boolean;
-  quote_applicable?: boolean;
-  clarify_options_in_topk?: boolean;
-  cited_is_rerank_choice?: boolean;
-}
-
 export interface PolicySignals {
-  kb_auto_reply_allowed: boolean;
-  kb_risk_tier: string;
   pii_level: PIILevel;
   injection_detected: boolean;
   mass_incident: boolean;
-  clarifications_asked?: number;
   agent_handoff_reason?: "agent_step_limit" | "agent_tool_limit" | "agent_budget_exceeded" | "agent_tool_failed" | "agent_tool_outcome_unknown" | "agent_injection_detected" | "agent_injection_in_result" | "agent_model_unavailable" | "agent_schema_invalid" | "agent_mask_failed" | "agent_pii_critical" | "agent_engine_unavailable" | "agent_needs_staff" | "agent_decision_low_confidence" | "agent_unresolved" | "agent_guard_unmet" | null;
 }
 
@@ -182,7 +160,6 @@ export interface ClassificationSignals {
 
 export interface EngineSignals {
   retrieval: RetrievalSignals;
-  generation: GenerationSignals;
   classification: ClassificationSignals;
   injection_detected: boolean;
   llm_self_confidence?: number | null;
@@ -190,7 +167,6 @@ export interface EngineSignals {
 
 export interface TrustSignals {
   retrieval: RetrievalSignals;
-  generation: GenerationSignals;
   policy: PolicySignals;
   classification: ClassificationSignals;
   llm_self_confidence?: number | null;
@@ -202,14 +178,6 @@ export interface TrustScore {
   contributions?: Record<string, number>;
 }
 
-export interface KBArticleMeta {
-  id: string;
-  slug: string;
-  category: string;
-  auto_reply_allowed: boolean;
-  risk_tier: RiskTier;
-}
-
 export interface RoutingDecision {
   branch: Branch;
   reason_code: ReasonCode;
@@ -217,7 +185,6 @@ export interface RoutingDecision {
   gate_failed?: string | null;
   trust?: number | null;
   category?: string | null;
-  kb_slug?: string | null;
   queue?: ReviewQueue | null;
   priority?: number;
   draft_payload?: Record<string, unknown> | null;
@@ -252,34 +219,10 @@ export interface AIRunResponse {
   degraded_reason?: string | null;
 }
 
-export interface ChatAskIn {
-  message: string;
-  conversation_id?: string | null;
-}
-
-export interface ChatAnswerOut {
-  text: string;
-  quote: string;
-  kb_title: string;
-  kb_url: string;
-}
-
-export interface ChatClarifyIn {
-  answer: string;
-}
-
-export interface ChatClarificationOut {
-  question: string;
-  options: string[];
-  answer_masked?: string | null;
-}
-
 export interface ChatTurnOut {
   public_id: string;
   question_masked: string;
   state: ChatState;
-  answer?: ChatAnswerOut | null;
-  clarification?: ChatClarificationOut | null;
   created_at: string;
   status_name?: string | null;
   resolved?: boolean;
@@ -299,7 +242,6 @@ export interface AgentReceiptOut {
   method: string;
   path: string;
   action_id: string | null;
-  chat_turn?: string | null;
 }
 
 export interface AgentChoiceOut {
@@ -493,21 +435,9 @@ export interface AiSummaryOut {
   proposed_intent: string | null;
   category: string | null;
   category_confidence: number | null;
-  kb_slug: string | null;
-  kb_title: string | null;
-  answer_draft: string | null;
-  verbatim_quote: string | null;
   trust_score: number | null;
   degraded_reason: string | null;
   injection_detected: boolean;
-}
-
-export interface ClarificationOut {
-  question: string;
-  options: string[];
-  answer_masked: string | null;
-  asked_at: string;
-  answered_at: string | null;
 }
 
 export interface PlaceholderOut {
@@ -552,7 +482,6 @@ export interface StaffTicketDetail {
   routing: RoutingOut[];
   ai: AiSummaryOut | null;
   reviews: OpenReviewOut[];
-  clarifications: ClarificationOut[];
   agent_handoff_reason?: string | null;
   agent_steps?: AgentStepOut[];
   agent_conversation?: AgentConversationTurnOut[];
@@ -1289,8 +1218,6 @@ export interface GateValueOut {
   phase: string;
   value: number | null;
   met: boolean;
-  entered: boolean;
-  evidence: string;
 }
 
 export interface GateOut {
@@ -1341,7 +1268,6 @@ export interface CurrentThresholdsOut {
 export interface FlagOnIn {
   reason: string;
   gate_override_reason?: string;
-  entered_values?: Record<string, Record<string, unknown>>;
 }
 
 export interface GateChangeIn {
@@ -1784,9 +1710,6 @@ export interface GraphHealthOut {
   added: number;
   pending_requests: number;
   failed_requests: number;
-  auto_replies: number;
-  auto_replies_from_expansion: number;
-  expansion_share: number | null;
 }
 
 export interface KbReportOut {
@@ -1808,8 +1731,7 @@ export interface CsatLineOut {
 
 export interface CsatTeamOut {
   team: string;
-  auto: CsatLineOut;
-  person: CsatLineOut;
+  csat: CsatLineOut;
 }
 
 export interface LowRatingOut {
@@ -1823,8 +1745,7 @@ export interface LowRatingOut {
 export interface CsatReportOut {
   month: string;
   team: string | null;
-  auto: CsatLineOut;
-  person: CsatLineOut;
+  csat: CsatLineOut;
   by_team: CsatTeamOut[];
   low_rated: LowRatingOut[];
 }
@@ -2777,7 +2698,6 @@ export interface DecideIn {
 }
 
 export type LLMProposal =
-  | AutoReplyProposal
   | RouteProposal
   | RunbookProposal
   | InsufficientContext;

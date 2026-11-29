@@ -27,7 +27,16 @@ CATEGORIES = CategorySet(
             is_routable=True,
             version=1,
         )
-        for slug in ("access", "hardware", "network", "other", "security", "software")
+        for slug in (
+            "access",
+            "billing",
+            "compute",
+            "network",
+            "other",
+            "platform",
+            "security",
+            "storage",
+        )
     )
 )
 

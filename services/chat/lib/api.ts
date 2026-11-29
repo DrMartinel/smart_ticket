@@ -73,22 +73,7 @@ async function request<T>(path: string, options: RequestInit = {}, retried = fal
 export type CurrentUser = SessionUser;
 
 export const chatApi = {
-  history: () => request<ChatTurnOut[]>("/api/chat/tickets"),
-  endConversation: (id: string) =>
-    request<void>(`/api/chat/conversations/${encodeURIComponent(id)}/end`, { method: "POST" }),
   turn: (publicId: string) => request<ChatTurnOut>(`/api/chat/tickets/${encodeURIComponent(publicId)}`),
-  ask: (message: string, conversationId: string | null) =>
-    request<ChatTurnOut>("/api/chat/ask", {
-      method: "POST",
-      body: JSON.stringify(conversationId ? { message, conversation_id: conversationId } : { message }),
-    }),
-  createTicket: (publicId: string) =>
-    request<ChatTurnOut>(`/api/chat/tickets/${encodeURIComponent(publicId)}/create-ticket`, { method: "POST" }),
-  clarify: (publicId: string, answer: string) =>
-    request<ChatTurnOut>(`/api/chat/tickets/${encodeURIComponent(publicId)}/clarify`, {
-      method: "POST",
-      body: JSON.stringify({ answer }),
-    }),
 };
 
 /** The assistant (F15): a message, its turn, and the actions it left for the user to confirm. */

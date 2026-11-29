@@ -22,22 +22,12 @@ RECALL_THRESHOLD = 0.90
 GATED_K = 5
 
 
-def _gold_use(result: dict, truth_slug: str) -> str:
-    """What the model did with a gold article that was in its context:
-    `quoted` (auto-reply on it, quote found in the chunks shown),
-    `quote_missed` (auto-reply on it, quote not in the chunks shown),
-    `refused` (insufficient_context despite the gold article), or `other`
-    (a route/runbook proposal, an auto-reply on another article, or no
-    proposal), which says nothing about the kept chunk."""
+def _gold_use(result: dict) -> str:
+    """What the model did with a gold article that was in its context: `refused`
+    (insufficient_context despite the gold article) or `other`."""
 
     proposal = result.get("proposal") or {}
-    intent = proposal.get("proposed_intent")
-    if intent == "insufficient_context":
-        return "refused"
-    if intent == "auto_reply" and proposal.get("kb_slug") == truth_slug:
-        in_topk = result["signals"]["generation"]["quote_source_in_topk"]
-        return "quoted" if in_topk else "quote_missed"
-    return "other"
+    return "refused" if proposal.get("proposed_intent") == "insufficient_context" else "other"
 
 
 def test_recall_and_mrr_on_kb_covered_cases(ai_engine_client, categories):
@@ -46,7 +36,7 @@ def test_recall_and_mrr_on_kb_covered_cases(ai_engine_client, categories):
     strict_hits = 0
     reciprocal_ranks = []
     misses = []
-    gold_use: dict[str, list[str]] = {"quoted": [], "quote_missed": [], "refused": [], "other": []}
+    gold_use: dict[str, list[str]] = {"refused": [], "other": []}
     pool_sizes: list[int] = []
     errors: list[str] = []
     hits_at_5 = 0
@@ -86,7 +76,7 @@ def test_recall_and_mrr_on_kb_covered_cases(ai_engine_client, categories):
             hits += 1
             rank = retrieved_slugs.index(found) + 1
             reciprocal_ranks.append(1 / rank)
-            gold_use[_gold_use(result, found)].append(case["id"])
+            gold_use[_gold_use(result)].append(case["id"])
         else:
             reciprocal_ranks.append(0.0)
             misses.append((case["id"], truth_slug, retrieved_slugs))

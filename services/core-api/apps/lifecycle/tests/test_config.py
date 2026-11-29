@@ -197,7 +197,7 @@ def test_an_action_missing_a_required_parameter_is_refused(strict):
 
 
 def test_an_action_naming_a_missing_or_pipeline_status_is_refused(strict):
-    for key in ("nowhere", "auto_replied"):
+    for key in ("nowhere", "auto_routed"):
         with refused(FailureCode.INVALID_CONFIG):
             workflow_config.update_status(
                 strict.done,

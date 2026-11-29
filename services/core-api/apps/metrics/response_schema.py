@@ -19,12 +19,10 @@ class CategoryOverridesOut(Schema):
 
 
 class QualityOut(Schema):
-    reopen_rate_after_autoreply: float | None
     override_rate: float | None
     override_rate_by_category: list[CategoryOverridesOut]
     reroute_rate: float | None
     refusal_rate: float | None
-    hallucination_catch_rate: float | None
 
 
 class QueueDepthOut(Schema):

@@ -41,7 +41,7 @@ from apps.teams.models import Reassignment, Team, TeamMembership
 from apps.tickets.models import Incident, IncidentStatus, RoutingDecision, Ticket, TicketRating
 from apps.tickets.domain.router import ReasonCode
 
-AUTOMATED_BRANCHES = ("auto_reply", "auto_route")
+AUTOMATED_BRANCHES = ("auto_route",)
 AGE_BUCKETS = (("0-1", 0, 1), ("1-3", 1, 3), ("3-5", 3, 5), (">5", 5, None))
 
 
@@ -278,8 +278,7 @@ class CsatLine:
 @dataclass
 class CsatTeam:
     team: str
-    auto: CsatLine
-    person: CsatLine
+    csat: CsatLine
 
 
 @dataclass
@@ -295,8 +294,7 @@ class LowRating:
 class CsatReport:
     month: str
     team: str | None
-    auto: CsatLine
-    person: CsatLine
+    csat: CsatLine
     by_team: list[CsatTeam]
     low_rated: list[LowRating]
 
@@ -404,9 +402,7 @@ class WeeklySummary:
     breaches_warned_in_time: Warned
     time_to_assign_median_min: float | None
     reassignment_rate: float | None
-    csat_auto: float | None
-    csat_person: float | None
-    reopen_rate_after_autoreply: float | None
+    csat: float | None
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -787,7 +783,7 @@ class Reports:
             open_clusters=open_clusters.count(),
             open_by_label=dict(Counter(open_clusters.values_list("label", flat=True))),
             closures=self.gap_closures(),
-            graph=kb_graph.health(local(monday - timedelta(weeks=weeks - 1), zone)),
+            graph=kb_graph.health(),
         )
 
     def gap_closures(self) -> list[GapClosure]:
@@ -862,14 +858,9 @@ class Reports:
         return CsatReport(
             month=period.label,
             team=team,
-            auto=self.csat_line(rows.filter(auto_replied=True), period),
-            person=self.csat_line(rows.filter(auto_replied=False), period),
+            csat=self.csat_line(rows, period),
             by_team=[
-                CsatTeam(
-                    team=t,
-                    auto=self.csat_line(rows.filter(team=t, auto_replied=True), period),
-                    person=self.csat_line(rows.filter(team=t, auto_replied=False), period),
-                )
+                CsatTeam(team=t, csat=self.csat_line(rows.filter(team=t), period))
                 for t in teams_seen
             ],
             low_rated=[
@@ -928,7 +919,6 @@ class Reports:
         )
         branches = []
         for branch, decision_branch in AGREEMENT_BRANCH.items():
-            flag = rollout.flag(branch.value)
             branches.append(
                 BranchReadiness(
                     branch=branch.value,
@@ -936,7 +926,7 @@ class Reports:
                     live=rollout.is_live(branch, snapshot),
                     agreement=rollout_metrics.shadow_agreement(decision_branch, days),
                     shadow_decisions=shadow.get(decision_branch, 0),
-                    gates=rollout_metrics.snapshot(branch, rollout.entered_on(flag)),
+                    gates=rollout_metrics.snapshot(branch),
                     total_decisions=total,
                 )
             )
@@ -1056,11 +1046,6 @@ class Reports:
             first_assigned_at__gte=period.start, first_assigned_at__lt=period.end
         )
         minutes = [m for m in assigned.values_list("time_to_assign_business_min", flat=True) if m]
-        auto = self.csat_line(rows.filter(auto_replied=True), period)
-        person = self.csat_line(rows.filter(auto_replied=False), period)
-        auto_resolved = rows.filter(
-            auto_replied=True, resolved_at__gte=period.start, resolved_at__lt=period.end
-        )
         year, week, _ = monday.isocalendar()
         return WeeklySummary(
             week=f"{year}-{week:02d}",
@@ -1071,11 +1056,7 @@ class Reports:
             reassignment_rate=ratio(
                 assigned.filter(cross_team_reassign_count__gt=0).count(), assigned.count()
             ),
-            csat_auto=auto.mean,
-            csat_person=person.mean,
-            reopen_rate_after_autoreply=ratio(
-                auto_resolved.filter(reopened=True).count(), auto_resolved.count()
-            ),
+            csat=self.csat_line(rows, period).mean,
         )
 
 

@@ -12,8 +12,6 @@ import httpx
 import pytest
 
 from apps.incidents.services.incidents import incidents
-from apps.rollout.domain.vocabulary import FlagBranch
-from apps.rollout.testing import flags_off
 from apps.tickets.domain.router import Branch, ReasonCode
 from apps.tickets.domain.patterns import PIILevel
 
@@ -114,63 +112,6 @@ class TestLlmFailureKeepsItsReasonCode:
         assert ai_run.degraded_reason == reason.value
 
 
-def _clarify_response(request_id: str):
-    """ai-engine proposing a question whose options it was shown."""
-
-    from infrastructure.dtos import AIRunResponse, LLMProposalEnvelope
-
-    signals = nothing_found()
-    signals.retrieval.rerank_top1 = 0.9
-    signals.retrieval.rerank_total = 0.95
-    signals.generation.clarify_options_in_topk = True
-    # Jev's category, confident: without it the router sends the ticket to a
-    # human as category_low_confidence (ADR-0017).
-    signals.classification.category_choice = "software"
-    signals.classification.category_confidence = 0.9
-    return AIRunResponse(
-        request_id=request_id,
-        graph_version="test",
-        prompt_version="test",
-        model="test",
-        proposal=LLMProposalEnvelope.model_validate(
-            {
-                "proposed_intent": "clarify",
-                "proposed_question": "Which application keeps crashing?",
-                "proposed_options": [
-                    "client-vpn-user.windows-troubleshooting",
-                    "workspaces-user.client_troubleshooting",
-                ],
-                "rationale": "names no application",
-            }
-        ),
-        signals=signals,
-    )
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("shadow", [True, False])
-def test_clarify_reaches_a_person_in_the_clarification_queue(shadow, employee_user, monkeypatch):
-    """Checks that a form ticket's clarify decision becomes a review item in
-    the clarification queue, live or in shadow (ADR-0023)."""
-    from apps.tickets.models import IncidentVerdict
-
-    if shadow:
-        flags_off(FlagBranch.REQUESTER_QUESTIONS)
-    ticket = make_ticket(employee_user)
-    monkeypatch.setattr(Ticket, "store_embedding", lambda *a: None)
-    monkeypatch.setattr(incidents, "classify", lambda *a: IncidentVerdict(kind="unique"))
-    monkeypatch.setattr(
-        ai_engine, "analyze", lambda masked, request_id, categories: _clarify_response(request_id)
-    )
-
-    result = process_ticket.apply(args=(ticket.id,)).get()
-
-    assert result["branch"] == Branch.CLARIFY.value
-    ticket.refresh_from_db()
-    assert ticket.status == "pending_review"
-    assert list(ticket.review_items.values_list("queue", flat=True)) == ["clarification"]
-
-
 @pytest.mark.django_db
 class TestCategorySet:
     """Triage reads the active categories at every run (ADR-0049)."""
@@ -200,13 +141,15 @@ class TestCategorySet:
         [offered] = sent
         assert [c.slug for c in offered] == [
             "access",
-            "hardware",
+            "billing",
+            "compute",
             "network",
+            "platform",
             "security",
-            "software",
+            "storage",
         ]
         network = Category.objects.get(slug="network")
-        assert offered[2].description == network.description
+        assert offered[3].description == network.description
 
     def test_a_set_with_no_security_category_reaches_a_person_without_ai_engine(
         self, employee_user, sent
@@ -260,11 +203,13 @@ class TestCategorySet:
         used = ticket.routing_decisions.get().categories_used
         assert [c["slug"] for c in used] == [
             "access",
-            "hardware",
+            "billing",
+            "compute",
             "network",
             "other",
+            "platform",
             "security",
-            "software",
+            "storage",
         ]
         assert {"slug": "security", "is_security": True, "is_routable": True, "version": 1} in used
 

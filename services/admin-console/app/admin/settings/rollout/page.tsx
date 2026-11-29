@@ -22,8 +22,6 @@ import { P, can } from "@/lib/permissions";
 
 const GATE_TEXT: Record<string, string> = {
   auto_route: "P3 gate: reroute rate < 15 % over 14 days on shadow auto_route decisions",
-  auto_reply: "P4 gate: precision ≥ 0.95 on the calibration holdout and ≥ 3 approved low-risk pages",
-  requester_questions: "Gate: clarify agreement ≥ 0.80 over 14 days",
 };
 
 function pct(value: number | null): string {
@@ -32,8 +30,6 @@ function pct(value: number | null): string {
 
 function gateValue(g: GateValueOut): string {
   if (g.value === null) return `${g.metric}: no data`;
-  if (g.metric === "approved_low_pages") return `low pages ${g.value}`;
-  if (g.metric === "holdout_precision") return `precision ${g.value.toFixed(3)}`;
   return `${g.metric.replace("_", " ")} ${pct(g.value)}`;
 }
 
@@ -46,8 +42,6 @@ export default function RolloutPage() {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [reason, setReason] = useState("");
   const [override, setOverride] = useState("");
-  const [precision, setPrecision] = useState("");
-  const [evidence, setEvidence] = useState("");
   const [busy, setBusy] = useState(false);
   const [gateEdits, setGateEdits] = useState<Record<string, string>>({});
 
@@ -80,8 +74,6 @@ export default function RolloutPage() {
     setDialog(d);
     setReason("");
     setOverride("");
-    setPrecision("");
-    setEvidence("");
     setError(null);
   };
 
@@ -105,12 +97,7 @@ export default function RolloutPage() {
     const branch = dialog.flag.branch;
     if (dialog.kind === "on")
       return run(() =>
-        api.post(`/api/rollout/${branch}/on`, {
-          reason,
-          gate_override_reason: override,
-          entered_values:
-            branch === "auto_reply" && precision ? { holdout_precision: { value: Number(precision), evidence } } : {},
-        }),
+        api.post(`/api/rollout/${branch}/on`, { reason, gate_override_reason: override }),
       );
     if (dialog.kind === "off") return run(() => api.post(`/api/rollout/${branch}/off`, { reason }));
   };
@@ -308,12 +295,6 @@ export default function RolloutPage() {
                 </li>
               ))}
             </ul>
-            {dialog.kind === "on" && dialog.flag.branch === "auto_reply" && (
-              <div className="grid grid-cols-[120px_minmax(0,1fr)] gap-2">
-                <Input placeholder="0.95" value={precision} onChange={(e) => setPrecision(e.target.value)} aria-label="Holdout precision" />
-                <Input placeholder="Evidence: eval run / HISTORY.md entry" value={evidence} onChange={(e) => setEvidence(e.target.value)} />
-              </div>
-            )}
             <label className="flex flex-col gap-1">
               <span className="text-xs text-muted-foreground">Reason (required)</span>
               <Textarea className="min-h-[64px]" value={reason} onChange={(e) => setReason(e.target.value)} />

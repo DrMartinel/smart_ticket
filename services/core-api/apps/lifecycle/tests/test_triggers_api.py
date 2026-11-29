@@ -141,12 +141,12 @@ def test_removing_the_trigger_that_broke_a_tie_is_refused(admin, major, minor):
 
 def test_an_edit_that_makes_a_tie_is_refused(admin, major, minor):
     create(admin, major, category="network")
-    other = create(admin, minor, category="software").json()
+    other = create(admin, minor, category="platform").json()
 
     response = edit(admin, minor, other, category="network")
 
     assert refusal(response) == (422, TriggerRefusal.TRIGGERS_TIE)
-    assert WorkflowTrigger.objects.get(pk=other["id"]).category_id == "software"
+    assert WorkflowTrigger.objects.get(pk=other["id"]).category_id == "platform"
 
 
 def test_turning_on_a_trigger_that_ties_is_refused(admin, major, minor):
@@ -284,7 +284,7 @@ def test_turning_on_a_trigger_on_a_workflow_with_no_way_out_is_refused(admin, ma
     assert refusal(response) == (422, TriggerRefusal.WORKFLOW_HAS_NO_WAY_OUT)
 
 
-@pytest.mark.parametrize("slug", ["billing", "network"])
+@pytest.mark.parametrize("slug", ["facilities", "network"])
 def test_an_unknown_or_inactive_category_is_refused(admin, major, slug):
     Category.objects.filter(slug="network").update(is_active=False)
 
@@ -311,11 +311,9 @@ def test_a_trigger_whose_workflow_lost_its_way_out_can_still_be_turned_off(admin
     assert response.json()["is_active"] is False
 
 
-def test_an_auto_reply_trigger_is_refused(admin, major):
-    assert refusal(create(admin, major, branch="auto_reply")) == (
-        422,
-        TriggerRefusal.BRANCH_NEVER_HANDS_OFF,
-    )
+@pytest.mark.parametrize("branch", ["auto_reply", "clarify"])
+def test_a_trigger_on_a_removed_branch_is_refused(admin, major, branch):
+    assert create(admin, major, branch=branch).status_code == 422
 
 
 # ── preview ──
@@ -337,7 +335,7 @@ def test_the_preview_names_the_most_specific_matching_trigger(admin, major, mino
 def test_the_preview_falls_back_to_the_default(admin, major):
     create(admin, major, category="network")
 
-    body = admin.get(PREVIEW, {"category": "software"}).json()
+    body = admin.get(PREVIEW, {"category": "platform"}).json()
 
     assert (body["workflow_id"], body["selected_by"], body["trigger_id"]) == (
         str(Workflow.objects.default().id),

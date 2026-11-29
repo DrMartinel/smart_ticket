@@ -76,12 +76,13 @@ guard and that comment is later trimmed, the entry is the record.
   `test_process_ticket.py::TestCategorySet::test_an_unusable_set_still_lets_the_earlier_gates_decide`.*
 - **Refuse-before-LLM reports `retrieval_below_floor`, not `schema_invalid`.**
   *`test_router.py::test_refuse_before_llm_reports_retrieval_floor_not_schema_invalid`.*
-- **The KB governance path for `auto_reply_allowed`**: manager role, a non-empty
+- **The KB governance path for `auto_reply_allowed`** (the page authority the agent's search
+  reads, ADR-0053, ADR-0060): manager role, a non-empty
   reason, and a `KbAuthorityLog` row. Ingestion scripts take the same path. *ADR-0002;
   `KbArticle.set_auto_reply_allowed` in `apps/kb/models.py`;
   `apps/kb/tests/test_article_create.py`.*
 - **The deny-by-default `_degraded_signals(ticket)` in `apps/tickets/services/pipeline.py`**: every
-  check failed, `kb_auto_reply_allowed=False`, `kb_risk_tier="high"`, built through
+  retrieval signal at zero and no category, built through
   `trust_signals()` with the ticket's own PII level and agent hand-off reason. Every run that
   skips ai-engine's proposal (embedding outage, mass incident, budget stop, an unusable
   category set, ai-engine unavailable, all LLMs down) meets the router's hard gates
@@ -90,13 +91,13 @@ guard and that comment is later trimmed, the entry is the record.
   no security alert, a mask-failed one sat in `low_confidence` as an outage, a hand-off lost
   its reason, and `ai_runs.trust_signals` recorded `routine`.
   *`test_process_ticket.py::TestShortCircuitsMeetTheHardGates`,
-  `test_router.py::test_a_degraded_run_does_not_hide_a_hard_gate`,
-  `test_trust_signals.py::test_no_kb_page_denies_auto_reply`.*
-- **`_NEVER_HELD_PII` in `waits_for_requester`**: a chat ticket at `mask_failed` or `critical`
-  is never held, whatever its decision. Every path meets the hard gates now, so the reason
-  code alone already keeps such a ticket from waiting; the PII check is the backstop for a
-  future path that decides without them.
-  *`test_requester_hold.py::test_an_unchecked_pii_ticket_never_waits_whatever_its_decision`.*
+  `test_router.py::test_a_degraded_run_does_not_hide_a_hard_gate`.*
+- **`AGENT_ROUTABLE_HANDOFFS` names only `agent_needs_staff` and `agent_unresolved`.**
+  They are the hand-offs a person confirmed with nothing gone wrong, routed like any ticket
+  (ADR-0060). Any other `agent_*` reason added to it would route a ticket whose turn hit a
+  step limit, a failed tool or an injection with no person in between.
+  *`test_router.py::test_every_failure_handoff_is_held_for_a_person`,
+  `test_agent_handoff.py::test_a_failure_handoff_reaches_a_person_whatever_ai_engine_proposed`.*
 - **A chunk's titles go into its embedding input, never into `content`**
   (`ArticleIndexer.ingest`). A chunk from the middle of a page means nothing
   to the embedder without them, while `content` must stay the exact text the
@@ -120,18 +121,6 @@ guard and that comment is later trimmed, the entry is the record.
 - **`link_scores` skips links out of the KB and to the article itself before
   numbering positions.** Counted, they would use up places the per-seed cap
   counts. *`test_link_associations.py::test_link_scores_follow_document_order_and_skip_self_and_out_of_kb_links`.*
-- **`Clarifications.options` rounds the score gap before comparing it with
-  `option_margin`.** In floating point 0.97 - 0.87 is just under 0.1 and
-  0.8 - 0.7 just over, so a page exactly at the margin would be offered or
-  not by accident. *`test_clarification.py::TestClarifyOptions::test_a_page_exactly_at_the_margin_is_offered`.*
-- **`Clarifications.answer` masks before taking the row lock, then re-checks
-  under it, and enqueues the re-run only after commit.** Masking calls the NER
-  model, so it can't hold the lock; the re-check makes a double submit answer
-  once; a worker enqueued earlier could read the ticket without the answer.
-  *`test_clarification.py::TestAnswering::test_a_second_answer_is_refused`.*
-- **`trust_signals` carries `clarifications_asked` into the policy signals.**
-  Dropped, it reads 0 and the router asks the requester again on every run.
-  *`test_trust_signals.py::test_the_questions_already_asked_reach_the_router`.*
 - **`pool_size` is reported, never a trust feature or a router input.** A
   bigger cross-encoder batch is a cost, not evidence for an answer.
   *`test_router.py::test_pool_size_never_changes_the_branch`,
@@ -160,7 +149,7 @@ guard and that comment is later trimmed, the entry is the record.
   Going through `mask_reply` would make every reveal depend on ai-engine being up
   (BR-F5-04).
 - **Idempotency key `{ticket_id}:{attempt}` plus `acks_late`.** A redelivered task
-  must not send a second auto-reply. *The `tasks.py` and `utils/pipeline.py` module
+  must not route a ticket twice. *The `tasks.py` and `utils/pipeline.py` module
   docstrings.*
 
 ### Ticket lifecycle (ADR-0028)
@@ -175,10 +164,10 @@ guard and that comment is later trimmed, the entry is the record.
   pipeline status. A workflow that could refuse the pipeline would leave a
   ticket at `new`, invisible to every queue. *`test_a_pipeline_move_cancels_a_move_in_flight`,
   `test_a_pipeline_status_missing_from_a_workflow_is_recreated`, `test_a_workflows_rules_never_stop_a_reopen`.*
-- **Pipeline statuses as targets only of the pipeline, and `new` /
-  `awaiting_requester` as unmovable by people, even with `force`.** Otherwise
-  a workflow action or a person could put a ticket at `auto_replied` without
-  a routing decision, or take one from the requester mid-question.
+- **Pipeline statuses as targets only of the pipeline, and `new` as unmovable by
+  people, even with `force`.** Otherwise a workflow action or a person could put
+  a ticket at `auto_routed` without a routing decision, or move one the pipeline
+  has not triaged yet.
   *`test_resolver.py` (`test_nobody_but_the_pipeline_moves_a_ticket_into_a_pipeline_status`,
   `test_a_ticket_in_triage_cannot_be_moved_even_by_force`).*
 - **`Ticket.status` holding a status key beside `workflow_status`.** It
@@ -292,13 +281,11 @@ guard and that comment is later trimmed, the entry is the record.
   *`test_removing_the_trigger_that_broke_a_tie_is_refused`,
   `test_a_tie_between_two_workflows_is_refused`.*
 - **The handoff branch read through `RoutingDecision.handed_off_as()`, not
-  `.branch`.** A held-back decision (ADR-0051) still says `auto_route` or
-  `auto_reply` though a reviewer handled the ticket; read raw, an `auto_route`
+  `.branch`.** A held-back decision (ADR-0051) still says `auto_route`
+  though a reviewer handled the ticket; read raw, an `auto_route`
   rule would catch reviewed tickets and a `hitl` rule would miss them, with no
-  error (ADR-0055). Only those two: a held-back `clarify` goes to the
-  clarification queue like any other, so it keeps its branch.
-  *`test_a_held_back_auto_route_a_reviewer_hands_off_matches_as_hitl`,
-  `test_a_held_back_clarify_keeps_its_branch`.*
+  error (ADR-0055).
+  *`test_a_held_back_auto_route_a_reviewer_hands_off_matches_as_hitl`.*
 - **Take checking `expected_version` and raising `tickets.version`.** Two people
   clicking Take on the same row both see an unowned ticket; only the version
   makes the second one a 409 `already_assigned`. *`test_two_takes_one_winner`.*
@@ -349,7 +336,7 @@ guard and that comment is later trimmed, the entry is the record.
   once would both take `[EMAIL_n]`, and the second would overwrite the first's
   quarantine reference in `pii_map`.
 - **`reopen_now` refusing an open ticket.** The old `reopen_ticket` reopened
-  anything, which would inflate K7 (`reopen_rate_after_autoreply`).
+  anything, which would inflate the reopen counts.
   *`test_the_reopen_task_refuses_an_open_ticket`.*
 
 ### Security inbox (F8)
@@ -419,9 +406,9 @@ guard and that comment is later trimmed, the entry is the record.
 - **`KbDrafts.publish` revoking in the approve transaction, and never
   granting.** Split from the page write, a crash leaves new text under the old
   approval. *`test_edit_revokes_authority_with_log_row`, `test_publish_never_grants_authority`.*
-- **`_kb_meta` reading `is_authorized()`, not `auto_reply_allowed`.** Text
-  changed outside a draft (a reload, a SQL fix) would otherwise keep its
-  approval silently. *`test_hash_mismatch_means_not_authorized`.*
+- **`KbSearch` reading `KbArticle.objects.authorized()`, not `auto_reply_allowed`.** Text
+  changed outside a draft (a reload, a SQL fix) would otherwise keep its approval silently.
+  *`test_hash_mismatch_means_not_authorized`.*
 - **`TextSha256` hashing exactly `title + "\n" + body` as UTF-8, like
   `text_sha256`.** If the two drift, every page reads as not authorized in the
   F9 gate count and nothing fails. *`test_the_database_hash_matches_the_python_hash`.*
@@ -937,34 +924,20 @@ guard and that comment is later trimmed, the entry is the record.
   alert. *`test_mask_guard.py::test_a_mask_failed_ticket_reaches_no_model`,
   `::test_a_mask_failed_ticket_with_an_injection_is_still_flagged`,
   `test_build.py::test_safety_critical_routes`.*
-- **Validation-field defaults read "failed"**, and **every `ValidateNode` exit
-  returns all six checks.** `emit_signals` must never report checks that nobody ran
-  as passing, and a check an exit leaves out silently reads as failed (on a route
-  proposal that lowers trust). *`test_state.py::test_missing_validation_reads_as_every_check_failed`;
-  the whole-update assertions in `test_validate.py`, one per exit.*
-- **The floor reads Jev's passages' total, and the buttons read Jev's
-  per-page yes/no scores (ADR-0026, ADR-0023 amended 2026-10-14).** On the
-  choice scale the top-1 drops when a ticket is ambiguous, and one passage
-  takes almost all the probability, so neither the old floor nor the old
-  button rule works on it. `rerank_total` defaults to 0.0 (below the floor)
-  and a chunk with no `option_score` offers no button. *`test_router.py::test_a_total_left_at_its_default_is_below_the_floor`,
-  `test_classify_category.py::test_a_split_choice_with_a_high_total_reaches_the_llm`,
-  `test_clarification.py::TestClarifyOptions::test_chunks_jev_did_not_score_offer_nothing`,
-  `test_score_options.py::test_a_jev_failure_while_scoring_options_propagates`.*
-- **Jev's rerank choice gates (ADR-0026).** `rerank_confidence` defaults to 0.0
-  and `cited_is_rerank_choice` to False, so a run that never reported them
-  cannot auto-reply. Jev choosing `none` is below the floor in ai-engine
+- **The floor reads Jev's passages' total (ADR-0026).** On the choice scale the
+  top-1 drops when a ticket is ambiguous, so a top-1 floor would refuse it.
+  `rerank_total` defaults to 0.0 (below the floor).
+  *`test_router.py::test_a_total_left_at_its_default_is_below_the_floor`,
+  `test_classify_category.py::test_a_split_choice_with_a_high_total_reaches_the_llm`.*
+- **Jev's rerank choice gates (ADR-0026).** `rerank_confidence` defaults to 0.0,
+  so a run that never reported it shows no page in the agent's search. Jev choosing `none` is below the floor in ai-engine
   and, through `rerank_chose_none`, in the router, so the ticket is counted
   as `retrieval_below_floor`, not `schema_invalid`. A reply missing a
   passage's probability raises instead of scoring 0. Equal probabilities keep
   the cross-encoder's order (a stable sort), the only order among Jev's
-  near-zero ranks. *`test_router.py::test_rerank_signals_left_at_their_defaults_never_auto_reply`,
-  `test_router.py::test_jev_choosing_none_is_retrieval_floor_not_schema_invalid`,
+  near-zero ranks. *`test_router.py::test_jev_choosing_none_is_retrieval_floor_not_schema_invalid`,
   `test_providers.py::test_a_reply_missing_a_passages_probability_raises`,
   `test_rerank.py::test_equal_jev_scores_keep_the_cross_encoder_order`.*
-- **No KB page means `(False, "high")` in `pipeline.trust_signals`, a literal,
-  not a setting.** No configuration may turn a missing page into "auto-reply
-  allowed". *`apps/tickets/tests/test_trust_signals.py::test_no_kb_page_denies_auto_reply`.*
 - **`EmitSignalsNode` reads nothing outside the state.** It runs on every path
   and must not raise; the KB authority is core-api's own read (ADR-0002).
   *`test_emit_signals.py::test_signals_read_nothing_outside_the_state`.*

@@ -252,7 +252,7 @@ def test_an_auto_routed_ticket_enters_its_categorys_workflow(employee_user, stri
         branch=Branch.AUTO_ROUTE, reason_code=ReasonCode.ALL_CHECKS_PASSED, category="network"
     )
 
-    _execute_or_enqueue(ticket, None, decision, False, None)
+    _execute_or_enqueue(ticket, None, decision, False)
 
     assert reload(ticket).workflow_status == status_of(strict.workflow, "auto_routed")
 
@@ -266,7 +266,7 @@ def test_an_auto_routed_ticket_in_shadow_mode_stays_in_the_default_workflow(
         branch=Branch.AUTO_ROUTE, reason_code=ReasonCode.ALL_CHECKS_PASSED, category="network"
     )
 
-    _execute_or_enqueue(ticket, None, decision, True, None)
+    _execute_or_enqueue(ticket, None, decision, True)
 
     assert workflow_of(ticket) == Workflow.objects.default()
 
@@ -276,7 +276,7 @@ def test_a_reviewers_correction_moves_the_ticket_into_the_corrected_categorys_wo
 ):
     give("network", strict.workflow)
     ticket = make_ticket(employee_user)
-    Ticket.objects.filter(pk=ticket.pk).update(category="software")
+    Ticket.objects.filter(pk=ticket.pk).update(category="platform")
 
     approve(
         review_item(reload(ticket)),
@@ -312,7 +312,7 @@ def test_a_correction_to_a_category_no_trigger_names_returns_the_ticket_to_the_d
         review_item(reload(ticket)),
         technician_user,
         category_verdict="wrong",
-        corrected_category="software",
+        corrected_category="platform",
     )
 
     assert reload(ticket).workflow_status == status_of(Workflow.objects.default(), "pending_review")
@@ -353,7 +353,7 @@ def test_a_failed_move_never_undoes_an_automatic_route(
 
     monkeypatch.setattr(field_values, "carry_over", boom)
 
-    _execute_or_enqueue(ticket, None, decision, False, None)
+    _execute_or_enqueue(ticket, None, decision, False)
 
     assert reload(ticket).workflow_status == status_of(Workflow.objects.default(), "auto_routed")
     assert [p["reason"] for p in skipped()] == ["error"]

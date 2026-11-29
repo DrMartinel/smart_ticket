@@ -44,7 +44,7 @@ def realm(monkeypatch) -> FakeKeycloak:
 
 @pytest.fixture
 def teams() -> None:
-    for slug in ("network", "hardware", "access"):
+    for slug in ("network", "compute", "access"):
         Team.objects.get_or_create(slug=slug, defaults={"name": slug.title()})
 
 

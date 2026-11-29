@@ -38,9 +38,9 @@ STAFF = [
         "Long",
         "Nguyen Hai",
         "IT",
-        "Application support engineer",
+        "Platform support engineer",
         "technician",
-        teams=(("software", "member"),),
+        teams=(("platform", "member"), ("storage", "member")),
         new_hire=True,
     ),
     Persona(
@@ -48,9 +48,9 @@ STAFF = [
         "Vy",
         "Tran Thao",
         "IT",
-        "Desktop support technician",
+        "Cloud compute support engineer",
         "technician",
-        teams=(("hardware", "member"), ("other", "member")),
+        teams=(("compute", "member"), ("billing", "member"), ("other", "member")),
         new_hire=True,
     ),
 ]
@@ -81,7 +81,7 @@ HEADS = {"ENG": "khanh.lv", "SALES": "nga.dt", "FIN": "bao.tq"}
 
 # Who a workflow admin adds to the teams that have nobody in them yet.
 TEAM_STAFFING = [
-    ("software", "tu.dv", "lead"),
+    ("platform", "tu.dv", "lead"),
     ("security", "anh.lh", "member"),
     ("other", "tu.dv", "member"),
 ]

@@ -26,8 +26,6 @@ from ai_engine.graph.ticket import PIILevel
 from ai_engine.graph.state import RankedChunk
 from ai_engine.graph.nodes.rerank.node import RerankNode
 from ai_engine.graph.nodes.retrieve.node import HybridRetrieveNode
-from ai_engine.graph.nodes.score_options.node import ScoreOptionsNode
-from ai_engine.graph.nodes.validate import ValidateNode
 
 
 def _chunk(score: float) -> RankedChunk:
@@ -129,11 +127,7 @@ def test_safety_critical_routes():
     # Expansion feeds the floor's node; nothing skips it to reach the LLM.
     assert ("candidate_pool", "rerank") in edges
     assert ("candidate_pool", "select_fewshots") not in edges
-    assert ("validate", "infer") not in edges
-    # Jev scores a clarify's options after the validator, never before it.
-    assert ("validate", "score_options") in edges
-    assert ("validate", "emit_signals") not in edges
-    assert ("score_options", "emit_signals") in edges
+    assert ("infer", "emit_signals") in edges
     assert ("emit_signals", "terminal") in edges
 
 
@@ -152,8 +146,6 @@ def test_graph_has_exactly_the_expected_nodes():
         ClassifyCategoryNode.name,
         SelectFewshotsNode.name,
         InferNode.name,
-        ValidateNode.name,
-        ScoreOptionsNode.name,
         EmitSignalsNode.name,
         Terminal.name,
     }
@@ -168,8 +160,6 @@ def test_graph_has_exactly_the_expected_nodes():
         "classify_category",
         "select_fewshots",
         "infer",
-        "validate",
-        "score_options",
         "emit_signals",
         "terminal",
     }
@@ -194,9 +184,7 @@ def test_compiled_edges_are_exactly_the_triage_topology():
         ("classify_category", "emit_signals"),
         ("classify_category", "select_fewshots"),
         ("select_fewshots", "infer"),
-        ("infer", "validate"),
-        ("validate", "score_options"),
-        ("score_options", "emit_signals"),
+        ("infer", "emit_signals"),
         ("emit_signals", "terminal"),
         ("terminal", "__end__"),
     }

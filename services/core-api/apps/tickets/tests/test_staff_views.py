@@ -2,8 +2,8 @@
 
 import pytest
 
+from apps.lifecycle.services.engine import lifecycle
 from apps.lifecycle.tests.conftest import make_ticket
-from apps.lifecycle.domain.vocabulary import PipelineStatus
 from apps.review.models import ReviewItem
 from apps.tickets.models import Ticket
 
@@ -21,7 +21,8 @@ def test_each_view_holds_its_tickets_and_reports_every_count(
     ReviewItem.objects.create(ticket=waiting, queue="low_confidence", priority=2)
     mine = make_ticket(employee_user)
     Ticket.objects.filter(pk=mine.pk).update(assigned_to=technician_user)
-    done = make_ticket(employee_user, at=PipelineStatus.AUTO_REPLIED)
+    done = make_ticket(employee_user)
+    lifecycle.automatic_move(done, "resolved")
 
     client = api_as(technician_user)
     ids = {
@@ -83,13 +84,9 @@ def test_the_detail_explains_a_ticket_with_no_ai_run(api_as, employee_user, tech
 
 
 def test_the_detail_summarises_the_latest_ai_run(api_as, employee_user, technician_user):
-    from apps.kb.models import KbArticle
     from apps.tickets.models import AiRun
 
     ticket = make_ticket(employee_user)
-    KbArticle.objects.create(
-        slug="iam.reset", title="Reset an access portal password", body="x", category="access"
-    )
     AiRun.objects.create(
         ticket=ticket,
         idempotency_key=f"{ticket.id}:1",
@@ -97,10 +94,9 @@ def test_the_detail_summarises_the_latest_ai_run(api_as, employee_user, technici
         model="t",
         graph_version="t",
         proposed_draft={
-            "proposed_intent": "auto_reply",
-            "kb_slug": "iam.reset",
-            "answer_draft": "Use the reset link.",
-            "verbatim_quote": "Choose Forgot password.",
+            "proposed_intent": "route_to_team",
+            "rationale": "r",
+            "self_confidence": 80,
         },
         trust_signals={
             "classification": {"category_choice": "access", "category_confidence": 0.91},
@@ -112,9 +108,8 @@ def test_the_detail_summarises_the_latest_ai_run(api_as, employee_user, technici
 
     ai = api_as(technician_user).get(f"/api/tickets/{ticket.public_id}/detail").json()["ai"]
 
-    assert ai["proposed_intent"] == "auto_reply"
+    assert ai["proposed_intent"] == "route_to_team"
     assert (ai["category"], ai["category_confidence"]) == ("access", 0.91)
-    assert ai["kb_title"] == "Reset an access portal password"
     assert ai["trust_score"] == 0.8125
     assert ai["degraded_reason"] == "rerank_low_confidence"
     assert ai["injection_detected"] is True

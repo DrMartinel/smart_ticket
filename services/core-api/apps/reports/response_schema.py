@@ -137,9 +137,6 @@ class GraphHealthOut(Schema):
     added: int
     pending_requests: int
     failed_requests: int
-    auto_replies: int
-    auto_replies_from_expansion: int
-    expansion_share: float | None
 
 
 class KbReportOut(Schema):
@@ -161,8 +158,7 @@ class CsatLineOut(Schema):
 
 class CsatTeamOut(Schema):
     team: str
-    auto: CsatLineOut
-    person: CsatLineOut
+    csat: CsatLineOut
 
 
 class LowRatingOut(Schema):
@@ -176,8 +172,7 @@ class LowRatingOut(Schema):
 class CsatReportOut(Schema):
     month: str
     team: str | None
-    auto: CsatLineOut
-    person: CsatLineOut
+    csat: CsatLineOut
     by_team: list[CsatTeamOut]
     low_rated: list[LowRatingOut]
 
@@ -198,7 +193,6 @@ class GateValueReportOut(Schema):
     phase: str
     value: float | None
     met: bool
-    entered: bool
 
 
 class BranchReadinessOut(Schema):

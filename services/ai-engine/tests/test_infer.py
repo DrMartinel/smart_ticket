@@ -202,8 +202,8 @@ def test_earlier_turns_sit_between_the_examples_and_the_ticket(
     ticket = make_ticket("Still failing", "Did that").model_copy(
         update={
             "prior_turns": [
-                PriorTurn(question_masked="VPN TLS handshake failed", outcome="with_support"),
-                PriorTurn(question_masked="Which client?", outcome="clarify"),
+                PriorTurn(question_masked="VPN TLS handshake failed"),
+                PriorTurn(question_masked="Which client?"),
             ]
         }
     )
@@ -214,7 +214,7 @@ def test_earlier_turns_sit_between_the_examples_and_the_ticket(
     earlier = (
         "## Earlier in this conversation\n"
         "Turn 1 (handed to support): VPN TLS handshake failed\n"
-        "Turn 2 (asked which page they meant): Which client?\n\n"
+        "Turn 2 (handed to support): Which client?\n\n"
         "## Ticket\nSubject: Still failing\nBody: Did that"
     )
     assert user.endswith(earlier)

@@ -13,11 +13,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 
 interface DashboardData {
   quality: {
-    reopen_rate_after_autoreply: number | null;
     override_rate: number | null;
     reroute_rate: number | null;
     refusal_rate: number | null;
-    hallucination_catch_rate: number | null;
     override_rate_by_category: { review_item__ticket__category: string | null; n: number }[];
   };
   hitl_health: {
@@ -94,8 +92,8 @@ export default function DashboardPage() {
         {error ? (
           <ErrorState title={error} onRetry={() => window.location.reload()} />
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4" role="status" aria-label="Loading the dashboard">
-            {[0, 1, 2, 3].map((i) => (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" role="status" aria-label="Loading the dashboard">
+            {[0, 1, 2].map((i) => (
               <Card key={i} className="flex flex-col gap-3 p-4">
                 <Skeleton className="h-3 w-24" />
                 <Skeleton className="h-7 w-16" />
@@ -108,7 +106,6 @@ export default function DashboardPage() {
     );
 
   const waiting = data.hitl_health.queue_depth_by_queue.reduce((sum, q) => sum + q.n, 0);
-  const reopen = data.quality.reopen_rate_after_autoreply;
 
   return (
     <Page width="record" className="flex flex-col gap-4">
@@ -122,13 +119,7 @@ export default function DashboardPage() {
           </Link></>}
       />
 
-      <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <Headline
-          label="Reopened after an automatic answer"
-          value={percent(reopen)}
-          note="The number that matters most: an automatic answer that was wrong but closed the ticket stays invisible until the requester reopens it."
-          warn={reopen !== null && reopen > 0.05}
-        />
+      <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Headline
           label="Automation, live"
           value={percent(data.business.automation_rate_live)}
@@ -153,7 +144,6 @@ export default function DashboardPage() {
             { label: "Overridden by a reviewer", value: percent(data.quality.override_rate), note: "Reviews where the person did something other than approve." },
             { label: "Rerouted", value: percent(data.quality.reroute_rate), note: "Sent to a different team than proposed." },
             { label: "Refused to answer", value: percent(data.quality.refusal_rate), note: "No help page matched well enough, so no answer was attempted." },
-            { label: "Bad answers caught", value: percent(data.quality.hallucination_catch_rate), note: "Answers the checks stopped because they misquoted or contradicted the page." },
           ]}
         />
         <Rows

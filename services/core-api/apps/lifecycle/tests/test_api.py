@@ -70,7 +70,7 @@ def test_the_catalog_lists_every_action_with_its_parameters(api_as, technician_u
 
 
 def test_a_refusal_comes_back_as_code_message_and_details(api_as, ticket, technician_user):
-    target = status_of(Workflow.objects.default(), "auto_replied")
+    target = status_of(Workflow.objects.default(), "auto_routed")
 
     response = post(
         api_as(technician_user),

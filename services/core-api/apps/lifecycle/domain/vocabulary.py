@@ -9,20 +9,15 @@ class PipelineStatus(StrEnum):
     """The statuses the triage pipeline moves a ticket into, reserved in every workflow."""
 
     NEW = "new"
-    AWAITING_REQUESTER = "awaiting_requester"
     PENDING_REVIEW = "pending_review"
     BLOCKED = "blocked"
     ESCALATED = "escalated"
-    AUTO_REPLIED = "auto_replied"
     AUTO_ROUTED = "auto_routed"
     REOPENED = "reopened"
 
 
-# Pipeline statuses that mean the ticket is resolved; every other one means it is not.
-COMPLETED_PIPELINE_STATUSES = frozenset({PipelineStatus.AUTO_REPLIED})
-
 # Statuses where the pipeline or the requester owns the ticket: no person moves it out.
-TRIAGE_STATUSES = frozenset({PipelineStatus.NEW, PipelineStatus.AWAITING_REQUESTER})
+TRIAGE_STATUSES = frozenset({PipelineStatus.NEW})
 
 # Pipeline statuses a ticket is handed off at, the only ones it moves into the workflow its
 # triggers choose from (ADR-0058).
@@ -58,7 +53,6 @@ class TriggerRefusal(StrEnum):
     TRIGGER_NOT_FOUND = "trigger_not_found"
     WORKFLOW_HAS_NO_WAY_OUT = "workflow_has_no_way_out"
     UNKNOWN_CATEGORY = "unknown_category"
-    BRANCH_NEVER_HANDS_OFF = "branch_never_hands_off"
     TRIGGERS_TIE = "triggers_tie"
 
 
@@ -80,11 +74,9 @@ KIND_COLORS = {
 # The kind each pipeline status is seeded with.
 PIPELINE_STATUS_KINDS = {
     PipelineStatus.NEW: StatusKind.BACKLOG,
-    PipelineStatus.AWAITING_REQUESTER: StatusKind.BACKLOG,
     PipelineStatus.PENDING_REVIEW: StatusKind.ACTIVE,
     PipelineStatus.BLOCKED: StatusKind.ACTIVE,
     PipelineStatus.ESCALATED: StatusKind.ACTIVE,
-    PipelineStatus.AUTO_REPLIED: StatusKind.COMPLETED,
     PipelineStatus.AUTO_ROUTED: StatusKind.ACTIVE,
     PipelineStatus.REOPENED: StatusKind.ACTIVE,
 }

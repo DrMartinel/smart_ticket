@@ -160,9 +160,6 @@ class ReportFacts:
             "resolution_warned_in_time": warned_in_time(resolution),
             "reassign_count": len(reassignments),
             "cross_team_reassign_count": sum(1 for a, b in reassignments if a != b),
-            "auto_replied": ticket.routing_decisions.filter(branch="auto_reply")
-            .carried_out()
-            .exists(),
             "reopened": ticket.reopened_count > 0,
             "linked_incident": ticket.incident_links.filter(unlinked_at__isnull=True).exists(),
             "csat_score": rating.score if rating else None,

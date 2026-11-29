@@ -1,8 +1,5 @@
-"""
-Ticket endpoints. `submit_ticket` is the one HTTP-facing place masking runs
-inline and synchronously (spec §5); the contract for what is written before
-it returns lives in `TicketIntake.submit` (services/intake.py).
-"""
+"""Staff ticket endpoints: lists, the board, one ticket's detail, its comments, priority,
+assignment and PII reveals."""
 
 import uuid
 from typing import Any
@@ -14,7 +11,6 @@ from ninja import Query, Router
 from ninja.errors import HttpError
 from ninja.pagination import LimitOffsetPagination, paginate
 
-from apps.tickets.services.intake import ticket_intake
 from apps.tickets.models import (
     CommentVisibility,
     PiiAccessLog,
@@ -23,7 +19,7 @@ from apps.tickets.models import (
     TicketBoard,
     TicketPage,
 )
-from apps.tickets.request_schema import AccessLogFilter, CommentIn, RevealIn, TicketIn
+from apps.tickets.request_schema import AccessLogFilter, CommentIn, RevealIn
 from apps.tickets.response_schema import (
     CommentOut,
     AccessLogRowOut,
@@ -32,7 +28,6 @@ from apps.tickets.response_schema import (
     StaffTicketPage,
     StaffTicketBoard,
     TicketOut,
-    TicketSubmitOut,
 )
 from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import (
@@ -53,16 +48,6 @@ from apps.tickets.services.pii_reveal import PiiReveal, Revealed
 
 router = Router(tags=["tickets"])
 pii_router = Router(tags=["pii"])
-
-
-@router.post("/submit", auth=SessionAuth(), response=TicketSubmitOut)
-@require(Permission.REQUESTER_SUBMIT, agent=AgentTier.NONE)
-def submit_ticket(request: AuthedRequest, payload: TicketIn) -> Ticket:
-    # Ninja validates `payload` against TicketIn's limits and answers 422
-    # itself, so an invalid submission never reaches masking.
-    return ticket_intake.submit(
-        reporter=request.auth.user, ticket_in=payload, trace_id=getattr(request, "trace_id", None)
-    )
 
 
 @router.get("", auth=SessionAuth(), response=StaffTicketPage)

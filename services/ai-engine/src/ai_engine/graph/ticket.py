@@ -8,8 +8,6 @@ core-api's `ticket_categories` row describes it (ADR-0049). Both are part of
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Literal
-
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -29,23 +27,12 @@ class CategoryOption(BaseModel):
     description: str = Field(min_length=1)
 
 
-# What happened to an earlier turn, in the words the prompts use.
-_OUTCOME_WORDS = {
-    "answered": "answered",
-    "with_support": "handed to support",
-    "clarify": "asked which page they meant",
-    "suggest_ticket": "offered a ticket",
-}
-
-
 class PriorTurn(BaseModel):
     """An earlier turn of the same chat conversation, masked as stored (ADR-0034)."""
 
     model_config = ConfigDict(frozen=True)
 
     question_masked: str
-    outcome: Literal["answered", "with_support", "clarify", "suggest_ticket"]
-    answer_excerpt: str = ""
 
 
 class TicketMasked(BaseModel):
@@ -64,9 +51,7 @@ class TicketMasked(BaseModel):
 
     def earlier_turns(self) -> str:
         """The prior turns as the prompts show them, oldest first; empty without any."""
-        lines = []
-        for number, turn in enumerate(self.prior_turns, start=1):
-            lines.append(f"Turn {number} ({_OUTCOME_WORDS[turn.outcome]}): {turn.question_masked}")
-            if turn.answer_excerpt:
-                lines.append(f"Answer given: {turn.answer_excerpt}")
-        return "\n".join(lines)
+        return "\n".join(
+            f"Turn {number} (handed to support): {turn.question_masked}"
+            for number, turn in enumerate(self.prior_turns, start=1)
+        )

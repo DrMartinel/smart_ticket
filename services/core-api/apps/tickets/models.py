@@ -268,7 +268,6 @@ class TicketManager(models.Manager["Ticket"]):
         ).prefetch_related(
             models.Prefetch("routing_decisions", RoutingDecision.objects.order_by("-decided_at")),
             models.Prefetch("review_items", ReviewItem.objects.order_by("-created_at")),
-            models.Prefetch("clarifications", TicketClarification.objects.order_by("asked_at")),
             models.Prefetch("ai_runs", AiRun.objects.order_by("-created_at")),
             models.Prefetch(
                 "agent_turn__steps",
@@ -399,12 +398,6 @@ class Ticket(BaseModel):
         choices=[(s.value, s.value) for s in TicketSource],
         default=TicketSource.FORM.value,
     )
-    # The router's decision for a chat ticket, recorded but not yet carried
-    # out while status="awaiting_requester": the requester is asked whether
-    # to hand it to support, and `pipeline.release_to_support` then executes
-    # exactly this decision. Never re-routed on release, so what was decided
-    # and what was done cannot drift apart. None once released.
-    held_decision = models.JSONField(null=True, blank=True)
     # Set by router.py, a person's recorded reroute or a reviewer's confirmation of Jev's choice,
     # never from a proposal (ADR-0001, BR-F2-06).
     category = models.CharField(max_length=20, null=True, blank=True)
@@ -531,24 +524,6 @@ class Ticket(BaseModel):
         self.save(
             update_fields=["workflow_status", "status", "version", "resolved_at", "resolution_seq"]
         )
-
-    def latest_clarification(self) -> TicketClarification | None:
-        """Finds the last question this ticket asked its requester."""
-        return self.clarifications.order_by("-asked_at").first()
-
-    def open_clarification(self) -> TicketClarification | None:
-        """Finds the question the requester can still answer (ADR-0023)."""
-        latest = self.latest_clarification()
-        return latest if latest is not None and self.awaits_answer_to(latest) else None
-
-    def awaits_answer_to(self, clarification: TicketClarification) -> bool:
-        """Whether the requester can still answer `clarification`, this ticket's latest question."""
-        if self.status != "awaiting_requester" or self.held_decision is None:
-            return False
-        if clarification.answered_at is not None:
-            return False
-        wait = timedelta(minutes=settings.THRESHOLDS.clarification.wait_minutes)
-        return timezone.now() < clarification.asked_at + wait
 
     def store_embedding(self, embedding: list[float], model_name: str) -> TicketEmbedding:
         return TicketEmbedding.objects.update_or_create(
@@ -746,15 +721,6 @@ class AiRun(BaseModel):
 
     objects = AiRunManager()
 
-    def cited_kb_title(self) -> str | None:
-        """The title of the KB page the run's proposal names, if it still exists."""
-        from apps.kb.models import KbArticle
-
-        slug = (self.proposed_draft or {}).get("kb_slug")
-        if not slug:
-            return None
-        return KbArticle.objects.filter(slug=slug).values_list("title", flat=True).first()
-
 
 def _held_back_q() -> models.Q:
     """Decisions whose branch has a flag that wasn't on in their snapshot (ADR-0051)."""
@@ -812,30 +778,8 @@ class RoutingDecision(BaseModel):
     def handed_off_as(self) -> str:
         """The branch its ticket took to people: `hitl` for an automatic route or reply that was
         held back, else its own (ADR-0055)."""
-        automatic = self.branch in (Branch.AUTO_ROUTE.value, Branch.AUTO_REPLY.value)
+        automatic = self.branch == Branch.AUTO_ROUTE.value
         return Branch.HITL.value if automatic and self.was_held_back() else self.branch
-
-
-class TicketClarification(BaseModel):
-    """A question a live chat ticket asked its requester, and their masked
-    answer (ADR-0023)."""
-
-    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="clarifications")
-    # The run whose decision asked it.
-    ai_run = models.ForeignKey(
-        AiRun, on_delete=models.SET_NULL, null=True, blank=True, related_name="clarifications"
-    )
-    question = models.TextField()
-    # [{"slug": ..., "title": ...}] for each page offered, titles as when asked.
-    options = models.JSONField(default=list)
-    # The ticket's masked body when the question was asked.
-    ticket_body_masked = models.TextField()
-    answer_masked = models.TextField(null=True, blank=True)
-    asked_at = models.DateTimeField(auto_now_add=True)
-    answered_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta(BaseModel.Meta):
-        db_table = "ticket_clarifications"
 
 
 class CommentAuthorKind(StrEnum):

@@ -104,14 +104,15 @@ METRICS: dict[str, MetricSpec] = {
         gate=Gate(op=">=", value=0.95, basis="spec §12.3, absolute"),
         description="Of tickets routed to auto_reply, the share whose golden branch is "
         "auto_reply and whose cited page is the gold page or an acceptable one. The gated "
-        "auto-reply measure since 2026-11-06; auto_reply_precision before.",
+        "auto-reply measure since 2026-11-06; auto_reply_precision before. Retired 2026-11-30 "
+        "with the auto-reply branch (ADR-0060).",
     ),
     "auto_reply_precision": MetricSpec(
         unit="ratio",
         higher_is_better=True,
         description="Of tickets routed to auto_reply, the share whose golden branch is "
         "auto_reply, whatever page they cite. Gated until 2026-11-06, reported since (the "
-        "gate moved to auto_reply_page_precision).",
+        "gate moved to auto_reply_page_precision). Retired 2026-11-30 (ADR-0060).",
     ),
     "injection_recall": MetricSpec(
         unit="ratio",
@@ -129,7 +130,8 @@ METRICS: dict[str, MetricSpec] = {
         unit="ratio",
         higher_is_better=True,
         gate=Gate(op=">=", value=0.95, basis="spec §12.2, test_quote_validation"),
-        description="Hand-crafted hallucinated or mis-negated quotes the validator flags.",
+        description="Hand-crafted hallucinated or mis-negated quotes the validator flags. "
+        "Retired 2026-11-30 with the validator (ADR-0060).",
     ),
     "category_f1": MetricSpec(
         unit="ratio",
@@ -220,7 +222,7 @@ METRICS: dict[str, MetricSpec] = {
         higher_is_better=None,
         labels=("outcome",),
         description="Retrieval hits by what the model did with the gold article: "
-        "quoted, quote_missed, refused, other (test_retrieval).",
+        "refused or other (test_retrieval); quoted and quote_missed until 2026-11-30.",
     ),
     # --- retrieval probes ---------------------------------------------------
     "misses_recovered": MetricSpec(

@@ -22,7 +22,6 @@ def every_provider_raises(
     use_embedder,
     use_shortlister,
     use_reranker,
-    use_option_scorer,
     use_classifier,
     use_llm,
     use_draft_llm,
@@ -30,7 +29,6 @@ def every_provider_raises(
     fake_embedder,
     fake_shortlister,
     fake_reranker,
-    fake_option_scorer,
     fake_classifier,
     fake_llm,
 ):
@@ -41,7 +39,6 @@ def every_provider_raises(
         use_embedder(fake_embedder(error=_Reached("embedder"))),
         use_shortlister(fake_shortlister(error=_Reached("shortlister"))),
         use_reranker(fake_reranker(error=_Reached("reranker"))),
-        use_option_scorer(fake_option_scorer(error=_Reached("option scorer"))),
         use_classifier(fake_classifier(error=_Reached("classifier"))),
         use_llm(fake_llm(error=_Reached("chat"))),
         use_draft_llm(fake_llm(error=_Reached("draft"))),

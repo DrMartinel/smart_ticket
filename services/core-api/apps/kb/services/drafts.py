@@ -30,7 +30,7 @@ from apps.kb.models import (
 from apps.kb.utils.chunking import chunk_sections
 from apps.notifications.services.notifier import Notice, notifier
 from apps.notifications.domain.vocabulary import NotificationEvent
-from apps.tickets.domain.router import RiskTier
+from apps.kb.domain.vocabulary import RiskTier
 
 
 class KbRefusal(StrEnum):

@@ -323,7 +323,6 @@ services:
       FUSION_CANDIDATE_LIMIT: ${FUSION_CANDIDATE_LIMIT:?see .env.example}
       DRAFT_TEMPERATURE: ${DRAFT_TEMPERATURE:?see .env.example}
       DRAFT_CHUNKS_PER_PAGE: ${DRAFT_CHUNKS_PER_PAGE:?see .env.example}
-      QUOTE_FUZZY_THRESHOLD: ${QUOTE_FUZZY_THRESHOLD:?see .env.example}
       LINK_EXPANSION_SEEDS: ${LINK_EXPANSION_SEEDS:?see .env.example}
       LINK_EXPANSION_CHUNKS_PER_PAGE: ${LINK_EXPANSION_CHUNKS_PER_PAGE:?see .env.example}
       LINK_EXPANSION_MAX_LINKS_PER_SEED: ${LINK_EXPANSION_MAX_LINKS_PER_SEED:?see .env.example}
@@ -340,7 +339,6 @@ services:
       JEV_API_KEY: ${JEV_API_KEY:-}
       RERANK_PROMPT_VERSION: ${RERANK_PROMPT_VERSION:?see .env.example}
       CATEGORY_QUESTION_VERSION: ${CATEGORY_QUESTION_VERSION:?see .env.example}
-      CLARIFY_OPTION_QUESTION_VERSION: ${CLARIFY_OPTION_QUESTION_VERSION:?see .env.example}
       # The agent's tools call core-api inside the network (F15).
       CORE_API_URL: http://core-api:8000
       AGENT_CLIENT_PROVIDER: ${AGENT_CLIENT_PROVIDER:?see .env.example}

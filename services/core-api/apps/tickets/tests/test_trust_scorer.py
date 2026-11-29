@@ -7,7 +7,6 @@ never part of the feature set.
 from apps.tickets.domain.patterns import PIILevel
 from infrastructure.dtos import (
     ClassificationSignals,
-    GenerationSignals,
     PolicySignals,
     RetrievalSignals,
     TrustSignals,
@@ -19,26 +18,15 @@ from pydantic import ValidationError
 from config.settings.base import RetrievalThresholds
 from apps.tickets.domain.trust_scorer import (
     FEATURES,
-    QUOTE_FEATURES,
     extract_features,
     score,
-    scored_features,
 )
 
 
 def make_signals(**overrides) -> TrustSignals:
     s = TrustSignals(
         retrieval=RetrievalSignals(rerank_top1=0.9, rerank_margin=0.3, docs_above_floor=3),
-        generation=GenerationSignals(
-            quote_match_ratio=1.0,
-            quote_source_in_topk=True,
-            quote_applicable=True,
-            clarify_options_in_topk=False,
-            negation_consistent=True,
-        ),
         policy=PolicySignals(
-            kb_auto_reply_allowed=True,
-            kb_risk_tier="low",
             pii_level=PIILevel.ROUTINE,
             injection_detected=False,
             mass_incident=False,
@@ -97,65 +85,24 @@ def test_extract_features_covers_all_declared_features():
     assert set(x.keys()) == set(FEATURES)
 
 
-class TestQuoteFeaturesOnlyScoredWhenApplicable:
-    """A route/runbook proposal carries no verbatim quote, so the validator
-    reports quote_match_ratio=0.0 and quote_source_in_topk=False for it.
+def test_the_auto_reply_quote_checks_are_no_longer_features():
+    removed = {"quote_match_ratio", "quote_source_in_topk", "negation_consistent"}
+    assert not removed & set(FEATURES)
+    assert not removed & set(score(make_signals()).contributions)
 
-    This change is about EXPLAINABILITY, not scoring — and the distinction
-    matters enough to pin down. Because both features are linear terms
-    (`w * value`), a value of 0.0 contributes exactly 0.0 whether it is
-    summed or skipped, so excluding them cannot move the score. What it
-    changes is `contributions`: the two features no longer appear at all,
-    which lets the UI render "not applicable" instead of a red ✗ that
-    reads as a failed check.
 
-    The separate, real question — whether a route proposal should be
-    judged on its own feature set and its own calibrated curve rather
-    than sharing auto-reply's — is a P2 calibration decision (see
-    docs/TODO.md), not something to change silently here.
-    """
+def test_signals_stored_before_the_quote_checks_went_still_score():
+    """Checks that an `ai_runs.trust_signals` row with the old generation and KB fields still
+    loads and scores the same as one without them."""
+    stored = make_signals().model_dump(mode="json")
+    stored["generation"] = {
+        "quote_match_ratio": 0.0,
+        "quote_source_in_topk": False,
+        "negation_consistent": True,
+    }
+    stored["policy"] |= {"kb_auto_reply_allowed": False, "kb_risk_tier": "high"}
 
-    def test_quote_features_skipped_when_not_applicable(self):
-        s = make_signals()
-        s.generation.quote_applicable = False
-        assert set(scored_features(s)) == set(FEATURES) - set(QUOTE_FEATURES)
-
-    def test_quote_features_scored_when_applicable(self):
-        s = make_signals()
-        s.generation.quote_applicable = True
-        assert scored_features(s) == list(FEATURES)
-
-    def test_skipping_zero_valued_features_does_not_move_the_score(self):
-        """Guards the reasoning above: if someone later gives these
-        features a non-zero baseline or a bias term, this test fails and
-        forces a deliberate decision instead of a silent score shift."""
-        scored = make_signals()
-        scored.generation.quote_applicable = True
-        scored.generation.quote_match_ratio = 0.0
-        scored.generation.quote_source_in_topk = False
-
-        skipped = make_signals()
-        skipped.generation.quote_applicable = False
-        skipped.generation.quote_match_ratio = 0.0
-        skipped.generation.quote_source_in_topk = False
-
-        assert score(skipped).value == score(scored).value
-
-    def test_contributions_omit_inapplicable_features(self):
-        s = make_signals()
-        s.generation.quote_applicable = False
-        contributions = score(s).contributions
-        for feat in QUOTE_FEATURES:
-            assert feat not in contributions, (
-                f"{feat} must be absent from contributions so the UI can show "
-                "'not applicable' rather than an unexplained silent penalty"
-            )
-
-    def test_defaults_to_applicable_for_older_persisted_signals(self):
-        """Signals persisted before the flag existed deserialize without it;
-        they must keep their original scoring behavior."""
-        s = make_signals()
-        assert s.generation.quote_applicable is True
+    assert score(TrustSignals(**stored)) == score(make_signals())
 
 
 def test_bm25_keyword_hit_is_no_longer_a_feature():

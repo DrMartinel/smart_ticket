@@ -18,9 +18,8 @@ from apps.audit.models import AuditLog
 from apps.notifications.services.notifier import Notice, notifier
 from apps.notifications.domain.vocabulary import NotificationEvent
 from apps.rollout.models import FlagRequest, GateChange, RolloutFlag, RolloutGate
-from apps.rollout.services.gates import GateValue, rollout_metrics
+from apps.rollout.services.gates import rollout_metrics
 from apps.rollout.domain.vocabulary import (
-    ENTERED_METRICS,
     FlagBranch,
     FlagState,
     RequestState,
@@ -67,7 +66,6 @@ class Rollout:
         actor: User,
         reason: str,
         gate_override_reason: str = "",
-        entered: dict[str, Any] | None = None,
     ) -> FlagRequest:
         """A manager turns a branch live at once, with a reason, the gate values now and an
         override reason for any gate not met (ADR-0043)."""
@@ -75,13 +73,11 @@ class Rollout:
         reason = reason.strip()
         if not reason:
             raise RolloutError(422, RolloutRefusal.REASON_REQUIRED, "say why")
-        entered = entered or {}
         with transaction.atomic():
             flag = RolloutFlag.objects.select_for_update().get(pk=self.flag(branch).pk)
             if flag.state == FlagState.ON.value:
                 raise RolloutError(409, RolloutRefusal.ALREADY_ON, f"{branch} is already on")
-            gates = rollout_metrics.snapshot(FlagBranch(branch), entered)
-            self.check_entered(gates)
+            gates = rollout_metrics.snapshot(FlagBranch(branch))
             unmet = [g.metric for g in gates if not g.met]
             override = gate_override_reason.strip()
             if unmet and not override:
@@ -98,7 +94,6 @@ class Rollout:
                 requested_by=actor,
                 reason=reason,
                 gate_override_reason=override,
-                entered_values=entered,
                 gate_snapshot_at_request=snapshot,
                 approvals=[
                     {
@@ -127,16 +122,6 @@ class Rollout:
             )
             self.announce(branch, FlagState.ON, actor, reason)
         return request
-
-    def check_entered(self, gates: list[GateValue]) -> None:
-        """A gate whose value is entered needs a value and evidence (owner, 2026-10-26)."""
-        for gate in gates:
-            if gate.entered and (gate.value is None or not gate.evidence.strip()):
-                raise RolloutError(
-                    422,
-                    RolloutRefusal.ENTERED_VALUE_REQUIRED,
-                    f"enter {gate.metric} with the evidence it comes from",
-                )
 
     # ── turning a branch off (UC-F9-02) ──
 
@@ -260,9 +245,7 @@ class Rollout:
         unmet = 0
         for flag in RolloutFlag.objects.filter(state=FlagState.ON.value):
             missed = [
-                g.metric
-                for g in rollout_metrics.snapshot(FlagBranch(flag.branch), self.entered_on(flag))
-                if not g.met and g.metric not in ENTERED_METRICS
+                g.metric for g in rollout_metrics.snapshot(FlagBranch(flag.branch)) if not g.met
             ]
             if missed:
                 notifier.emit(
@@ -278,15 +261,6 @@ class Rollout:
                 )
                 unmet += 1
         return {"gate_unmet": unmet}
-
-    def entered_on(self, flag: RolloutFlag) -> dict[str, Any]:
-        """The entered values of the request that turned the flag on."""
-        request = (
-            FlagRequest.objects.filter(branch=flag.branch, state=RequestState.APPROVED.value)
-            .order_by("-decided_at")
-            .first()
-        )
-        return request.entered_values if request else {}
 
 
 # --- the rollout service ---

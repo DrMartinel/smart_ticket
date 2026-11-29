@@ -23,9 +23,9 @@ from apps.kb.models import (
     RebuildReason,
     RebuildState,
 )
-from apps.kb.services.graph import cited_by_expansion, kb_graph
+from apps.kb.services.graph import kb_graph
 from apps.kb.services.indexing import indexer
-from apps.tickets.models import AiRun, IncidentVerdict, RoutingDecision, Ticket
+from apps.tickets.models import IncidentVerdict, Ticket
 from apps.tickets.tasks import process_ticket
 from apps.tickets.domain.patterns import PIILevel
 from apps.tickets.domain.router import Branch
@@ -34,10 +34,9 @@ from infrastructure.dtos import (
     AIRunResponse,
     ClassificationSignals,
     EngineSignals,
-    GenerationSignals,
     RetrievalSignals,
 )
-from apps.tickets.tests.test_router import auto_reply_proposal
+from apps.tickets.tests.test_router import route_proposal
 
 pytestmark = pytest.mark.django_db
 
@@ -311,15 +310,6 @@ class TestRebuildRequests:
 
 
 class TestHealth:
-    def test_cited_by_expansion_reads_jevs_top_passage(self):
-        chunks = [
-            {"kb_slug": COMMON, "rerank_score": 0.2, "origin": "fused"},
-            {"kb_slug": VPN, "rerank_score": 0.7, "origin": "expansion"},
-        ]
-        assert cited_by_expansion(chunks)
-        assert not cited_by_expansion([{"kb_slug": VPN, "rerank_score": 0.7}])
-        assert not cited_by_expansion([])
-
     def test_kb_report_carries_graph_health(self, clients, team, vpn):
         """UC-F11-04 (FR-F11-007)."""
         kb_graph.mark_stale(vpn)
@@ -333,43 +323,6 @@ class TestHealth:
         assert (graph["pages"], graph["pages_with_edges"], graph["edges"]) == (5, 1, 4)
         assert (graph["stale_edges"], graph["hidden"], graph["added"]) == (4, 1, 0)
         assert (graph["pending_requests"], graph["failed_requests"]) == (1, 0)
-        assert graph["auto_replies"] == 0 and graph["expansion_share"] is None
-
-    def test_the_expansion_share_counts_only_runs_that_report_origins(self, team, vpn):
-        """A run from before F11 has no `origin`; counting it as fused would understate the
-        share."""
-        reporter = team["lan"]
-        for i, chunks in enumerate(
-            [
-                [{"kb_slug": VPN, "rerank_score": 0.9}],
-                [{"kb_slug": VPN, "rerank_score": 0.9, "origin": "expansion"}],
-                [{"kb_slug": VPN, "rerank_score": 0.9, "origin": "fused"}],
-            ]
-        ):
-            ticket = Ticket.objects.create(
-                public_id=f"TKT-H-{i}", reporter=reporter, subject_masked="s", body_masked="b"
-            )
-            run = AiRun.objects.create(
-                ticket=ticket,
-                idempotency_key=f"h-{i}",
-                prompt_version="t",
-                model="t",
-                graph_version="t",
-                trust_signals={},
-                retrieved_chunks=chunks,
-            )
-            RoutingDecision.objects.create(
-                ticket=ticket,
-                ai_run=run,
-                branch=Branch.AUTO_REPLY.value,
-                reason_code="ok",
-                thresholds_used={},
-            )
-
-        health = kb_graph.health(timezone.now() - timedelta(days=1))
-
-        assert (health.auto_replies, health.auto_replies_from_expansion) == (2, 1)
-        assert health.expansion_share == 0.5
 
 
 def _engine_response(origin: str, request_id: str) -> AIRunResponse:
@@ -378,7 +331,7 @@ def _engine_response(origin: str, request_id: str) -> AIRunResponse:
         graph_version="test",
         prompt_version="test",
         model="test",
-        proposal=auto_reply_proposal(kb_slug=VPN),
+        proposal=route_proposal(),
         retrieved_chunks=[
             {"kb_slug": VPN, "rerank_score": 0.95, "origin": origin},
             {"kb_slug": COMMON, "rerank_score": 0.02, "origin": "fused"},
@@ -391,12 +344,6 @@ def _engine_response(origin: str, request_id: str) -> AIRunResponse:
                 rerank_confidence=0.95,
                 rerank_total=0.97,
             ),
-            generation=GenerationSignals(
-                quote_match_ratio=1.0,
-                quote_source_in_topk=True,
-                negation_consistent=True,
-                cited_is_rerank_choice=True,
-            ),
             classification=ClassificationSignals(
                 category_choice="network", category_confidence=0.9
             ),
@@ -405,12 +352,9 @@ def _engine_response(origin: str, request_id: str) -> AIRunResponse:
     )
 
 
-def test_where_the_cited_page_came_from_changes_no_decision(team, vpn, monkeypatch):
-    """AC-F11-04 (BR-F11-04): identical signals, one cited page from expansion, same score and
+def test_where_the_top_passage_came_from_changes_no_decision(team, vpn, monkeypatch):
+    """AC-F11-04 (BR-F11-04): identical signals, one top passage from expansion, same score and
     branch."""
-    vpn.risk_tier = "low"
-    vpn.save(update_fields=["risk_tier"])
-    vpn.set_auto_reply_allowed(allowed=True, actor=team["huy"], reason="reviewed")
     monkeypatch.setattr(Ticket, "store_embedding", lambda *a: None)
     monkeypatch.setattr(incidents, "classify", lambda *a: IncidentVerdict(kind="unique"))
     origins = iter(["fused", "expansion"])
@@ -435,6 +379,6 @@ def test_where_the_cited_page_came_from_changes_no_decision(team, vpn, monkeypat
 
     runs = [t.ai_runs.get() for t in tickets]
     decisions = [t.routing_decisions.get() for t in tickets]
-    assert [cited_by_expansion(r.retrieved_chunks) for r in runs] == [False, True]
+    assert [r.retrieved_chunks[0]["origin"] for r in runs] == ["fused", "expansion"]
     assert runs[0].trust_score == runs[1].trust_score
-    assert [d.branch for d in decisions] == [Branch.AUTO_REPLY.value] * 2
+    assert [d.branch for d in decisions] == [Branch.AUTO_ROUTE.value] * 2

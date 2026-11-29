@@ -7,7 +7,6 @@ from typing import Any
 # key, name, kind, color
 DEFAULT_STATUSES = [
     ("new", "New", "backlog", "#6B7280"),
-    ("awaiting_requester", "Awaiting requester", "backlog", "#9CA3AF"),
     ("pending_review", "Pending review", "active", "#3B82F6"),
     ("blocked", "Blocked", "active", "#EF4444"),
     ("escalated", "Escalated", "active", "#DC2626"),
@@ -16,7 +15,6 @@ DEFAULT_STATUSES = [
     ("in_progress", "In progress", "active", "#F59E0B"),
     ("on_hold", "On hold", "active", "#8B5CF6"),
     ("waiting_on_requester", "Waiting on requester", "active", "#A78BFA"),
-    ("auto_replied", "Auto-replied", "completed", "#10B981"),
     ("resolved", "Resolved", "completed", "#22C55E"),
     ("closed", "Closed", "completed", "#64748B"),
 ]

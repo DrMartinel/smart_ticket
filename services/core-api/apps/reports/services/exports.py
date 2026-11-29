@@ -185,7 +185,6 @@ class ReportExport:
     def csat(self, r: CsatReport) -> Iterable[list[Any]]:
         yield [
             "team",
-            "line",
             "ratings",
             "resolved",
             "mean",
@@ -196,11 +195,9 @@ class ReportExport:
             "score_4",
             "score_5",
         ]
-        yield ["all", "auto", *csat_cells(r.auto)]
-        yield ["all", "person", *csat_cells(r.person)]
+        yield ["all", *csat_cells(r.csat)]
         for t in r.by_team:
-            yield [t.team, "auto", *csat_cells(t.auto)]
-            yield [t.team, "person", *csat_cells(t.person)]
+            yield [t.team, *csat_cells(t.csat)]
 
     def rollout(self, r: RolloutReport) -> Iterable[list[Any]]:
         yield ["branch", "live", "decided", "agreed", "agreement", "shadow_decisions", "coverage"]

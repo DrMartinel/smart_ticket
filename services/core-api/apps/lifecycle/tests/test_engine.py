@@ -66,10 +66,9 @@ def test_a_pipeline_move_is_recorded_and_audited(ticket):
 
 
 def test_a_pipeline_move_updates_the_callers_instance(ticket):
-    lifecycle.system_move(ticket, PipelineStatus.AUTO_REPLIED)
+    lifecycle.system_move(ticket, PipelineStatus.AUTO_ROUTED)
 
-    assert ticket.status == "auto_replied"
-    assert ticket.resolved_at is not None
+    assert ticket.status == "auto_routed"
 
 
 def test_a_pipeline_move_cancels_a_move_in_flight(ticket, strict, celery, webhooks):
@@ -114,7 +113,7 @@ def test_a_pipeline_status_missing_from_a_workflow_is_recreated(ticket, strict):
 
 
 def test_entering_a_completed_stage_sets_resolved_at_and_leaving_clears_it(ticket, manager_user):
-    lifecycle.system_move(ticket, PipelineStatus.AUTO_REPLIED)
+    lifecycle.automatic_move(ticket, "resolved")
     assert reload(ticket).resolved_at is not None
 
     lifecycle.move(
@@ -177,7 +176,7 @@ def test_a_stale_version_is_refused(ticket, technician_user):
 
 
 def test_a_ticket_in_triage_cannot_be_moved_by_a_person(employee_user, manager_user):
-    ticket = make_ticket(employee_user, at=PipelineStatus.AWAITING_REQUESTER)
+    ticket = make_ticket(employee_user, at=PipelineStatus.NEW)
 
     with pytest.raises(LifecycleError) as e:
         lifecycle.move(
@@ -189,7 +188,7 @@ def test_a_ticket_in_triage_cannot_be_moved_by_a_person(employee_user, manager_u
         )
 
     assert e.value.code is FailureCode.TICKET_IN_TRIAGE
-    assert reload(ticket).status == "awaiting_requester"
+    assert reload(ticket).status == "new"
 
 
 def test_a_person_cannot_move_a_ticket_into_a_pipeline_status(ticket, manager_user):
@@ -204,7 +203,7 @@ def test_a_person_cannot_move_a_ticket_into_a_pipeline_status(ticket, manager_us
     with pytest.raises(LifecycleError) as e:
         lifecycle.move(
             ticket.id,
-            default_status("auto_replied").id,
+            default_status("auto_routed").id,
             actor=manager_user,
             force=True,
             expected_version=None,
@@ -279,7 +278,7 @@ def test_force_skips_rules_but_not_actions(ticket, strict, manager_user, celery)
     resolution_gate(strict, manager_user)
     workflow_config.update_status(
         strict.done,
-        StatusPatch(actions=actions({"action": "assign_team", "params": {"team": "hardware"}})),
+        StatusPatch(actions=actions({"action": "assign_team", "params": {"team": "compute"}})),
     )
     put_in(ticket, strict.working)
 
@@ -288,7 +287,7 @@ def test_force_skips_rules_but_not_actions(ticket, strict, manager_user, celery)
 
     ticket = reload(ticket)
     assert ticket.status == strict.done.key
-    assert ticket.assigned_team == "hardware"
+    assert ticket.assigned_team == "compute"
     assert last_transfer(ticket).trigger == Trigger.FORCE.value
 
 

@@ -40,8 +40,6 @@ from ai_engine.graph.nodes.injection import InjectionOutcome, injection
 from ai_engine.graph.nodes.mask_guard import MaskGuardOutcome, mask_guard
 from ai_engine.graph.nodes.rerank.node import rerank
 from ai_engine.graph.nodes.retrieve.node import hybrid_retrieve
-from ai_engine.graph.nodes.score_options.node import score_options
-from ai_engine.graph.nodes.validate import validate
 
 _triage = GraphBuilder(entry=injection)
 
@@ -62,9 +60,7 @@ _triage.route(classify_category, ClassifyCategoryOutcome.EVIDENCE_BELOW_FLOOR, e
 _triage.route(classify_category, ClassifyCategoryOutcome.EVIDENCE_ABOVE_FLOOR, select_fewshots)
 
 _triage.route(select_fewshots, SingleExit.DONE, infer)
-_triage.route(infer, SingleExit.DONE, validate)
-_triage.route(validate, SingleExit.DONE, score_options)
-_triage.route(score_options, SingleExit.DONE, emit_signals)
+_triage.route(infer, SingleExit.DONE, emit_signals)
 
 _triage.route(emit_signals, SingleExit.DONE, _triage.end)
 triage_graph = _triage.compile(TriageState)

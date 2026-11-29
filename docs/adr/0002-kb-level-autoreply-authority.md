@@ -1,6 +1,6 @@
 # ADR-0002: Auto-reply authority lives on the KB article, not on LLM intent
 
-**Status:** Accepted
+**Status:** Accepted. Amended by ADR-0060 (2026-11-30): with the auto-reply branch removed, the authority decides which pages the agent's knowledge-base search shows (ADR-0053).
 **Date:** 2026-07-27
 
 ## Context

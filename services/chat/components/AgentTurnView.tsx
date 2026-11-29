@@ -16,7 +16,6 @@ import { CLOUD_TOOL_LABEL } from "@/lib/infra";
 import AnswerText from "./AnswerText";
 import AgentTrace from "./AgentTrace";
 import { QueryReceipts, ServerChange } from "./CloudCards";
-import HelpdeskCard from "./HelpdeskCard";
 import { PLACEHOLDER, Question, Reply, Working } from "./TurnView";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,8 +26,6 @@ import { Textarea } from "@/components/ui/textarea";
 
 // What each chat tool is called in a receipt or a confirmation card.
 const TOOL_LABEL: Record<string, string> = {
-  ask_helpdesk: "Asked the helpdesk",
-  answer_clarification: "Answered the helpdesk's question",
   request_ticket: "Asked for a ticket",
   reply_to_my_ticket: "Reply to your ticket",
   reopen_my_ticket: "Reopen your ticket",
@@ -67,10 +64,8 @@ export default function AgentTurnView({
   createError,
   onConfirm,
   onDismiss,
-  onCreateTicket,
   onOpenTicket,
   onRetry,
-  onAsk,
   onChoose,
   busy,
   viewingEnded,
@@ -85,10 +80,8 @@ export default function AgentTurnView({
   createError: Record<string, string>;
   onConfirm: (action: AgentActionOut) => void;
   onDismiss: (action: AgentActionOut) => void;
-  onCreateTicket: (publicId: string) => void;
   onOpenTicket: (turnId: string, sent?: AgentTicketIn) => void;
   onRetry: (key: string) => void;
-  onAsk: (text: string) => void;
   onChoose: (choice: AgentChoiceOut) => void;
   busy: boolean;
   viewingEnded: boolean;
@@ -124,8 +117,7 @@ export default function AgentTurnView({
   const t = row.turn;
   const asked = t.receipts.filter((r) => r.outcome === "awaiting_confirmation" && r.action_id);
   const cards = asked.flatMap((r) => pending.filter((a) => a.action_id === r.action_id));
-  const helpdesk = t.receipts.flatMap((r) => (r.chat_turn ? [r.chat_turn] : []));
-  const acts = t.receipts.filter((r) => !r.chat_turn);
+  const acts = t.receipts;
   const answered = asked.flatMap((r) => (r.action_id && results[r.action_id] ? [results[r.action_id]] : []));
   return (
     <>
@@ -148,9 +140,6 @@ export default function AgentTurnView({
                 onPick={onChoose}
               />
             )}
-            {helpdesk.map((id) => (
-              <HelpdeskCard key={id} publicId={id} onAnswer={onAsk} />
-            ))}
             <QueryReceipts
               queries={t.trace ? [] : (t.queries ?? [])}
               warnings={t.warnings ?? []}
@@ -211,13 +200,7 @@ export default function AgentTurnView({
               />
             )}
             {(t.state === "handed_off" ? !t.needs_staff : true) && t.handoff_ticket && (
-              <Handoff
-                publicId={t.handoff_ticket}
-                ticket={handoff}
-                busy={creating === t.handoff_ticket}
-                error={createError[t.handoff_ticket]}
-                onCreateTicket={onCreateTicket}
-              />
+              <Handoff publicId={t.handoff_ticket} ticket={handoff} />
             )}
           </div>
         )}
@@ -287,28 +270,13 @@ function ConfirmCard({
   );
 }
 
-function Handoff({
-  publicId,
-  ticket,
-  busy,
-  error,
-  onCreateTicket,
-}: {
-  publicId: string;
-  ticket: ChatTurnOut | undefined;
-  busy: boolean;
-  error: string | undefined;
-  onCreateTicket: (publicId: string) => void;
-}) {
+function Handoff({ publicId, ticket }: { publicId: string; ticket: ChatTurnOut | undefined }) {
   const link = (
     <Link href={`/tickets/${encodeURIComponent(publicId)}`} className="num text-primary hover:underline">
       {publicId}
     </Link>
   );
   if (!ticket || ticket.state === "thinking") return <Working label="Passing this to the helpdesk" />;
-  if (ticket.state === "suggest_ticket") {
-    return <TicketOffer draft={null} busy={busy} error={error} onOpen={() => onCreateTicket(publicId)} />;
-  }
   return <p className="border-t border-border pt-3 text-sm">Your message is with support as {link}.</p>;
 }
 

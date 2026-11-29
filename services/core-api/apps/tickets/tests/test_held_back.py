@@ -8,7 +8,7 @@ import pytest
 
 from apps.accounts.models import User, UserRole
 from apps.lifecycle.tests.conftest import make_ticket
-from apps.rollout.domain.vocabulary import BRANCH_FLAG
+from apps.rollout.domain.vocabulary import BRANCH_FLAG, FlagBranch
 from apps.tickets.domain.router import Branch
 from apps.tickets.models import RoutingDecision
 
@@ -42,7 +42,7 @@ def snapshots(flag: str) -> list[dict[str, Any]]:
 
 def test_the_mapping_names_every_flagged_branch_of_the_router():
     assert set(BRANCH_FLAG) <= {b.value for b in Branch}
-    assert set(BRANCH_FLAG) == {"auto_route", "auto_reply", "clarify"}
+    assert set(BRANCH_FLAG) == {"auto_route"}
 
 
 @pytest.mark.parametrize("branch", UNFLAGGED)
@@ -56,7 +56,7 @@ def test_a_branch_with_no_flag_is_never_held_back(reporter, branch):
 
 @pytest.mark.parametrize("branch", sorted(BRANCH_FLAG))
 def test_a_snapshot_missing_the_flag_is_held_back(reporter, branch):
-    other = next(f for f in BRANCH_FLAG.values() if f is not BRANCH_FLAG[branch])
+    other = next(f for f in FlagBranch if f is not BRANCH_FLAG[branch])
 
     missing = recorded(reporter, branch, {other.value: "on"})
     empty = recorded(reporter, branch, {})

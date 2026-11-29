@@ -36,7 +36,7 @@ def _rollout() -> RolloutOut:
             FlagOut.of(
                 RolloutFlag.objects.select_related("changed_by").get(pk=flag.pk),
                 rollout.is_live(branch, snapshot),
-                rollout_metrics.snapshot(branch, rollout.entered_on(flag)),
+                rollout_metrics.snapshot(branch),
                 rollout_metrics.shadow_agreement(
                     AGREEMENT_BRANCH[branch], settings.THRESHOLDS.reports.rollout_days
                 )
@@ -75,7 +75,6 @@ def turn_on(request: AuthedRequest, branch: str, payload: FlagOnIn) -> RolloutOu
         request.auth.user,
         payload.reason,
         payload.gate_override_reason,
-        payload.entered_values,
     )
     return _rollout()
 

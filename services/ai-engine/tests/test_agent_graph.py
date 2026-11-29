@@ -132,8 +132,8 @@ def turn(
     message: str = "My VPN keeps dropping since this morning.",
     *,
     surface: str = "chat",
-    max_steps: int = 6,
-    max_tool_calls: int = 4,
+    max_steps: int | None = 6,
+    max_tool_calls: int | None = 4,
     max_read_calls: int | None = None,
     max_model_tokens: int = 10_000,
     max_choices: int = 3,
@@ -310,6 +310,30 @@ def test_a_write_beyond_max_tool_calls_hands_off_with_reads_to_spare(model, core
 
     assert final.stop_reason is AgentStopReason.TOOL_LIMIT
     assert [c["tool"] for c in api.calls] == ["reopen_my_ticket"]
+
+
+def test_null_call_caps_do_not_stop_on_steps_or_tool_calls(model, core_api):
+    llm = model(
+        *[call("list_my_tickets")] * 8,
+        reply("You have no open tickets."),
+    )
+    api = core_api(*[Reply(200, {"open": [], "recent": []})] * 8)
+
+    final = run(turn(max_steps=None, max_tool_calls=None, max_read_calls=None))
+
+    assert final.stop_reason is None
+    assert final.reply == "You have no open tickets."
+    assert len(api.calls) == 8
+    assert all("## Steps left" not in prompt for prompt in llm.prompts)
+
+
+def test_null_call_caps_still_stop_at_token_budget(model, core_api):
+    model(*[call("list_my_tickets")] * 5)
+    core_api(*[Reply(200, {"open": [], "recent": []})] * 5)
+
+    final = run(turn(max_steps=None, max_tool_calls=None, max_read_calls=None, max_model_tokens=15))
+
+    assert final.stop_reason is AgentStopReason.BUDGET
 
 
 def test_token_budget_hands_off_without_a_model_call(model, core_api):
@@ -1089,15 +1113,6 @@ def test_a_public_id_that_could_change_the_route_is_refused(public_id):
 def test_a_dot_segment_never_reaches_the_path(segment):
     with pytest.raises(ValueError):
         TOOLS["get_my_ticket"].path_for({"public_id": segment})
-
-
-def test_a_tool_that_opens_nothing_records_no_reference(model, core_api):
-    model(call("list_my_tickets"), reply())
-    core_api(Reply(200, {"items": []}))
-
-    final = run(turn())
-
-    assert [s.result_ref for s in final.steps] == [None]
 
 
 # --- choices and the hand-off on purpose (F15 amendment) ------------------------

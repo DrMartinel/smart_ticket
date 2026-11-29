@@ -32,7 +32,7 @@ def minutes(clock: Clock) -> int:
 
 def test_clocks_start_at_handoff_not_at_submit(clock, people):
     """AC-F1-01: P3, response due Mon 10:00, resolution due Wed 15:30 (+07)."""
-    ticket = submitted(people["lan"], public_id="TKT-2026-000418", category="hardware")
+    ticket = submitted(people["lan"], public_id="TKT-2026-000418", category="compute")
     clock.set(2026, 10, 23, 15, 30)
 
     lifecycle.system_move(ticket, PipelineStatus.PENDING_REVIEW)
@@ -48,9 +48,8 @@ def test_clocks_start_at_handoff_not_at_submit(clock, people):
 
 
 def test_no_clock_time_in_triage_statuses(clock, people):
-    """BR-F1-01: time at `new` and `awaiting_requester` never counts."""
-    ticket = submitted(people["lan"], category="hardware")
-    lifecycle.system_move(ticket, PipelineStatus.AWAITING_REQUESTER)
+    """BR-F1-01: time at `new` never counts."""
+    ticket = submitted(people["lan"], category="compute")
     assert not clocks(ticket)
 
     clock.set(2026, 10, 23, 15, 30)
@@ -105,20 +104,12 @@ def test_p1_counts_around_the_clock(clock, people):
     assert clocks(ticket)["resolution"].due_at == vn(2026, 10, 25, 2, 0)
 
 
-def test_a_ticket_answered_straight_away_gets_no_clock(clock, people):
-    ticket = submitted(people["lan"], category="hardware")
-
-    lifecycle.system_move(ticket, PipelineStatus.AUTO_REPLIED)
-
-    assert not clocks(ticket)
-
-
 # ── pausing and responding ──
 
 
 def test_pause_resume_keeps_elapsed(clock, people):
     """AC-F1-03 and §g's worked example: paused at 810 minutes, due Thu 15:00 after the reply."""
-    ticket = submitted(people["lan"], category="hardware")
+    ticket = submitted(people["lan"], category="compute")
     clock.set(2026, 10, 23, 15, 30)
     lifecycle.system_move(ticket, PipelineStatus.PENDING_REVIEW)
 
@@ -150,7 +141,7 @@ def test_pause_resume_keeps_elapsed(clock, people):
 
 def test_an_assignment_is_not_a_response_but_a_review_decision_is(clock, people, api_as):
     """AC-F1-10 (the response half; a staff public comment arrives with F3)."""
-    ticket = handed_off(people["lan"], category="hardware")
+    ticket = handed_off(people["lan"], category="compute")
     Ticket.objects.filter(pk=ticket.pk).update(assigned_to=people["mai"])
     assert clocks(ticket)["response"].state == "running"
     item = ReviewItem.objects.create(ticket=ticket, queue=ReviewQueue.LOW_CONFIDENCE.value)
@@ -168,7 +159,7 @@ def test_an_assignment_is_not_a_response_but_a_review_decision_is(clock, people,
 
 def test_a_reopen_resumes_the_old_resolution_clock(clock, people):
     """BR-F1-13 (AC-F1-11's reopen arrives with F3; a person's move back does the same)."""
-    ticket = handed_off(people["lan"], category="hardware")
+    ticket = handed_off(people["lan"], category="compute")
     clock.set(2026, 10, 26, 10, 0)
     move(ticket, "resolved", people["mai"])
     elapsed = minutes(clocks(ticket)["resolution"])
@@ -245,7 +236,7 @@ def test_each_sla_level_fires_once(clock, people):
 
 def test_a_paused_clock_never_breaches(clock, people):
     clock.set(2026, 10, 26, 8, 0)
-    ticket = handed_off(people["lan"], category="hardware")
+    ticket = handed_off(people["lan"], category="compute")
     move(ticket, "waiting_on_requester", people["mai"])
 
     clock.set(2026, 11, 30, 8, 0)
@@ -261,7 +252,7 @@ def test_a_paused_clock_never_breaches(clock, people):
 def test_policy_edit_does_not_change_running_clock(clock, people):
     """AC-F1-07."""
     clock.set(2026, 10, 23, 15, 30)
-    running = handed_off(people["lan"], category="hardware")
+    running = handed_off(people["lan"], category="compute")
     old = Policy.objects.get(name="P3 — normal")
     draft = sla_config.draft(
         people["quang"],
@@ -280,7 +271,7 @@ def test_policy_edit_does_not_change_running_clock(clock, people):
     sla_config.activate(people["huy"], draft.id, "Cam kết mới với khối kinh doanh")
 
     assert clocks(running)["resolution"].due_at == vn(2026, 10, 28, 15, 30)
-    later = handed_off(people["lan"], category="hardware")
+    later = handed_off(people["lan"], category="compute")
     assert clocks(later)["resolution"].target_minutes() == 1140
     assert Policy.objects.get(pk=old.pk).state == "retired"
 
@@ -288,7 +279,7 @@ def test_policy_edit_does_not_change_running_clock(clock, people):
 def test_priority_change_keeps_elapsed(clock, people, api_as):
     """AC-F1-09: 600 minutes into P3, a change to P2 (480) is breached at once."""
     clock.set(2026, 10, 26, 8, 0)
-    ticket = handed_off(people["lan"], category="hardware")
+    ticket = handed_off(people["lan"], category="compute")
     Ticket.objects.filter(pk=ticket.pk).update(assigned_to=people["ha"])
     clock.set(2026, 10, 27, 8, 30)
     ticket.refresh_from_db()
@@ -317,7 +308,7 @@ def test_priority_change_keeps_elapsed(clock, people, api_as):
 
 
 def test_a_priority_change_needs_a_reason_and_a_right(clock, people, api_as):
-    ticket = handed_off(people["lan"], category="hardware")
+    ticket = handed_off(people["lan"], category="compute")
     url = f"/api/tickets/{ticket.public_id}/priority"
     body = {"priority": "P1", "expected_version": ticket.version}
 
@@ -339,7 +330,7 @@ def test_a_priority_change_needs_a_reason_and_a_right(clock, people, api_as):
 def test_set_sla_overrides_the_resolution_target_in_business_hours(clock, people):
     """FR-F1-012."""
     clock.set(2026, 10, 23, 15, 30)
-    ticket = handed_off(people["lan"], category="hardware")
+    ticket = handed_off(people["lan"], category="compute")
 
     sla_clocks.override(ticket, 4, "Hợp đồng VIP")
 
@@ -383,7 +374,7 @@ def test_the_holidays_notice_opens_the_admin_settings(clock, people):
 def test_a_rebuild_keeps_the_time_a_clock_fell_due(clock, people):
     """A clock past its target keeps the due time it passed, not the time of the recompute."""
     clock.set(2026, 10, 23, 15, 30)
-    ticket = handed_off(people["lan"], category="hardware")
+    ticket = handed_off(people["lan"], category="compute")
     clock.set(2026, 11, 3, 9, 0)
 
     sla_clocks.rebuild(ticket)

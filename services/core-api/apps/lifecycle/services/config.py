@@ -54,7 +54,6 @@ from apps.lifecycle.domain.rules import (
 from apps.lifecycle.utils.templates import VARIABLES, placeholders
 from apps.tickets.models import Ticket
 from apps.lifecycle.domain.vocabulary import (
-    COMPLETED_PIPELINE_STATUSES,
     CATEGORY_WORKFLOW_STATUSES,
     KIND_COLORS,
     ActionCode,
@@ -158,13 +157,8 @@ class WorkflowConfig:
     def check_pipeline_completion(
         self, statuses: QuerySet[WorkflowStatus], completed: bool
     ) -> None:
-        """Refuses a kind that would make a pipeline status resolved, or one resolved not."""
-        wrong = [
-            s.key
-            for s in statuses
-            if s.is_pipeline
-            and completed != (s.key in {p.value for p in COMPLETED_PIPELINE_STATUSES})
-        ]
+        """Refuses a kind that would make a pipeline status resolved."""
+        wrong = [s.key for s in statuses if s.is_pipeline and completed]
         if wrong:
             raise LifecycleError(
                 422,

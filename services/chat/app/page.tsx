@@ -72,10 +72,8 @@ export default function AssistantPage() {
                   createError={agent.createError}
                   onConfirm={agent.confirm}
                   onDismiss={agent.dismiss}
-                  onCreateTicket={(id) => void agent.createTicket(id)}
                   onOpenTicket={(id) => void agent.openTicket(id)}
                   onRetry={agent.retry}
-                  onAsk={agent.send}
                   onChoose={agent.choose}
                   busy={agent.busy}
                   viewingEnded={agent.viewingEnded}

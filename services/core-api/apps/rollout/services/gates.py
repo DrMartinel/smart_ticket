@@ -12,7 +12,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from apps.rollout.models import RolloutGate
-from apps.rollout.domain.vocabulary import BRANCH_FLAG, ENTERED_METRICS, FlagBranch, GateMetric
+from apps.rollout.domain.vocabulary import BRANCH_FLAG, FlagBranch
 
 # The routing branch whose shadow decisions each flag's agreement reads.
 AGREEMENT_BRANCH = {flag: branch for branch, flag in BRANCH_FLAG.items()}
@@ -46,8 +46,6 @@ class GateValue:
     phase: str
     value: float | None
     met: bool
-    entered: bool
-    evidence: str = ""
 
     def as_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -80,32 +78,18 @@ class RolloutMetrics:
             rerouted=decisions.filter(action_taken="reroute").count(),
         )
 
-    def approved_low_pages(self) -> int:
-        from apps.kb.models import KbArticle
-
-        return KbArticle.objects.authorized().filter(risk_tier="low").count()
-
-    def value(self, gate: RolloutGate, entered: dict[str, Any]) -> tuple[float | None, str]:
-        """A gate's value now, and its evidence when the requester entered it."""
-        metric = GateMetric(gate.metric)
-        if metric in ENTERED_METRICS:
-            given = entered.get(metric.value) or {}
-            raw = given.get("value")
-            return (float(raw) if raw is not None else None), str(given.get("evidence", ""))
-        if metric is GateMetric.APPROVED_LOW_PAGES:
-            return float(self.approved_low_pages()), ""
+    def value(self, gate: RolloutGate) -> float | None:
+        """A gate's value now: the reroute rate of held-back auto-routes over its window."""
         days = gate.window_days or settings.THRESHOLDS.reports.rollout_days
-        if metric is GateMetric.REROUTE_RATE:
-            return self.shadow_agreement("auto_route", days).reroute_rate, ""
-        return self.shadow_agreement("clarify", days).rate, ""
+        return self.shadow_agreement("auto_route", days).reroute_rate
 
-    def snapshot(self, branch: FlagBranch, entered: dict[str, Any]) -> list[GateValue]:
+    def snapshot(self, branch: FlagBranch) -> list[GateValue]:
         """Every active gate of `branch` with its value now."""
         values = []
         for gate in RolloutGate.objects.filter(branch=branch.value, is_active=True).order_by(
             "metric"
         ):
-            value, evidence = self.value(gate, entered)
+            value = self.value(gate)
             values.append(
                 GateValue(
                     metric=gate.metric,
@@ -115,8 +99,6 @@ class RolloutMetrics:
                     phase=gate.phase,
                     value=value,
                     met=gate.met_by(value),
-                    entered=GateMetric(gate.metric) in ENTERED_METRICS,
-                    evidence=evidence,
                 )
             )
         return values

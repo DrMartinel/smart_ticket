@@ -113,36 +113,5 @@ def resolved(reporter: User, clock: Clock, days_ago: int, **fields: Any) -> Tick
     return ticket
 
 
-def auto_replied(reporter: User, clock: Clock, days_ago: int) -> Ticket:  # noqa: F811
-    """A live auto-reply `days_ago` days before the clock's now, with its routing decision."""
-    from apps.tickets.models import AiRun, RoutingDecision
-
-    now = clock.now
-    clock.now = now - timedelta(days=days_ago)
-    ticket = reported(reporter, category="network")
-    run = AiRun.objects.create(
-        ticket=ticket,
-        idempotency_key=f"{ticket.id}:1",
-        graph_version="test",
-        prompt_version="test",
-        model="test",
-        trust_signals={},
-        proposed_draft={"proposed_intent": "auto_reply", "kb_slug": "client-vpn-user.windows"},
-    )
-    RoutingDecision.objects.create(
-        ticket=ticket,
-        ai_run=run,
-        branch="auto_reply",
-        reason_code="auto_reply_ok",
-        reason_detail="",
-        thresholds_used={},
-        rollout_snapshot={"auto_reply": "on"},
-    )
-    lifecycle.system_move(ticket, PipelineStatus.AUTO_REPLIED)
-    clock.now = now
-    ticket.refresh_from_db()
-    return ticket
-
-
 def notices(user: User, event: str) -> list[Message]:
     return list(Message.objects.filter(user=user, event=event, channel="in_app"))

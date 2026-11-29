@@ -51,7 +51,7 @@ def write_snapshot(root: Path, pages: dict[str, tuple[str, str]], curation: dict
 
 
 CURATION = {
-    "category_risk_tier": {"hardware": "medium", "access": "high"},
+    "category_risk_tier": {"compute": "medium", "access": "high"},
     "risk_tiers": {"ec2.ssh": "low"},
     "auto_reply": [{"slug": "ec2.ssh", "sha256": sha(SSH), "reason": "reviewed, low risk"}],
 }
@@ -63,7 +63,7 @@ def load(root: Path, **options) -> None:
 
 @pytest.fixture
 def snapshot(tmp_path):
-    write_snapshot(tmp_path, {"ec2.ssh": ("hardware", SSH), "iam.mfa": ("access", MFA)}, CURATION)
+    write_snapshot(tmp_path, {"ec2.ssh": ("compute", SSH), "iam.mfa": ("access", MFA)}, CURATION)
     return tmp_path
 
 
@@ -111,7 +111,7 @@ def test_changed_text_revokes_an_approval_given_for_the_old_text(snapshot, manag
     load(snapshot, approver=manager_user.username)
     new_ssh = SSH + "\nAlso check the network ACL.\n"
     write_snapshot(
-        snapshot, {"ec2.ssh": ("hardware", new_ssh), "iam.mfa": ("access", MFA)}, CURATION
+        snapshot, {"ec2.ssh": ("compute", new_ssh), "iam.mfa": ("access", MFA)}, CURATION
     )
 
     load(snapshot, approver=manager_user.username)
@@ -139,8 +139,8 @@ def test_a_page_with_windows_line_endings_matches_its_hash(tmp_path):
     normalizes the line endings, changes the hash, and would skip valid pages
     as if they had been edited."""
     crlf = "# Send an email\r\n\r\nChoose Send test email.\r\n"
-    curation = {**CURATION, "category_risk_tier": {"software": "medium"}, "auto_reply": []}
-    write_snapshot(tmp_path, {"ses.send": ("software", crlf)}, curation)
+    curation = {**CURATION, "category_risk_tier": {"platform": "medium"}, "auto_reply": []}
+    write_snapshot(tmp_path, {"ses.send": ("platform", crlf)}, curation)
     (tmp_path / "guides/ses/send.md").write_bytes(crlf.encode())
 
     load(tmp_path)
@@ -166,7 +166,7 @@ def test_a_page_given_a_high_tier_of_its_own_is_refused_whatever_its_category(
     tmp_path, manager_user
 ):
     curation = {**CURATION, "risk_tiers": {"ec2.ssh": "high"}}
-    write_snapshot(tmp_path, {"ec2.ssh": ("hardware", SSH)}, curation)
+    write_snapshot(tmp_path, {"ec2.ssh": ("compute", SSH)}, curation)
 
     with pytest.raises(CommandError, match="only low- and medium-risk"):
         load(tmp_path, approver=manager_user.username)
@@ -178,7 +178,7 @@ def test_an_approval_for_a_page_not_in_the_snapshot_is_refused(tmp_path, manager
         **CURATION,
         "auto_reply": [{"slug": "ec2.gone", "sha256": sha(SSH), "reason": "reviewed"}],
     }
-    write_snapshot(tmp_path, {"ec2.ssh": ("hardware", SSH)}, curation)
+    write_snapshot(tmp_path, {"ec2.ssh": ("compute", SSH)}, curation)
 
     with pytest.raises(CommandError, match="unset"):
         load(tmp_path, approver=manager_user.username)
@@ -187,7 +187,7 @@ def test_an_approval_for_a_page_not_in_the_snapshot_is_refused(tmp_path, manager
 @pytest.mark.django_db
 def test_a_medium_risk_page_by_its_category_default_is_approved(tmp_path, manager_user):
     curation = {**CURATION, "risk_tiers": {}}
-    write_snapshot(tmp_path, {"ec2.ssh": ("hardware", SSH)}, curation)
+    write_snapshot(tmp_path, {"ec2.ssh": ("compute", SSH)}, curation)
 
     load(tmp_path, approver=manager_user.username)
 
@@ -199,9 +199,9 @@ def test_a_medium_risk_page_by_its_category_default_is_approved(tmp_path, manage
 def test_a_category_without_a_default_risk_tier_is_refused_before_anything_loads(tmp_path):
     """Otherwise the load dies partway, with thousands of pages already
     embedded and the rest missing."""
-    write_snapshot(tmp_path, {"ses.send": ("software", MFA)}, {**CURATION, "auto_reply": []})
+    write_snapshot(tmp_path, {"ses.send": ("platform", MFA)}, {**CURATION, "auto_reply": []})
 
-    with pytest.raises(CommandError, match="no default for: software"):
+    with pytest.raises(CommandError, match="no default for: platform"):
         load(tmp_path)
     assert not KbArticle.objects.exists()
 
@@ -249,7 +249,7 @@ def test_a_new_title_re_embeds_an_unchanged_body():
     fields = dict(
         slug="ec2.ssh",
         body="Check port 22.",
-        category="hardware",
+        category="compute",
         risk_tier="medium",
         source_url="https://docs.aws.amazon.com/ec2.ssh.html",
     )
@@ -265,14 +265,14 @@ def test_a_new_title_re_embeds_an_unchanged_body():
 @pytest.mark.django_db
 def test_a_page_that_left_the_manifest_is_deactivated_and_comes_back_when_it_returns(snapshot):
     load(snapshot)
-    write_snapshot(snapshot, {"ec2.ssh": ("hardware", SSH)}, CURATION)
+    write_snapshot(snapshot, {"ec2.ssh": ("compute", SSH)}, CURATION)
 
     load(snapshot)
 
     assert not KbArticle.objects.get(slug="iam.mfa").is_active
     assert KbArticle.objects.get(slug="ec2.ssh").is_active
 
-    write_snapshot(snapshot, {"ec2.ssh": ("hardware", SSH), "iam.mfa": ("access", MFA)}, CURATION)
+    write_snapshot(snapshot, {"ec2.ssh": ("compute", SSH), "iam.mfa": ("access", MFA)}, CURATION)
     load(snapshot)
 
     assert KbArticle.objects.get(slug="iam.mfa").is_active
@@ -296,7 +296,7 @@ def test_an_article_created_through_the_api_is_never_deactivated_by_a_reload(sna
         slug="KB-0142",
         title="Printer jams",
         body="Open tray 2.",
-        category="hardware",
+        category="compute",
         risk_tier="medium",
     )
 
@@ -308,9 +308,9 @@ def test_an_article_created_through_the_api_is_never_deactivated_by_a_reload(sna
 @pytest.mark.django_db
 def test_a_page_skipped_for_a_hash_mismatch_is_not_reactivated(snapshot):
     load(snapshot)
-    write_snapshot(snapshot, {"ec2.ssh": ("hardware", SSH)}, CURATION)
+    write_snapshot(snapshot, {"ec2.ssh": ("compute", SSH)}, CURATION)
     load(snapshot)
-    write_snapshot(snapshot, {"ec2.ssh": ("hardware", SSH), "iam.mfa": ("access", MFA)}, CURATION)
+    write_snapshot(snapshot, {"ec2.ssh": ("compute", SSH), "iam.mfa": ("access", MFA)}, CURATION)
     (snapshot / "guides/iam/mfa.md").write_text(MFA + "edited by hand\n")
 
     load(snapshot)
