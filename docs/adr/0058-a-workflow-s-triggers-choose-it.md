@@ -54,8 +54,12 @@ workflow to a category or a rule after it is made.
    tied triggers first. Overlapping triggers on one workflow are not a tie.
 4. **The category's workflow goes.** `ticket_categories.workflow` is dropped.
    A migration turns each category's workflow into a trigger on that
-   category, and each ADR-0055 rule into a trigger on its workflow, and
-   stops, naming the tickets, if the result ties.
+   category, and each ADR-0055 rule into a trigger on its workflow. Rule
+   order and the rule-before-category precedence don't survive the move, so
+   the migration compares, for every ticket the old rules could tell apart,
+   where ADR-0055 sent it and where the triggers would, and stops, naming
+   each ticket that would move (a tie included). A workflow admin then adds
+   the more specific rule the old order implied, and migrates again.
 5. **The trigger is drawn on the canvas.** Each workflow's diagram starts
    with a trigger node ("When a ticket is handed off") listing its triggers,
    with dashed edges into the statuses a handed-off ticket enters
@@ -118,9 +122,12 @@ workflow to a category or a rule after it is made.
   `branch_never_hands_off`, `workflow_has_no_way_out` (checked when a
   trigger is added or turned on) and `triggers_tie`.
 - **Migration.** `lifecycle.0009_workflow_triggers` creates the table,
-  copies the rules and the categories' workflows, checks for ties and drops
-  `workflow_rules`; `categories.0005` drops the column after it. Going back
-  leaves both empty.
+  copies the rules and the categories' workflows (skipping a category's
+  workflow a rule already copied as the same trigger), stops if any ticket's
+  workflow would change, and drops `workflow_rules`; `categories.0005` drops
+  the column after it. Going back leaves both empty. The preview reports a
+  tie between inactive triggers (`tied_workflows`), the only kind that can
+  exist.
 
 ## Alternatives considered
 

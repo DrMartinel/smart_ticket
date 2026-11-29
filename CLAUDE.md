@@ -169,7 +169,7 @@ Ports: web 3000, core-api 8000, ai-engine 8001, **Postgres 5434**, **Redis 6380*
 | Golden set + baselines + calibration scripts | [evals/](evals/) |
 | KB source snapshot (AWS docs; fetcher, sources, manifest) | [demo_kb/](demo_kb/) |
 | Ticket lifecycle after triage: workflows, transitions, rules, actions (ADR-0028); each workflow's triggers, which choose a ticket's workflow at handoff (ADR-0058) | [apps/lifecycle/](services/core-api/apps/lifecycle/), the engine in [engine.py](services/core-api/apps/lifecycle/services/engine.py), the triggers in [triggers.py](services/core-api/apps/lifecycle/services/triggers.py) |
-| Ticket categories: the set, the read and rename routes, each category's workflow (ADR-0049) | [apps/categories/](services/core-api/apps/categories/), the service in [categories.py](services/core-api/apps/categories/services/categories.py) |
+| Ticket categories: the set, the read and rename routes (ADR-0049) | [apps/categories/](services/core-api/apps/categories/), the service in [categories.py](services/core-api/apps/categories/services/categories.py) |
 | SLA clocks, calendars and policies (F1, ADR-0030); business time in [business_time.py](services/core-api/apps/sla/domain/business_time.py) | [apps/sla/](services/core-api/apps/sla/), the clocks in [clocks.py](services/core-api/apps/sla/services/clocks.py) |
 | Teams, assignment at handoff, take and reassign (F2, ADR-0031) | [apps/teams/](services/core-api/apps/teams/), the service in [assignment.py](services/core-api/apps/teams/services/assignment.py) |
 | Chat conversations and the earlier masked turns a question carries (F3, ADR-0034) | [conversations.py](services/core-api/apps/chat/services/conversations.py) |
