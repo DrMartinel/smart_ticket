@@ -1240,10 +1240,11 @@ and 10 need F17's chat tools, so they run once F17 PR 6 lands; EC-F15-09 runs no
     And no "what I checked" line, since no read ran
 
   @BR-F15-25
-  Scenario: AC-F15-14 The ticket keeps the person's words and the summary stays with staff
+  Scenario: AC-F15-14 The ticket is what the person sent and the summary stays with staff
     Given a needs_staff hand-off
-    When lan.nt presses "Open a ticket"
-    Then the ticket's subject and body are her message
+    When lan.nt checks the drafted ticket and presses "Open a ticket"
+    Then the ticket's subject and body are what she sent (ADR-0059): the draft as
+      she left or changed it, or her message when the model drafted none
     And its proposed_handoff_summary is the model's summary
     And the AI run request sent for it carries no summary
     And the router sends it to HITL with agent_needs_staff

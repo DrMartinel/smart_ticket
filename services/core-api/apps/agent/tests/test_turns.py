@@ -166,7 +166,9 @@ def _ticket(turn: AgentTurn) -> Ticket:
 
 def _ask(client: Client, turn: AgentTurn) -> Ticket:
     """Presses the turn's "Open a ticket" and returns the ticket it opened."""
-    response = client.post(f"/api/agent/turns/{turn.id}/ticket")
+    response = client.post(
+        f"/api/agent/turns/{turn.id}/ticket", {}, content_type="application/json"
+    )
     assert response.status_code == 200, response.content
     return _ticket(AgentTurn.objects.get(id=turn.id))
 
@@ -418,7 +420,7 @@ def test_a_ticket_that_fails_to_open_leaves_the_offer_open(
 
     monkeypatch.setattr("apps.agent.services.turns.ticket_intake.open_for_agent", fail)
     with pytest.raises(RuntimeError):
-        client.post(f"/api/agent/turns/{turn.id}/ticket")
+        client.post(f"/api/agent/turns/{turn.id}/ticket", {}, content_type="application/json")
 
     turn.refresh_from_db()
     assert turn.handoff_ticket_id is None and turn.offers_ticket()
@@ -516,7 +518,9 @@ def test_someone_elses_hand_off_ticket_is_not_found(
     turn = _start(api_as(employee_user))
     agent_turns.run(turn.id)
 
-    response = api_as(manager_user).post(f"/api/agent/turns/{turn.id}/ticket")
+    response = api_as(manager_user).post(
+        f"/api/agent/turns/{turn.id}/ticket", {}, content_type="application/json"
+    )
 
     assert (response.status_code, response.json()["code"]) == (404, "conversation_not_found")
     assert not Ticket.objects.exists()
@@ -538,7 +542,9 @@ def test_a_turn_that_offers_no_ticket_refuses_to_open_one(
         agent_turns.end(turn.conversation, AgentConversationEnd.USER)
         agent_turns.run(turn.id)
 
-    response = client.post(f"/api/agent/turns/{turn.id}/ticket")
+    response = client.post(
+        f"/api/agent/turns/{turn.id}/ticket", {}, content_type="application/json"
+    )
 
     assert (response.status_code, response.json()["code"]) == (409, "no_ticket_offered")
     assert not Ticket.objects.exists()
@@ -551,7 +557,9 @@ def test_a_console_hand_off_offers_no_ticket(technician_user, api_as, engine, qu
     turn = _start(client, surface="console")
     agent_turns.run(turn.id)
 
-    response = client.post(f"/api/agent/turns/{turn.id}/ticket")
+    response = client.post(
+        f"/api/agent/turns/{turn.id}/ticket", {}, content_type="application/json"
+    )
 
     assert (response.status_code, response.json()["code"]) == (409, "no_ticket_offered")
     assert not Ticket.objects.exists()
@@ -1850,7 +1858,9 @@ def test_a_reply_without_a_failed_search_offers_no_ticket(
         _searched(turn, pages)
     agent_turns.run(turn.id)
 
-    response = client.post(f"/api/agent/turns/{turn.id}/ticket")
+    response = client.post(
+        f"/api/agent/turns/{turn.id}/ticket", {}, content_type="application/json"
+    )
 
     assert response.status_code == 409 and response.json()["code"] == "no_ticket_offered"
 
@@ -1956,3 +1966,197 @@ def test_bulk_delete_conversations_removes_selected_own_and_refuses_running(
     ).exists()
     assert AgentConversation.objects.filter(id=t_other.conversation_id).exists()
     assert AgentConversation.objects.filter(id=t_running.conversation_id).exists()
+
+
+# ── the ticket a hand-off drafts (ADR-0059) ──
+
+DRAFT_SUBJECT = "Access to the Finance Reports folder"
+DRAFT_BODY = "I need read access to the Finance Reports folder for the month-end close."
+
+
+def _drafted(stop: str = "needs_staff", **extra: Any) -> dict[str, Any]:
+    return _needs_staff(
+        stop=stop,
+        proposed_ticket_subject=DRAFT_SUBJECT,
+        proposed_ticket_body=DRAFT_BODY,
+        **extra,
+    )
+
+
+@pytest.mark.django_db
+@ON_PURPOSE_STOPS
+def test_a_hand_off_offers_its_drafted_ticket_and_opens_it(
+    employee_user, api_as, engine, queued, stop, reason
+):
+    engine.reply = _drafted(stop=stop)
+    client = api_as(employee_user)
+    turn = _start(client, FOLDER)
+
+    agent_turns.run(turn.id)
+    shown = client.get(f"/api/agent/turns/{turn.id}").json()
+
+    assert shown["ticket_draft"] == {"subject": DRAFT_SUBJECT, "body": DRAFT_BODY, "drafted": True}
+    ticket = _ask(client, turn)
+    assert (ticket.subject_masked, ticket.body_masked) == (DRAFT_SUBJECT, DRAFT_BODY)
+    assert (ticket.agent_handoff_reason, ticket.proposed_handoff_summary) == (reason, SUMMARY)
+    assert client.get(f"/api/agent/turns/{turn.id}").json()["ticket_draft"] is None
+
+
+@pytest.mark.django_db
+def test_the_ticket_the_person_edited_is_the_one_opened(employee_user, api_as, engine, queued):
+    engine.reply = _drafted()
+    client = api_as(employee_user)
+    turn = _start(client, FOLDER)
+    agent_turns.run(turn.id)
+    edited = {"subject": "Finance Reports folder, read access", "body": DRAFT_BODY + " By Friday."}
+
+    response = client.post(
+        f"/api/agent/turns/{turn.id}/ticket", edited, content_type="application/json"
+    )
+
+    assert response.status_code == 200, response.content
+    ticket = _ticket(AgentTurn.objects.get(id=turn.id))
+    assert (ticket.subject_masked, ticket.body_masked) == (edited["subject"], edited["body"])
+    audit = AuditLog.objects.get(event="agent_handoff_ticket_requested").payload
+    assert (audit["drafted"], audit["edited"]) == (True, True)
+
+
+@pytest.mark.django_db
+def test_personal_data_the_person_types_into_the_ticket_is_masked(
+    employee_user, api_as, engine, queued
+):
+    engine.reply = _drafted()
+    client = api_as(employee_user)
+    turn = _start(client, FOLDER)
+    agent_turns.run(turn.id)
+    body = DRAFT_BODY + " Reach me at an.nguyen@example.com."
+
+    client.post(
+        f"/api/agent/turns/{turn.id}/ticket",
+        {"subject": DRAFT_SUBJECT, "body": body},
+        content_type="application/json",
+    )
+
+    ticket = _ticket(AgentTurn.objects.get(id=turn.id))
+    assert "an.nguyen@example.com" not in ticket.body_masked
+    assert PiiQuarantine.objects.filter(ticket=ticket).exists()
+
+
+@pytest.mark.django_db
+def test_an_edited_ticket_whose_masking_fails_opens_at_mask_failed(
+    employee_user, api_as, engine, queued
+):
+    engine.reply = _drafted()
+    client = api_as(employee_user)
+    turn = _start(client, FOLDER)
+    agent_turns.run(turn.id)
+    engine.ner_fails = True
+
+    client.post(
+        f"/api/agent/turns/{turn.id}/ticket",
+        {"subject": DRAFT_SUBJECT, "body": DRAFT_BODY},
+        content_type="application/json",
+    )
+
+    assert _ticket(AgentTurn.objects.get(id=turn.id)).pii_level == "mask_failed"
+
+
+@pytest.mark.django_db
+def test_a_ticket_too_short_to_submit_is_refused(employee_user, api_as, engine, queued):
+    engine.reply = _drafted()
+    client = api_as(employee_user)
+    turn = _start(client, FOLDER)
+    agent_turns.run(turn.id)
+
+    response = client.post(
+        f"/api/agent/turns/{turn.id}/ticket",
+        {"subject": "VPN", "body": "help"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 422
+    assert AgentTurn.objects.get(id=turn.id).handoff_ticket is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"proposed_ticket_subject": "x" * 201},
+        {"proposed_ticket_body": "short"},
+        {"proposed_ticket_body": None},
+    ],
+    ids=["subject over the cap", "body too short", "no body"],
+)
+def test_a_draft_no_person_could_submit_is_dropped(employee_user, api_as, engine, queued, broken):
+    engine.reply = {**_drafted(), **broken}
+    client = api_as(employee_user)
+    turn = _start(client, FOLDER)
+
+    agent_turns.run(turn.id)
+
+    turn.refresh_from_db()
+    assert (turn.stop_reason, turn.proposed_ticket_subject, turn.proposed_ticket_body) == (
+        "agent_needs_staff",
+        "",
+        "",
+    )
+    shown = client.get(f"/api/agent/turns/{turn.id}").json()["ticket_draft"]
+    assert shown == {"subject": FOLDER, "body": FOLDER, "drafted": False}
+
+
+@pytest.mark.django_db
+def test_a_draft_after_a_flagged_result_is_not_kept(employee_user, api_as, engine, queued):
+    engine.reply = _drafted(steps=[_step(1, "GET", injection_flagged=True)])
+    client = api_as(employee_user)
+    turn = _start(client, FOLDER)
+
+    agent_turns.run(turn.id)
+
+    turn.refresh_from_db()
+    assert turn.stop_reason == "agent_injection_in_result"
+    assert (turn.proposed_ticket_subject, turn.proposed_ticket_body) == ("", "")
+    ticket = _ask(client, turn)
+    assert (ticket.subject_masked, ticket.body_masked) == (FOLDER, FOLDER)
+
+
+@pytest.mark.django_db
+def test_a_failed_turn_offers_its_message_as_the_ticket(employee_user, api_as, engine, queued):
+    engine.reply = _handed_off("schema_invalid")
+    client = api_as(employee_user)
+    turn = _start(client, FOLDER)
+
+    agent_turns.run(turn.id)
+    shown = client.get(f"/api/agent/turns/{turn.id}").json()
+
+    assert shown["ticket_offered"] is True
+    assert shown["ticket_draft"] == {"subject": FOLDER, "body": FOLDER, "drafted": False}
+    ticket = _ask(client, turn)
+    assert (ticket.subject_masked, ticket.body_masked) == (FOLDER, FOLDER)
+
+
+@pytest.mark.django_db
+def test_staff_read_the_conversation_up_to_the_turn_that_handed_off(
+    employee_user, technician_user, api_as, engine, queued
+):
+    client = api_as(employee_user)
+    engine.reply = _replied("Which folder do you mean?")
+    first = _start(client, "I can't open a shared folder.")
+    agent_turns.run(first.id)
+    engine.reply = _drafted()
+    second = _start(client, FOLDER, conversation=str(first.conversation_id))
+    agent_turns.run(second.id)
+    ticket = _ask(client, second)
+    engine.reply = _replied("Anything else?")
+    later = _start(
+        client, "Thanks, also my mouse is broken.", conversation=str(first.conversation_id)
+    )
+    agent_turns.run(later.id)
+    AgentTurn.objects.filter(id=first.id).update(pii_level="mask_failed")
+
+    detail = api_as(technician_user).get(f"/api/tickets/{ticket.public_id}/detail").json()
+
+    assert [(t["seq"], t["message_masked"], t["reply"]) for t in detail["agent_conversation"]] == [
+        (first.seq, None, "Which folder do you mean?"),
+        (second.seq, FOLDER, FOLDER_TEXT),
+    ]

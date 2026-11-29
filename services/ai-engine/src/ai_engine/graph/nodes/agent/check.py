@@ -125,6 +125,8 @@ class CheckNode(BaseNode[AgentState]):
             "reply": "",
             "choices": [],
             "proposed_handoff_summary": None,
+            "proposed_ticket_subject": None,
+            "proposed_ticket_body": None,
             "refusals": [*state.refusals, refusal],
         }
         if state.guard_refusals >= state.limits.max_guard_refusals:

@@ -212,6 +212,9 @@ class AgentState(BaseModel):
     reply: str = ""
     choices: list[AgentChoice] = []  # the reply's choices, resolved from `refs`
     proposed_handoff_summary: str | None = None  # a hand-off's summary for staff
+    # The ticket a hand-off drafts for its person to check and send.
+    proposed_ticket_subject: str | None = None
+    proposed_ticket_body: str | None = None
     about: list[str] = []  # the refs the reply or hand-off says it is about (ADR-0054)
     tokens_in: int = 0
     tokens_out: int = 0

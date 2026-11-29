@@ -14,7 +14,7 @@ from django.db import transaction
 from django.db.models import Exists, F, Max, OuterRef, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from apps.accounts.domain.access import Access
 from apps.accounts.models import User
@@ -58,6 +58,7 @@ from apps.tickets.domain.masking import mask_reply
 from apps.tickets.domain.patterns import PIILevel
 from apps.tickets.domain.router import ReasonCode
 from infrastructure.ai_engine import AIEngineUnavailable, ai_engine
+from apps.tickets.request_schema import TicketIn
 from infrastructure.dtos import (
     AgentCatalog,
     AgentChoice,
@@ -372,12 +373,37 @@ class AgentTurns:
                 reason = ReasonCode.AGENT_SCHEMA_INVALID
             elif reason in ON_PURPOSE and any(step.injection_flagged for step in response.steps):
                 reason = ReasonCode.AGENT_INJECTION_IN_RESULT
-            self._hand_off(turn.id, reason, text=response.reply, summary=summary)
+            self._hand_off(
+                turn.id,
+                reason,
+                text=response.reply,
+                summary=summary,
+                draft=self.ticket_draft_of(response),
+            )
 
     # ── handing off (BR-F15-13, BR-F15-14, FR-F15-016) ──
 
+    @staticmethod
+    def ticket_draft_of(response: AgentTurnResponse) -> tuple[str, str]:
+        """The ticket the response drafts, when it is one a person could submit; blank otherwise
+        (ADR-0059)."""
+        try:
+            draft = TicketIn(
+                subject=response.proposed_ticket_subject or "",
+                body=response.proposed_ticket_body or "",
+            )
+        except ValidationError:
+            return "", ""
+        return draft.subject, draft.body
+
     def _hand_off(
-        self, turn_id: uuid.UUID, reason: ReasonCode, *, text: str = "", summary: str = ""
+        self,
+        turn_id: uuid.UUID,
+        reason: ReasonCode,
+        *,
+        text: str = "",
+        summary: str = "",
+        draft: tuple[str, str] = ("", ""),
     ) -> None:
         """Ends a running turn with `reason` and its message in the message's language, or, for a
         hand-off in `ON_PURPOSE`, the model's `text` and its `summary` for staff; on the chat surface, a
@@ -398,6 +424,7 @@ class AgentTurns:
             if reason in ON_PURPOSE:
                 turn.reply_text = text
                 turn.proposed_handoff_summary = summary
+                turn.proposed_ticket_subject, turn.proposed_ticket_body = draft
             else:
                 turn.reply_text = HANDOFF_TEXT[reason][turn.language()]
             turn.finished_at = timezone.now()
@@ -407,6 +434,8 @@ class AgentTurns:
                     "stop_reason",
                     "reply_text",
                     "proposed_handoff_summary",
+                    "proposed_ticket_subject",
+                    "proposed_ticket_body",
                     "finished_at",
                 ]
             )
@@ -437,9 +466,12 @@ class AgentTurns:
         if ticket is not None:
             ticket_intake.queue(ticket)
 
-    def open_ticket(self, user: User, turn_id: uuid.UUID) -> AgentTurn:
-        """Opens the ticket a handed-off turn offers its person, once however often it is asked
-        (FR-F15-016)."""
+    def open_ticket(
+        self, user: User, turn_id: uuid.UUID, ticket_in: TicketIn | None = None
+    ) -> AgentTurn:
+        """Opens the ticket a turn offers its person, once however often it is asked
+        (FR-F15-016): with the subject and body they sent, else the model's draft, else the
+        turn's message (ADR-0059)."""
         with transaction.atomic():
             turn = (
                 AgentTurn.objects.of_user(user)
@@ -458,13 +490,22 @@ class AgentTurns:
             reason = (
                 ReasonCode(turn.stop_reason) if turn.stop_reason else ReasonCode.AGENT_UNRESOLVED
             )
-            ticket = self._open_ticket(turn, reason, origin)
+            if ticket_in is None and turn.has_ticket_draft():
+                subject, body = turn.ticket_draft()
+                ticket_in = TicketIn(subject=subject, body=body)
+            ticket = self._open_ticket(turn, reason, origin, ticket_in)
             AuditLog.objects.record(
                 "agent_handoff_ticket_requested",
                 actor_type="human",
                 actor_id=user.id,
                 ticket_id=ticket.id,
-                payload={"ticket_public_id": ticket.public_id, **origin},
+                payload={
+                    "ticket_public_id": ticket.public_id,
+                    "drafted": turn.has_ticket_draft(),
+                    "edited": ticket_in is not None
+                    and (ticket_in.subject, ticket_in.body) != turn.ticket_draft(),
+                    **origin,
+                },
             )
         ticket_intake.queue(ticket)
         return turn
@@ -478,13 +519,20 @@ class AgentTurns:
             kb_pages_found=Coalesce(F("kb_pages_found"), Value(0)) + pages
         )
 
-    def _open_ticket(self, turn: AgentTurn, reason: ReasonCode, origin: dict[str, str]) -> Ticket:
+    def _open_ticket(
+        self,
+        turn: AgentTurn,
+        reason: ReasonCode,
+        origin: dict[str, str],
+        ticket_in: TicketIn | None = None,
+    ) -> Ticket:
         """Opens the turn's hand-off ticket and links it to the turn; the caller queues it."""
         ticket = ticket_intake.open_for_agent(
             turn,
             cast(AgentHandoffReason, reason.value),
             conversations.current(turn.conversation.user),
             origin,
+            ticket_in,
         )
         turn.handoff_ticket = ticket
         turn.save(update_fields=["handoff_ticket"])

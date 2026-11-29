@@ -12,6 +12,7 @@ import type {
   AgentConversationOut,
   AgentConversationSummaryOut,
   AgentSurface,
+  AgentTicketIn,
   AgentTurnOut,
   ChatTurnOut,
   DepartmentTicketOut,
@@ -98,9 +99,13 @@ export const agentApi = {
       body: JSON.stringify({ message, surface, ...(conversationId ? { conversation_id: conversationId } : {}) }),
     }),
   turn: (id: string) => request<AgentTurnOut>(`/api/agent/turns/${encodeURIComponent(id)}`),
-  /** Opens the ticket a handed-off turn offers; asking again returns the same ticket. */
-  openTicket: (id: string) =>
-    request<AgentTurnOut>(`/api/agent/turns/${encodeURIComponent(id)}/ticket`, { method: "POST" }),
+  /** Opens the ticket a turn offers, with the subject and body the person sent, or as offered;
+   * asking again returns the same ticket. */
+  openTicket: (id: string, sent?: AgentTicketIn) =>
+    request<AgentTurnOut>(`/api/agent/turns/${encodeURIComponent(id)}/ticket`, {
+      method: "POST",
+      body: JSON.stringify(sent ?? {}),
+    }),
   conversations: () => request<AgentConversationSummaryOut[]>("/api/agent/conversations"),
   conversation: (id: string) => request<AgentConversationOut>(`/api/agent/conversations/${encodeURIComponent(id)}`),
   endConversation: (id: string) =>

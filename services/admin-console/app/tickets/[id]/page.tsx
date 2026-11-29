@@ -258,7 +258,7 @@ export default function TicketPage() {
                   <Proposal label="Assistant's summary">
                     <p className="whitespace-pre-wrap">{detail.proposed_handoff_summary}</p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Written by the assistant for staff. The requester&apos;s own words are the ticket above.
+                      Written by the assistant for staff. The ticket above is what the requester sent.
                     </p>
                   </Proposal>
                 )}
@@ -277,6 +277,34 @@ export default function TicketPage() {
                       ))}
                     </ul>
                   </div>
+                )}
+                {(detail.agent_conversation ?? []).length > 0 && (
+                  <details>
+                    <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+                      The conversation that led here ({(detail.agent_conversation ?? []).length}{" "}
+                      {(detail.agent_conversation ?? []).length === 1 ? "message" : "messages"})
+                    </summary>
+                    <ol className="mt-2 flex flex-col gap-3">
+                      {(detail.agent_conversation ?? []).map((t) => (
+                        <li key={t.seq} className="flex flex-col gap-1">
+                          <p className="whitespace-pre-wrap">
+                            <span className="text-xs font-medium text-muted-foreground">Requester · </span>
+                            {t.message_masked ?? (
+                              <span className="text-muted-foreground">
+                                Withheld: this message held personal data that couldn&apos;t be masked.
+                              </span>
+                            )}
+                          </p>
+                          {t.reply && (
+                            <p className="whitespace-pre-wrap">
+                              <span className="text-xs font-medium text-muted-foreground">Assistant · </span>
+                              {t.reply}
+                            </p>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
                 )}
                 {latest && (
                   <Decision label={latest.held_back ? "Routing decision · shadow" : "Routing decision"}>

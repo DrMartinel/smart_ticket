@@ -967,6 +967,10 @@ def test_a_handed_off_turn_returns_no_reply(model, core_api):
     assert resp.json()["outcome"] == "handed_off"
     assert resp.json()["reply"] == ""
     assert resp.json()["stop_reason"] == "tool_failed"
+    assert (resp.json()["proposed_ticket_subject"], resp.json()["proposed_ticket_body"]) == (
+        None,
+        None,
+    )
 
 
 def test_an_awaiting_confirmation_turn_says_so(model, core_api):
@@ -1101,8 +1105,22 @@ def choose(text: str = "Which one?", *refs: str) -> dict[str, Any]:
     return {"reply": text, "proposed_choices": list(refs)}
 
 
-def hand_off(text: str = "IT grants folder access.", summary: str = "Asks for access") -> dict:
-    return {"hand_off": text, "proposed_handoff_summary": summary}
+_SUBJECT = "Access to the Finance shared folder"
+_BODY = "I need read access to the Finance shared folder for the month-end close."
+
+
+def hand_off(
+    text: str = "IT grants folder access.",
+    summary: str = "Asks for access",
+    subject: str = _SUBJECT,
+    body: str = _BODY,
+) -> dict:
+    return {
+        "hand_off": text,
+        "proposed_handoff_summary": summary,
+        "proposed_ticket_subject": subject,
+        "proposed_ticket_body": body,
+    }
 
 
 def test_a_choice_the_turn_never_issued_is_refused(model, core_api):
@@ -1268,6 +1286,22 @@ def test_the_console_is_never_offered_the_hand_off_shape(model, core_api):
         (hand_off(text="  "), "needs a message"),
         (hand_off(summary=" "), "needs a message"),
         (hand_off(summary="x" * 81), "80 characters"),
+        (hand_off(subject="   "), "proposed_ticket_subject"),
+        (hand_off(body="          "), "proposed_ticket_body"),
+        (
+            {k: v for k, v in hand_off().items() if k != "proposed_ticket_body"},
+            "proposed_ticket_body",
+        ),
+        (hand_off(subject="x" * 201), "proposed_ticket_subject"),
+    ],
+    ids=[
+        "blank_text",
+        "blank_summary",
+        "long_summary",
+        "blank_subject",
+        "blank_body",
+        "no_body",
+        "long_subject",
     ],
 )
 def test_a_hand_off_without_its_parts_is_asked_again(model, core_api, invalid, names):
@@ -1292,6 +1326,7 @@ def test_a_hand_off_ends_the_turn_with_the_model_s_text_and_summary(model, core_
         "Only IT grants it.",
         "Asks for Finance access",
     )
+    assert (body["proposed_ticket_subject"], body["proposed_ticket_body"]) == (_SUBJECT, _BODY)
     assert body["choices"] == [] and [s["tool"] for s in body["steps"]] == ["list_my_tickets"]
 
 

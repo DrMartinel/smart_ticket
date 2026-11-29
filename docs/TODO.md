@@ -843,3 +843,18 @@ an ADR that amends or supersedes 0051.
 
 A rule has chosen a real ticket's workflow at both handoffs, and a rule can't be left pointing at a branch or category that no longer reaches a handoff.
 
+## 30. The drafted hand-off ticket: what ADR-0059 leaves (ADR-0059)
+
+**Priority:** Medium · **ADR:** [0059](adr/0059-the-agent-drafts-the-ticket-its-person-sends.md) (Proposed; the owner chose the design 2026-11-29)
+
+### Work
+
+1. Mark ADR-0059 Accepted once the owner has looked at the build.
+2. Open the chat's ticket card and the console's "conversation that led here" in a browser; only unit tests, the trace suite and the two builds have run.
+3. Run the agent eval (TODO 23) on agent.v11 and agent_write.v11, including a hand-off case that checks the draft keeps placeholders and copies nothing from a tool result.
+4. Merge with `f15/agent-trace`: both add `agent.0011` migrations (a merge migration is needed) and both change `choose.py`, `turns.py` and the agent wire schemas.
+
+### Done when
+
+A real hand-off has opened a drafted ticket the person changed, staff have read its conversation on the ticket, and the agent eval has run on v11.
+

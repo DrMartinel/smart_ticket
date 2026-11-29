@@ -32,6 +32,9 @@ from ai_engine.graph.build.node import BaseNode
 logger = logging.getLogger(__name__)
 
 ReplyText = Annotated[str, Field(min_length=1, max_length=4000)]
+# A drafted ticket's subject and body, within what a submitted ticket may hold.
+TicketSubject = Annotated[str, Field(min_length=3, max_length=200)]
+TicketBody = Annotated[str, Field(min_length=10, max_length=4000)]
 
 
 class CallTool(BaseModel):
@@ -60,6 +63,9 @@ class HandOff(BaseModel):
 
     hand_off: ReplyText
     proposed_handoff_summary: str = Field(min_length=1)
+    # The ticket the person is offered, drafted for them to check and send.
+    proposed_ticket_subject: TicketSubject
+    proposed_ticket_body: TicketBody
     # A change none of the tools makes, or a problem the tools and pages did not resolve.
     proposed_reason: Literal["change", "unresolved"] = "change"
     # The refs of the items the text talks about (ADR-0054 R1).
@@ -125,11 +131,15 @@ _WRONG_SHAPE = (
     'Reply with one JSON object in one of the shapes: {"tool": "<tool name>", '
     '"arguments": {...}}, {"reply": "...", "proposed_choices": ["item_1", ...]} '
     "(proposed_choices is optional), or, on the chat only, "
-    '{"hand_off": "...", "proposed_handoff_summary": "..."}.'
+    '{"hand_off": "...", "proposed_handoff_summary": "...", "proposed_ticket_subject": "...", '
+    '"proposed_ticket_body": "..."}.'
 )
 _UNKNOWN_TOOL = "The tool you named is not among the tools listed. Use only those."
 _NO_HAND_OFF = "hand_off is not available here. Tell the person in a reply instead."
-_BLANK_HAND_OFF = "A hand_off needs a message for the person and a proposed_handoff_summary."
+_BLANK_HAND_OFF = (
+    "A hand_off needs a message for the person, a proposed_handoff_summary, and a "
+    "proposed_ticket_subject and proposed_ticket_body."
+)
 
 
 class ChooseActionNode(BaseNode[AgentState]):
@@ -235,6 +245,8 @@ class ChooseActionNode(BaseNode[AgentState]):
                 "reply": choice.text,
                 "about": list(dict.fromkeys(choice.proposed_about)),
                 "proposed_handoff_summary": choice.proposed_handoff_summary,
+                "proposed_ticket_subject": choice.proposed_ticket_subject,
+                "proposed_ticket_body": choice.proposed_ticket_body,
                 "stop_reason": AgentStopReason.NEEDS_STAFF
                 if choice.proposed_reason == "change"
                 else AgentStopReason.UNRESOLVED,
@@ -433,7 +445,13 @@ class ChooseActionNode(BaseNode[AgentState]):
             summary = action.proposed_handoff_summary
             if state.surface != "chat":
                 return _Invalid(_NO_HAND_OFF)
-            if not action.text.strip() or not summary.strip():
+            parts = (
+                action.text,
+                summary,
+                action.proposed_ticket_subject,
+                action.proposed_ticket_body,
+            )
+            if not all(part.strip() for part in parts):
                 return _Invalid(_BLANK_HAND_OFF)
             if len(summary) > state.limits.max_handoff_summary_chars:
                 return _Invalid(

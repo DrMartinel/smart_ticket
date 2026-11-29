@@ -20,7 +20,7 @@ from apps.agent.models import (
     AgentTargetKind,
     AgentTurn,
 )
-from apps.agent.request_schema import AgentConversationsDeleteIn, AgentTurnIn
+from apps.agent.request_schema import AgentConversationsDeleteIn, AgentTicketIn, AgentTurnIn
 from apps.agent.response_schema import (
     AgentActionOut,
     AgentConversationOut,
@@ -54,8 +54,8 @@ def turn(request: AuthedRequest, turn_id: uuid.UUID) -> AgentTurnOut:
 
 @router.post("/turns/{turn_id}/ticket", auth=SessionAuth(), response=AgentTurnOut)
 @require(Permission.AGENT_USE, agent=AgentTier.NONE)
-def open_ticket(request: AuthedRequest, turn_id: uuid.UUID) -> AgentTurnOut:
-    opened = agent_turns.open_ticket(request.auth.user, turn_id)
+def open_ticket(request: AuthedRequest, turn_id: uuid.UUID, payload: AgentTicketIn) -> AgentTurnOut:
+    opened = agent_turns.open_ticket(request.auth.user, turn_id, payload.ticket_in())
     return AgentTurnOut.of(AgentTurn.objects.with_receipts().get(id=opened.id))
 
 

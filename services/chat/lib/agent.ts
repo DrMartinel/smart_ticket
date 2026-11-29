@@ -7,6 +7,7 @@ import type {
   AgentActionOut,
   AgentChoiceOut,
   AgentConversationSummaryOut,
+  AgentTicketIn,
   AgentTurnOut,
   ChatTurnOut,
   InfraChangeOut,
@@ -384,12 +385,12 @@ export function useAgentConversation(enabled: boolean) {
     }
   }, []);
 
-  /** Opens the ticket a handed-off turn offers, and shows the turn with it. */
-  const openTicket = useCallback(async (turnId: string) => {
+  /** Opens the ticket a turn offers, with what the person sent, and shows the turn with it. */
+  const openTicket = useCallback(async (turnId: string, sent?: AgentTicketIn) => {
     setCreating(turnId);
     setCreateError((prev) => ({ ...prev, [turnId]: "" }));
     try {
-      const fresh = await agentApi.openTicket(turnId);
+      const fresh = await agentApi.openTicket(turnId, sent);
       setRows((prev) =>
         prev.map((r) => (r.kind === "server" && r.turn.turn_id === turnId ? { ...r, turn: fresh } : r)),
       );
