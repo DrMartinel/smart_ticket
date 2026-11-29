@@ -62,6 +62,8 @@ ADDED_SINCE_SNAPSHOT: dict[str, Permission] = {
     "GET /api/agent/turns/{turn_id}": Permission.AGENT_USE,
     "GET /api/agent/conversations": Permission.AGENT_USE,
     "GET /api/agent/conversations/{conversation_id}": Permission.AGENT_USE,
+    "DELETE /api/agent/conversations/{conversation_id}": Permission.AGENT_USE,
+    "POST /api/agent/conversations/delete": Permission.AGENT_USE,
     "POST /api/agent/conversations/{conversation_id}/end": Permission.AGENT_USE,
     "GET /api/agent/actions": Permission.AGENT_USE,
     "POST /api/agent/actions/{action_id}/dismiss": Permission.AGENT_USE,
