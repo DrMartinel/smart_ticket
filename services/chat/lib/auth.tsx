@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { callbackUrl, takePending } from "./oidc";
+import { callbackUrl, takePending, endIdpSession } from "./oidc";
 import { AuthError, exchangeCode, onSessionEnded, refreshSession, signIn, signOut, type SessionUser } from "./session";
 
 interface AuthState {
@@ -41,6 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = async () => {
     await signOut();
     setUser(null);
+    await endIdpSession();
   };
 
   return <AuthContext.Provider value={{ user, loading, login, finishSignIn, logout }}>{children}</AuthContext.Provider>;

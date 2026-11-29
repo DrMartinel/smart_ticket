@@ -6,6 +6,7 @@ import { Suspense, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { AuthError } from "@/lib/session";
+import { SIGNED_OUT_STATE } from "@/lib/oidc";
 
 function Callback() {
   const params = useSearchParams();
@@ -18,7 +19,8 @@ function Callback() {
     started.current = true;
     const code = params.get("code");
     if (!code) {
-      router.replace("/login?error=keycloak_error");
+      const signedOut = params.get("state") === SIGNED_OUT_STATE && !params.get("error");
+      router.replace(signedOut ? "/login?signed_out=1" : "/login?error=keycloak_error");
       return;
     }
     finishSignIn(code, params.get("state"))

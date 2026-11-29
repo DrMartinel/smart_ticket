@@ -52,6 +52,25 @@ export async function startSignIn(next: string): Promise<void> {
   window.location.assign(`${config.authorize_url}?${params}`);
 }
 
+// The `state` Keycloak echoes back after a sign-out.
+export const SIGNED_OUT_STATE = "signed_out";
+
+/** Ends the Keycloak session too, then comes back signed out. */
+export async function endIdpSession(): Promise<void> {
+  const resp = await fetch(`${API_BASE}/api/auth/oidc/config`, { cache: "no-store" }).catch(() => null);
+  if (!resp?.ok) {
+    window.location.assign("/login?signed_out=1");
+    return;
+  }
+  const config = (await resp.json()) as OidcConfig;
+  const params = new URLSearchParams({
+    client_id: config.client_id,
+    post_logout_redirect_uri: callbackUrl(),
+    state: SIGNED_OUT_STATE,
+  });
+  window.location.assign(`${config.authorize_url.replace(/\/auth$/, "/logout")}?${params}`);
+}
+
 /** The round trip's verifier and nonce if `state` matches, removed either way. */
 export function takePending(state: string | null): Pending | null {
   const raw = sessionStorage.getItem(PENDING_KEY);

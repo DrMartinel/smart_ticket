@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { callbackUrl, takePending } from "./oidc";
+import { callbackUrl, takePending, endIdpSession } from "./oidc";
 import { AuthError, exchangeCode, onSessionEnded, refreshSession, signIn, signOut, type SessionUser } from "./session";
 
 export type CurrentUser = SessionUser;
@@ -65,6 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = async () => {
     await signOut();
     setUser(null);
+    await endIdpSession();
   };
 
   return (
