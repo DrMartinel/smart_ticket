@@ -95,6 +95,7 @@ INSTALLED_APPS = [
     "apps.reports",
     "apps.agent",
     "apps.infra",
+    "apps.automation",
 ]
 
 MIDDLEWARE = [
@@ -565,6 +566,15 @@ class AgentThresholds(BaseModel):
     max_guard_refusals: int = Field(ge=0)
 
 
+class AutomationThresholds(BaseModel):
+    # An automation's writes (F18, ADR-0062): how long a chain of events and
+    # writes may grow, how long an idempotency key holds, and each principal's
+    # writes a minute.
+    max_hops: int = Field(ge=1)
+    idempotency_window_hours: int = Field(ge=1)
+    max_writes_per_minute_per_principal: int = Field(ge=1)
+
+
 class InfraThresholds(BaseModel):
     # Caps on one structured query of metrics, logs or traces (BR-F17-12).
     max_range_hours: int = Field(ge=1)
@@ -625,6 +635,7 @@ class Thresholds(BaseModel):
     agent: AgentThresholds
     infra: InfraThresholds
     cues: CuesThresholds
+    automation: AutomationThresholds
 
     @property
     def retrieval_floor(self) -> float:

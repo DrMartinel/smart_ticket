@@ -326,7 +326,14 @@ approval; runbook approval and execution; agent turns; opening tickets.
 ## n. Build order
 
 1. Event outbox and catalog, `ticket.*` and conversation events, payload v1 on F4 subscriptions. **Built 2026-11-30** in `apps/notifications` (the outbox it extends): `services/payload.py` (v1 body; a ticket whose text is withheld (held by security, or masking failed or found critical PII) goes without its subject and field values), `services/ticket_events.py`; `automation_events` moves to step 2.
-2. Automation principals, tokens, `AutomationAuth`, tiers on routes, the gate (flag, security hold, hops, idempotency, rate limit), audit.
+2. Automation principals, tokens, `AutomationAuth`, tiers on routes, the gate (flag, security hold, hops, idempotency, rate limit), audit. **Built 2026-12-01** in `apps/automation`:
+   - A principal is a staff user with the new `automation` base role (`SystemRole.AUTOMATION`, no permission of its own), holding one F14 custom role granted globally through `grants.grant` (OQ-F18-02).
+   - Its token is `Authorization: Automation sta_…`; `SessionAuth` hands that scheme to `AutomationGate.authenticate`.
+   - Every route's `require(..., automation=AutomationTier.…)` defaults to `NONE`; `WRITE` on move, fields, comment, reassign and priority, `READ` on a ticket's comments.
+   - The grantable set is those routes' permissions plus the two the services behind them check (`teams:supervise`, `tickets:all-categories`).
+   - `automation_events` was not needed: a write's `X-Automation-Event` is looked up in the webhook `Message` sent for it, whose body carries `hops`, and events raised inside the write carry the write's hops (from the audit context).
+   - An idempotent replay answers `{"idempotent_replay": true, "write", "status_code"}`, not the first body; only an admitted write's key replays.
+   - The admin routes are under `/api/automation` (`automation:manage`, held by managers and workflow admins).
 3. Admin → Automation page.
 4. `n8n` compose service, example flows, onboarding doc.
 5. Idle timers and the sweep; incident and security events.

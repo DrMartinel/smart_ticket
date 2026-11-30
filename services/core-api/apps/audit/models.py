@@ -35,12 +35,15 @@ class AuditLogManager(models.Manager["AuditLog"]):
         prompt_version, graph_version, thresholds_version —
         should be present in `payload` for AI-related events.
         """
+        context = context_fields()
+        if actor_type == "human" and "automation" in context:
+            actor_type = "automation"
         return self.create(
             ticket_id=ticket_id,
             actor_type=actor_type,
             actor_id=actor_id,
             event=event,
-            payload={**(payload or {}), **context_fields()},
+            payload={**(payload or {}), **context},
             trace_id=trace_id,
         )
 

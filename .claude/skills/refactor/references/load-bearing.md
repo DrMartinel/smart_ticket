@@ -279,6 +279,27 @@ guard and that comment is later trimmed, the entry is the record.
   mandatory security alerts included.
   *`test_a_payload_failure_keeps_the_event_s_person_messages`.*
 
+### Automation (F18, ADR-0062)
+
+- **The automation tier checked before the permission, in `Caller.admit`.** A principal
+  that holds a permission still may not call a route without `READ` or `WRITE`: its grants are
+  for the services behind the automation routes, not for every route that names them.
+  *`test_every_route_without_an_automation_tier_refuses_an_automation_token`.*
+- **`AutomationGate.admit` refusing before the handler runs, and recording every write,
+  refused ones too.** The flag, rate, hops and security hold must hold whatever the route
+  does; a refused write left unrecorded would not count against the rate.
+  *`test_the_automation_flag_off_refuses_every_write`,
+  `test_a_ticket_security_holds_refuses_automation_writes`.*
+- **Hops read from the webhook body the event was sent in, and events raised inside a write
+  carrying the write's hops (the audit context's `automation_hops`).** Without both, two flows
+  that answer each other's events never stop. *`test_a_write_past_max_hops_is_refused`,
+  `test_events_an_automation_write_raises_carry_its_hops`.*
+- **`Trigger.AUTOMATION` in `GOVERNED_TRIGGERS`.** An automation's move must be refused where
+  a person's would be. *`test_a_strict_workflow_refuses_an_automation_move_it_would_refuse_a_person`.*
+- **The `automation` base role holding no permission.** Everything a principal may do comes
+  from its one grant, which is limited to `GRANTABLE`.
+  *`test_a_permission_outside_the_grantable_set_is_refused`.*
+
 ### Teams and assignment (F2)
 
 - **`pg_advisory_xact_lock('assign:' || team_id)` before picking a person.**

@@ -21,6 +21,7 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 
 from apps.accounts.models import User
+from apps.audit.context import context_fields
 from apps.audit.models import AuditLog
 from apps.infra.services.cues import cues
 from apps.lifecycle.models import (
@@ -216,7 +217,11 @@ class Lifecycle:
             ticket_id,
             target_id,
             actor=actor,
-            trigger=Trigger.FORCE if force else Trigger.MANUAL,
+            trigger=Trigger.FORCE
+            if force
+            else Trigger.AUTOMATION
+            if "automation" in context_fields()
+            else Trigger.MANUAL,
             expected_version=expected_version,
         )
         return Ticket.objects.select_related("workflow_status").get(pk=ticket_id)

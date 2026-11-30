@@ -13,6 +13,7 @@ from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import (
     AgentTier,
     AuthedRequest,
+    AutomationTier,
     SessionAuth,
     require,
 )
@@ -390,7 +391,7 @@ def list_moves(request: AuthedRequest, public_id: str) -> list[MoveOption]:
 
 
 @router.post("/tickets/{public_id}/move", auth=SessionAuth(), response=TicketLifecycleOut)
-@require(Permission.TICKETS_MOVE, agent=AgentTier.NONE)
+@require(Permission.TICKETS_MOVE, agent=AgentTier.NONE, automation=AutomationTier.WRITE)
 def move_ticket(request: AuthedRequest, public_id: str, payload: MoveIn) -> Ticket:
     if payload.force:
         request.auth.require(Permission.TICKETS_MOVE_FORCE)
@@ -420,7 +421,7 @@ def change_ticket_workflow(
 
 
 @router.put("/tickets/{public_id}/fields", auth=SessionAuth(), response=TicketLifecycleOut)
-@require(Permission.TICKETS_FIELDS_WRITE, agent=AgentTier.NONE)
+@require(Permission.TICKETS_FIELDS_WRITE, agent=AgentTier.NONE, automation=AutomationTier.WRITE)
 def write_fields(request: AuthedRequest, public_id: str, payload: FieldValuesIn) -> Ticket:
     field_values.write(
         _ticket(request, public_id, Permission.TICKETS_FIELDS_WRITE).id,

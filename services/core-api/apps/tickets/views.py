@@ -33,6 +33,7 @@ from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import (
     AgentTier,
     AuthedRequest,
+    AutomationTier,
     SessionAuth,
     require,
 )
@@ -101,7 +102,12 @@ def take(request: AuthedRequest, public_id: str, payload: TakeIn) -> Ticket:
 
 
 @router.post("/{public_id}/reassign", auth=SessionAuth(), response=AssignedTicketOut)
-@require(Permission.TICKETS_REASSIGN, agent=AgentTier.HUMAN_ONLY, target=AgentTargetKind.TICKET)
+@require(
+    Permission.TICKETS_REASSIGN,
+    agent=AgentTier.HUMAN_ONLY,
+    target=AgentTargetKind.TICKET,
+    automation=AutomationTier.WRITE,
+)
 def reassign(request: AuthedRequest, public_id: str, payload: ReassignIn) -> Ticket:
     _staff_ticket(request, public_id, Permission.TICKETS_REASSIGN)
     return assignment.reassign(
@@ -119,7 +125,7 @@ def reassign(request: AuthedRequest, public_id: str, payload: ReassignIn) -> Tic
 
 
 @router.get("/{public_id}/comments", auth=SessionAuth(), response=list[CommentOut])
-@require(Permission.TICKETS_READ, agent=AgentTier.READ)
+@require(Permission.TICKETS_READ, agent=AgentTier.READ, automation=AutomationTier.READ)
 def ticket_comments(request: AuthedRequest, public_id: str) -> list[CommentOut]:
     ticket = _staff_ticket(request, public_id, Permission.TICKETS_READ)
     assignment.check_category_scope(request.auth.user, ticket)
@@ -129,7 +135,12 @@ def ticket_comments(request: AuthedRequest, public_id: str) -> list[CommentOut]:
 
 
 @router.post("/{public_id}/comments", auth=SessionAuth(), response=CommentOut)
-@require(Permission.TICKETS_COMMENT, agent=AgentTier.CONFIRM, target=AgentTargetKind.TICKET)
+@require(
+    Permission.TICKETS_COMMENT,
+    agent=AgentTier.CONFIRM,
+    target=AgentTargetKind.TICKET,
+    automation=AutomationTier.WRITE,
+)
 def add_comment(request: AuthedRequest, public_id: str, payload: CommentIn) -> CommentOut:
     comment = comments.by_staff(
         _staff_ticket(request, public_id, Permission.TICKETS_COMMENT),
@@ -153,7 +164,12 @@ def ticket_sla(request: AuthedRequest, public_id: str) -> dict[str, Any]:
 
 
 @router.patch("/{public_id}/priority", auth=SessionAuth(), response=TicketSlaOut)
-@require(Permission.TICKETS_PRIORITY, agent=AgentTier.HUMAN_ONLY, target=AgentTargetKind.TICKET)
+@require(
+    Permission.TICKETS_PRIORITY,
+    agent=AgentTier.HUMAN_ONLY,
+    target=AgentTargetKind.TICKET,
+    automation=AutomationTier.WRITE,
+)
 def change_priority(request: AuthedRequest, public_id: str, payload: PriorityIn) -> dict[str, Any]:
     ticket = sla_clocks.change_priority(
         _staff_ticket(request, public_id, Permission.TICKETS_PRIORITY),

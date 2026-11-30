@@ -40,6 +40,7 @@ from config.settings.base import (
     ReportsThresholds,
     AccessThresholds,
     AgentThresholds,
+    AutomationThresholds,
     CuesThresholds,
     InfraThresholds,
     SecurityThresholds,
@@ -192,6 +193,9 @@ def make_thresholds(**overrides) -> Thresholds:
             log_lines=3,
             max_points=120,
             overview_points=12,
+        ),
+        automation=AutomationThresholds(
+            max_hops=5, idempotency_window_hours=24, max_writes_per_minute_per_principal=60
         ),
     )
     base.update(overrides)

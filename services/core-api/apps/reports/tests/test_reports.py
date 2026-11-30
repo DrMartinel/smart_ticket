@@ -23,7 +23,8 @@ from apps.incidents.models import IncidentLink
 from apps.kb.models import DraftState, KbDraft, KbGapCluster, KbGapReport
 from apps.notifications.models import Message
 from apps.reports.models import FactState, TicketFacts
-from apps.reports.services.facts import report_facts
+from apps.reports.services.facts import report_facts, report_zone
+from apps.reports.services.reports import Period
 from apps.reports.services.weekly import weekly_report
 from apps.review.models import ReviewDecision, ReviewItem
 from apps.rollout.domain.vocabulary import BRANCH_FLAG
@@ -562,17 +563,17 @@ def test_ac_f10_10_shadow_agreement_uses_the_gate_query(api_as, staff):
 
 
 def test_a_manager_sees_security_counts_only(api_as, staff):
-    now = timezone.now()
+    start = Period.month(None, report_zone()).start
     SecurityAlert.objects.create(
         kind="pii_critical",
         state="closed",
         severity="critical",
-        first_seen_at=now - timedelta(hours=2),
-        last_seen_at=now,
-        ack_due_at=now,
-        acknowledged_at=now - timedelta(hours=1),
+        first_seen_at=start + timedelta(minutes=1),
+        last_seen_at=start + timedelta(hours=1, minutes=1),
+        ack_due_at=start + timedelta(hours=1, minutes=1),
+        acknowledged_at=start + timedelta(hours=1, minutes=1),
         resolution="false_positive",
-        closed_at=now,
+        closed_at=start + timedelta(hours=1, minutes=1),
     )
 
     manager = api_as(staff["huy"]).get("/api/reports/security").json()
