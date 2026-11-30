@@ -248,6 +248,26 @@ guard and that comment is later trimmed, the entry is the record.
 - **Webhook secrets under `NOTIFICATION_SECRET_KEY`, not the PII key.** One
   key would give the PII key a second reader, which F5 forbids.
   *`test_decrypt_has_one_caller`.*
+- **`TicketEvents.on_status_entered` running the status events in its own
+  savepoint and catching every error**, although each `emit` already has one.
+  It also reads the transfer's workflows outside any `emit`; a database error
+  there would abort the move's transaction and undo the status change (F18
+  step 1). *`test_a_database_failure_in_the_status_events_never_undoes_the_move`.*
+- **`WebhookPayload.snapshot` sending no subject and no field values when
+  `Ticket.withholds_text()`** (held by security, or `pii_level` mask_failed or
+  critical). A blocked ticket's subject may be the injection itself, a
+  mask-failed one holds regex-only text, and a workflow action can copy the
+  subject into a field; n8n flows may hand any of it to an LLM (BR-F18-02,
+  BR-F17-06). *`test_a_blocked_ticket_is_sent_without_its_subject`,
+  `test_a_ticket_whose_masking_failed_or_found_critical_pii_is_sent_without_its_text`.*
+- **`Notifier.cells` returning no cell for a `subscribers_only` event, beside
+  `save_matrix` refusing one.** A stored row would otherwise mail every status
+  change, or a blocked ticket's subject, to people.
+  *`test_a_stored_matrix_row_on_a_subscribers_only_event_reaches_nobody`.*
+- **`Emission.webhook_messages` building the body in its own savepoint.** The
+  snapshot runs queries; a failure there used to roll back the whole emit,
+  mandatory security alerts included.
+  *`test_a_payload_failure_keeps_the_event_s_person_messages`.*
 
 ### Teams and assignment (F2)
 

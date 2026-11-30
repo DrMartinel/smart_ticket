@@ -204,7 +204,7 @@ Existing F4 events stay. Added (§k OQ-F18-01 asks which ship first):
 
 | Group | Events |
 |---|---|
-| Ticket lifecycle | `ticket.moved` (every committed status change), `ticket.handed_off`, `ticket.workflow_changed`, `ticket.priority_changed` (a person's change), `ticket.field_changed`, `ticket.blocked`, `ticket.escalated`, existing `ticket.assigned` / `reassigned` / `unassigned` / `resolved` / `reopened` / `rated_low`. The existing `ticket.status_changed` fires only when a ticket starts waiting on its requester |
+| Ticket lifecycle | `ticket.moved` (every committed status change), `ticket.handed_off` (once the ticket is in its workflow and with its team), `ticket.workflow_changed`, `ticket.priority_changed` (a person's change), `ticket.field_changed`, `ticket.blocked`, `ticket.escalated`, existing `ticket.assigned` / `reassigned` / `unassigned` / `resolved` / `reopened` / `rated_low`. The existing `ticket.status_changed` fires only when a ticket starts waiting on its requester |
 | Conversation | `ticket.internal_note` (a visible staff note), existing `ticket.public_comment` (support's reply) / `requester_replied` |
 | Time and SLA | `ticket.idle`, existing `sla.warning` / `sla.breached` / `sla.breached_escalated` |
 | Incidents and security | `incident.confirmed`, `incident.resolved`, `incident.ticket_linked`, `security.ticket_released`, existing `incident.proposed` / `security.alert` |
@@ -325,7 +325,7 @@ approval; runbook approval and execution; agent turns; opening tickets.
 
 ## n. Build order
 
-1. Event outbox and catalog, `ticket.*` and conversation events, payload v1 on F4 subscriptions. **Built 2026-11-30** in `apps/notifications` (the outbox it extends): `services/payload.py` (v1 body; a ticket security holds goes without its subject), `services/ticket_events.py`; `automation_events` moves to step 2.
+1. Event outbox and catalog, `ticket.*` and conversation events, payload v1 on F4 subscriptions. **Built 2026-11-30** in `apps/notifications` (the outbox it extends): `services/payload.py` (v1 body; a ticket whose text is withheld (held by security, or masking failed or found critical PII) goes without its subject and field values), `services/ticket_events.py`; `automation_events` moves to step 2.
 2. Automation principals, tokens, `AutomationAuth`, tiers on routes, the gate (flag, security hold, hops, idempotency, rate limit), audit.
 3. Admin → Automation page.
 4. `n8n` compose service, example flows, onboarding doc.

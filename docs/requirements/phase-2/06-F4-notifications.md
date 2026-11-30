@@ -301,14 +301,17 @@ GET /api/notifications?unread=true
               "status": "in_progress", "category": "hardware", "priority": "P3",
               "assigned_team": "hardware", "assignee": "mai.bn",
               "status_kind": "active", "workflow": "IT Support – standard",
-              "customer_tier": null, "routing": { "branch": "hitl", "reason_code": "trust_below_route_threshold" },
+              "customer_tier": null, "routing": { "branch": "hitl", "reason_code": "trust_below_route_threshold", "held_back": false },
               "sla_due_at": "2026-10-17T09:30:00Z", "fields": { "Vendor ticket": "VND-2231" },
-              "updated_version": 7, "held_by_security": false },
+              "updated_version": 7, "held_by_security": false, "text_withheld": false },
   "data": { "target": "resolution", "due_at": "2026-10-17T09:30:00Z" } }
 ```
 
-A ticket that is blocked or has an open item in a security queue is sent with `"subject": null`
-and `"held_by_security": true`. No `proposed_*` field is ever sent.
+A ticket whose text is withheld (blocked, an open item in a security queue, or `pii_level`
+`mask_failed` / `critical`) is sent with `"subject": null`, `"fields": null` and
+`"text_withheld": true`. `routing.held_back` says whether a rollout flag held the decision back.
+No `proposed_*` field is ever sent. A webhook body that fails to build is written `failed`
+(`payload_error`) and never sent; the event's person messages still go.
 
 ## i. Impact
 

@@ -11,7 +11,10 @@ ADR-0051 (a flag alone makes a branch live)
 **Keeps:** ADR-0006 (a runbook always reaches a person), ADR-0058 / 0061
 (triggers choose a ticket's workflow at handoff), ADR-0059 (every ticket
 comes from the agent or a late reopen)
-**Touches:** a new core-api app `apps/automation`, `apps/accounts`
+**Amended 2026-11-30 (F18 step 1):** the event catalog, the v1 payload and
+the subscriber-only events live in `apps/notifications`, the outbox they
+extend; `apps/automation` starts in step 2 with the principals and the gate.
+**Touches:** a new core-api app `apps/automation` (from step 2), `apps/accounts`
 (authentication, tiers), `apps/notifications` (payloads, subscriptions),
 `apps/lifecycle` (`Trigger.AUTOMATION`), `thresholds.yaml` `automation:`,
 compose (`n8n` under an `automation` profile), admin-console Admin ›
