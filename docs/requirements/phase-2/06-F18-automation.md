@@ -336,4 +336,7 @@ approval; runbook approval and execution; agent turns; opening tickets.
    - The admin routes are under `/api/automation` (`automation:manage`, held by managers and workflow admins).
 3. Admin → Automation page.
 4. `n8n` compose service, example flows, onboarding doc.
-5. Idle timers and the sweep; incident and security events.
+5. Idle timers and the sweep; incident and security events. **Built 2026-12-01**:
+   - `automation_idle_timers` (workflow, status key, business minutes; `/api/automation/idle-timers`, `workflows:manage`, a reason on every change).
+   - `IdleTimers.sweep` runs every `automation.idle_sweep_minutes` on beat. It counts the business time since the ticket entered its current status, on its team's calendar or the default one. It raises `ticket.idle` once per timer and stay (`automation_idle_notices`); a ticket that fails is audited and skipped.
+   - `incident.confirmed` (confirm or declare) and `incident.resolved` carry no ticket, only the incident; `incident.ticket_linked` and `security.ticket_released` carry the ticket.

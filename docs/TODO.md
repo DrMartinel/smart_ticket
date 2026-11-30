@@ -903,7 +903,7 @@ Build in F18 §n's order, one PR each:
 2. ~~Automation principals (one per n8n flow) on F14 scoped grants, tokens, `AutomationAuth`, an automation tier on every route, and the gate: `automation` flag, security hold, `max_hops`, idempotency, 60 writes a minute (`thresholds.yaml` `automation:`).~~ Built 2026-12-01 (F18 §n item 2).
 3. Admin › Automation page.
 4. `n8n` compose service under the `automation` profile, its own database and role in `db`, example flows in `infra/n8n/flows/`.
-5. Idle timers and their sweep (business time, once per stay); incident and security events.
+5. ~~Idle timers and their sweep (business time, once per stay); incident and security events.~~ Built 2026-12-01 (F18 §n item 5).
 
 ### Done when
 

@@ -573,6 +573,8 @@ class AutomationThresholds(BaseModel):
     max_hops: int = Field(ge=1)
     idempotency_window_hours: int = Field(ge=1)
     max_writes_per_minute_per_principal: int = Field(ge=1)
+    # Minutes between the sweeps that raise ticket.idle (FR-F18-004).
+    idle_sweep_minutes: int = Field(ge=1)
 
 
 class InfraThresholds(BaseModel):
@@ -671,6 +673,10 @@ if THRESHOLDS.agent.token_ttl_seconds < AI_ENGINE_AGENT_READ_TIMEOUT_SEC:
         "agent.token_ttl_seconds must be at least AI_ENGINE_AGENT_READ_TIMEOUT_SEC"
     )
 
+CELERY_BEAT_SCHEDULE["automation-idle-sweep"] = {
+    "task": "apps.automation.tasks.idle_sweep",
+    "schedule": THRESHOLDS.automation.idle_sweep_minutes * 60.0,
+}
 CELERY_BEAT_SCHEDULE["identity-sync"] = {
     "task": "apps.accounts.tasks.identity_sync",
     "schedule": THRESHOLDS.identity.sync_interval_minutes * 60.0,

@@ -87,6 +87,11 @@ class NotificationEvent(StrEnum):
     TICKET_PRIORITY_CHANGED = "ticket.priority_changed"
     TICKET_FIELD_CHANGED = "ticket.field_changed"
     TICKET_INTERNAL_NOTE = "ticket.internal_note"
+    TICKET_IDLE = "ticket.idle"
+    INCIDENT_CONFIRMED = "incident.confirmed"
+    INCIDENT_RESOLVED = "incident.resolved"
+    INCIDENT_TICKET_LINKED = "incident.ticket_linked"
+    SECURITY_TICKET_RELEASED = "security.ticket_released"
 
 
 class NotificationRefusal(StrEnum):
@@ -349,6 +354,11 @@ CATALOG: dict[NotificationEvent, EventSpec] = {
             (E.TICKET_PRIORITY_CHANGED, "Priority changed", "Mức ưu tiên thay đổi"),
             (E.TICKET_FIELD_CHANGED, "Custom field changed", "Trường tùy chỉnh thay đổi"),
             (E.TICKET_INTERNAL_NOTE, "Internal note added", "Thêm ghi chú nội bộ"),
+            (E.TICKET_IDLE, "Idle in a status", "Nằm yên ở một trạng thái"),
+            (E.INCIDENT_CONFIRMED, "Incident confirmed", "Sự cố được xác nhận"),
+            (E.INCIDENT_RESOLVED, "Incident resolved", "Sự cố đã được giải quyết"),
+            (E.INCIDENT_TICKET_LINKED, "Ticket linked to an incident", "Yêu cầu gắn với sự cố"),
+            (E.SECURITY_TICKET_RELEASED, "Blocked ticket released", "Yêu cầu bị chặn được trả lại"),
         ]
     },
 }

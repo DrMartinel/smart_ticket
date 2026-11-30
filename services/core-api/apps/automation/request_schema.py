@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 from ninja import Schema
 from pydantic import Field
 
@@ -19,4 +21,16 @@ class AutomationPermissionsIn(Schema):
 
 
 class AutomationReasonIn(Schema):
+    reason: str = Field(max_length=500)
+
+
+class AutomationIdleTimerIn(Schema):
+    workflow_id: uuid.UUID
+    status_key: str = Field(max_length=20)
+    business_minutes: int = Field(ge=1, le=525_600)
+    reason: str = Field(max_length=500)
+
+
+class AutomationIdleTimerPatch(Schema):
+    is_active: bool
     reason: str = Field(max_length=500)

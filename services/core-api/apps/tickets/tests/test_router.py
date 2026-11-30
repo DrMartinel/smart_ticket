@@ -195,7 +195,10 @@ def make_thresholds(**overrides) -> Thresholds:
             overview_points=12,
         ),
         automation=AutomationThresholds(
-            max_hops=5, idempotency_window_hours=24, max_writes_per_minute_per_principal=60
+            max_hops=5,
+            idempotency_window_hours=24,
+            max_writes_per_minute_per_principal=60,
+            idle_sweep_minutes=5,
         ),
     )
     base.update(overrides)

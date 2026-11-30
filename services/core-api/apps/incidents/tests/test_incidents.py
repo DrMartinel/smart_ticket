@@ -654,3 +654,45 @@ def test_near_vectors_are_similar_and_axes_are_not():
     norm = sqrt(sum(x * x for x in a)) * sqrt(sum(x * x for x in b))
     assert dot / norm > 0.85
     assert sum(x * y for x, y in zip(a, c, strict=True)) == 0
+
+
+class TestSubscriberEvents:
+    """The incident events webhook subscribers get (F18 step 5)."""
+
+    def subscribe(self, desk, *events: str) -> None:
+        from apps.notifications.services.configuration import config
+
+        config.subscribe(
+            desk["duc"],
+            {
+                "name": "n8n",
+                "url": "http://localhost:5678/hook",
+                "events": list(events),
+                "secret": "a-long-enough-secret",
+            },
+        )
+
+    def bodies(self, event: str) -> list[dict]:
+        import json
+
+        from apps.notifications.models import Message
+
+        return [
+            json.loads(m.body)
+            for m in Message.objects.filter(event=event, channel="webhook").order_by("created_at")
+        ]
+
+    def test_confirming_and_resolving_raise_one_event_each(self, desk, engine, clock):
+        self.subscribe(desk, "incident.confirmed", "incident.resolved", "incident.ticket_linked")
+
+        incident, tickets = confirmed(desk, engine)
+        incidents.resolve(incident.public_id, desk["duc"], "VPN đã ổn định", close_all=False)
+
+        (confirmed_body,) = self.bodies("incident.confirmed")
+        assert confirmed_body["ticket"] is None
+        assert confirmed_body["data"]["incident"] == incident.public_id
+        assert confirmed_body["data"]["status"] == "confirmed"
+        (resolved_body,) = self.bodies("incident.resolved")
+        assert resolved_body["data"]["status"] == "resolved"
+        linked = {b["ticket"]["id"] for b in self.bodies("incident.ticket_linked")}
+        assert linked == {t.public_id for t in tickets}

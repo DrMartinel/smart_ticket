@@ -464,3 +464,29 @@ class TestBackfill:
             people["duc"],
         )
         assert alert.ack_overdue_notified_at is not None
+
+
+def test_a_release_raises_security_ticket_released(people, clock, engine, api_as):
+    from apps.notifications.models import Message
+    from apps.notifications.services.configuration import config
+
+    config.subscribe(
+        people["anh"],
+        {
+            "name": "n8n",
+            "url": "http://localhost:5678/hook",
+            "events": ["security.ticket_released"],
+            "secret": "a-long-enough-secret",
+        },
+    )
+    ticket = blocked(people, clock, engine, injection=True)
+    alert = SecurityAlert.objects.get(ticket=ticket)
+
+    api_as(people["anh"]).post(
+        f"/api/security/alerts/{alert.id}/release-ticket",
+        {"reason": "Câu hỏi hợp lệ về đổi thiết bị MFA"},
+        content_type="application/json",
+    )
+
+    sent = Message.objects.get(event="security.ticket_released", channel="webhook")
+    assert str(alert.id) in sent.body

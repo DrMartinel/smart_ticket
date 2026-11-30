@@ -624,6 +624,29 @@ export interface AutomationGrantableOut {
   label: string;
 }
 
+export interface AutomationIdleTimerIn {
+  workflow_id: string;
+  status_key: string;
+  business_minutes: number;
+  reason: string;
+}
+
+export interface AutomationIdleTimerPatch {
+  is_active: boolean;
+  reason: string;
+}
+
+export interface AutomationIdleTimerOut {
+  id: string;
+  workflow_id: string;
+  workflow: string;
+  status_key: string;
+  business_minutes: number;
+  is_active: boolean;
+  change_reason: string;
+  updated_at: string;
+}
+
 export interface MatrixChangeIn {
   event: string;
   recipient_kind: RecipientKind;
