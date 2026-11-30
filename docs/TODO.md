@@ -890,3 +890,21 @@ A real hand-off has opened a drafted ticket the person changed, staff have read 
 ### Done when
 
 Each scenario has been routed on the live stack and the canvas shows the four workflows.
+
+## 33. F18 automation through n8n: build it (ADR-0062)
+
+**Priority:** Medium · **ADR:** [0062](adr/0062-n8n-is-the-automation-engine.md) (Accepted 2026-11-30) · **Spec:** [F18](requirements/phase-2/06-F18-automation.md)
+
+### Work
+
+Build in F18 §n's order, one PR each:
+
+1. Event outbox and catalog; ticket-lifecycle and conversation events; payload v1 on F4 subscriptions (fill `priority`).
+2. Automation principals (one per n8n flow) on F14 scoped grants, tokens, `AutomationAuth`, an automation tier on every route, and the gate: `automation` flag, security hold, `max_hops`, idempotency, 60 writes a minute (`thresholds.yaml` `automation:`).
+3. Admin › Automation page.
+4. `n8n` compose service under the `automation` profile, its own database and role in `db`, example flows in `infra/n8n/flows/`.
+5. Idle timers and their sweep (business time, once per stay); incident and security events.
+
+### Done when
+
+AC-F18-01 to AC-F18-07 pass, and one example flow from F18 §a runs end to end on the live stack.
