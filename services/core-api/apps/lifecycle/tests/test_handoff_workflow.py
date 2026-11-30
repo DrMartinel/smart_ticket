@@ -24,7 +24,7 @@ from apps.tickets.domain.router import RoutingDecision as Decision
 from apps.tickets.models import RoutingDecision, Ticket
 from apps.tickets.services.pipeline import _execute_or_enqueue
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("no_seeded_triggers")]
 
 
 def add_trigger(workflow: Workflow, *, active: bool = True, **keys) -> WorkflowTrigger:

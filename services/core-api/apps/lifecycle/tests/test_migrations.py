@@ -1,7 +1,8 @@
 """Migration 0006: each workflow status takes its kind from the system status it was based on.
 Migration 0007: no saved action holds a move for an approver.
 Migration 0009: the workflow rules and the categories' workflows become triggers.
-Migration 0011: the scenario workflows are seeded, refused over a tie, and reversed."""
+Migration 0011: the scenario workflows are seeded, refused over a tie, and reversed.
+Migration 0012: their waiting statuses become side states of in_progress."""
 
 from __future__ import annotations
 
@@ -203,3 +204,27 @@ def test_the_seed_reverses():
     names = set(old.get_model("lifecycle", "Workflow").objects.values_list("name", flat=True))
     assert names.isdisjoint(SCENARIOS)
     assert not old.get_model("lifecycle", "WorkflowTrigger").objects.exists()
+
+
+def test_the_waiting_statuses_become_side_states_and_back():
+    def drawn(apps, name):
+        Transition = apps.get_model("lifecycle", "Transition")
+        return {
+            (t.from_status.key, t.to_status.key, t.is_bidirectional)
+            for t in Transition.objects.filter(workflow__name=name).select_related(
+                "from_status", "to_status"
+            )
+        }
+
+    line = migrate(SEEDED)
+    assert ("on_hold", "resolved", False) in drawn(line, "High priority")
+
+    sides = migrate([("lifecycle", "0012_scenario_side_states")])
+    assert {("in_progress", "on_hold", True), ("in_progress", "resolved", False)} <= drawn(
+        sides, "High priority"
+    )
+    assert ("on_hold", "resolved", False) not in drawn(sides, "High priority")
+
+    back = migrate(SEEDED)
+    assert ("on_hold", "resolved", False) in drawn(back, "High priority")
+    assert ("in_progress", "resolved", False) not in drawn(back, "High priority")

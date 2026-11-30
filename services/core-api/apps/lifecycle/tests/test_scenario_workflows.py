@@ -190,3 +190,23 @@ def test_every_scenario_workflow_has_the_pipeline_statuses():
 def test_every_scenario_workflow_can_resolve_a_ticket():
     for name in (SECURITY, MASS_INCIDENT, HIGH_PRIORITY, HUMAN_REVIEWED):
         assert named(name).statuses.filter(kind="completed").exists(), name
+
+
+def moves(name: str) -> set[tuple[str, str]]:
+    """Every move a workflow's transitions draw, a two-way one in both directions."""
+    drawn = set()
+    for t in named(name).transitions.select_related("from_status", "to_status"):
+        drawn.add((t.from_status.key, t.to_status.key))
+        if t.is_bidirectional:
+            drawn.add((t.to_status.key, t.from_status.key))
+    return drawn
+
+
+@pytest.mark.parametrize(
+    ("name", "wait"), [(HIGH_PRIORITY, "on_hold"), (HUMAN_REVIEWED, "waiting_on_requester")]
+)
+def test_a_waiting_status_is_a_side_state_not_the_way_to_resolved(name, wait):
+    drawn = moves(name)
+
+    assert {("in_progress", wait), (wait, "in_progress"), ("in_progress", "resolved")} <= drawn
+    assert (wait, "resolved") not in drawn

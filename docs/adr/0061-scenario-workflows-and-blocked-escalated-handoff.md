@@ -43,6 +43,11 @@ Two scenarios could not be given a workflow at all:
    | High priority | `priority=P1`; `priority=P2` |
    | Human-reviewed | `branch=hitl` |
 
+   Each draws its own statuses as a line from the statuses its tickets arrive
+   at to `closed`; a waiting status (High priority's `on_hold`, Human-reviewed's
+   `waiting_on_requester`) is a two-way side state of `in_progress`, which
+   moves on to `resolved` itself (`lifecycle/0012`).
+
 2. **Precedence: Security > Mass incident > High priority > Human-reviewed >
    the fallback.** Two one-key triggers tie on the tickets both match
    (ADR-0058 refuses a tie), so the seed adds the two- and three-key

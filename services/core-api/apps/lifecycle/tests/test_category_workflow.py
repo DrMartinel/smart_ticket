@@ -22,7 +22,7 @@ from apps.tickets.domain.router import Branch, ReasonCode, ReviewQueue, RoutingD
 from apps.tickets.models import AiRun, Ticket
 from apps.tickets.services.pipeline import _execute_or_enqueue
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("no_seeded_triggers")]
 
 
 def reload(ticket: Ticket) -> Ticket:
