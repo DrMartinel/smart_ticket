@@ -291,15 +291,24 @@ GET /api/notifications?unread=true
 | `notifications.sweep` | beat, every 60 s | Requeues `sending` rows older than `stuck_after_sec`; picks due `queued` rows |
 | `notifications.purge` | beat, daily 02:00 `Asia/Ho_Chi_Minh` | Deletes in-app rows past retention; safe to re-run |
 
-**Webhook event body** (same shape for every event)
+**Webhook event body** (same shape for every event; version 1 since F18 step 1, which added
+`version`, `hops` and every ticket key after `assignee`, and fills `priority`)
 
 ```json
-{ "event": "sla.breached", "event_id": "8d1c…", "occurred_at": "2026-10-17T09:31:00Z",
+{ "event": "sla.breached", "version": 1, "event_id": "8d1c…",
+  "occurred_at": "2026-10-17T09:31:00Z", "hops": 0,
   "ticket": { "id": "TKT-2026-000418", "subject": "Laptop không nhận màn hình thứ hai sau update Windows",
               "status": "in_progress", "category": "hardware", "priority": "P3",
-              "assigned_team": "hardware", "assignee": "mai.bn" },
+              "assigned_team": "hardware", "assignee": "mai.bn",
+              "status_kind": "active", "workflow": "IT Support – standard",
+              "customer_tier": null, "routing": { "branch": "hitl", "reason_code": "trust_below_route_threshold" },
+              "sla_due_at": "2026-10-17T09:30:00Z", "fields": { "Vendor ticket": "VND-2231" },
+              "updated_version": 7, "held_by_security": false },
   "data": { "target": "resolution", "due_at": "2026-10-17T09:30:00Z" } }
 ```
+
+A ticket that is blocked or has an open item in a security queue is sent with `"subject": null`
+and `"held_by_security": true`. No `proposed_*` field is ever sent.
 
 ## i. Impact
 
