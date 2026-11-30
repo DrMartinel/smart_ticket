@@ -42,6 +42,9 @@ class AutomationRefusal(StrEnum):
     PRINCIPAL_NAME_INVALID = "principal_name_invalid"
     PRINCIPAL_NAME_TAKEN = "principal_name_taken"
     PRINCIPAL_REVOKED = "principal_revoked"
+    TIMER_NOT_FOUND = "timer_not_found"
+    TIMER_STATUS_UNKNOWN = "timer_status_unknown"
+    TIMER_EXISTS = "timer_exists"
 
 
 # What the services behind those routes check beyond the route's permission: team supervision

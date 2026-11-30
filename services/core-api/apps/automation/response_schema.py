@@ -48,3 +48,18 @@ class AutomationWriteOut(Schema):
 class AutomationGrantableOut(Schema):
     permission: str
     label: str
+
+
+class AutomationIdleTimerOut(Schema):
+    id: uuid.UUID
+    workflow_id: uuid.UUID
+    workflow: str
+    status_key: str
+    business_minutes: int
+    is_active: bool
+    change_reason: str
+    updated_at: datetime
+
+    @staticmethod
+    def resolve_workflow(obj: Any) -> str:
+        return str(obj.workflow.name)

@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-023"
+version: "CR-2026-024"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 routing:
@@ -371,3 +371,7 @@ automation:
   idempotency_window_hours: 24
   # Writes one automation principal may make a minute (OQ-F18-10).
   max_writes_per_minute_per_principal: 60
+  # Minutes between the sweeps that raise ticket.idle for a ticket past an
+  # idle timer; an event can come this much later than its threshold.
+  # 🔧 assumption, not measured.
+  idle_sweep_minutes: 5

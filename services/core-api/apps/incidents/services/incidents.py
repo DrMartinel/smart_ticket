@@ -211,7 +211,33 @@ class Incidents:
             ticket_id=ticket.id,
             payload={"incident": incident.public_id, "by": by, "similarity": similarity},
         )
+        notifier.emit(
+            NotificationEvent.INCIDENT_TICKET_LINKED,
+            ticket,
+            Notice(data={**self.event_data(incident), "by": by}),
+            event_id=uuid.uuid5(uuid.NAMESPACE_URL, f"incident-link:{link.id}"),
+        )
         return link
+
+    def event_data(self, incident: Incident) -> dict[str, Any]:
+        """What a subscriber's incident event says about the incident."""
+        return {
+            "incident": incident.public_id,
+            "title": incident.title,
+            "status": incident.status,
+            "severity": incident.severity,
+            "category": incident.category,
+            "tickets": incident.ticket_count,
+        }
+
+    def emit_status(self, event: NotificationEvent, incident: Incident, actor: User) -> None:
+        """`incident.confirmed` or `incident.resolved`, once per incident and status."""
+        notifier.emit(
+            event,
+            None,
+            Notice(actor=actor.username, data={**self.event_data(incident), "by": actor.username}),
+            event_id=uuid.uuid5(uuid.NAMESPACE_URL, f"{event.value}:{incident.id}"),
+        )
 
     def recount(self, incident: Incident) -> None:
         incident.ticket_count = IncidentLink.objects.active().filter(incident=incident).count()
@@ -276,6 +302,7 @@ class Incidents:
                 actor_id=actor.id,
                 payload={"incident": incident.public_id, "tickets": incident.ticket_count},
             )
+            self.emit_status(NotificationEvent.INCIDENT_CONFIRMED, incident, actor)
         return incident
 
     def start(
@@ -373,6 +400,7 @@ class Incidents:
                 actor_id=actor.id,
                 payload={"incident": incident.public_id, "tickets": incident.ticket_count},
             )
+            self.emit_status(NotificationEvent.INCIDENT_CONFIRMED, incident, actor)
         if broadcast and broadcast.get("body_vi", "").strip():
             self.broadcast(incident.public_id, actor, **broadcast)
         return incident
@@ -512,6 +540,7 @@ class Incidents:
                 actor_id=actor.id,
                 payload={"incident": incident.public_id, "close_all": close_all},
             )
+            self.emit_status(NotificationEvent.INCIDENT_RESOLVED, incident, actor)
         self.broadcast(public_id, actor, stage=IncidentStage.RESOLVED.value, body_vi=note)
         result = self.close_all(incident, actor) if close_all else CloseResult()
         if not close_all:

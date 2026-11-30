@@ -131,3 +131,55 @@ class AutomationWrite(BaseModel):
         indexes = [
             models.Index(fields=["principal", "created_at"], name="ix_automation_writes_recent")
         ]
+
+
+class AutomationIdleTimerQuerySet(QuerySet["AutomationIdleTimer"]):
+    def active(self) -> AutomationIdleTimerQuerySet:
+        return self.filter(is_active=True)
+
+
+class AutomationIdleTimer(BaseModel):
+    """Raise ticket.idle once a ticket has sat this many business minutes in a workflow status
+    (F18 FR-F18-004)."""
+
+    workflow = models.ForeignKey(
+        "lifecycle.Workflow", on_delete=models.CASCADE, related_name="idle_timers"
+    )
+    status_key = models.CharField(max_length=20)
+    business_minutes = models.PositiveIntegerField()
+    is_active = models.BooleanField(default=True)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    change_reason = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = AutomationIdleTimerQuerySet.as_manager()
+
+    class Meta(BaseModel.Meta):
+        db_table = "automation_idle_timers"
+        ordering = ["workflow", "status_key", "business_minutes"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workflow", "status_key", "business_minutes"],
+                name="uq_automation_idle_timer",
+            )
+        ]
+
+
+class AutomationIdleNotice(BaseModel):
+    """One ticket.idle raised for one timer and one stay in its status."""
+
+    timer = models.ForeignKey(AutomationIdleTimer, on_delete=models.CASCADE, related_name="+")
+    ticket = models.ForeignKey("tickets.Ticket", on_delete=models.CASCADE, related_name="+")
+    transfer = models.ForeignKey("lifecycle.Transfer", on_delete=models.CASCADE, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta(BaseModel.Meta):
+        db_table = "automation_idle_notices"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["timer", "ticket", "transfer"], name="uq_automation_idle_notice"
+            )
+        ]

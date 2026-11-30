@@ -327,6 +327,12 @@ class SecurityAlerts:
                 ticket_id=ticket.id,
                 payload={"alert": str(alert.id), "ticket_public_id": ticket.public_id},
             )
+            notifier.emit(
+                NotificationEvent.SECURITY_TICKET_RELEASED,
+                ticket,
+                Notice(actor=actor.username, data={"alert": str(alert.id), "by": actor.username}),
+                event_id=uuid.uuid5(uuid.NAMESPACE_URL, f"released:{alert.id}:{ticket.version}"),
+            )
         return ticket
 
     def notify_requester(self, alert_id: uuid.UUID, actor: User) -> SecurityAlert:
