@@ -553,3 +553,21 @@ def test_a_write_that_changes_no_value_raises_no_field_changed(people, ticket, n
     field_values.write(ticket.id, {field.id: "VND-2231"}, actor=people["ha"])
 
     assert len(bodies(NotificationEvent.TICKET_FIELD_CHANGED)) == 1
+
+
+def test_a_database_failure_raising_handed_off_keeps_the_assignment(people, ticket, monkeypatch):
+    def broken(*args: Any, **kwargs: Any) -> None:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1/0")
+
+    subscribe(people, NotificationEvent.TICKET_HANDED_OFF)
+    reach(started(ticket), PipelineStatus.AUTO_ROUTED, Branch.AUTO_ROUTE)
+    monkeypatch.setattr(TicketEvents, "emit", broken)
+
+    assignment.assign_after_handoff(ticket, AssignmentTrigger.AUTO_ROUTE)
+
+    assert Ticket.objects.get(pk=ticket.pk).assigned_team == "network"
+    assert AuditLog.objects.filter(
+        event="notification_emit_failed", payload__event="ticket.handed_off"
+    ).exists()
+    assert not AuditLog.objects.filter(event="assignment_failed").exists()

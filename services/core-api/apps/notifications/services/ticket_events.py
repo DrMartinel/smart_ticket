@@ -77,18 +77,31 @@ class TicketEvents:
 
     def handed_off(self, ticket_id: uuid.UUID, trigger: str) -> None:
         """`ticket.handed_off` for a handed-off ticket now in its workflow and with a team, from
-        its stored row; nothing for one left without a team."""
+        its stored row; nothing for one left without a team. A failure is audited and never
+        reaches the assignment."""
         from apps.tickets.models import Ticket as TicketModel
 
-        ticket = TicketModel.objects.select_related("assigned_to", "customer").get(pk=ticket_id)
-        if ticket.team_id is None:
-            return
-        self.emit(
-            NotificationEvent.TICKET_HANDED_OFF,
-            ticket,
-            f"handed_off:{ticket.version}",
-            {"trigger": trigger, "status": ticket.status},
-        )
+        try:
+            with transaction.atomic():
+                ticket = TicketModel.objects.select_related("assigned_to", "customer").get(
+                    pk=ticket_id
+                )
+                if ticket.team_id is None:
+                    return
+                self.emit(
+                    NotificationEvent.TICKET_HANDED_OFF,
+                    ticket,
+                    f"handed_off:{ticket.version}",
+                    {"trigger": trigger, "status": ticket.status},
+                )
+        except Exception:  # noqa: BLE001 — an event never undoes the assignment that raised it
+            logger.exception("notifications: handed_off for %s failed", ticket_id)
+            AuditLog.objects.record(
+                "notification_emit_failed",
+                actor_type="system",
+                ticket_id=ticket_id,
+                payload={"event": NotificationEvent.TICKET_HANDED_OFF.value},
+            )
 
     def priority_changed(self, ticket: Ticket, before: str | None, actor: User) -> None:
         """`ticket.priority_changed` for a person's change."""

@@ -309,7 +309,9 @@ GET /api/notifications?unread=true
 
 A ticket whose text is withheld (still in triage at `new`, blocked, an open item in a security
 queue, `pii_level` `mask_failed` / `critical`, or handed off by the agent for injection) is sent with `"subject": null`, `"fields": null` and
-`"text_withheld": true`. `routing.held_back` says whether a rollout flag held the decision back.
+`"text_withheld": true`. Leaving triage, a security release or a reviewer's decision lifts a
+withhold that came from those; a mask failure, critical PII or an agent injection hand-off never
+lifts. `routing.held_back` says whether a rollout flag held the decision back.
 No `proposed_*` field is ever sent. A webhook body that fails to build is written `failed`
 (`payload_error`) and never sent; the event's person messages still go.
 
