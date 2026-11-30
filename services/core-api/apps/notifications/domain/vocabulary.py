@@ -97,6 +97,7 @@ class NotificationRefusal(StrEnum):
     WEBHOOK_HOST_REFUSED = "webhook_host_refused"
     NOTIFICATION_NOT_FOUND = "notification_not_found"
     SUBSCRIPTION_NOT_FOUND = "subscription_not_found"
+    SUBSCRIBERS_ONLY_EVENT = "subscribers_only_event"
 
 
 class FailureReason(StrEnum):
@@ -106,6 +107,7 @@ class FailureReason(StrEnum):
     NO_ADDRESS = "no_address"
     SEND_FAILED = "send_failed"
     SEND_REFUSED = "send_refused"
+    PAYLOAD_ERROR = "payload_error"
 
 
 @dataclass(frozen=True)

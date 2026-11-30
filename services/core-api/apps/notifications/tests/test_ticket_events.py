@@ -17,21 +17,31 @@ from apps.lifecycle.models import Transfer, Workflow
 from apps.lifecycle.services.config import workflow_config
 from apps.lifecycle.services.engine import lifecycle
 from apps.lifecycle.services.fields import field_values
-from apps.lifecycle.tests.test_handoff_workflow import decided
-from apps.notifications.domain.vocabulary import CATALOG, NotificationEvent
-from apps.notifications.models import Message
+from apps.notifications.domain.vocabulary import CATALOG, NotificationEvent, NotificationRefusal
+from apps.notifications.models import MatrixRule, Message, WebhookSubscription
 from apps.notifications.services import payload as payload_module
-from apps.notifications.services.configuration import config
-from apps.notifications.services.ticket_events import ticket_events
+from apps.notifications.services.configuration import NotificationError, config
+from apps.notifications.services.dispatcher import PermanentSendError, dispatcher
+from apps.notifications.services.notifier import Notifier
+from apps.notifications.services.ticket_events import TicketEvents, ticket_events
 from apps.notifications.tests.conftest import assign_to
 from apps.review.models import ReviewItem
+from apps.rollout.domain.vocabulary import FlagBranch
+from apps.rollout.services.rollout import rollout
+from apps.rollout.testing import flags_off
 from apps.sla.models import Priority
 from apps.sla.services.clocks import sla_clocks
+from apps.teams.domain.vocabulary import AssignmentTrigger
+from apps.teams.services.assignment import assignment
 from apps.tickets.domain.router import Branch, ReasonCode
-from apps.tickets.domain.router import RoutingDecision as Decision
-from apps.tickets.models import CommentAuthorKind, CommentVisibility, Ticket, TicketComment
+from apps.tickets.models import (
+    CommentAuthorKind,
+    CommentVisibility,
+    RoutingDecision,
+    Ticket,
+    TicketComment,
+)
 from apps.tickets.services.comments import comments
-from apps.tickets.services.pipeline import _execute_or_enqueue
 
 pytestmark = pytest.mark.django_db
 
@@ -61,6 +71,25 @@ def started(ticket: Ticket) -> Ticket:
     return ticket
 
 
+def decide(ticket: Ticket, branch: Branch) -> RoutingDecision:
+    return RoutingDecision.objects.create(
+        ticket=ticket,
+        branch=branch.value,
+        reason_code=ReasonCode.ALL_CHECKS_PASSED.value,
+        reason_detail="",
+        thresholds_used={},
+        rollout_snapshot=rollout.snapshot(),
+    )
+
+
+def reach(ticket: Ticket, status: PipelineStatus, branch: Branch) -> None:
+    """Decides `branch`, moves the ticket to `status` and into the workflow its triggers choose,
+    as the pipeline carries a decision out."""
+    decide(ticket, branch)
+    lifecycle.system_move(ticket, status)
+    lifecycle.enter_handoff_workflow(ticket, ticket.category, actor=None)
+
+
 def keys_of(value: Any) -> set[str]:
     if isinstance(value, dict):
         return set(value) | {k for v in value.values() for k in keys_of(v)}
@@ -84,7 +113,7 @@ def ner_finds_nothing(serve_ai_engine):
 # ── failure paths ──
 
 
-def test_a_payload_failure_never_undoes_the_move(people, ticket, monkeypatch):
+def test_a_payload_failure_fails_only_the_webhook_message(people, ticket, monkeypatch):
     def fail(*a, **kw):
         raise RuntimeError("boom")
 
@@ -95,19 +124,87 @@ def test_a_payload_failure_never_undoes_the_move(people, ticket, monkeypatch):
 
     ticket.refresh_from_db()
     assert ticket.status == PipelineStatus.PENDING_REVIEW.value
-    assert AuditLog.objects.filter(
+    sent = Message.objects.filter(event="ticket.moved").latest("created_at")
+    assert (sent.state, sent.body) == ("failed", "")
+    assert sent.last_error.startswith("payload_error")
+
+
+def test_a_payload_failure_keeps_the_event_s_person_messages(people, ticket, monkeypatch):
+    def fail(*a, **kw):
+        raise RuntimeError("boom")
+
+    subscribe(people, NotificationEvent.TICKET_ASSIGNED)
+    monkeypatch.setattr(payload_module.WebhookPayload, "body", fail)
+
+    assign_to(ticket, people["ha"], people["huy"])
+
+    rows = Message.objects.filter(event="ticket.assigned")
+    assert rows.filter(user=people["ha"], channel="in_app").exists()
+    assert rows.get(channel="webhook").state == "failed"
+
+
+def test_a_webhook_message_with_no_body_is_never_sent(people, ticket, monkeypatch):
+    def fail(*a, **kw):
+        raise RuntimeError("boom")
+
+    subscribe(people, NotificationEvent.TICKET_MOVED)
+    monkeypatch.setattr(payload_module.WebhookPayload, "body", fail)
+    lifecycle.system_move(started(ticket), PipelineStatus.PENDING_REVIEW)
+    sent = Message.objects.filter(event="ticket.moved").latest("created_at")
+
+    with pytest.raises(PermanentSendError):
+        dispatcher.send_webhook(sent)
+
+
+def test_a_subscribers_only_event_with_no_subscription_does_no_work(ticket, monkeypatch):
+    def fail(*a, **kw):
+        raise RuntimeError("variables were built")
+
+    monkeypatch.setattr(Notifier, "variables", fail)
+
+    lifecycle.system_move(started(ticket), PipelineStatus.PENDING_REVIEW)
+
+    assert not Message.objects.filter(event="ticket.moved").exists()
+    assert not AuditLog.objects.filter(
         event="notification_emit_failed", payload__event="ticket.moved"
     ).exists()
 
 
+def test_a_matrix_cell_on_a_subscribers_only_event_is_refused(people):
+    with pytest.raises(NotificationError) as refused:
+        config.save_matrix(
+            people["huy"],
+            [
+                {
+                    "event": "ticket.blocked",
+                    "recipient_kind": "team_members",
+                    "channel": "email",
+                    "default_on": True,
+                }
+            ],
+            "tell the team",
+        )
+
+    assert refused.value.code is NotificationRefusal.SUBSCRIBERS_ONLY_EVENT
+
+
+def test_a_stored_matrix_row_on_a_subscribers_only_event_reaches_nobody(people, ticket):
+    MatrixRule.objects.create(
+        event="ticket.blocked", recipient_kind="team_members", channel="in_app", default_on=True
+    )
+
+    lifecycle.system_move(started(ticket), PipelineStatus.BLOCKED)
+
+    assert not Message.objects.filter(event="ticket.blocked", user__isnull=False).exists()
+
+
 def test_a_database_failure_in_the_status_events_never_undoes_the_move(people, ticket, monkeypatch):
-    def broken(*args: Any) -> bool:
+    def broken(*args: Any, **kwargs: Any) -> None:
         with connection.cursor() as cursor:
             cursor.execute("SELECT 1/0")
-        return True
 
-    subscribe(people, NotificationEvent.TICKET_HANDED_OFF)
-    monkeypatch.setattr(Transfer.objects, "is_handoff", broken)
+    subscribe(people, NotificationEvent.TICKET_MOVED)
+    monkeypatch.setattr(TicketEvents, "emit", broken)
 
     lifecycle.system_move(started(ticket), PipelineStatus.PENDING_REVIEW)
 
@@ -254,26 +351,41 @@ def test_every_status_change_raises_one_ticket_moved(people, ticket):
     assert moves == [(None, "new"), ("new", "pending_review"), ("pending_review", "escalated")]
 
 
-def test_a_handoff_raises_handed_off_once(people, ticket):
+def test_handed_off_carries_the_ticket_s_workflow_and_team(people, ticket):
     subscribe(people, NotificationEvent.TICKET_HANDED_OFF)
-    started(ticket)
+    reach(started(ticket), PipelineStatus.AUTO_ROUTED, Branch.AUTO_ROUTE)
+    assert bodies(NotificationEvent.TICKET_HANDED_OFF) == []
 
-    lifecycle.system_move(ticket, PipelineStatus.PENDING_REVIEW)
-    lifecycle.system_move(ticket, PipelineStatus.ESCALATED)
+    assignment.assign_after_handoff(ticket, AssignmentTrigger.AUTO_ROUTE)
 
     (body,) = bodies(NotificationEvent.TICKET_HANDED_OFF)
-    assert body["data"]["status"] == "pending_review"
+    assert body["data"] == {"trigger": "auto_route", "status": "auto_routed"}
+    assert body["ticket"]["assigned_team"] == "network"
+    assert body["ticket"]["updated_version"] == Ticket.objects.get(pk=ticket.pk).version
+
+
+def test_a_held_back_decision_says_so(people, ticket):
+    subscribe(people, NotificationEvent.TICKET_MOVED)
+    flags_off(FlagBranch.AUTO_ROUTE)
+    decide(started(ticket), Branch.AUTO_ROUTE)
+
+    lifecycle.system_move(ticket, PipelineStatus.PENDING_REVIEW)
+
+    body = bodies(NotificationEvent.TICKET_MOVED)[-1]
+    assert body["ticket"]["routing"]["held_back"] is True
 
 
 def test_a_block_raises_blocked_and_workflow_changed(people, ticket):
     subscribe(people, NotificationEvent.TICKET_BLOCKED, NotificationEvent.TICKET_WORKFLOW_CHANGED)
-    started(ticket)
-    decided(ticket, Branch.BLOCK)
 
-    _execute_or_enqueue(ticket, None, Decision.block(ReasonCode.INJECTION_DETECTED), False)
+    reach(started(ticket), PipelineStatus.BLOCKED, Branch.BLOCK)
 
     (blocked,) = bodies(NotificationEvent.TICKET_BLOCKED)
-    assert blocked["ticket"]["routing"] == {"branch": "block", "reason_code": "all_checks_passed"}
+    assert blocked["ticket"]["routing"] == {
+        "branch": "block",
+        "reason_code": "all_checks_passed",
+        "held_back": False,
+    }
     (changed,) = bodies(NotificationEvent.TICKET_WORKFLOW_CHANGED)
     assert (changed["data"]["from"], changed["data"]["to"]) == (
         Workflow.objects.default().name,
@@ -284,10 +396,8 @@ def test_a_block_raises_blocked_and_workflow_changed(people, ticket):
 
 def test_an_escalation_raises_escalated(people, ticket):
     subscribe(people, NotificationEvent.TICKET_ESCALATED)
-    started(ticket)
-    decided(ticket, Branch.ESCALATE)
 
-    _execute_or_enqueue(ticket, None, Decision.escalate(ReasonCode.MASS_INCIDENT), False)
+    reach(started(ticket), PipelineStatus.ESCALATED, Branch.ESCALATE)
 
     (body,) = bodies(NotificationEvent.TICKET_ESCALATED)
     assert body["ticket"]["status"] == "escalated"
@@ -351,6 +461,8 @@ def test_subscribers_only_events_stay_out_of_preferences_and_the_matrix(people):
 def test_a_subscription_may_name_a_subscribers_only_event(people):
     subscribe(people, *SUBSCRIBERS_ONLY)
 
+    assert WebhookSubscription.objects.get().events == sorted(e.value for e in SUBSCRIBERS_ONLY)
+
 
 def test_the_events_route_needs_webhook_management(api_as, people):
     assert api_as(people["lan"]).get("/api/notifications/events").status_code == 403
@@ -362,3 +474,16 @@ def test_the_events_route_needs_webhook_management(api_as, people):
     assert set(rows) == {e.value for e in CATALOG}
     assert rows["ticket.moved"]["subscribers_only"] is True
     assert rows["ticket.assigned"]["subscribers_only"] is False
+
+
+def test_a_write_that_changes_no_value_raises_no_field_changed(people, ticket, ner_finds_nothing):
+    subscribe(people, NotificationEvent.TICKET_FIELD_CHANGED)
+    started(ticket)
+    field = workflow_config.add_field(
+        Workflow.objects.of_ticket(ticket), FieldIn(name="Vendor ticket", field_type=FieldType.TEXT)
+    )
+
+    field_values.write(ticket.id, {field.id: "VND-2231"}, actor=people["ha"])
+    field_values.write(ticket.id, {field.id: "VND-2231"}, actor=people["ha"])
+
+    assert len(bodies(NotificationEvent.TICKET_FIELD_CHANGED)) == 1

@@ -146,6 +146,8 @@ class Dispatcher:
         assert subscription is not None
         if not subscription.is_active:
             raise PermanentSendError("the subscription is inactive")
+        if not message.body:
+            raise PermanentSendError(f"{FailureReason.PAYLOAD_ERROR}: the message has no body")
         content = message.body.encode("utf-8")
         key = webhook_secrets.open(subscription.secret_ciphertext, subscription.secret_nonce)
         headers = {

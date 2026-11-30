@@ -265,6 +265,13 @@ class NotificationConfig:
         catalog_cells = {}
         for change in changes:
             event = known_event(change["event"])
+            if CATALOG[event].subscribers_only:
+                raise NotificationError(
+                    422,
+                    NotificationRefusal.SUBSCRIBERS_ONLY_EVENT,
+                    f"{event.value} goes to webhook subscribers only; it has no matrix cells",
+                    {"event": event.value},
+                )
             cells = {(c.kind.value, c.channel.value): c for c in CATALOG[event].cells}
             cell = cells.get((change["recipient_kind"], change["channel"]))
             if cell is not None and cell.mandatory and not change["default_on"]:

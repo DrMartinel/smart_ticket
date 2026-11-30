@@ -22,6 +22,7 @@ from apps.categories.models import Category
 from apps.core.errors import CodedError
 from apps.notifications.services.notifier import Notice, notifier
 from apps.notifications.domain.vocabulary import NotificationEvent
+from apps.notifications.services.ticket_events import ticket_events
 from apps.teams.models import Reassignment, Team, TeamMembership
 from apps.teams.domain.vocabulary import (
     AssignmentFailure,
@@ -96,6 +97,10 @@ class Assignment:
             logger.exception("assignment of %s failed", ticket.public_id)
             ticket.refresh_from_db(fields=["team", "assigned_team", "assigned_to", "version"])
             self.record_failure(ticket, AssignmentFailure.ERROR, {"error": type(e).__name__})
+        ticket.refresh_from_db(
+            fields=["team", "assigned_team", "assigned_to", "version", "status", "workflow_status"]
+        )
+        ticket_events.handed_off(ticket, trigger.value)
 
     def hand_to_team(
         self,

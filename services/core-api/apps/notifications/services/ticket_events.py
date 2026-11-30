@@ -1,5 +1,5 @@
 """The ticket events only webhook subscribers get: every status change, handoffs, workflow changes,
-blocks, escalations, priority and custom field changes (F18 step 1)."""
+blocks, escalations, priority and custom field changes, internal notes (F18 step 1)."""
 
 from __future__ import annotations
 
@@ -47,10 +47,8 @@ class TicketEvents:
             )
 
     def status_events(self, ticket: Ticket, transfer: Transfer) -> None:
-        """`ticket.moved`, and `handed_off`, `workflow_changed`, `blocked` or `escalated` when the
-        transfer is one."""
-        from apps.lifecycle.models import Transfer as TransferModel
-
+        """`ticket.moved`, and `workflow_changed`, `blocked` or `escalated` when the transfer is
+        one."""
         before, after = transfer.before_status, transfer.after_status
         if after is None:
             return
@@ -62,13 +60,6 @@ class TicketEvents:
             "by": transfer.actor.username if transfer.actor else "system",
         }
         self.emit(NotificationEvent.TICKET_MOVED, ticket, f"moved:{transfer.id}", moved)
-        if TransferModel.objects.is_handoff(transfer):
-            self.emit(
-                NotificationEvent.TICKET_HANDED_OFF,
-                ticket,
-                f"handed_off:{transfer.id}",
-                {"status": after.key, "transfer": str(transfer.id)},
-            )
         if before is not None and before.workflow_id != after.workflow_id:
             self.emit(
                 NotificationEvent.TICKET_WORKFLOW_CHANGED,
@@ -84,6 +75,15 @@ class TicketEvents:
         if entered is not None and (before is None or before.key != after.key):
             self.emit(entered, ticket, f"{after.key}:{transfer.id}", {"transfer": str(transfer.id)})
 
+    def handed_off(self, ticket: Ticket, trigger: str) -> None:
+        """`ticket.handed_off` once a handed-off ticket is in its workflow and with its team."""
+        self.emit(
+            NotificationEvent.TICKET_HANDED_OFF,
+            ticket,
+            f"handed_off:{ticket.version}",
+            {"trigger": trigger, "status": ticket.status},
+        )
+
     def priority_changed(self, ticket: Ticket, before: str | None, actor: User) -> None:
         """`ticket.priority_changed` for a person's change."""
         self.emit(
@@ -93,12 +93,15 @@ class TicketEvents:
             {"from": before, "to": ticket.priority, "by": actor.username},
         )
 
-    def fields_changed(self, ticket: Ticket, names: Iterable[str], actor: User | None) -> None:
-        """`ticket.field_changed` for one write of custom field values."""
-        notifier.emit(
+    def fields_changed(
+        self, ticket: Ticket, names: Iterable[str], actor: User | None, *, key: str
+    ) -> None:
+        """`ticket.field_changed` for one write that changed custom field values."""
+        self.emit(
             NotificationEvent.TICKET_FIELD_CHANGED,
             ticket,
-            Notice(data={"fields": sorted(names), "by": actor.username if actor else "system"}),
+            f"fields:{key}",
+            {"fields": sorted(names), "by": actor.username if actor else "system"},
         )
 
     def internal_note(self, ticket: Ticket, comment: TicketComment) -> None:

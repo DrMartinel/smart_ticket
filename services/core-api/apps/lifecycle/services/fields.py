@@ -63,10 +63,7 @@ class FieldValues:
 
     def by_name(self, ticket: Ticket) -> dict[str, Any]:
         """The ticket's values, by field name."""
-        return {
-            v.field.name: v.value
-            for v in TicketFieldValue.objects.filter(ticket_id=ticket.id).select_related("field")
-        }
+        return TicketFieldValue.objects.by_name(ticket)
 
     def rule_context(self, ticket: Ticket) -> RuleContext:
         return RuleContext(
@@ -182,7 +179,7 @@ class FieldValues:
                 )
 
             runs = self.plan_event_runs(ticket, changes, current, depth)
-            AuditLog.objects.record(
+            audit = AuditLog.objects.record(
                 "ticket_fields_updated",
                 actor_type="human" if actor else "system",
                 actor_id=actor.id if actor else None,
@@ -193,7 +190,9 @@ class FieldValues:
                     "event_runs": len(runs),
                 },
             )
-            ticket_events.fields_changed(ticket, (f.name for f in changes), actor)
+            changed = [f.name for f, v in changes.items() if current.get(str(f.id)) != v]
+            if changed:
+                ticket_events.fields_changed(ticket, changed, actor, key=str(audit.id))
             if runs:
                 from apps.lifecycle import tasks
 

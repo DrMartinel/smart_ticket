@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from apps.lifecycle.models import TicketFieldValue, WorkflowStatus
 from apps.notifications.domain.vocabulary import NotificationEvent
 
 if TYPE_CHECKING:
@@ -45,9 +46,6 @@ class WebhookPayload:
     def snapshot(self, ticket: Ticket) -> dict[str, Any]:
         """The ticket's masked state; no subject or field values when its text is withheld, no
         proposed field."""
-        from apps.lifecycle.models import WorkflowStatus
-        from apps.lifecycle.services.fields import field_values
-
         held = ticket.is_held_by_security()
         withheld = ticket.withholds_text()
         status = WorkflowStatus.objects.of_ticket(ticket)
@@ -66,11 +64,15 @@ class WebhookPayload:
             "customer_tier": customer.tier if customer is not None else None,
             "routing": None
             if decision is None
-            else {"branch": decision.branch, "reason_code": decision.reason_code},
+            else {
+                "branch": decision.branch,
+                "reason_code": decision.reason_code,
+                "held_back": decision.was_held_back(),
+            },
             "sla_due_at": ticket.sla_due_at.isoformat().replace("+00:00", "Z")
             if ticket.sla_due_at
             else None,
-            "fields": None if withheld else field_values.by_name(ticket),
+            "fields": None if withheld else TicketFieldValue.objects.by_name(ticket),
             "updated_version": ticket.version,
             "held_by_security": held,
             "text_withheld": withheld,
