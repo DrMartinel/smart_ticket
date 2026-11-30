@@ -533,10 +533,6 @@ class Ticket(BaseModel):
             or self.agent_handoff_reason == ReasonCode.AGENT_INJECTION_DETECTED.value
         )
 
-    def withholds_text(self) -> bool:
-        """Whether its text stays inside core-api: unsafe, or held by security."""
-        return self.has_unsafe_text() or self.is_held_by_security()
-
     def enter_status(self, status: WorkflowStatus) -> None:
         """Puts the ticket in `status` and saves the fields that changed."""
         self.workflow_status = status
