@@ -31,6 +31,7 @@ export const P = {
   notificationsMatrixRead: perm("notifications:matrix:read"),
   notificationsTemplatesManage: perm("notifications:templates:manage"),
   notificationsWebhooksManage: perm("notifications:webhooks:manage"),
+  automationManage: perm("automation:manage"),
   notificationsDeliveries: perm("notifications:deliveries:manage"),
   piiReveal: perm("pii:reveal"),
   piiRevealAny: perm("pii:reveal:any"),
