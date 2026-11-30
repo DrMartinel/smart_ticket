@@ -908,3 +908,16 @@ Build in F18 §n's order, one PR each:
 ### Done when
 
 AC-F18-01 to AC-F18-07 pass, and one example flow from F18 §a runs end to end on the live stack.
+
+## 34. F19 event bus and auto-transitions: decide, then build (ADR-0063)
+
+**Priority:** Medium · **ADR:** [0063](adr/0063-an-event-bus-and-auto-transitions.md) (Proposed 2026-12-01) · **Spec:** [F19](requirements/phase-2/06-F19-event-bus-and-auto-transitions.md)
+
+### Work
+
+1. Answer F19 §k (OQ-F19-01..10).
+2. Build in F19 §n's order, one PR each, step 1 with no behaviour change.
+
+### Done when
+
+AC-F19-01..07 pass, and one auto-transition (a reply resuming the work) has fired on the live stack.
