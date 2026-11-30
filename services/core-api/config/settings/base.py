@@ -533,17 +533,16 @@ class AccessThresholds(BaseModel):
 
 
 class AgentThresholds(BaseModel):
-    # Model calls, tool calls and model tokens (in + out) one turn may use (FR-F15-015);
-    # None leaves a call cap uncapped.
-    max_steps: int | None = Field(ge=1)
-    max_tool_calls_per_turn: int | None = Field(ge=0)
+    # Model calls, tool calls and model tokens (in + out) one turn may use (FR-F15-015).
+    max_steps: int = Field(ge=1)
+    max_tool_calls_per_turn: int = Field(ge=0)
     max_model_tokens_per_turn: int = Field(ge=1)
-    # Read calls one turn may make, None for uncapped (or F15's one cap when max_tool_calls is set).
+    # Read calls one turn may make, None for F15's one cap on every call (F17 FR-F17-011).
     max_read_calls_per_turn: int | None = Field(ge=0)
     # Reads one step may make for free after its write (F17 FR-F17-011).
     max_free_reads_per_step: int = Field(ge=0)
     # A console turn's model calls and tokens, in place of the two above (F17 §h.3).
-    console_max_steps: int | None = Field(ge=1)
+    console_max_steps: int = Field(ge=1)
     console_max_model_tokens_per_turn: int = Field(ge=1)
     # Lifetime of an agent turn's access token (F15, BR-F15-02).
     token_ttl_seconds: int = Field(ge=1)

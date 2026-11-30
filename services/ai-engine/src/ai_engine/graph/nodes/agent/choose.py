@@ -152,7 +152,7 @@ class ChooseActionNode(BaseNode[AgentState]):
         caps = state.limits
         if state.awaiting_confirmation:
             return self.closing_note(state)
-        if caps.max_steps is not None and state.model_calls >= caps.max_steps:
+        if state.model_calls >= caps.max_steps:
             return {"pending_call": None, "stop_reason": AgentStopReason.STEP_LIMIT}
         if state.tokens_in + state.tokens_out >= caps.max_model_tokens:
             return {"pending_call": None, "stop_reason": AgentStopReason.BUDGET}
@@ -225,7 +225,7 @@ class ChooseActionNode(BaseNode[AgentState]):
             )
             if (
                 isinstance(choice, _Invalid)
-                and (caps.max_steps is None or update["model_calls"] < caps.max_steps)
+                and update["model_calls"] < caps.max_steps
                 and update["tokens_in"] + update["tokens_out"] < caps.max_model_tokens
             ):
                 retry = f"{prompt}\n\n## Your last reply was invalid\n{choice.reason}"
@@ -269,7 +269,7 @@ class ChooseActionNode(BaseNode[AgentState]):
         else:
             used = sum(1 for step in state.steps if tools[step.tool].writes is tool.writes)
             cap = caps.max_tool_calls if tool.writes else caps.max_read_calls
-        if cap is not None and used >= cap:
+        if used >= cap:
             return {**update, "stop_reason": AgentStopReason.TOOL_LIMIT}
         call = PendingCall(
             tool=tool.name, arguments=args.model_dump(mode="json", exclude_none=True)
@@ -318,11 +318,6 @@ class ChooseActionNode(BaseNode[AgentState]):
         catalog as `can_query`."""
         zone = settings.agent_time_zone
         catalog = {} if state.catalog is None else {"can_query": state.catalog.model_dump()}
-        steps_left = (
-            {}
-            if state.limits.max_steps is None
-            else {"steps_left": state.limits.max_steps - state.model_calls}
-        )
         return {
             "now": f"{datetime.now(zone).isoformat(timespec='minutes')} ({zone.key})",
             "language": state.language,
@@ -338,7 +333,7 @@ class ChooseActionNode(BaseNode[AgentState]):
             ],
             "message": state.message_masked,
             "this_turn": [_cut(e.model_dump(mode="json")) for e in state.exchanges],
-            **steps_left,
+            "steps_left": state.limits.max_steps - state.model_calls,
         }
 
     @staticmethod
@@ -400,8 +395,9 @@ class ChooseActionNode(BaseNode[AgentState]):
             "cost_usd": state.cost_usd,
         }
         if (
-            caps.max_steps is not None and state.model_calls >= caps.max_steps
-        ) or state.tokens_in + state.tokens_out >= caps.max_model_tokens:
+            state.model_calls >= caps.max_steps
+            or state.tokens_in + state.tokens_out >= caps.max_model_tokens
+        ):
             return update
         prompt = self.prompt(state, {}, _REPLY, [])
         try:
@@ -547,8 +543,7 @@ class ChooseActionNode(BaseNode[AgentState]):
         parts.append(f"## The person's message\n{state.message_masked}")
         if done:
             parts.append("## What you did this turn\n" + json.dumps(done, ensure_ascii=False))
-        if state.limits.max_steps is not None:
-            parts.append(f"## Steps left\n{state.limits.max_steps - state.model_calls}")
+        parts.append(f"## Steps left\n{state.limits.max_steps - state.model_calls}")
         if decided is not None:
             parts.append(f"## Decided\n{decided}")
         if card is not None:

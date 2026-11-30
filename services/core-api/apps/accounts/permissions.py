@@ -279,8 +279,9 @@ def require(
                 read = gate.agent_tier is AgentTier.READ
                 step = caller.agent.step
                 console = caller.agent.surface == AgentSurface.CONSOLE.value
-                step_cap = caps.console_max_steps if console else caps.max_steps
-                if step is not None and step_cap is not None and step > step_cap:
+                if step is not None and step > (
+                    caps.console_max_steps if console else caps.max_steps
+                ):
                     agent_steps.record_refused(caller.agent, request, 429)
                     raise AgentError(
                         429, AgentRefusal.TOOL_LIMIT, "this turn has taken all its steps"

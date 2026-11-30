@@ -264,21 +264,39 @@ class Day:
 
         return latest if self.w.wait_until(settled, timeout=240) else None
 
-    def submit_forms(self, requests: list[Request]) -> None:
-        """Employees fill in the ticket form in the chat app."""
+    def ask_for_tickets(self, requests: list[Request]) -> None:
+        """Employees with a ticket in mind ask in chat and send the ticket the assistant offers,
+        with their own subject and text."""
         for r in requests:
             s = self.w.as_(r.who)
-            ticket = self.w.attempt(
+            turn = self.w.attempt(
                 r.who,
-                "submit a ticket",
-                lambda r=r, s=s: s.post(
-                    "/api/tickets/submit", {"subject": r.subject, "body": r.text}
-                ),
+                "ask in chat for a ticket",
+                lambda r=r, s=s: s.post("/api/agent/turns", {"message": r.text, "surface": "chat"}),
             )
-            if ticket:
-                pid = ticket["ticket_public_id"]
-                self.w.raised[r.key] = Raised(r.key, r.who, "form", pid)
-                self.w.tell(f"{r.who} submits '{r.subject}' → {pid}")
+            if not turn:
+                continue
+            turn_id = str(turn["turn_id"])
+            settled = self.agent_turn_settled(s, turn_id)
+            if settled is None:
+                self.w.tell(f"  {r.who}: still thinking after the wait ({turn_id})")
+                continue
+            if settled.get("ticket_offered") and not settled.get("handoff_ticket"):
+                opened = self.w.attempt(
+                    r.who,
+                    "send the ticket",
+                    lambda r=r, s=s, turn_id=turn_id: s.post(
+                        f"/api/agent/turns/{turn_id}/ticket", {"subject": r.subject, "body": r.text}
+                    ),
+                )
+                settled = opened or settled
+            pid = settled.get("handoff_ticket")
+            if pid:
+                conv_id = str(settled.get("conversation_id") or "")
+                self.w.raised[r.key] = Raised(r.key, r.who, "chat", pid, conv_id)
+                self.w.tell(f"{r.who} sends '{r.subject}' → {pid}")
+            else:
+                self.w.tell(f"  {r.who}: answered in chat, no ticket for '{r.subject}'")
             self.w.pause(0.5 if "outage" in r.tags else 1.0)
 
     def wait_for_triage(self, keys: list[str]) -> None:
@@ -1096,9 +1114,9 @@ class Day:
         self.manager_sets_up_new_staff()
         w.tell("── 09:00 morning questions in chat ──")
         self.ask_in_chat(req["morning"])
-        w.tell("── 09:20 the ticket form, and a VPN outage ──")
-        self.submit_forms(req["forms"])
-        self.submit_forms(req["outage"])
+        w.tell("── 09:20 tickets asked for in chat, and a VPN outage ──")
+        self.ask_for_tickets(req["forms"])
+        self.ask_for_tickets(req["outage"])
         self.wait_for_triage([r.key for r in req["morning"] + req["forms"] + req["outage"]])
         w.tell("── 10:00 security, the incident, the review queue ──")
         self.security_triages_alerts()

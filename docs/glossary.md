@@ -20,12 +20,12 @@ The original specification ([`requirement.md`](../requirement.md)) is in Vietnam
 
 | Branch | Meaning |
 |---|---|
-| `auto_reply` | Send a KB-sourced answer to the reporter without a human |
 | `auto_route` | Assign to a team without a human |
 | `hitl` | Send to the human review queue |
 | `block` | Refuse and alert security (injection, critical PII) |
 | `escalate` | Mass incident — hand to incident management |
-| `clarify` | The ticket fits several shown KB pages and doesn't say which: ask the requester (ADR-0016). In the chat the requester is asked and answers once (ADR-0023); for a form ticket a person asks it |
+
+The chat agent answers from the KB and asks its own questions; triage only routes (ADR-0060 removed `auto_reply` and `clarify`).
 
 **HITL** — Human In The Loop. The review queue where anything uncertain goes. The system is deliberately biased toward sending work here.
 
@@ -37,7 +37,7 @@ The original specification ([`requirement.md`](../requirement.md)) is in Vietnam
 
 **Trust score** — meant to be a calibrated probability that a proposal is correct (today a hand-set prior, awaiting shadow data), computed by logistic regression in **core-api** (never in ai-engine, so the LLM has no influence over the score used to judge it). Built only from externally verifiable signals.
 
-**`t_auto` / `t_route`** — trust thresholds for auto-reply and auto-route. `t_route` is lower on purpose: a wrong auto-route costs one technician click (and yields a free label), while a wrong auto-reply reaches the user on a ticket that is already closed.
+**`t_route`** — the trust threshold for auto-route. A wrong auto-route costs one technician click (and yields a free label). (`t_auto`, for auto-reply, went with that branch, ADR-0060.)
 
 ---
 
@@ -80,7 +80,7 @@ The original specification ([`requirement.md`](../requirement.md)) is in Vietnam
 - **the reranker**: one choice over the shortlisted chunks plus `none`, "which passage tells the user how to fix the problem?" (ADR-0026). Each chunk's probability is its `rerank_score`, the score `retrieval.floor` and the trust signals read. Its order is final; its top 5 go on, one page per slot (`RERANK_TOP_N_PER_PAGE`).
 - **the category**: one choice among the active categories core-api sends, each with its description (ADR-0049), given the ticket and the title of the page that answers it (ADR-0017). The router routes on it; the LLM proposes no category (`propose.v8`).
 
-**Category confidence** — Jev's confidence in its category choice, low when its probability is spread over several categories. Below `classification.min_confidence` (0.65) a route or clarify goes to a human as `category_low_confidence`.
+**Category confidence** — Jev's confidence in its category choice, low when its probability is spread over several categories. Below `classification.min_confidence` (0.65) a route goes to a human as `category_low_confidence`.
 
 **Retrieval floor** — if Jev chose no passage, or the probability it gives the shortlisted passages together is below `retrieval.floor` (0.6, on Jev's scale), the LLM is **never called**. Never compared with the cross-encoder's score, which only orders the pool. This is both the largest cost saving and a safety property: a model with no source material has nothing to do but fabricate one.
 
@@ -92,9 +92,7 @@ The original specification ([`requirement.md`](../requirement.md)) is in Vietnam
 
 ## Validation
 
-**Verbatim quote** — for an auto-reply, the model must quote the KB text it relied on, exactly. This is what makes hallucination *mechanically* detectable rather than a matter of judgment.
-
-**Quote match ratio** — how well that quote matches the retrieved chunk. Exact substring first; fuzzy only at ≥0.95, and only to absorb whitespace and punctuation drift.
+**Verbatim quote** — what an auto-reply proposal had to quote from the KB, checked by the validator. Both went with the auto-reply branch (ADR-0060).
 
 **`quote_source_in_topk`** — mandatory: the quote must come from a chunk retrieval actually returned. A perfectly accurate quote pulled from a *different* KB article is a wrong answer in the right words.
 
@@ -108,7 +106,7 @@ The original specification ([`requirement.md`](../requirement.md)) is in Vietnam
 
 **Duplicate** — a ticket similar to a recent one. Linked to the original, inherits its assignment, does not escalate.
 
-**Mass incident** — many similar tickets in a short window, exceeding an **adaptive** baseline (`baseline + 3σ`, and at least `min_count`). Adaptive because 5 network tickets in 15 minutes is routine at a 5000-person company and alarming at a 100-person one. Detection creates a parent `Incident`, escalates, and **skips auto-reply entirely** — 40 people get one notification with an ETA instead of 40 individually-generated, possibly-wrong answers. This is a case where *not* using the AI is the right behavior.
+**Mass incident** — many similar tickets in a short window, exceeding an **adaptive** baseline (`baseline + 3σ`, and at least `min_count`). Adaptive because 5 network tickets in 15 minutes is routine at a 5000-person company and alarming at a 100-person one. Detection creates a parent `Incident`, escalates, and **skips the AI engine entirely** — 40 people get one notification with an ETA instead of 40 individually-generated, possibly-wrong answers. This is a case where *not* using the AI is the right behavior.
 
 ---
 
@@ -116,7 +114,7 @@ The original specification ([`requirement.md`](../requirement.md)) is in Vietnam
 
 **Golden set** — 174 labeled cases: 150 at a fixed distribution (40% KB-covered, 20% ambiguous, 15% out-of-KB, 10% high-risk, 10% injection, 5% PII) plus 24 edge cases. Currently **synthetic** — a pass means "the wiring didn't regress," not "the model is good."
 
-**Eval candidate** — a case auto-created whenever a human overrides the AI. The three free label sources are HITL overrides, technician reroutes, and reopens after auto-reply. All three are humans correcting the system, which is exactly the data calibration needs — provided the UI captures the *reason*, not just the outcome.
+**Eval candidate** — a case auto-created whenever a human overrides the AI. The three free label sources are HITL overrides, technician reroutes, and reopens. All three are humans correcting the system, which is exactly the data calibration needs — provided the UI captures the *reason*, not just the outcome.
 
 **Per-category F1** — measured per category, never averaged. An average hides the case that matters: a rare-but-serious category like `security` can sit at F1 0.4 while the mean looks healthy.
 
@@ -138,8 +136,6 @@ The original specification ([`requirement.md`](../requirement.md)) is in Vietnam
 
 ## Metrics worth knowing by name
 
-**`reopen_rate_after_autoreply`** — the single most important number. A wrong auto-reply that closed the ticket is an *invisible* failure: nobody is alerted, and the user simply gets bad information.
-
 **`approve_rate_per_reviewer`** / **`median_time_spent_per_review`** — approval-fatigue detectors. A reviewer approving >95% at under 10 seconds median is rubber-stamping. That is *worse* than having no HITL, because it manufactures the appearance of oversight without the substance.
 
-**`automation_rate`** — `(auto_reply + auto_route) / total`. Deliberately listed last. It is the metric most likely to be turned into a target, and the one whose pursuit does the most damage to the others.
+**`automation_rate`** — `auto_route / total`. Deliberately listed last. It is the metric most likely to be turned into a target, and the one whose pursuit does the most damage to the others.

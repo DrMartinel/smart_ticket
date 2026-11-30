@@ -27,6 +27,7 @@ from infrastructure.dtos import (
     CategoryOption,
     InsufficientContext,
     LLMProposalEnvelope,
+    RouteProposal,
     RunbookProposal,
     TrustSignals,
 )
@@ -309,7 +310,13 @@ class Router:
                 draft_payload=proposal.root.draft_payload,
             )
 
-        # ── Auto-route: the proposal is a RouteProposal ──
+        # A proposal kind the router has no branch for reaches a person.
+        if not isinstance(proposal.root, RouteProposal):
+            return RoutingDecision.hitl(
+                ReasonCode.SCHEMA_INVALID, queue=ReviewQueue.LOW_CONFIDENCE.value
+            )
+
+        # ── Auto-route ──
         # The ticket's category is Jev's, never the LLM's `proposed_category`
         # (ADR-0017).
         category = self._confident_category(signals)

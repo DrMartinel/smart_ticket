@@ -284,8 +284,8 @@ class KbSearchResponse(BaseModel):
 class AgentLimits(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    max_steps: int | None = Field(default=None, ge=1)
-    max_tool_calls: int | None = Field(default=None, ge=0)
+    max_steps: int = Field(ge=1)
+    max_tool_calls: int = Field(ge=0)
     # Reads count against this when it is set, and writes against max_tool_calls (FR-F17-011).
     max_read_calls: int | None = Field(default=None, ge=0)
     max_model_tokens: int = Field(ge=1)

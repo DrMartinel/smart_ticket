@@ -82,7 +82,9 @@ wrong from reaching its team: a `compute` ticket Jev was sure of waited in
    `low_confidence`. Decisions, AI runs and transfers that name a removed
    branch, reason or status stay as written; the `auto_replied` and
    `awaiting_requester` statuses are deleted only from workflows no ticket or
-   transfer names.
+   transfer names. The move writes a `Transfer` and its audit row and links
+   the review item to the ticket's latest AI run, but starts no SLA clock:
+   the clocks need the live policy service, which a migration can't call.
 
 ## Consequences
 

@@ -642,6 +642,20 @@ def test_the_set_records_slugs_versions_and_flags_but_no_descriptions():
 # ── Router purity ─────────────────────────────────────────────────────
 
 
+def test_an_unhandled_proposal_type_degrades_to_hitl():
+    """Checks that a proposal kind the router has no branch for reaches a person, never a team."""
+
+    class _FutureProposal:
+        """Stands in for a union member that does not exist yet."""
+
+    class _Envelope:
+        root = _FutureProposal()
+
+    d = Router(TH).route(good_signals(), _Envelope(), CATEGORIES)  # type: ignore[arg-type]
+
+    assert (d.branch, d.reason_code) == (Branch.HITL, ReasonCode.SCHEMA_INVALID)
+
+
 def test_route_is_deterministic_pure_function():
     s, p = good_signals(), route_proposal()
     d1 = Router(TH).route(s, p, CATEGORIES)

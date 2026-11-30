@@ -1321,35 +1321,6 @@ def test_a_console_step_beyond_the_console_s_steps_is_refused(technician_user, s
     assert (beyond.status_code, beyond.json()["code"]) == (429, "agent_tool_limit")
 
 
-@pytest.mark.django_db
-def test_null_call_caps_allow_unlimited_steps_reads_and_writes(
-    employee_user, settings, engine, queued
-):
-    _agent_caps(
-        settings,
-        max_steps=None,
-        console_max_steps=None,
-        max_tool_calls_per_turn=None,
-        max_read_calls_per_turn=None,
-    )
-    client = as_agent(employee_user, tool="reply_to_my_ticket", step=999)
-
-    reads = [client.get("/api/requester/tickets").status_code for _ in range(3)]
-    writes = [
-        client.post(
-            f"/api/requester/tickets/TKT-2026-00000{i}/replies",
-            {"body": "Any news?"},
-            content_type="application/json",
-        ).status_code
-        for i in (1, 2)
-    ]
-
-    assert reads == [200, 200, 200]
-    assert writes == [202, 202]
-    turn = AgentTurn.objects.get()
-    assert (turn.read_calls, turn.write_calls) == (3, 2)
-
-
 # ── agent.sweep (FR-F15-019) ──
 
 

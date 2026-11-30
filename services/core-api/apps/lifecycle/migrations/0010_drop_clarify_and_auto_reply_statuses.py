@@ -26,7 +26,7 @@ def drop_unused(apps, schema_editor):
 class Migration(migrations.Migration):
     dependencies = [
         ("lifecycle", "0009_workflow_triggers"),
-        ("tickets", "0022_drop_clarifications"),
+        ("tickets", "0023_drop_clarifications"),
     ]
 
     operations = [migrations.RunPython(drop_unused, migrations.RunPython.noop)]

@@ -73,12 +73,6 @@ _agent.route(hand_off, SingleExit.DONE, _agent.end)
 agent_graph = _agent.compile(AgentState)
 
 
-# Backstop when max_steps is None; the turn is still bounded by max_model_tokens.
-_UNBOUNDED_RECURSION_LIMIT = 10_000
-
-
-def recursion_limit(max_steps: int | None) -> int:
+def recursion_limit(max_steps: int) -> int:
     """LangGraph's step cap for a turn: a backstop above the graph's own limits."""
-    if max_steps is None:
-        return _UNBOUNDED_RECURSION_LIMIT
     return 3 * max_steps + 8
