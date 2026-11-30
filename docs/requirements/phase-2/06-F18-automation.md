@@ -334,7 +334,7 @@ approval; runbook approval and execution; agent turns; opening tickets.
    - `automation_events` was not needed: a write's `X-Automation-Event` is looked up in the webhook `Message` sent for it, whose body carries `hops`, and events raised inside the write carry the write's hops (from the audit context).
    - An idempotent replay answers `{"idempotent_replay": true, "write", "status_code"}`, not the first body; only an admitted write's key replays.
    - The admin routes are under `/api/automation` (`automation:manage`, held by managers and workflow admins).
-3. Admin → Automation page.
+3. Admin → Automation page. **Built 2026-12-01** at `/admin/settings/automation`: automation accounts (create from the grantable set, new token shown once, suspend, resume, revoke, each with a reason), idle timers (`workflows:manage`) and the last 50 writes.
 4. `n8n` compose service, example flows, onboarding doc.
 5. Idle timers and the sweep; incident and security events. **Built 2026-12-01**:
    - `automation_idle_timers` (workflow, status key, business minutes; `/api/automation/idle-timers`, `workflows:manage`, a reason on every change).
