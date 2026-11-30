@@ -11,7 +11,7 @@ import pytest
 
 from apps.infra import tasks as infra_tasks
 from apps.lifecycle import tasks
-from apps.lifecycle.models import Workflow, WorkflowStatus
+from apps.lifecycle.models import Workflow, WorkflowStatus, WorkflowTrigger
 from apps.lifecycle.request_schema import ActionIn, StatusIn, TransitionIn, WorkflowIn
 from apps.lifecycle.services.config import workflow_config
 from apps.lifecycle.services.engine import lifecycle
@@ -106,6 +106,12 @@ def make_ticket(reporter: Any, *, at: PipelineStatus = PipelineStatus.PENDING_RE
     if at is not PipelineStatus.NEW:
         lifecycle.system_move(ticket, at)
     return ticket
+
+
+@pytest.fixture
+def no_seeded_triggers() -> None:
+    """Deletes the triggers migration 0011 seeds (ADR-0061), for tests that start from none."""
+    WorkflowTrigger.objects.all().delete()
 
 
 @pytest.fixture

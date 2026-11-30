@@ -222,6 +222,8 @@ class TestTicketActions:
         assert response.status_code == 200
         ticket.refresh_from_db()
         assert ticket.status == "pending_review"
+        assert ticket.workflow_status is not None
+        assert ticket.workflow_status.workflow.name == "Security"
         assert ticket.review_items.filter(queue="low_confidence", state="pending").count() == 1
         decision = ReviewDecision.objects.get(review_item__ticket=ticket)
         assert decision.action_taken == "reject"

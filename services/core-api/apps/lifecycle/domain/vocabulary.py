@@ -20,13 +20,21 @@ class PipelineStatus(StrEnum):
 TRIAGE_STATUSES = frozenset({PipelineStatus.NEW})
 
 # Pipeline statuses a ticket is handed off at, the only ones it moves into the workflow its
-# triggers choose from (ADR-0058).
+# triggers choose from (ADR-0058, ADR-0061).
 HANDOFF_STATUSES = frozenset(
-    {PipelineStatus.AUTO_ROUTED, PipelineStatus.PENDING_REVIEW, PipelineStatus.ESCALATED}
+    {
+        PipelineStatus.AUTO_ROUTED,
+        PipelineStatus.PENDING_REVIEW,
+        PipelineStatus.ESCALATED,
+        PipelineStatus.BLOCKED,
+    }
 )
 
-# Pipeline statuses a handed-off ticket can be at in the workflow it entered (ADR-0058).
-CATEGORY_WORKFLOW_STATUSES = HANDOFF_STATUSES | {PipelineStatus.REOPENED}
+# Pipeline statuses a person moves a handed-off ticket on from in the workflow it entered
+# (ADR-0058, ADR-0061).
+CATEGORY_WORKFLOW_STATUSES = (HANDOFF_STATUSES - {PipelineStatus.BLOCKED}) | {
+    PipelineStatus.REOPENED
+}
 
 
 class CategoryWorkflowSkip(StrEnum):

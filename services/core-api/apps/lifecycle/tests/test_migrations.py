@@ -1,6 +1,7 @@
 """Migration 0006: each workflow status takes its kind from the system status it was based on.
 Migration 0007: no saved action holds a move for an approver.
-Migration 0009: the workflow rules and the categories' workflows become triggers."""
+Migration 0009: the workflow rules and the categories' workflows become triggers.
+Migration 0011: the scenario workflows are seeded, refused over a tie, and reversed."""
 
 from __future__ import annotations
 
@@ -21,9 +22,19 @@ def migrate(targets):
     return executor.loader.project_state(targets).apps
 
 
+SEEDED = [("lifecycle", "0011_scenario_workflows")]
+BEFORE_SEED = [("lifecycle", "0010_drop_clarify_and_auto_reply_statuses")]
+SCENARIOS = ("Security", "Mass incident", "High priority", "Human-reviewed")
+
+
 @pytest.fixture(autouse=True)
 def back_to_the_latest():
     yield
+    before = migrate(BEFORE_SEED)
+    before.get_model("lifecycle", "WorkflowTrigger").objects.all().delete()
+    before.get_model("lifecycle", "Workflow").objects.filter(name__in=SCENARIOS)._raw_delete(
+        connection.alias
+    )
     executor = MigrationExecutor(connection)
     migrate(executor.loader.graph.leaf_nodes())
 
@@ -164,3 +175,31 @@ def test_a_setup_whose_tickets_would_move_stops_the_migration(setup):
     finally:
         WorkflowRule.objects.all().delete()
         Category.objects.update(workflow=None)
+
+
+def test_a_trigger_that_would_tie_with_the_seeded_ones_stops_the_seed():
+    old = migrate(BEFORE_SEED)
+    Workflow = old.get_model("lifecycle", "Workflow")
+    WorkflowTrigger = old.get_model("lifecycle", "WorkflowTrigger")
+    desk = Workflow.objects.create(name="Network desk", transition_policy="open")
+    WorkflowTrigger.objects.create(workflow=desk, category_id="network", change_reason="test")
+
+    with pytest.raises(RuntimeError, match="tie with triggers already there"):
+        migrate(SEEDED)
+
+
+def test_a_workflow_already_named_like_a_seeded_one_stops_the_seed():
+    old = migrate(BEFORE_SEED)
+    old.get_model("lifecycle", "Workflow").objects.create(name="Security", transition_policy="open")
+
+    with pytest.raises(RuntimeError, match="Security already exist"):
+        migrate(SEEDED)
+
+
+def test_the_seed_reverses():
+    migrate(SEEDED)
+    old = migrate(BEFORE_SEED)
+
+    names = set(old.get_model("lifecycle", "Workflow").objects.values_list("name", flat=True))
+    assert names.isdisjoint(SCENARIOS)
+    assert not old.get_model("lifecycle", "WorkflowTrigger").objects.exists()

@@ -221,6 +221,7 @@ def _execute_or_enqueue(
 
     if branch is Branch.BLOCK:
         lifecycle.system_move(ticket, PipelineStatus.BLOCKED)
+        lifecycle.enter_handoff_workflow(ticket, ticket.category, actor=None)
         queue = (
             ReviewQueue.INJECTION
             if decision.reason_code is ReasonCode.INJECTION_DETECTED
@@ -231,6 +232,7 @@ def _execute_or_enqueue(
 
     if branch is Branch.ESCALATE:
         lifecycle.system_move(ticket, PipelineStatus.ESCALATED)
+        lifecycle.enter_handoff_workflow(ticket, ticket.category, actor=None)
         if decision.reason_code is ReasonCode.MASS_INCIDENT and incidents.attach(ticket):
             return
         ReviewItem.objects.create(

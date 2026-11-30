@@ -16,7 +16,7 @@ from apps.lifecycle.request_schema import WorkflowIn
 from apps.lifecycle.services.config import workflow_config
 from apps.lifecycle.tests.conftest import StrictFlow
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("no_seeded_triggers")]
 
 PREVIEW = "/api/lifecycle/triggers/preview"
 MISSING = "00000000-0000-0000-0000-000000000000"
