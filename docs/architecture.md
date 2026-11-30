@@ -329,14 +329,17 @@ in every workflow, and only `lifecycle.system_move` enters them: recorded as a
 transfer, never refused, no rules, no actions. After triage a person moves the
 ticket through the workflow's own statuses (`POST /api/lifecycle/tickets/{id}/move`).
 Every ticket starts in the default workflow. At handoff, after an automatic
-route or a reviewer's decision, it moves into the workflow chosen for it at
+route, a block, an escalation or a reviewer's decision (ADR-0061), it moves
+into the workflow chosen for it at
 the same pipeline status (`lifecycle.enter_handoff_workflow`, a system move
 with no rules or actions): the workflow of the most specific active trigger
 matching its category, its latest routing decision's branch and the priority
 the SLA clocks set (ADR-0058), else the default. Two workflows' triggers never
 tie: a change that would leave a tie is refused. A handoff with no category
 and no matching trigger leaves it where it is, and the audit row names what
-chose (`selected_by`).
+chose (`selected_by`). Four workflows ship with their triggers (ADR-0061):
+Security (blocked and security-category tickets), Mass incident (escalated),
+High priority (P1, P2) and Human-reviewed (`hitl`), in that precedence.
 A `strict` workflow allows only its transitions. A transition's rules check
 the ticket's custom field values, and its `before` actions (webhook, n8n,
 approval) must succeed before the status changes. Status `enter` actions and

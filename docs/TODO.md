@@ -876,3 +876,17 @@ A real hand-off has opened a drafted ticket the person changed, staff have read 
 ### Done when
 
 `propose.v11` has a full eval run on record, the golden set has no case expecting a removed branch, and a confirmed hand-off has been routed on the live stack.
+
+## 32. Scenario workflows: what ADR-0061 leaves (ADR-0061)
+
+**Priority:** Low · **ADR:** [0061](adr/0061-scenario-workflows-and-blocked-escalated-handoff.md) (Accepted 2026-11-30)
+
+### Work
+
+1. Route a blocked, an escalated, a P1 and a reviewed ticket through the live stack and check each lands in its workflow at the same status key; release the blocked one and check it stays in Security.
+2. Open the four workflows in Admin › Settings › Workflows: the seeded statuses have no coordinates, so check the canvas lays them out.
+3. Decide whether a released blocked ticket should move to its category's workflow at the review hand-off instead of staying in Security.
+
+### Done when
+
+Each scenario has been routed on the live stack and the canvas shows the four workflows.
