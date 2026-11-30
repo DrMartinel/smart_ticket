@@ -902,7 +902,7 @@ Build in F18 §n's order, one PR each:
 1. ~~Event outbox and catalog; ticket-lifecycle and conversation events; payload v1 on F4 subscriptions (fill `priority`).~~ Built 2026-11-30 (F18 §n item 1): eight subscriber-only events, payload v1, `GET /api/notifications/events`. Not checked against a live n8n. Left open: re-saving the same free text with PII re-masks it under new placeholder numbers, so `ticket.field_changed` fires for an unchanged value; telling them apart needs the raw values, which only `PiiReveal` may read (a keyed hash on quarantine entries would do it).
 2. ~~Automation principals (one per n8n flow) on F14 scoped grants, tokens, `AutomationAuth`, an automation tier on every route, and the gate: `automation` flag, security hold, `max_hops`, idempotency, 60 writes a minute (`thresholds.yaml` `automation:`).~~ Built 2026-12-01 (F18 §n item 2).
 3. ~~Admin › Automation page.~~ Built 2026-12-01 (F18 §n item 3); not opened in a browser.
-4. `n8n` compose service under the `automation` profile, its own database and role in `db`, example flows in `infra/n8n/flows/`.
+4. ~~`n8n` compose service under the `automation` profile, its own database and role in `db`, example flows in `infra/n8n/flows/`.~~ Built 2026-12-01 (F18 §n item 4); not started on a live stack.
 5. ~~Idle timers and their sweep (business time, once per stay); incident and security events.~~ Built 2026-12-01 (F18 §n item 5).
 
 ### Done when

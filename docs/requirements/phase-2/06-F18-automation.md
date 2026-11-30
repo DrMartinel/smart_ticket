@@ -335,7 +335,7 @@ approval; runbook approval and execution; agent turns; opening tickets.
    - An idempotent replay answers `{"idempotent_replay": true, "write", "status_code"}`, not the first body; only an admitted write's key replays.
    - The admin routes are under `/api/automation` (`automation:manage`, held by managers and workflow admins).
 3. Admin → Automation page. **Built 2026-12-01** at `/admin/settings/automation`: automation accounts (create from the grantable set, new token shown once, suspend, resume, revoke, each with a reason), idle timers (`workflows:manage`) and the last 50 writes.
-4. `n8n` compose service, example flows, onboarding doc.
+4. `n8n` compose service, example flows, onboarding doc. **Built 2026-12-01**: profile `automation` (`n8n-db-setup` makes n8n's own role and database in `db`, then `n8nio/n8n:1.64.0` on :5678), two flows in `infra/n8n/flows/` (each checks `X-SmartTicket-Signature` on the raw body, names the event and uses its id as the idempotency key), setup in `infra/n8n/README.md`.
 5. Idle timers and the sweep; incident and security events. **Built 2026-12-01**:
    - `automation_idle_timers` (workflow, status key, business minutes; `/api/automation/idle-timers`, `workflows:manage`, a reason on every change).
    - `IdleTimers.sweep` runs every `automation.idle_sweep_minutes` on beat. It counts the business time since the ticket entered its current status, on its team's calendar or the default one. It raises `ticket.idle` once per timer and stay (`automation_idle_notices`); a ticket that fails is audited and skipped.
