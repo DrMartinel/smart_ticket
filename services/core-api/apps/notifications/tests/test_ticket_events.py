@@ -131,7 +131,8 @@ def test_a_payload_failure_fails_only_the_webhook_message(people, ticket, monkey
 
 def test_a_payload_failure_keeps_the_event_s_person_messages(people, ticket, monkeypatch):
     def fail(*a, **kw):
-        raise RuntimeError("boom")
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1/0")
 
     subscribe(people, NotificationEvent.TICKET_ASSIGNED)
     monkeypatch.setattr(payload_module.WebhookPayload, "body", fail)
@@ -196,6 +197,8 @@ def test_a_stored_matrix_row_on_a_subscribers_only_event_reaches_nobody(people, 
     lifecycle.system_move(started(ticket), PipelineStatus.BLOCKED)
 
     assert not Message.objects.filter(event="ticket.blocked", user__isnull=False).exists()
+    assert "ticket.blocked" not in {c.event for c in config.matrix()}
+    assert "ticket.blocked" not in {p.event for p in config.preferences(people["duc"])}
 
 
 def test_a_database_failure_in_the_status_events_never_undoes_the_move(people, ticket, monkeypatch):
