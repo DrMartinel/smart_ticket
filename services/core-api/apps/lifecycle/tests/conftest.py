@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from apps.infra import tasks as infra_tasks
 from apps.lifecycle import tasks
 from apps.lifecycle.models import Workflow, WorkflowStatus
 from apps.lifecycle.request_schema import ActionIn, StatusIn, TransitionIn, WorkflowIn
@@ -24,9 +25,11 @@ _numbers = itertools.count(1)
 
 @dataclass
 class CeleryQueue:
-    """Records what the lifecycle sends to Celery; `step` and `drain` run it in order."""
+    """Records what the lifecycle sends to Celery; `step` and `drain` run it in order. The cue
+    tasks a handoff queues are recorded in `cues` and never run."""
 
     sent: list[tuple[str, tuple[Any, ...], float | None]] = field(default_factory=list)
+    cues: list[tuple[str, ...]] = field(default_factory=list)
 
     def phase(self, args: tuple[Any, ...], countdown: float | None = None) -> None:
         self.sent.append(("run_phase", tuple(args), countdown))
@@ -63,6 +66,7 @@ def celery(monkeypatch) -> CeleryQueue:
         lambda args, countdown=None: queue.events(args, countdown),
     )
     monkeypatch.setattr(tasks.run_event_actions, "delay", lambda ids: queue.events((ids,)))
+    monkeypatch.setattr(infra_tasks.ticket_cues, "delay", lambda *ids: queue.cues.append(ids))
     return queue
 
 
