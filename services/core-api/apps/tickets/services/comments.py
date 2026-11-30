@@ -18,6 +18,7 @@ from apps.core.errors import CodedError
 from apps.lifecycle.domain.vocabulary import TRIAGE_STATUSES
 from apps.notifications.services.notifier import Notice, notifier
 from apps.notifications.domain.vocabulary import NotificationEvent
+from apps.notifications.services.ticket_events import ticket_events
 from apps.tickets.models import (
     CommentAuthorKind,
     CommentVisibility,
@@ -292,8 +293,15 @@ class Comments:
         return comment
 
     def announce(self, ticket: Ticket, comment: TicketComment, actor: User | None) -> None:
-        """Tells the other side about a visible public comment."""
-        if comment.visibility != CommentVisibility.PUBLIC.value or comment.hidden_for_review:
+        """Tells the other side about a visible public comment, and subscribers about a visible
+        staff internal note."""
+        if comment.hidden_for_review:
+            return
+        if comment.visibility == CommentVisibility.INTERNAL.value:
+            if comment.author_kind == CommentAuthorKind.STAFF.value:
+                ticket_events.internal_note(ticket, comment)
+            return
+        if comment.visibility != CommentVisibility.PUBLIC.value:
             return
         if comment.author_kind == CommentAuthorKind.REQUESTER.value:
             event = NotificationEvent.TICKET_REQUESTER_REPLIED

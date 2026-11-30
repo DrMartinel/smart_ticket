@@ -37,6 +37,7 @@ from apps.lifecycle.domain.rules import (
     violations,
 )
 from apps.lifecycle.domain.vocabulary import FailureCode, Phase
+from apps.notifications.services.ticket_events import ticket_events
 from apps.tickets.models import PiiQuarantine, Ticket
 from apps.tickets.utils.crypto import QuarantineEntry, build_quarantine_entries
 from apps.tickets.domain.masking import mask_reply
@@ -192,6 +193,7 @@ class FieldValues:
                     "event_runs": len(runs),
                 },
             )
+            ticket_events.fields_changed(ticket, (f.name for f in changes), actor)
             if runs:
                 from apps.lifecycle import tasks
 

@@ -62,6 +62,15 @@ class MatrixCellView:
 
 
 @dataclass(frozen=True)
+class EventView:
+    event: str
+    label: str
+    owner: str
+    active: bool
+    subscribers_only: bool
+
+
+@dataclass(frozen=True)
 class TemplateView:
     event: str
     channel: str
@@ -203,6 +212,21 @@ class NotificationConfig:
                 payload={"changes": changes},
             )
         return self.preferences(user)
+
+    # ── the catalog ──
+
+    def events(self) -> list[EventView]:
+        """Every catalog event a webhook subscription may name."""
+        return [
+            EventView(
+                event=event.value,
+                label=spec.label_en,
+                owner=spec.owner,
+                active=spec.active,
+                subscribers_only=spec.subscribers_only,
+            )
+            for event, spec in CATALOG.items()
+        ]
 
     # ── the matrix ──
 

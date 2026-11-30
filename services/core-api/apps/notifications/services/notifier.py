@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import uuid
 from collections.abc import Iterable
@@ -19,6 +18,7 @@ from apps.audit.models import AuditLog
 from apps.lifecycle.utils.templates import VARIABLES, render
 from apps.notifications.models import MatrixRule, Message, Preference, Template, WebhookSubscription
 from apps.notifications.domain.templates import default_template
+from apps.notifications.services.payload import WebhookPayload
 from apps.notifications.domain.vocabulary import (
     CATALOG,
     PERSON_CHANNELS,
@@ -384,26 +384,10 @@ class Emission:
         )
 
     def webhook_body(self) -> str:
-        """The fixed JSON every subscription gets, from masked fields only (BR-F4-06)."""
-        ticket = self.ticket
-        body = {
-            "event": self.event.value,
-            "event_id": str(self.event_id),
-            "occurred_at": self.now.isoformat().replace("+00:00", "Z"),
-            "ticket": None
-            if ticket is None
-            else {
-                "id": ticket.public_id,
-                "subject": ticket.subject_masked,
-                "status": ticket.status,
-                "category": ticket.category,
-                "priority": None,
-                "assigned_team": ticket.assigned_team,
-                "assignee": ticket.assigned_to.username if ticket.assigned_to else None,
-            },
-            "data": self.notice.data,
-        }
-        return json.dumps(body, ensure_ascii=False)
+        """The v1 JSON every subscription gets, from masked fields only (BR-F4-06)."""
+        return WebhookPayload(
+            self.event, self.event_id, self.now, self.ticket, self.notice.data
+        ).body()
 
 
 # --- the notifier ---

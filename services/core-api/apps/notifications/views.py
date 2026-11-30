@@ -28,6 +28,7 @@ from apps.notifications.request_schema import (
 )
 from apps.notifications.response_schema import (
     DeliveryOut,
+    EventOut,
     InboxOut,
     LanguageOut,
     MatrixCellOut,
@@ -37,6 +38,7 @@ from apps.notifications.response_schema import (
     WebhookOut,
 )
 from apps.notifications.services.configuration import (
+    EventView,
     InboxPage,
     MatrixCellView,
     PreferenceView,
@@ -131,6 +133,12 @@ def retry(request: AuthedRequest, payload: RetryIn) -> dict[str, int]:
 
 
 # ── webhooks ──
+
+
+@router.get("/events", auth=SessionAuth(), response=list[EventOut])
+@require(Permission.NOTIFICATIONS_WEBHOOKS_MANAGE, agent=AgentTier.NONE)
+def events(request: AuthedRequest) -> list[EventView]:
+    return config.events()
 
 
 @router.get("/webhooks", auth=SessionAuth(), response=list[WebhookOut])
