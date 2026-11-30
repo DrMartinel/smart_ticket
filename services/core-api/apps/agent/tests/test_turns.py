@@ -1538,28 +1538,6 @@ def test_the_history_is_capped_at_the_threshold(employee_user, api_as, engine, q
     assert len(api_as(employee_user).get("/api/agent/conversations").json()) == limit
 
 
-@pytest.mark.django_db
-def test_an_ask_helpdesk_receipt_carries_the_chat_turn(employee_user, api_as, engine, queued):
-    turn = _start(api_as(employee_user))
-    engine.reply = _replied(
-        "Here you go.",
-        [
-            _step(
-                1,
-                "POST",
-                tool="ask_helpdesk",
-                path="/api/chat/ask",
-                result_ref="TKT-2026-000123",
-            )
-        ],
-    )
-
-    agent_turns.run(turn.id)
-
-    receipt = api_as(employee_user).get(f"/api/agent/turns/{turn.id}").json()["receipts"][0]
-    assert receipt["chat_turn"] == "TKT-2026-000123"
-
-
 # ── choices and the hand-off on purpose (F15 amendment, BR-F15-20..25) ──
 
 SUMMARY = "Asks for access to the Finance Reports folder"

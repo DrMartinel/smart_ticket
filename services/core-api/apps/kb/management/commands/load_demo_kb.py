@@ -38,7 +38,7 @@ from apps.audit.models import AuditLog
 from apps.kb.models import KbArticle
 from apps.kb.utils.chunking import clean_markdown
 from apps.kb.services.indexing import indexer
-from apps.tickets.domain.router import RiskTier
+from apps.kb.domain.vocabulary import RiskTier
 
 SLUG_MAX_LENGTH = KbArticle._meta.get_field("slug").max_length
 

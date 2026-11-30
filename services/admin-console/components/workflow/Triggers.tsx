@@ -28,7 +28,7 @@ import type {
 } from "@/lib/types/generated";
 
 // The branches a trigger may name: every one that hands a ticket to people.
-const BRANCHES: Branch[] = ["auto_route", "hitl", "escalate", "clarify", "block"];
+const BRANCHES: Branch[] = ["auto_route", "hitl", "escalate", "block"];
 const PRIORITIES: Priority[] = ["P1", "P2", "P3", "P4"];
 
 interface Keys {

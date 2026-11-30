@@ -22,6 +22,8 @@ from apps.security.models import SecurityAlert
 from apps.security.services.alerts import security_alerts
 from apps.security.domain.vocabulary import AlertKind
 from apps.tickets.models import AiRun, IncidentVerdict, Ticket
+from apps.tickets.request_schema import TicketIn
+from apps.tickets.services.intake import ticket_intake
 from apps.tickets.services.pipeline import ticket_process
 from apps.tickets.testing import nothing_found
 from infrastructure.ai_engine import ai_engine
@@ -90,11 +92,9 @@ def enqueued(monkeypatch) -> list[str]:
     return ids
 
 
-def submit(client, subject: str, body: str):
-    return client.post(
-        "/api/tickets/submit",
-        {"subject": subject, "body": body},
-        content_type="application/json",
+def submit(reporter, subject: str, body: str) -> Ticket:
+    return ticket_intake.submit(
+        reporter=reporter, ticket_in=TicketIn(subject=subject, body=body), trace_id=None
     )
 
 
@@ -120,14 +120,14 @@ class TestRaising:
     ):
         """AC-F8-01 (BR-F8-02, BR-F8-04)."""
         clock.set(2026, 10, 26, 14, 5)  # Monday
-        response = submit(
-            api_as(people["lan"]),
+        ticket = submit(
+            people["lan"],
             "Không đăng nhập được AWS console",
             "Không đăng nhập được AWS console. mật khẩu: Hn@2026xyz, user lan.nt",
         )
         ticket_process(enqueued[0])
 
-        ticket = Ticket.objects.get(public_id=response.json()["ticket_public_id"])
+        ticket.refresh_from_db()
         assert ticket.status == "blocked"
         assert ticket.routing_decisions.get().reason_code == "pii_critical"
         (alert,) = SecurityAlert.objects.all()

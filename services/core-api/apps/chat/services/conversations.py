@@ -15,8 +15,6 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.audit.models import AuditLog
 from apps.chat.models import Conversation, ConversationState, EndReason
-from apps.chat.response_schema import ChatState
-from apps.chat.services.turns import chat_turn
 from apps.core.errors import CodedError
 from apps.lifecycle.domain.vocabulary import PipelineStatus
 from apps.tickets.models import Ticket
@@ -112,13 +110,6 @@ class Conversations:
         )
         return True
 
-    def end_by_requester(self, requester: User, conversation_id: uuid.UUID) -> None:
-        """The requester asked for a new conversation ("Cuộc trò chuyện mới")."""
-        conversation = Conversation.objects.filter(id=conversation_id, requester=requester).first()
-        if conversation is None:
-            raise ChatError(404, ChatRefusal.CONVERSATION_NOT_FOUND, "no such conversation")
-        self.end(conversation, EndReason.USER)
-
     def current(self, requester: User, now: datetime | None = None) -> Conversation | None:
         """The requester's conversation a turn would join now, if any."""
         now = now or timezone.now()
@@ -194,21 +185,10 @@ class Conversations:
             for t in earlier
             if t.status != PipelineStatus.NEW.value and t.routing_decisions.exists()
         ]
-        turns = []
-        for turn in reversed(decided[: th.max_prior_turns]):
-            shown = chat_turn(turn)
-            if shown.state is ChatState.THINKING:
-                continue
-            turns.append(
-                PriorTurn(
-                    question_masked=shown.question_masked,
-                    outcome=shown.state.value,  # type: ignore[arg-type]
-                    answer_excerpt=shown.answer.text[: th.answer_excerpt_chars]
-                    if shown.answer
-                    else "",
-                )
-            )
-        return turns
+        return [
+            PriorTurn(question_masked=turn.body_masked)
+            for turn in reversed(decided[: th.max_prior_turns])
+        ]
 
     # ── the sweep ──
 

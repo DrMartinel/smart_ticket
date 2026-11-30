@@ -1,17 +1,7 @@
 #!/usr/bin/env python3
 """
-Choose T_auto / T_route from a precision-recall curve — spec §7.1.
-
-    T_auto  = smallest trust threshold with auto-reply precision >= 0.95
-    T_route = smallest trust threshold with auto-route precision >= 0.85
-
-Chosen by PRECISION, not accuracy, and intentionally asymmetric: a wrong
-auto-route costs one reroute click (spec calls this "rẻ" — cheap, and it
-even produces a free training label); a wrong auto-reply is a closed
-ticket with wrong information the user already acted on (spec: "sai số
-của auto-reply đắt"). That's why T_route is allowed to be lower than
-T_auto — precision requirements below reflect that asymmetry, not the
-other way around.
+Choose T_route from a precision-recall curve — spec §7.1: the smallest trust
+threshold with auto-route precision >= 0.85.
 
 Usage:
     uv run --package evals python evals/calibration/choose_thresholds.py \\
@@ -37,7 +27,6 @@ from infrastructure.dtos import TrustSignals  # noqa: E402
 from apps.review.models import ReviewDecision  # noqa: E402
 from apps.tickets.domain.trust_scorer import TrustModel, extract_features  # noqa: E402
 
-T_AUTO_PRECISION_FLOOR = 0.95
 T_ROUTE_PRECISION_FLOOR = 0.85
 
 
@@ -124,26 +113,13 @@ def main() -> None:
         model = json.load(f)
     print(f"scoring with model_version={model['model_version']!r} from {args.model}")
 
-    auto_scores, auto_labels = _collect("auto_reply", "kb_verdict", model, args.since)
     route_scores, route_labels = _collect("route_to_team", "category_verdict", model, args.since)
 
-    print(f"auto_reply-eligible decisions: {len(auto_labels)} (positives={sum(auto_labels)})")
     print(f"route_to_team-eligible decisions: {len(route_labels)} (positives={sum(route_labels)})")
 
-    t_auto = _smallest_threshold_for_precision(auto_scores, auto_labels, T_AUTO_PRECISION_FLOOR)
     t_route = _smallest_threshold_for_precision(route_scores, route_labels, T_ROUTE_PRECISION_FLOOR)
 
     print()
-    if t_auto is not None:
-        print(
-            f"t_auto  = {t_auto:.4f}   (smallest threshold with auto-reply precision >= {T_AUTO_PRECISION_FLOOR})"
-        )
-    else:
-        print(
-            f"t_auto  = UNDETERMINED — not enough labeled auto_reply decisions yet, "
-            f"or no threshold achieves precision >= {T_AUTO_PRECISION_FLOOR}. Keep the current "
-            f"thresholds.yaml value until more shadow data accumulates."
-        )
     if t_route is not None:
         print(
             f"t_route = {t_route:.4f}   (smallest threshold with auto-route precision >= {T_ROUTE_PRECISION_FLOOR})"

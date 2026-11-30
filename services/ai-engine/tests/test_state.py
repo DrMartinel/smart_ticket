@@ -47,23 +47,6 @@ def test_a_wrong_typed_update_fails_the_run(make_state):
         g.compile(TriageState).invoke(make_state())
 
 
-def test_missing_validation_reads_as_every_check_failed(make_state):
-    """emit_signals reads these defaults when validate never ran; a default of
-    anything but "failed" would hand the trust scorer passing checks nobody
-    performed."""
-
-    failed = make_state()
-    assert not any(
-        [
-            failed.quote_applicable,
-            failed.quote_source_in_topk,
-            failed.negation_consistent,
-            failed.clarify_options_in_topk,
-        ]
-    )
-    assert failed.quote_match_ratio == 0.0
-
-
 def test_node_annotation_does_not_override_the_graph_schema():
     """Without `input_schema` pinned in GraphBuilder.compile, LangGraph takes a
     node's input schema from its `state:` annotation — so a node annotated with

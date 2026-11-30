@@ -43,7 +43,7 @@ def _chunk(jev: float, cross_encoder: float = 0.5) -> RankedChunk:
 def jev(fake_db, fake_classifier, use_db, use_classifier):
     """A fake Jev classifier and the DB the page title comes from."""
 
-    def install(choice=CategoryChoice("software", 0.9), error=None, titles=None):
+    def install(choice=CategoryChoice("platform", 0.9), error=None, titles=None):
         rows = [(_ARTICLE, "Troubleshooting WorkSpaces")] if titles is None else titles
         use_db(fake_db(rows))
         return use_classifier(fake_classifier(choice=choice, error=error))
@@ -86,7 +86,7 @@ def test_below_the_floor_jev_is_still_asked_with_no_page(jev, make_state):
 
     [(_, _, title)] = fake.calls
     assert title is None
-    assert out["category_choice"] == "software"
+    assert out["category_choice"] == "platform"
 
 
 def test_jev_choosing_no_passage_is_below_the_floor(jev, make_state):

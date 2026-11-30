@@ -32,7 +32,6 @@ from apps.requester.domain.vocabulary import (
     RequesterError,
     RequesterRefusal,
 )
-from apps.review.models import EvalCandidate
 from apps.sla.models import Calendar, ClockKind, ClockState
 from apps.sla.domain.business_time import BusinessCalendar, parse_hours
 from apps.sla.services.clocks import holidays_of
@@ -256,15 +255,12 @@ class RequesterTickets:
     def reopen_now(
         self, ticket_id: uuid.UUID, actor: User | None, reason: TicketComment | None = None
     ) -> Ticket:
-        """Moves a completed ticket to `reopened`, retracts its few-shot examples, labels a reopened
-        auto-reply for evals and hands the ticket back to its assignee or team (BR-F3-08, 09)."""
+        """Moves a completed ticket to `reopened`, retracts its few-shot examples and hands the
+        ticket back to its assignee or team (BR-F3-08, 09)."""
         with transaction.atomic():
             ticket = Ticket.objects.select_for_update().get(id=ticket_id)
             if ticket.resolved_at is None:
                 raise RequesterError(409, RequesterRefusal.NOT_RESOLVED, "the ticket is still open")
-            auto_replied = ticket.transfers.filter(
-                after_status__key=PipelineStatus.AUTO_REPLIED.value
-            ).exists()
             ticket.reopened_count += 1
             ticket.save(update_fields=["reopened_count"])
             lifecycle.system_move(ticket, PipelineStatus.REOPENED)
@@ -277,19 +273,8 @@ class RequesterTickets:
                 payload={
                     "ticket_public_id": ticket.public_id,
                     "reopened_count": ticket.reopened_count,
-                    "auto_replied": auto_replied,
                 },
             )
-            if auto_replied:
-                EvalCandidate.objects.create(
-                    ticket=ticket,
-                    source="reopen",
-                    ai_prediction=self.auto_reply_proposal(ticket),
-                    human_truth={
-                        "resolved": False,
-                        "reason_masked": reason.body_masked if reason else None,
-                    },
-                )
         assignment.assign_after_handoff(ticket, AssignmentTrigger.REOPEN)
         notifier.emit(
             NotificationEvent.TICKET_REOPENED,
@@ -301,18 +286,6 @@ class RequesterTickets:
             ),
         )
         return ticket
-
-    def auto_reply_proposal(self, ticket: Ticket) -> dict[str, Any]:
-        """The proposal of the auto-reply the requester was given."""
-        decision = (
-            ticket.routing_decisions.filter(branch="auto_reply")
-            .select_related("ai_run")
-            .order_by("-decided_at")
-            .first()
-        )
-        if decision is None or decision.ai_run is None:
-            return {}
-        return decision.ai_run.proposed_draft or {}
 
     # ── rating ──
 
@@ -377,21 +350,6 @@ class RequesterTickets:
             ),
             event_id=uuid.uuid5(uuid.NAMESPACE_URL, f"rated_low:{ticket.id}:{seq}"),
         )
-        auto_replied = ticket.status == PipelineStatus.AUTO_REPLIED.value
-        labelled = EvalCandidate.objects.filter(
-            ticket=ticket, source="low_rating", human_truth__resolution_seq=seq
-        ).exists()
-        if auto_replied and not labelled:
-            EvalCandidate.objects.create(
-                ticket=ticket,
-                source="low_rating",
-                ai_prediction=self.auto_reply_proposal(ticket),
-                human_truth={
-                    "score": rating.score,
-                    "comment_masked": rating.comment_masked,
-                    "resolution_seq": seq,
-                },
-            )
 
     # ── the sweep ──
 

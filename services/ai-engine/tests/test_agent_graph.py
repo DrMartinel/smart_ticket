@@ -1091,15 +1091,6 @@ def test_a_dot_segment_never_reaches_the_path(segment):
         TOOLS["get_my_ticket"].path_for({"public_id": segment})
 
 
-def test_a_tool_that_opens_nothing_records_no_reference(model, core_api):
-    model(call("list_my_tickets"), reply())
-    core_api(Reply(200, {"items": []}))
-
-    final = run(turn())
-
-    assert [s.result_ref for s in final.steps] == [None]
-
-
 # --- choices and the hand-off on purpose (F15 amendment) ------------------------
 
 _VPN_TICKETS = {

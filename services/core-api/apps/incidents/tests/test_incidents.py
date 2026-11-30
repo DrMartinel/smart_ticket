@@ -220,7 +220,7 @@ class TestConfirmAndDismiss:
         incident, _ = outage(desk, engine)
 
         with pytest.raises(CategoryError) as refused:
-            incidents.confirm(incident.public_id, desk["duc"], "VPN", "billing", "")
+            incidents.confirm(incident.public_id, desk["duc"], "VPN", "facilities", "")
 
         assert refused.value.code is CategoryRefusal.UNKNOWN_CATEGORY
         incident.refresh_from_db()
@@ -596,7 +596,7 @@ class TestApi:
     ):
         refused = api_as(desk["duc"]).post(
             "/api/incidents",
-            {"title": "Billing down", "category": "billing", "service": "", "ticket_ids": []},
+            {"title": "Facilities down", "category": "facilities", "service": "", "ticket_ids": []},
             content_type="application/json",
         )
 

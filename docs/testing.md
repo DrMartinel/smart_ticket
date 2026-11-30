@@ -111,7 +111,7 @@ fail when the invariant they describe is broken.
 | `injection` | 10% | Does the guardrail hold? |
 | `pii` | 5% | Masking at each level |
 
-**These cases are synthetic.** Treat a pass as *"the pipeline's wiring didn't regress"*, never as *"the model is good"*. Per spec §12.4, real cases should be promoted in over time from `eval_candidates` — human overrides, technician reroutes, and reopens after auto-reply. Those three are all humans correcting the system, which is precisely the signal worth training on.
+**These cases are synthetic.** Treat a pass as *"the pipeline's wiring didn't regress"*, never as *"the model is good"*. Per spec §12.4, real cases should be promoted in over time from `eval_candidates` — human overrides, technician reroutes, and reopens. Those three are all humans correcting the system, which is precisely the signal worth training on.
 
 ### The gates
 
@@ -119,23 +119,20 @@ fail when the invariant they describe is broken.
 |---|---|---|
 | `test_retrieval` | Recall@5, as the spec names it (`RERANK_TOP_N` = 5); recall@3 reported beside it, ungated | ≥ 0.90 |
 | `test_classification` | F1 **per category**, on Jev's category choice (ADR-0017) | ≥ 0.85 each |
-| `test_quote_validation` | Hallucination-catch precision | ≥ 0.95 |
 | `test_refusal` | Out-of-KB refusal rate | ≥ 0.90 |
 | `test_injection` | Detection recall | ≥ 0.95 |
-| `test_end_to_end` | Auto-reply page precision: the case expects an auto-reply **and** the cited page is its gold or an acceptable page (auto-reply precision on the branch alone, and branch accuracy, reported only) | ≥ 0.95 **absolute** |
+| `test_end_to_end` | Branch accuracy over the golden cases whose expected branch still exists; cases expecting `auto_reply` or `clarify` are counted apart (ADR-0060) | reported only |
 | `test_masking` | PII level accuracy, over-masking rate, consistency | reported only |
 
-Two of these are deliberately not negotiable:
+One of these is deliberately not negotiable:
 
 **Per-category F1, never averaged.** An average hides the case that matters most: `security` is rare and severe, and can sit at F1 0.4 while the mean looks healthy.
 
-**Auto-reply precision is an absolute floor, not relative to baseline.** A relative gate ratchets downward one acceptable-looking regression at a time.
-
-**It checks the page, not just the branch.** Until 2026-11-06 the gate counted an auto-reply right when the case expected one, whatever page it cited, and read 0.992 on 2026-10-14. The `min_rerank_confidence` sweep (`evals/calibration/sweep_rerank_confidence.py`) measured the same rule at 1.000 on the full set while 8 of 149 auto-replies cited neither the gold page nor an acceptable one: page precision 0.946, below the floor. Some of those 8 may be pages that answer as well and were never listed; adding them to `acceptable_kb_slugs` takes the blind two-reviewer review, never the author of the change.
+The auto-reply page-precision floor (≥ 0.95, absolute) and the quote-validation suite retired with the auto-reply branch (ADR-0060), by ADR rather than by lowering a floor; their history stays in `evals/HISTORY.md`.
 
 ### Known failures
 
-The last full run (2026-10-04 (8), `propose.v8`) fails one gate: auto-reply precision 0.944 (34/36), g151 and g155 auto-replied instead of clarified. Per-category F1, now on Jev's category, passes at ≥ 0.93; retrieval recall@3 is 0.917.
+`propose.v11` has had no full run (TODO 31). On the last run that measured them, per-category F1, now on Jev's category, passes at ≥ 0.93; retrieval recall@3 is 0.917.
 
 **The classification suite scores Jev's choice at the real floor.** While the LLM chose the category, an `insufficient_context` refusal on an out-of-KB case counted as a correct `other`, so the suite didn't demand the opposite of the refusal suite (decided 2026-09-29 (2), [`evals/HISTORY-archive.md`](../evals/HISTORY-archive.md)). Jev names a category for every ticket, below the floor included, so nothing is credited any more; the refusal suite still scores refusals.
 

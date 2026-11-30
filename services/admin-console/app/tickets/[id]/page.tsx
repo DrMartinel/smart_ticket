@@ -7,6 +7,7 @@ import SlaBadge, { PriorityChip } from "@/components/SlaBadge";
 import ReassignDialog from "@/components/ReassignDialog";
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { ChevronRight } from "lucide-react";
 import { useRequireAuth } from "@/lib/auth";
 import { api, ApiError } from "@/lib/api";
 import { BRANCH_LABEL, INTENT_LABEL, QUEUE_LABEL, reasonText } from "@/lib/explain";
@@ -227,22 +228,6 @@ export default function TicketPage() {
                 assignment, and every reveal is logged.
               </p>
             )}
-            {detail.clarifications.map((c) => (
-              <div key={c.asked_at} className="mt-4 border-t border-border pt-3 text-sm">
-                <p className="text-muted-foreground">Asked the requester · {relativeTime(c.asked_at)}</p>
-                <p className="mt-1">{c.question}</p>
-                {c.options.length > 0 && <p className="mt-1 text-muted-foreground">Options: {c.options.join(" · ")}</p>}
-                <p className="mt-1">
-                  {c.answer_masked ? (
-                    <>
-                      <span className="text-muted-foreground">Answer:</span> {c.answer_masked}
-                    </>
-                  ) : (
-                    <span className="text-muted-foreground">No answer.</span>
-                  )}
-                </p>
-              </div>
-            ))}
           </Section>
 
           <Section title="What the AI concluded">
@@ -287,30 +272,61 @@ export default function TicketPage() {
                   )
                 )}
                 {(detail.agent_conversation ?? []).length > 0 && (
-                  <details>
-                    <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
-                      The conversation that led here ({(detail.agent_conversation ?? []).length}{" "}
-                      {(detail.agent_conversation ?? []).length === 1 ? "message" : "messages"})
+                  <details className="group">
+                    <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+                      <ChevronRight
+                        aria-hidden
+                        className="size-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90"
+                      />
+                      <span>
+                        The conversation that led here ({(detail.agent_conversation ?? []).length}{" "}
+                        {(detail.agent_conversation ?? []).length === 1 ? "message" : "messages"})
+                      </span>
                     </summary>
-                    <ol className="mt-2 flex flex-col gap-3">
-                      {(detail.agent_conversation ?? []).map((t) => (
-                        <li key={t.seq} className="flex flex-col gap-1">
-                          <p className="whitespace-pre-wrap">
-                            <span className="text-xs font-medium text-muted-foreground">Requester · </span>
-                            {t.message_masked ?? (
-                              <span className="text-muted-foreground">
-                                Withheld: this message held personal data that couldn&apos;t be masked.
-                              </span>
+                    <ol className="mt-3 flex flex-col gap-4 border-l border-border pl-3.5">
+                      {(detail.agent_conversation ?? []).map((t) => {
+                        const isFailureHandoff =
+                          t.stop_reason !== null &&
+                          t.stop_reason !== "agent_needs_staff" &&
+                          t.stop_reason !== "agent_unresolved";
+                        return (
+                          <li key={t.seq} className="flex flex-col gap-2">
+                            <article className="ml-6 rounded-md bg-muted/70 px-3.5 py-2.5">
+                              <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-muted-foreground">
+                                <span className="font-medium text-foreground">Requester</span>
+                                <span className="num text-[11px]">{dateTime(t.queued_at)}</span>
+                              </div>
+                              <p className="mt-1 whitespace-pre-wrap break-words leading-6">
+                                {t.message_masked ?? (
+                                  <span className="italic text-muted-foreground">
+                                    Withheld: this message held personal data that couldn&apos;t be masked.
+                                  </span>
+                                )}
+                              </p>
+                            </article>
+                            {t.reply && (
+                              <article
+                                className={`mr-6 rounded-md border border-border border-l-2 bg-card px-3.5 py-2.5 ${
+                                  isFailureHandoff ? "border-l-warn" : "border-l-primary/70"
+                                }`}
+                              >
+                                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                  <span className="font-medium text-foreground">Assistant</span>
+                                  {t.state === "awaiting_confirmation" && (
+                                    <Badge variant="info">Confirmation requested</Badge>
+                                  )}
+                                  {t.stop_reason && (
+                                    <Badge variant={isFailureHandoff ? "warn" : "neutral"}>
+                                      {isFailureHandoff ? humanize(t.stop_reason) : "Handed off"}
+                                    </Badge>
+                                  )}
+                                </div>
+                                <p className="mt-1 whitespace-pre-wrap break-words leading-6">{t.reply}</p>
+                              </article>
                             )}
-                          </p>
-                          {t.reply && (
-                            <p className="whitespace-pre-wrap">
-                              <span className="text-xs font-medium text-muted-foreground">Assistant · </span>
-                              {t.reply}
-                            </p>
-                          )}
-                        </li>
-                      ))}
+                          </li>
+                        );
+                      })}
                     </ol>
                   </details>
                 )}
@@ -337,12 +353,6 @@ export default function TicketPage() {
                         <span className="text-muted-foreground"> · {percent(detail.ai.category_confidence, 0)} sure</span>
                       )}
                     </dd>
-                    {detail.ai.kb_title && (
-                      <>
-                        <dt className="text-muted-foreground">Help page</dt>
-                        <dd>{detail.ai.kb_title}</dd>
-                      </>
-                    )}
                     {detail.ai.trust_score !== null && (
                       <>
                         <dt className="text-muted-foreground">Trust score</dt>
@@ -356,18 +366,6 @@ export default function TicketPage() {
                       </>
                     )}
                   </dl>
-                  {detail.ai.answer_draft && (
-                    <div className="mt-3 border-t border-proposal/25 pt-3">
-                      <p className="mb-1 text-xs font-medium text-muted-foreground">Drafted answer</p>
-                      <p className="whitespace-pre-wrap leading-6">{detail.ai.answer_draft}</p>
-                      {detail.ai.verbatim_quote && (
-                        <blockquote className="mt-2 border-l-2 border-border-strong pl-3 text-muted-foreground">
-                          <span className="sr-only">Quoted from the help page: </span>
-                          {detail.ai.verbatim_quote}
-                        </blockquote>
-                      )}
-                    </div>
-                  )}
                   </Proposal>
                 )}
                 {reviewItem && (
@@ -431,7 +429,6 @@ export default function TicketPage() {
               ) : (
                 <ReviewForm
                   key={formDraft?.action_id ?? "own"}
-                  hasAutoReplyProposal={detail.ai?.proposed_intent === "auto_reply"}
                   aiCategory={detail.ai?.category ?? null}
                   submitting={busy}
                   initial={(formDraft?.arguments.payload ?? {}) as Partial<ReviewDecisionPayload>}

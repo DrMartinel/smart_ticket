@@ -12,12 +12,10 @@ from apps.review.tests.test_decide import review_item
 
 GROUPS = {
     "quality": {
-        "reopen_rate_after_autoreply",
         "override_rate",
         "override_rate_by_category",
         "reroute_rate",
         "refusal_rate",
-        "hallucination_catch_rate",
     },
     "hitl_health": {
         "queue_depth_by_queue",

@@ -157,7 +157,7 @@ def october(staff: dict[str, User]) -> dict[str, Ticket]:
     rows = {
         "412": ("P3", FactState.MET, False, {}),
         "415": ("P3", FactState.BREACHED, False, {"resolution_warned_in_time": True}),
-        "431": ("P3", FactState.MET, False, {"auto_replied": True}),
+        "431": ("P3", FactState.MET, False, {}),
         "447": ("P2", FactState.MET, False, {}),
         "442": ("P1", FactState.MET, True, {}),
     }
@@ -495,23 +495,16 @@ def test_ac_f10_08_gap_closure_compares_four_weeks_before_and_after(api_as, staf
 # ── CSAT (UC-F10-05) ──
 
 
-def test_ac_f10_09_csat_splits_auto_and_person(api_as, staff):
+def test_csat_is_one_line_over_every_rated_ticket(api_as, staff):
     at = timezone.now() - timedelta(minutes=5)
-    for score, auto in ((4, True), (4, True), (5, True), (5, False), (4, False)):
-        facts(
-            ticket(staff["lan"]),
-            auto_replied=auto,
-            csat_score=score,
-            csat_at=at,
-            resolved_at=at,
-        )
+    for score in (4, 4, 5, 5, 4):
+        facts(ticket(staff["lan"]), csat_score=score, csat_at=at, resolved_at=at)
 
     body = api_as(staff["huy"]).get("/api/reports/csat").json()
 
-    assert round(body["auto"]["mean"], 2) == 4.33
-    assert body["person"]["mean"] == 4.5
-    assert body["auto"]["distribution"]["5"] == 1
-    assert "mean" not in body
+    assert body["csat"]["mean"] == 4.4
+    assert body["csat"]["distribution"]["5"] == 2
+    assert "auto" not in body and "person" not in body
 
 
 def test_low_rated_comments_are_masked_text(api_as, staff):
@@ -668,12 +661,12 @@ def test_the_latest_held_back_branch_is_recorded_and_hitl_never_is(staff):
     report_facts.build()
 
     row = TicketFacts.objects.get(ticket=t)
-    assert (row.shadow_branch, row.auto_replied) == ("auto_route", False)
+    assert row.shadow_branch == "auto_route"
 
 
-def test_a_live_auto_reply_and_an_active_link_are_recorded(staff):
+def test_an_active_incident_link_is_recorded(staff):
     t = ticket(staff["lan"])
-    decision(t, "auto_reply", shadow=False)
+    decision(t, "auto_route", shadow=False)
     incident = Incident.objects.create(
         public_id="INC-2026-0009", title="t", severity="high", detected_by="density_detector"
     )
@@ -682,7 +675,6 @@ def test_a_live_auto_reply_and_an_active_link_are_recorded(staff):
     report_facts.build()
 
     row = TicketFacts.objects.get(ticket=t)
-    assert row.auto_replied is True
     assert row.linked_incident is True
     assert row.resolution_state == FactState.NONE.value
 

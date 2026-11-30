@@ -4,8 +4,9 @@ Guidance for Claude Code working in this repository.
 
 ## What this is
 
-Smart Ticket Triage — AI-assisted IT support ticket classification, routing, and
-(eventually) auto-reply, with human-in-the-loop guardrails at every step.
+Smart Ticket Triage — AI-assisted cloud support: a chat agent that answers from the
+KB and the cloud, and ticket classification and routing, with human-in-the-loop
+guardrails at every step.
 Implements [`requirement.md`](requirement.md) (Architecture Specification v2, in
 Vietnamese). Section references in code and docs (`§5`, `§8`, `§10.3`) point back
 to it; it is the source of truth for *intent*.
@@ -24,7 +25,7 @@ mechanisms enforce it at three levels:
 | Code | `router.py` is the only place a `Branch` is chosen, by a pure `Router` built from the thresholds |
 | Database | `ai-engine` connects as a role that can only `SELECT`, except that the offline entity-graph build replaces its own `kb_article_associations` rows (ADR-0025) and closes the rebuild requests it answers (ADR-0037) |
 
-Things that look needlessly indirect — the `proposed_` prefixes, auto-reply
+Things that look needlessly indirect — the `proposed_` prefixes, KB answer
 authority living on KB rows instead of in model output, a pure router built
 from thresholds passed in — exist to stop the LLM from quietly acquiring
 authority it was never granted. **Check the ADRs and
@@ -76,8 +77,9 @@ simplifying:** they record what breaks without it. Code comments don't (see
    Any PR touching `graph/nodes/retrieve/` / `graph/nodes/candidate_pool/` / `graph/nodes/rerank/` needs this check —
    the bug it prevents does not fail loudly.
 9. **Never lower an eval floor to make CI green.** Not the per-category F1 floor,
-   not the auto-reply precision floor, and don't average per-category F1 or drop
-   a category. Baseline updates require review by someone other than the author.
+   not the retrieval or refusal floors, and don't average per-category F1 or drop
+   a category. A gate retires only with the branch it measured, by ADR
+   (ADR-0060 retired the auto-reply precision floor). Baseline updates require review by someone other than the author.
 
 ## Commands
 
@@ -219,7 +221,7 @@ read it before adding a module, class or helper in core-api.
 
 | To change… | Go to |
 |---|---|
-| When something is auto-replied | `thresholds.yaml`, or a page's authority (granted by a manager, pinned to its text's SHA-256, `KbArticle.is_authorized()`) — **not** the prompt |
+| Which KB pages the agent may answer from | A page's authority (granted by a manager, pinned to its text's SHA-256, `KbArticle.is_authorized()`) and `retrieval.min_rerank_confidence` (ADR-0053) — **not** the prompt. Triage never answers a ticket (ADR-0060) |
 | A KB page's text | A draft (`kb_drafts`) a second person approves (F6, ADR-0036); never a direct write to a page's title or body (only `load_demo_kb` imports the snapshot) |
 | How a branch is chosen | `router.py` (and add branch tests) |
 | What a degraded ticket run records, or a new `degraded_reason` from ai-engine | `apps/tickets/services/pipeline.py` — not `tasks.py`, which is only the entry point |
@@ -283,25 +285,24 @@ copies that directory — a new SQL file that isn't copied fails at container st
 - **Demo KB is English AWS documentation** (`demo_kb/`: every page of 12 AWS
   guides, 3,542 pages), loaded by `manage.py load_demo_kb`.
   Demo tickets and the golden set are English. The snapshot is frozen: pages
-  are checked against `manifest.json`, and each auto-reply approval in
+  are checked against `manifest.json`, and each answer-authority approval in
   `curation.json` is pinned to the SHA-256 of the reviewed text. Every low-
   and medium-risk page is approved (2,892 of 3,542, ADR-0027, a departure
   from spec §14 P4); high-risk pages are not.
 - **Eval gates** ([`evals/HISTORY.md`](evals/HISTORY.md)): the last full run
-  (2026-10-14 (2), `rerank_choice.v1`, `category.v2`) passes every gate it
-  measured: retrieval recall@5 **0.924**, auto-reply precision **0.992**
-  (119/120, branch only: since 2026-11-06 the gate is page precision, the cited
-  page right too, which the full-set sweep measured at **0.946**, below the
-  floor), per-category F1 ≥ 0.90 on Jev's choice, refusal and injection 1.00. Its end-to-end suite ran in two parts (DeepSeek's balance ran out
-  at g519; rerun after the top-up): 154 of 157 auto-replies right, the
-  wrong three labelled `clarify` (g156, g626, g630); branch accuracy about
-  0.52, mostly auto-replies Jev's confidence bar sends to a person. `category.v2` was
+  (2026-10-14 (2), `rerank_choice.v1`, `category.v2`) measured retrieval
+  recall@5 **0.924**, per-category F1 ≥ 0.90 on Jev's choice, refusal and
+  injection 1.00. The auto-reply precision gates retired with the branch
+  (ADR-0060); `test_end_to_end` reports branch accuracy over the golden cases
+  whose expected branch still exists, and about 600 cases still labelled
+  `auto_reply` or `clarify` await a relabel by a reviewer other than the author.
+  `propose.v11` has not been through a full run yet. `category.v2` was
   written against the golden set, so it still needs a held-out check. 40
   drafted tickets carry a reviewed category (`evals/golden/SCHEMA.md`). Record
   every full run in `evals/HISTORY.md`; runs before the 2026-10-01 baseline
   are in `evals/HISTORY-archive.md`, read-only.
-- Trust score coefficients are a **hand-set prior**, not fitted. `t_auto = 0.88`
-  and `t_route = 0.72` are placeholders (marked 🔧 in `thresholds.yaml`).
+- Trust score coefficients are a **hand-set prior**, not fitted. `t_route = 0.72`
+  is a placeholder (marked 🔧 in `thresholds.yaml`).
   Calibration needs ≥500 pairs. ADR-0051 makes every branch live before
   that, a guardrail the owner relaxed for the R&D stage (TODO 28).
   The `bm25_keyword_hit` feature is gone with BM25 on the ticket (ADR-0020),
@@ -328,34 +329,32 @@ copies that directory — a new SQL file that isn't copied fails at container st
   link-expanded chunks, and **Jev**, the reranker (hosted, needs `JEV_API_KEY`),
   answers one choice question over its top 15 (`RERANK_POOL`, ADR-0026):
   each chunk's probability is its score, and `none` is below the
-  floor. An auto-reply must cite Jev's chosen page with confidence ≥
-  `retrieval.min_rerank_confidence` (0.9 🔧), else HITL `rerank_disagrees` /
-  `rerank_low_confidence`. The floor reads Jev's passages' total
-  (`retrieval.floor` 0.6 🔧, chosen 2026-10-14 from golden-set data); a
-  clarify's buttons come from Jev's yes/no score per page, asked only for a
-  validated clarify. `retrieval.margin` and the trust weights are still on
-  the old noul scale. Trust coefficients and `t_auto`/`t_route` were hand-set for
+  floor. The agent's KB search shows a page only when Jev chose it with
+  confidence ≥ `retrieval.min_rerank_confidence` (0.9 🔧, ADR-0053). The floor reads Jev's passages' total
+  (`retrieval.floor` 0.6 🔧, chosen 2026-10-14 from golden-set data).
+  `retrieval.margin` and the trust weights are still on
+  the old noul scale. Trust coefficients and `t_route` were hand-set for
   the cross-encoder's `rerank_top1`: another reason P3 waits. Every ticket's
   *masked* text goes to Jev's API.
 - **Jev also chooses the category** (ADR-0017): `classify_category`
   asks it one choice question after reranking; the router routes auto-route
-  and clarify on that choice and sends it to a human below
+  on that choice and sends it to a human below
   `classification.min_confidence` (0.65 🔧) as `category_low_confidence`.
   The LLM no longer proposes a category (`propose.v8`). A Jev failure, reranking or
   category, is a 500 → HITL `ai_engine_unavailable`, never a fallback.
-- **`clarify`** (ADR-0016, ADR-0023): the router can choose to
-  ask the requester which shown page they mean. A live chat ticket shows
-  the question; the answer is masked like a ticket and the pipeline runs
-  again, and a second `clarify` goes to a person (`clarify_round_cap`).
-  Unanswered after `clarification.wait_minutes`, the chat offers a ticket.
-  Form tickets, and chat tickets while `requester_questions` is off: a review
-  item in the `clarification` queue.
+- **Triage routes; the agent answers** (ADR-0060): the router has four
+  branches (`block`, `escalate`, `hitl`, `auto_route`) and the LLM proposes
+  `route_to_team`, `runbook` or `insufficient_context` (`propose.v11`). Every
+  ticket comes from the chat agent (ADR-0059) or a late reopen; there is no
+  submit route. A hand-off the person confirmed (`agent_needs_staff`,
+  `agent_unresolved`) is routed like any ticket; every other `agent_*` reason
+  goes to HITL with that reason. Chat tickets are never held for the requester.
 - **Chat memory** (phase 2 F3, ADR-0034, accepted 2026-10-26): a chat question
   carries up to 6 earlier *decided* turns of the same conversation and
   requester, masked, to the draft and proposal prompts only
-  (`hyde_draft.v3`, `propose.v10`). A blocked or mask-failed turn ends the
-  conversation. The multi-turn golden cases await a reviewer other than their
-  author, and no eval has run on the two prompts yet (TODO 15).
+  (`hyde_draft.v3`, `propose.v11`), each as its masked question. A blocked or mask-failed turn ends the
+  conversation. The multi-turn suite went with auto-reply (ADR-0060); no eval
+  has run on the two prompts yet (TODO 15).
 - PII quarantine **read** path is done (phase 2 F5): `PiiReveal.reveal()` in
   `apps/tickets/services/pii_reveal.py` is the only `decrypt()` caller
   (`test_decrypt_has_one_caller`). **Never add another caller of the PII `crypto.decrypt()`; anything
@@ -444,6 +443,6 @@ that it is a visible decision, not a quiet one.
 this early, the codebase is dense with it) · [development.md](docs/development.md) ·
 [testing.md](docs/testing.md) · [status.md](docs/status.md) (what is *verified
 working* vs. merely has code) · [TODO.md](docs/TODO.md) ·
-[runbooks/on-call.md](docs/runbooks/on-call.md) · [adr/](docs/adr/) (fifty-eight
+[runbooks/on-call.md](docs/runbooks/on-call.md) · [adr/](docs/adr/) (sixty
 decisions, each written to survive being re-litigated — 0001 and 0003 at minimum;
 0030–0038 come from the phase 2 pack, all accepted).

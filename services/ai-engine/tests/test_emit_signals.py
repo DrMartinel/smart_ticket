@@ -9,19 +9,17 @@ from uuid import UUID
 
 import pytest
 
-from ai_engine.graph.nodes.infer.proposals import AutoReplyProposal, LLMProposalEnvelope
+from ai_engine.graph.nodes.infer.proposals import LLMProposalEnvelope, RouteProposal
 from ai_engine.graph.state import RankedChunk
 
 from ai_engine.graph.nodes.emit_signals.node import emit_signals
 
 
-def _auto_reply(kb_slug: str = "kb-a") -> LLMProposalEnvelope:
+def _route_proposal() -> LLMProposalEnvelope:
     return LLMProposalEnvelope(
-        root=AutoReplyProposal(
-            proposed_intent="auto_reply",
-            kb_slug=kb_slug,
-            verbatim_quote="một đoạn trích đủ dài để hợp lệ",
-            answer_draft="draft",
+        root=RouteProposal(
+            proposed_intent="route_to_team",
+            rationale="needs storage team",
             self_confidence=80.0,
         )
     )
@@ -85,31 +83,11 @@ def test_no_reranked_chunks_yields_zeroed_retrieval_signals(fake_db, make_state,
     assert out["signals"].retrieval.docs_above_floor == 0
 
 
-def test_missing_validation_defaults_to_all_checks_failed(fake_db, make_state, use_db):
-    """Refuse-before-LLM skips the validator. Absent validation must read as
-    "the checks did not pass", never as "no checks were needed".
-    """
-
-    use_db(fake_db())
-
-    node = emit_signals
-
-    generation = node(make_state())["signals"].generation
-
-    assert generation.quote_source_in_topk is False
-    assert generation.negation_consistent is False
-    assert generation.clarify_options_in_topk is False
-    assert generation.cited_is_rerank_choice is False
-
-
 def test_rerank_choice_signals_are_forwarded(fake_db, make_state, use_db):
     use_db(fake_db())
 
-    out = emit_signals(
-        make_state(cited_is_rerank_choice=True, rerank_confidence=0.93, rerank_total=0.8)
-    )
+    out = emit_signals(make_state(rerank_confidence=0.93, rerank_total=0.8))
 
-    assert out["signals"].generation.cited_is_rerank_choice is True
     assert out["signals"].retrieval.rerank_confidence == 0.93
     assert out["signals"].retrieval.rerank_total == 0.8
 
@@ -122,16 +100,6 @@ def test_jev_choosing_none_is_reported_only_when_jev_ran(fake_db, make_state, us
 
     assert chose_none["signals"].retrieval.rerank_chose_none is True
     assert not_run["signals"].retrieval.rerank_chose_none is False
-
-
-def test_clarify_check_is_forwarded(fake_db, make_state, use_db):
-    """core-api's router asks the question only on this signal (ADR-0016);
-    left unforwarded it would read as failed and the branch would never fire."""
-    use_db(fake_db())
-
-    out = emit_signals(make_state(clarify_options_in_topk=True))
-
-    assert out["signals"].generation.clarify_options_in_topk is True
 
 
 def test_injection_verdict_is_forwarded(make_state):
@@ -195,7 +163,7 @@ def test_signals_read_nothing_outside_the_state(fake_db, make_state, use_db):
     db = fake_db(error=RuntimeError("connection refused"))
     use_db(db)
 
-    out = emit_signals(make_state(reranked=[_chunk(1, 0.9)], proposal=_auto_reply()))
+    out = emit_signals(make_state(reranked=[_chunk(1, 0.9)], proposal=_route_proposal()))
 
     assert db.events == []
     assert out["signals"].llm_self_confidence == 80.0

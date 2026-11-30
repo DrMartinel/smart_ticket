@@ -376,23 +376,6 @@ export function useAgentConversation(enabled: boolean) {
     [loadPending],
   );
 
-  const createTicket = useCallback(async (publicId: string) => {
-    setCreating(publicId);
-    setCreateError((prev) => ({ ...prev, [publicId]: "" }));
-    try {
-      const fresh = await chatApi.createTicket(publicId).catch((err) => {
-        if (err instanceof ApiError && err.status === 409) return chatApi.turn(publicId);
-        throw err;
-      });
-      setHandoffs((prev) => ({ ...prev, [fresh.public_id]: fresh }));
-      if (fresh.state === "suggest_ticket") throw new Error("still waiting");
-    } catch {
-      setCreateError((prev) => ({ ...prev, [publicId]: "I couldn't open the ticket. Try again." }));
-    } finally {
-      setCreating(null);
-    }
-  }, []);
-
   /** Opens the ticket a turn offers, with what the person sent, and shows the turn with it. */
   const openTicket = useCallback(async (turnId: string, sent?: AgentTicketIn) => {
     setCreating(turnId);
@@ -462,7 +445,6 @@ export function useAgentConversation(enabled: boolean) {
     retry,
     confirm: (a: AgentActionOut) => resolve(a, true),
     dismiss: (a: AgentActionOut) => resolve(a, false),
-    createTicket,
     openTicket,
     startNew,
     deleteConversations,

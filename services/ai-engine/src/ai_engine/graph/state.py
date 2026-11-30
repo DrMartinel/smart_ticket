@@ -107,16 +107,5 @@ class TriageState(BaseModel):
     model_used: str | None = None
     degraded_reason: str | None = None
 
-    # ValidateNode
-    quote_applicable: bool = False
-    quote_match_ratio: float = 0.0
-    quote_source_in_topk: bool = False
-    negation_consistent: bool = False
-    clarify_options_in_topk: bool = False
-    cited_is_rerank_choice: bool = False
-
-    # ScoreOptionsNode
-    option_scores: list[float] = []  # Jev's yes/no score per `reranked` chunk; []: not scored
-
     # EmitSignalsNode
     signals: EngineSignals | None = None

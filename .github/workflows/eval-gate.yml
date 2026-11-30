@@ -10,7 +10,7 @@
 #
 #   1. ALWAYS runs, on every PR: masking, router (100% branch
 #      coverage, no external deps) + the eval suites that are pure
-#      functions (injection regex, quote validator, graph routing edges).
+#      functions (injection regex, graph routing edges).
 #      No GPU, no LLM, no network — this tier alone catches most
 #      regressions and never flakes on infra.
 #
@@ -93,11 +93,10 @@ jobs:
       # Graph-structure tests live in services/ai-engine/tests/test_build.py and
       # run in the ai-engine step above — this step previously also listed
       # evals/suites/test_build.py, which does not exist, so pytest exited 4.
-      - name: Offline eval suites (injection recall, quote validation)
+      - name: Offline eval suites (injection recall)
         run: |
           uv run --package evals pytest \
             evals/suites/test_injection.py \
-            evals/suites/test_quote_validation.py \
             -q
 
       - name: Report (offline metrics only)

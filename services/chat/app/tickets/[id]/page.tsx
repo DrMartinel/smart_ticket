@@ -163,6 +163,12 @@ export default function TicketPage() {
 
               {ticket.incident && <IncidentBanner incident={ticket.incident} publicId={ticket.public_id} />}
 
+              {ticket.body_masked.trim() && (
+                <Panel title="Request" aria-label="Request">
+                  <p className="whitespace-pre-wrap break-words text-[15px] leading-6">{ticket.body_masked}</p>
+                </Panel>
+              )}
+
               <section aria-label="Conversation" className="flex flex-col gap-2">
                 <h2 className="eyebrow">Conversation</h2>
                 {ticket.thread.length === 0 ? (

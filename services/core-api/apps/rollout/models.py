@@ -43,8 +43,6 @@ class FlagRequest(BaseModel):
     )
     reason = models.TextField()
     gate_override_reason = models.TextField(blank=True, default="")
-    # Values the requester entered for gates that aren't computed, with evidence.
-    entered_values = models.JSONField(default=dict)
     gate_snapshot_at_request = models.JSONField(default=list)
     # [{user, at, gate_snapshot, override_reason}]
     approvals = models.JSONField(default=list)

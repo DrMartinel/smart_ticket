@@ -367,11 +367,6 @@ function GraphHealth({ graph }: { graph: GraphHealthOut }) {
           note={`${graph.pending_requests} pages waiting to rebuild · ${graph.failed_requests} failed`}
         />
         <Stat label="Overrides" value={String(graph.hidden + graph.added)} note={`${graph.hidden} hidden · ${graph.added} added`} />
-        <Stat
-          label="From expansion"
-          value={percent(graph.expansion_share)}
-          note={`${graph.auto_replies_from_expansion}/${graph.auto_replies} automatic answers in the period`}
-        />
       </div>
     </section>
   );
@@ -410,7 +405,7 @@ export function CsatReport({ user }: { user: CurrentUser }) {
   const { data, error } = useReport<CsatReportOut>(`/api/reports/csat${q}`);
   return (
     <>
-      <Header title="CSAT" note="Automatic answers and staff-handled tickets are different services, so they are always reported separately.">
+      <Header title="CSAT" note="Ratings requesters gave resolved tickets.">
         <MonthPicker value={month} onChange={setMonth} />
         <TeamPicker user={user} value={team} onChange={setTeam} allowAll />
         <ExportButton path={`/api/reports/csat.csv${q}`} filename={`csat-${month}.csv`} />
@@ -419,18 +414,16 @@ export function CsatReport({ user }: { user: CurrentUser }) {
       {data && (
         <>
           <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-            <CsatCard title="Handled by a person" line={data.person} />
-            <CsatCard title="Auto-replied" line={data.auto} />
+            <CsatCard title="All resolved tickets" line={data.csat} />
           </div>
           {data.by_team.length > 0 && (
             <div className="mb-4">
-              <ReportTable head={["Team", "Staff", "Automatic", "Ratings"]}>
+              <ReportTable head={["Team", "Mean", "Ratings"]}>
                 {data.by_team.map((t) => (
                   <TableRow key={t.team}>
                     <TableCell>{t.team}</TableCell>
-                    <TableCell>{num(t.person.mean, 2)}</TableCell>
-                    <TableCell>{num(t.auto.mean, 2)}</TableCell>
-                    <TableCell>{t.person.ratings + t.auto.ratings}</TableCell>
+                    <TableCell>{num(t.csat.mean, 2)}</TableCell>
+                    <TableCell>{t.csat.ratings}</TableCell>
                   </TableRow>
                 ))}
               </ReportTable>

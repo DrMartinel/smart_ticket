@@ -265,7 +265,7 @@ export default function DraftPage() {
                     <AlertDescription>
                       On publish: version {draft.article.version} → {draft.article.version + 1}, the page is re-indexed,
                       its auto-reply authority is revoked (logged) and it joins the authority queue. Until a manager approves it
-                      again, automatic answers citing this page go to a person.
+                      again, the assistant's knowledge-base search does not show it.
                     </AlertDescription>
                   </Alert>
                 )}

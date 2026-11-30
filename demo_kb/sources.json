@@ -12,11 +12,11 @@
     {"key": "vpc", "base_url": "https://docs.aws.amazon.com/vpc/latest/userguide/", "category": "network"},
     {"key": "client-vpn-admin", "base_url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/", "category": "network"},
     {"key": "client-vpn-user", "base_url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-user/", "category": "network"},
-    {"key": "ec2", "base_url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/", "category": "hardware"},
-    {"key": "workspaces-admin", "base_url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/", "category": "hardware"},
-    {"key": "workspaces-user", "base_url": "https://docs.aws.amazon.com/workspaces/latest/userguide/", "category": "hardware"},
-    {"key": "ses", "base_url": "https://docs.aws.amazon.com/ses/latest/dg/", "category": "software"},
-    {"key": "lambda", "base_url": "https://docs.aws.amazon.com/lambda/latest/dg/", "category": "software"},
+    {"key": "ec2", "base_url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/", "category": "compute"},
+    {"key": "workspaces-admin", "base_url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/", "category": "compute"},
+    {"key": "workspaces-user", "base_url": "https://docs.aws.amazon.com/workspaces/latest/userguide/", "category": "compute"},
+    {"key": "ses", "base_url": "https://docs.aws.amazon.com/ses/latest/dg/", "category": "platform"},
+    {"key": "lambda", "base_url": "https://docs.aws.amazon.com/lambda/latest/dg/", "category": "platform"},
     {"key": "guardduty", "base_url": "https://docs.aws.amazon.com/guardduty/latest/ug/", "category": "security"},
     {"key": "security-hub", "base_url": "https://docs.aws.amazon.com/securityhub/latest/userguide/", "category": "security"}
   ]

@@ -38,7 +38,6 @@ class AgentReceiptOut(Schema):
     method: str
     path: str
     action_id: uuid.UUID | None
-    chat_turn: str | None = None
 
 
 class AgentChoiceOut(Schema):

@@ -44,7 +44,7 @@ def test_every_status_keeps_what_its_system_status_meant():
 
     kinds = dict(new.get_model("lifecycle", "WorkflowStatus").objects.values_list("key", "kind"))
     assert kinds == {key: meant[base] for key, base in bases.items()}
-    assert {kinds["new"], kinds["auto_replied"], kinds["on_hold"]} == {
+    assert {kinds["new"], kinds["resolved"], kinds["on_hold"]} == {
         "backlog",
         "completed",
         "active",

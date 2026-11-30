@@ -308,11 +308,6 @@ class Permission(StrEnum):
         staff_only=False,
         scopes=GLOBAL_AND_DEPARTMENT,
     )
-    REQUESTER_SUBMIT = _p(
-        "urn:smart-ticket:perm:requester:submit",
-        "Submit a ticket",
-        staff_only=False,
-    )
     REQUESTER_TICKET_STATUS = _p(
         "urn:smart-ticket:perm:requester:ticket-status",
         "Read a ticket's status and SLA",
@@ -537,7 +532,6 @@ SYSTEM_ROLE_PERMISSIONS: dict[SystemRole, frozenset[Permission]] = {
             Permission.INFRA_READ_OWN,
             Permission.KB_PAGES_READ,
             Permission.REQUESTER_CHAT,
-            Permission.REQUESTER_SUBMIT,
             Permission.REQUESTER_TICKET_STATUS,
             Permission.REQUESTER_TICKETS,
             Permission.SELF_NOTIFICATIONS,
@@ -561,7 +555,6 @@ SYSTEM_ROLE_PERMISSIONS: dict[SystemRole, frozenset[Permission]] = {
             Permission.REPORTS_DASHBOARD_READ,
             Permission.REPORTS_OPERATIONS_READ,
             Permission.REQUESTER_CHAT,
-            Permission.REQUESTER_SUBMIT,
             Permission.REQUESTER_TICKET_STATUS,
             Permission.REQUESTER_TICKETS,
             Permission.REVIEW_FEWSHOT_READ,
@@ -634,7 +627,6 @@ SYSTEM_ROLE_PERMISSIONS: dict[SystemRole, frozenset[Permission]] = {
             Permission.REPORTS_SECURITY_READ,
             Permission.REPORTS_TEAMS_READ,
             Permission.REQUESTER_CHAT,
-            Permission.REQUESTER_SUBMIT,
             Permission.REQUESTER_TICKET_STATUS,
             Permission.REQUESTER_TICKETS,
             Permission.REVIEW_FEWSHOT_READ,
@@ -691,7 +683,6 @@ SYSTEM_ROLE_PERMISSIONS: dict[SystemRole, frozenset[Permission]] = {
             Permission.REPORTS_ROLLOUT_READ,
             Permission.REPORTS_SECURITY_READ,
             Permission.REQUESTER_CHAT,
-            Permission.REQUESTER_SUBMIT,
             Permission.REQUESTER_TICKET_STATUS,
             Permission.REQUESTER_TICKETS,
             Permission.REVIEW_QUEUE_WORK,

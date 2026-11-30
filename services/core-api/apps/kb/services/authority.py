@@ -24,7 +24,7 @@ from apps.kb.models import (
     TextSha256,
 )
 from apps.kb.services.drafts import AuthorityReason, KbError, KbRefusal
-from apps.tickets.domain.router import RiskTier
+from apps.kb.domain.vocabulary import RiskTier
 
 
 @dataclass

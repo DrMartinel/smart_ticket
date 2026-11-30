@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
-from django.conf import settings
 from django.db import IntegrityError, connection, transaction
 
 from apps.accounts.models import User, UserRole
@@ -17,9 +15,6 @@ from apps.categories.models import Category
 from apps.tickets.models import Ticket
 
 JSON = "application/json"
-CATEGORY_QUESTION = (
-    Path(settings.BASE_DIR).parent / "ai-engine/src/ai_engine/core/prompts/category.v2.json"
-)
 CATEGORY_COLUMNS = {
     ("tickets", "category"),
     ("incidents", "category"),
@@ -34,6 +29,16 @@ CATEGORY_COLUMNS = {
     ("report_ticket_facts", "category"),
     ("workflow_triggers", "category"),
 }
+CLOUD_SLUGS = [
+    "compute",
+    "storage",
+    "network",
+    "platform",
+    "access",
+    "security",
+    "billing",
+    "other",
+]
 
 
 def person(username: str, role: UserRole) -> User:
@@ -79,7 +84,7 @@ def test_a_ticket_with_an_unknown_category_is_refused_by_the_database():
             subject_masked="printer",
             body_masked="printer",
             pii_level="routine",
-            category="billing",
+            category="facilities",
         )
 
 
@@ -92,51 +97,45 @@ def test_a_blank_description_is_refused_by_the_database(description):
 
 @pytest.mark.django_db
 def test_a_category_in_use_cannot_be_deleted():
-    Category.objects.create(slug="billing", name="Billing", description="Invoices.")
+    Category.objects.create(slug="facilities", name="Facilities", description="Office facilities.")
     Ticket.objects.create(
         public_id="TKT-CAT-000002",
         reporter=person("lan.nt", UserRole.EMPLOYEE),
-        subject_masked="invoice",
-        body_masked="invoice",
+        subject_masked="ac",
+        body_masked="ac",
         pii_level="routine",
-        category="billing",
+        category="facilities",
     )
 
     with pytest.raises(IntegrityError), transaction.atomic():
-        Category.objects.filter(slug="billing").delete()
+        Category.objects.filter(slug="facilities").delete()
 
-    assert Category.objects.filter(slug="billing").exists()
+    assert Category.objects.filter(slug="facilities").exists()
 
 
 # ── the seed ──
 
 
 @pytest.mark.django_db
-def test_the_seeded_slugs_are_the_six_categories():
-    assert set(Category.objects.values_list("slug", flat=True)) == {
-        "hardware",
-        "software",
-        "network",
-        "access",
-        "security",
-        "other",
-    }
+def test_the_seeded_slugs_are_the_cloud_categories():
+    assert set(Category.objects.values_list("slug", flat=True)) == set(CLOUD_SLUGS)
 
 
 @pytest.mark.django_db
-def test_the_seeded_descriptions_are_category_v2s_criteria():
-    criteria = json.loads(CATEGORY_QUESTION.read_text())["criteria"]
+def test_every_seeded_category_has_a_non_blank_description_and_expected_routing_flag():
+    rows = {c.slug: c for c in Category.objects.all()}
 
-    seeded = dict(Category.objects.values_list("slug", "description"))
-
-    assert seeded == {slug: c["what"] for slug, c in criteria.items()}
+    for slug in CLOUD_SLUGS:
+        assert rows[slug].description.strip()
+        assert rows[slug].is_active is True
+        assert rows[slug].is_routable is (slug != "other")
 
 
 @pytest.mark.django_db
 def test_an_inactive_category_is_refused_like_an_unknown_one():
     Category.objects.filter(slug="network").update(is_active=False)
 
-    for slug in ("network", "billing"):
+    for slug in ("network", "facilities"):
         with pytest.raises(CategoryError) as refused:
             Category.objects.require(slug)
         assert refused.value.code is CategoryRefusal.UNKNOWN_CATEGORY
@@ -149,6 +148,15 @@ def test_only_security_is_the_security_category():
     assert list(Category.objects.filter(is_security=True).values_list("slug", flat=True)) == [
         "security"
     ]
+
+
+@pytest.mark.django_db
+def test_every_seeded_cloud_category_has_an_owning_team():
+    from apps.teams.models import Team, TeamCategory
+
+    owners = dict(TeamCategory.objects.values_list("category", "team__slug"))
+    assert owners == {slug: slug for slug in CLOUD_SLUGS}
+    assert Team.objects.get(slug="other").is_fallback is True
 
 
 # ── reading ──
@@ -166,14 +174,7 @@ def test_a_technician_reads_the_categories_in_order(api_as):
     response = api_as(person("khoa.lv", UserRole.TECHNICIAN)).get("/api/categories")
 
     assert response.status_code == 200
-    assert [c["slug"] for c in response.json()] == [
-        "hardware",
-        "software",
-        "network",
-        "access",
-        "security",
-        "other",
-    ]
+    assert [c["slug"] for c in response.json()] == CLOUD_SLUGS
 
 
 # ── editing ──
@@ -186,7 +187,7 @@ def test_a_technician_cannot_rename_a_category(api_as):
     )
 
     assert response.status_code == 403
-    assert Category.objects.get(slug="network").name == "Network"
+    assert Category.objects.get(slug="network").name == "Networking"
 
 
 @pytest.mark.django_db
@@ -195,13 +196,15 @@ def test_a_change_without_a_reason_is_refused(api_as):
 
     assert response.status_code == 422
     assert response.json()["code"] == "reason_required"
-    assert Category.objects.get(slug="network").name == "Network"
+    assert Category.objects.get(slug="network").name == "Networking"
 
 
 @pytest.mark.django_db
 def test_an_unknown_category_is_not_found(api_as):
     response = patch(
-        api_as(person("huy.pq", UserRole.MANAGER)), "billing", {"name": "Billing", "reason": "x"}
+        api_as(person("huy.pq", UserRole.MANAGER)),
+        "facilities",
+        {"name": "Facilities", "reason": "x"},
     )
 
     assert response.status_code == 404
@@ -244,7 +247,7 @@ def test_a_blank_name_is_refused(api_as):
     )
 
     assert response.status_code == 422
-    assert Category.objects.get(slug="network").name == "Network"
+    assert Category.objects.get(slug="network").name == "Networking"
 
 
 @pytest.mark.django_db
@@ -252,11 +255,11 @@ def test_a_name_is_stored_without_surrounding_spaces(api_as):
     response = patch(
         api_as(person("huy.pq", UserRole.MANAGER)),
         "network",
-        {"name": "  Networking  ", "reason": "Đổi tên"},
+        {"name": "  Cloud Network  ", "reason": "Đổi tên"},
     )
 
     assert response.status_code == 200
-    assert Category.objects.get(slug="network").name == "Networking"
+    assert Category.objects.get(slug="network").name == "Cloud Network"
 
 
 @pytest.mark.django_db
@@ -264,15 +267,15 @@ def test_a_rename_bumps_the_version_and_is_audited(api_as):
     manager = person("huy.pq", UserRole.MANAGER)
 
     response = patch(
-        api_as(manager), "network", {"name": "Networking", "sort_order": 9, "reason": "Đổi tên"}
+        api_as(manager), "network", {"name": "Cloud Network", "sort_order": 9, "reason": "Đổi tên"}
     )
 
     assert response.status_code == 200
-    assert (response.json()["name"], response.json()["version"]) == ("Networking", 2)
+    assert (response.json()["name"], response.json()["version"]) == ("Cloud Network", 2)
     (audit,) = AuditLog.objects.filter(event="category_changed")
     assert audit.actor_id == manager.id
-    assert audit.payload["before"]["name"] == "Network"
-    assert audit.payload["after"]["name"] == "Networking"
+    assert audit.payload["before"]["name"] == "Networking"
+    assert audit.payload["after"]["name"] == "Cloud Network"
     assert (audit.payload["before"]["sort_order"], audit.payload["after"]["sort_order"]) == (3, 9)
     assert (audit.payload["before"]["version"], audit.payload["after"]["version"]) == (1, 2)
 
@@ -280,7 +283,9 @@ def test_a_rename_bumps_the_version_and_is_audited(api_as):
 @pytest.mark.django_db
 def test_an_edit_that_changes_nothing_is_not_audited(api_as):
     response = patch(
-        api_as(person("huy.pq", UserRole.MANAGER)), "network", {"name": "Network", "reason": "x"}
+        api_as(person("huy.pq", UserRole.MANAGER)),
+        "network",
+        {"name": "Networking", "reason": "x"},
     )
 
     assert response.status_code == 200
@@ -341,7 +346,7 @@ def test_a_workflow_admin_renames_but_cannot_change_what_a_category_means(api_as
     assert response.json()["code"] == "not_allowed"
     after = Category.objects.get(slug="network")
     assert (after.name, after.description, after.is_routable, after.version) == (
-        "Network",
+        "Networking",
         before.description,
         True,
         1,
@@ -354,10 +359,10 @@ def test_a_workflow_admin_still_renames_a_category(api_as):
     admin = person("tu.dv", UserRole.TECHNICIAN)
     grant_capability(admin, "workflow_admin")
 
-    response = patch(api_as(admin), "network", {"name": "Networking", "reason": "x"})
+    response = patch(api_as(admin), "network", {"name": "Cloud Network", "reason": "x"})
 
     assert response.status_code == 200
-    assert Category.objects.get(slug="network").name == "Networking"
+    assert Category.objects.get(slug="network").name == "Cloud Network"
 
 
 @pytest.mark.django_db
@@ -372,7 +377,7 @@ def test_a_blank_description_is_refused(api_as):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    "slug, expected", [("security", True), ("network", False), (None, False), ("billing", False)]
+    "slug, expected", [("security", True), ("network", False), (None, False), ("facilities", False)]
 )
 def test_security_is_the_flag_not_the_slug(slug, expected):
     assert Category.objects.is_security(slug) is expected

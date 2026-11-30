@@ -163,7 +163,7 @@ toward humans**, per spec §10.3) and all go to HITL with
 `incident.min_count` (5) within the window, so the detector **proposed** an
 incident (`incident.proposed` to incident managers). Its tickets, and any new
 ticket matching its centroid, are escalated and **skip the AI engine
-entirely**: no auto-reply is possible during an outage (spec §9).
+entirely** (spec §9).
 
 **Actions (incident manager, Incidents in the console):**
 1. Confirm or dismiss it. Confirming approves the linked tickets' pending
@@ -263,12 +263,12 @@ past their ack target; `security.ack_overdue` went out once for each.
 To stop automation: Settings → Rollout → "Turn off" on the
 branch. One manager or security, instant, no deploy.
 
-## Auto-replies citing a page went to people (`kb_not_authorized`, F6)
+## The assistant stopped answering from a page (F6)
 
 **What this means:** the page's text no longer matches the text a manager
-approved: a published edit revoked its authority (a `kb_authority_log` row,
+approved, so the agent's knowledge-base search no longer shows it (ADR-0053): a published edit revoked its authority (a `kb_authority_log` row,
 reason "Nội dung thay đổi ở bản nháp …"), or its text changed some other way
-(`approved_text_sha256` differs). Tickets still reach people; nothing is lost.
+(`approved_text_sha256` differs). Requesters whose question it answered get a ticket offer instead; nothing is lost.
 
 **Actions:**
 1. KB → Authority queue lists the page with why it is there. A manager reads

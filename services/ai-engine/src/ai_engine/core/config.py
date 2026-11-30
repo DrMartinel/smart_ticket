@@ -76,7 +76,6 @@ class Settings(BaseSettings):
     fewshot_k: int
     # Distinct pages, not chunks: each page keeps its best-fused chunk.
     fusion_candidate_limit: int
-    quote_fuzzy_threshold: float
 
     # --- Drafted answer (HyDE, ADR-0021) ---
     draft_temperature: float = Field(ge=0)
@@ -107,7 +106,6 @@ class Settings(BaseSettings):
     jev_api_key: SecretStr | None = None
     rerank_prompt_version: str
     category_question_version: str
-    clarify_option_question_version: str
 
     # --- Agent (F15, ADR-0046) ---
     # Where the agent's tools call core-api, as the signed-in user.

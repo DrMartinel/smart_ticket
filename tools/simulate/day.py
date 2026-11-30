@@ -28,12 +28,12 @@ from .world import Finding, Raised, World
 TECHNICIANS = ["duc.tm", "mai.bn", "tu.dv", "long.nh", "vy.tt"]
 SECURITY_QUEUES = {"security", "security_review", "blocked", "mask_failed"}
 EXPECTED_CATEGORY = {
-    "printer": "hardware",
-    "laptop": "hardware",
+    "printer": "other",
+    "laptop": "other",
     "offboard-access": "access",
     "new-starter": "access",
-    "ses-bounce": "software",
-    "lambda-perm": "software",
+    "ses-bounce": "platform",
+    "lambda-perm": "platform",
     "security-hub": "security",
     "mfa-lockout": "access",
     "pasted-password": "access",
@@ -189,101 +189,114 @@ class Day:
     # ── requesters ──
 
     def ask_in_chat(self, requests: list[Request]) -> None:
-        """Employees ask their question in chat and wait for the answer, as the chat page polls."""
+        """Employees ask the chat assistant and wait for each turn to finish."""
+        turns: dict[str, str] = {}
         for r in requests:
             s = self.w.as_(r.who)
             turn = self.w.attempt(
-                r.who, "ask in chat", lambda r=r, s=s: s.post("/api/chat/ask", {"message": r.text})
+                r.who,
+                "ask in chat",
+                lambda r=r, s=s: s.post("/api/agent/turns", {"message": r.text, "surface": "chat"}),
             )
             if turn:
-                self.w.raised[r.key] = Raised(
-                    r.key, r.who, "chat", turn["public_id"], str(turn.get("conversation_id") or "")
-                )
-                self.w.tell(f"{r.who} asks in chat ({r.key}) → {turn['public_id']}")
+                turns[r.key] = str(turn["turn_id"])
+                self.w.tell(f"{r.who} asks in chat ({r.key}) → turn {turn['turn_id']}")
             self.w.pause()
         for r in requests:
-            self.follow_chat(r)
+            if r.key in turns:
+                self.follow_chat(r, turns[r.key])
 
-    def follow_chat(self, r: Request) -> None:
-        raised = self.w.raised.get(r.key)
-        if raised is None:
-            return
+    def follow_chat(self, r: Request, turn_id: str) -> None:
         s = self.w.as_(r.who)
-        turn = self.chat_settled(s, raised)
+        turn = self.agent_turn_settled(s, turn_id)
         if turn is None:
-            self.w.tell(f"  {r.who}: still thinking after the wait ({raised.public_id})")
+            self.w.tell(f"  {r.who}: still thinking after the wait ({turn_id})")
             return
-        raised.state = turn["state"]
-        self.w.tell(f"  {r.who} sees '{turn['state']}' for {r.key}")
-        if turn["state"] == "answered" and r.follow_up:
+        state = turn["state"]
+        conv_id = str(turn.get("conversation_id") or "")
+        self.w.tell(f"  {r.who} sees '{state}' for {r.key}")
+        if turn.get("ticket_offered") and not turn.get("handoff_ticket"):
+            self.w.pause()
+            opened = self.w.attempt(
+                r.who,
+                "open offered ticket",
+                lambda: s.post(f"/api/agent/turns/{turn_id}/ticket", {}),
+            )
+            if opened:
+                turn = opened
+                self.w.tell(f"  {r.who} sends the drafted ticket → {turn.get('handoff_ticket')}")
+        if turn.get("handoff_ticket"):
+            self.w.raised[r.key] = Raised(r.key, r.who, "chat", turn["handoff_ticket"], conv_id)
+            self.w.raised[r.key].state = state
+        if state == "replied" and r.follow_up:
             self.w.pause()
             follow = self.w.attempt(
                 r.who,
                 "follow-up in chat",
                 lambda: s.post(
-                    "/api/chat/ask",
-                    {"message": r.follow_up, "conversation_id": raised.conversation_id or None},
+                    "/api/agent/turns",
+                    {
+                        "message": r.follow_up,
+                        "surface": "chat",
+                        "conversation_id": conv_id or None,
+                    },
                 ),
             )
             if follow:
-                key = f"{r.key}+follow-up"
-                self.w.raised[key] = Raised(
-                    key, r.who, "chat", follow["public_id"], raised.conversation_id
-                )
-                self.w.tell(
-                    f"  {r.who} follows up in the same conversation → {follow['public_id']}"
-                )
-                settled = self.chat_settled(s, self.w.raised[key])
+                follow_id = str(follow["turn_id"])
+                self.w.tell(f"  {r.who} follows up in the same conversation → turn {follow_id}")
+                settled = self.agent_turn_settled(s, follow_id)
                 if settled:
-                    self.w.raised[key].state = settled["state"]
                     self.w.tell(f"  {r.who} sees '{settled['state']}' for the follow-up")
-        elif turn["state"] == "clarify" and turn.get("clarification"):
-            options = turn["clarification"]["options"]
-            answer = options[0] if options else "The first one"
-            self.w.pause()
-            self.w.attempt(
-                r.who,
-                "answer clarification",
-                lambda: s.post(f"/api/chat/tickets/{raised.public_id}/clarify", {"answer": answer}),
-            )
-            self.w.tell(f"  {r.who} answers the clarifying question: {answer[:60]}")
-            settled = self.chat_settled(s, raised)
-            if settled:
-                raised.state = settled["state"]
-                self.w.tell(f"  {r.who} now sees '{settled['state']}'")
-        if raised.state == "suggest_ticket":
-            self.w.pause()
-            self.w.attempt(
-                r.who,
-                "ask for a ticket",
-                lambda: s.post(f"/api/chat/tickets/{raised.public_id}/create-ticket"),
-            )
-            self.w.tell(f"  {r.who} asks for a person to look at it")
+                    if settled.get("handoff_ticket"):
+                        key = f"{r.key}+follow-up"
+                        self.w.raised[key] = Raised(
+                            key, r.who, "chat", settled["handoff_ticket"], conv_id
+                        )
+                        self.w.raised[key].state = settled["state"]
 
-    def chat_settled(self, s: Any, raised: Raised) -> dict[str, Any] | None:
+    def agent_turn_settled(self, s: Any, turn_id: str) -> dict[str, Any] | None:
         latest: dict[str, Any] = {}
 
         def settled() -> bool:
-            latest.update(s.get(f"/api/chat/tickets/{raised.public_id}"))
-            return latest.get("state") != "thinking"
+            latest.update(s.get(f"/api/agent/turns/{turn_id}"))
+            return latest.get("state") not in ("queued", "running")
 
         return latest if self.w.wait_until(settled, timeout=240) else None
 
-    def submit_forms(self, requests: list[Request]) -> None:
-        """Employees fill in the ticket form in the chat app."""
+    def ask_for_tickets(self, requests: list[Request]) -> None:
+        """Employees with a ticket in mind ask in chat and send the ticket the assistant offers,
+        with their own subject and text."""
         for r in requests:
             s = self.w.as_(r.who)
-            ticket = self.w.attempt(
+            turn = self.w.attempt(
                 r.who,
-                "submit a ticket",
-                lambda r=r, s=s: s.post(
-                    "/api/tickets/submit", {"subject": r.subject, "body": r.text}
-                ),
+                "ask in chat for a ticket",
+                lambda r=r, s=s: s.post("/api/agent/turns", {"message": r.text, "surface": "chat"}),
             )
-            if ticket:
-                pid = ticket["ticket_public_id"]
-                self.w.raised[r.key] = Raised(r.key, r.who, "form", pid)
-                self.w.tell(f"{r.who} submits '{r.subject}' → {pid}")
+            if not turn:
+                continue
+            turn_id = str(turn["turn_id"])
+            settled = self.agent_turn_settled(s, turn_id)
+            if settled is None:
+                self.w.tell(f"  {r.who}: still thinking after the wait ({turn_id})")
+                continue
+            if settled.get("ticket_offered") and not settled.get("handoff_ticket"):
+                opened = self.w.attempt(
+                    r.who,
+                    "send the ticket",
+                    lambda r=r, s=s, turn_id=turn_id: s.post(
+                        f"/api/agent/turns/{turn_id}/ticket", {"subject": r.subject, "body": r.text}
+                    ),
+                )
+                settled = opened or settled
+            pid = settled.get("handoff_ticket")
+            if pid:
+                conv_id = str(settled.get("conversation_id") or "")
+                self.w.raised[r.key] = Raised(r.key, r.who, "chat", pid, conv_id)
+                self.w.tell(f"{r.who} sends '{r.subject}' → {pid}")
+            else:
+                self.w.tell(f"  {r.who}: answered in chat, no ticket for '{r.subject}'")
             self.w.pause(0.5 if "outage" in r.tags else 1.0)
 
     def wait_for_triage(self, keys: list[str]) -> None:
@@ -970,7 +983,7 @@ class Day:
         ):
             self.w.attempt("quang.nv", f"read {path}", lambda p=path: quang.get(p))
         self.w.tell("quang.nv reads the dashboard, SLA, reviewer and CSAT reports")
-        for team in ("network", "access", "software", "hardware"):
+        for team in ("network", "access", "platform", "compute", "storage", "billing"):
             self.w.attempt(
                 "huy.pq", "read workload", lambda t=team: huy.get(f"/api/teams/{t}/workload")
             )
@@ -1101,9 +1114,9 @@ class Day:
         self.manager_sets_up_new_staff()
         w.tell("── 09:00 morning questions in chat ──")
         self.ask_in_chat(req["morning"])
-        w.tell("── 09:20 the ticket form, and a VPN outage ──")
-        self.submit_forms(req["forms"])
-        self.submit_forms(req["outage"])
+        w.tell("── 09:20 tickets asked for in chat, and a VPN outage ──")
+        self.ask_for_tickets(req["forms"])
+        self.ask_for_tickets(req["outage"])
         self.wait_for_triage([r.key for r in req["morning"] + req["forms"] + req["outage"]])
         w.tell("── 10:00 security, the incident, the review queue ──")
         self.security_triages_alerts()

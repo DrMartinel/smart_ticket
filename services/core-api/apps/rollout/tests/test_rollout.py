@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import hashlib
-import uuid
 from pathlib import Path
 
 import pytest
@@ -24,7 +23,7 @@ from apps.rollout.services.rollout import rollout
 from apps.rollout.domain.vocabulary import FlagBranch, FlagState
 from apps.tickets.models import AiRun, RoutingDecision
 from apps.tickets.services.pipeline import _finalize, category_set
-from apps.tickets.domain.router import Branch, KBArticleMeta, ReasonCode, RiskTier
+from apps.tickets.domain.router import Branch, ReasonCode
 from apps.tickets.domain.router import RoutingDecision as Decision
 
 pytestmark = pytest.mark.django_db
@@ -69,23 +68,8 @@ def decide(reporter: User, branch: Branch) -> RoutingDecision:
         graph_version="t",
         trust_signals={},
     )
-    kb = None
-    if branch is Branch.AUTO_REPLY:
-        decision = Decision(branch=branch, reason_code=ReasonCode.ALL_CHECKS_PASSED, kb_slug="p")
-        kb = KBArticleMeta(
-            id=uuid.uuid4(),
-            slug="p",
-            category="access",
-            auto_reply_allowed=True,
-            risk_tier=RiskTier.LOW,
-        )
-    else:
-        decision = Decision(
-            branch=branch,
-            reason_code=ReasonCode.ALL_CHECKS_PASSED,
-            category="network",
-        )
-    _finalize(ticket, run, decision, "trace", category_set(), kb=kb)
+    decision = Decision(branch=branch, reason_code=ReasonCode.ALL_CHECKS_PASSED, category="network")
+    _finalize(ticket, run, decision, "trace", category_set())
     return RoutingDecision.objects.select_related("ticket").get(ticket=ticket)
 
 
@@ -147,7 +131,7 @@ class TestLiveOrShadow:
         turned_on = AuditLog.objects.filter(
             event="rollout_flag_on", actor_type="system", actor_id__isnull=True
         )
-        assert sorted(a.payload["branch"] for a in turned_on) == sorted(b.value for b in FlagBranch)
+        assert {b.value for b in FlagBranch} <= {a.payload["branch"] for a in turned_on}
         assert all(rollout.is_live(b) for b in FlagBranch)
 
     def test_a_branch_with_no_flag_row_reads_as_on(self, people):
@@ -159,19 +143,21 @@ class TestLiveOrShadow:
     def test_the_snapshot_holds_no_env_switch(self, people):
         assert "env_shadow" not in rollout.snapshot()
 
-    def test_one_branch_live_the_other_shadow(self, people):
+    def test_a_held_back_branch_reaches_a_person(self, people):
         """AC-F9-01 (BR-F9-01, BR-F9-09)."""
-        set_flags(auto_route="on", auto_reply="off")
-
+        set_flags(auto_route="on")
         a = decide(people["lan"], Branch.AUTO_ROUTE)
-        b = decide(people["lan"], Branch.AUTO_REPLY)
+        set_flags(auto_route="off")
+        b = decide(people["lan"], Branch.AUTO_ROUTE)
 
         assert (a.was_held_back(), a.ticket.status) == (False, "auto_routed")
-        assert b.was_held_back() is True
+        assert (b.was_held_back(), b.ticket.status) == (True, "pending_review")
         assert b.ticket.review_items.count() == 1
-        assert a.rollout_snapshot == b.rollout_snapshot
-        assert a.rollout_snapshot["auto_route"] == "on"
-        assert a.rollout_snapshot["auto_reply"] == "off"
+        assert (a.rollout_snapshot["auto_route"], b.rollout_snapshot["auto_route"]) == ("on", "off")
+
+    def test_the_removed_branches_have_no_flag(self, people):
+        assert {"auto_reply", "requester_questions"}.isdisjoint(rollout.snapshot())
+        assert not RolloutFlag.objects.filter(branch__in=["auto_reply", "requester_questions"])
 
     def test_route_is_identical_whatever_the_flags(self, people):
         """The flags decide only whether a decision is carried out, never which it is (§8.2)."""
@@ -231,15 +217,15 @@ class TestFlags:
         """AC-F9-03 (BR-F9-02)."""
         response = post(
             api_as(people["anh"]),
-            "/api/rollout/auto_reply/off",
-            {"reason": "Phản hồi sai trên trang VPN"},
+            "/api/rollout/auto_route/off",
+            {"reason": "Định tuyến sai nhóm mạng"},
         )
 
         assert response.status_code == 200
-        assert RolloutFlag.objects.get(branch="auto_reply").state == "off"
-        assert decide(people["lan"], Branch.AUTO_REPLY).was_held_back() is True
+        assert RolloutFlag.objects.get(branch="auto_route").state == "off"
+        assert decide(people["lan"], Branch.AUTO_ROUTE).was_held_back() is True
         assert (
-            post(api_as(people["anh"]), "/api/rollout/auto_reply/off", {"reason": "lại"}).json()[
+            post(api_as(people["anh"]), "/api/rollout/auto_route/off", {"reason": "lại"}).json()[
                 "code"
             ]
             == "already_off"
@@ -266,32 +252,7 @@ class TestFlags:
         (request,) = FlagRequest.objects.all()
         assert request.gate_snapshot_at_request[0]["met"] is True
 
-    def test_the_holdout_precision_is_entered_with_evidence(self, people, api_as):
-        set_flags(auto_reply="off")
-        client = api_as(people["huy"])
-        missing = post(client, "/api/rollout/auto_reply/on", {"reason": "P4"})
-        assert missing.json()["code"] == "entered_value_required"
-
-        post(
-            client,
-            "/api/rollout/auto_reply/on",
-            {
-                "reason": "P4",
-                "gate_override_reason": "thử nghiệm",
-                "entered_values": {
-                    "holdout_precision": {"value": 0.97, "evidence": "evals/HISTORY.md 2026-11-20"}
-                },
-            },
-        )
-
-        (request,) = FlagRequest.objects.all()
-        holdout = next(
-            g for g in request.gate_snapshot_at_request if g["metric"] == "holdout_precision"
-        )
-        assert (holdout["value"], holdout["met"], holdout["entered"]) == (0.97, True, True)
-
     def test_a_live_branch_whose_gate_slipped_is_reported_once_a_day(self, people):
-        set_flags(auto_reply="off", requester_questions="off")
         shadow_reviews(people["lan"], people["mai"], decided=10, rerouted=3)
 
         rollout.sweep()
@@ -320,7 +281,7 @@ class TestTurnAllOff:
     def test_turn_all_off_turns_every_flag_off(self, people, api_as):
         """ADR-0051 decision 6: one action, any manager or security, each flag audited."""
         RolloutFlag.objects.filter(branch="agent_console").delete()
-        set_flags(requester_questions="off")
+        set_flags(ticket_cues="off")
 
         response = post(api_as(people["anh"]), "/api/rollout/off", {"reason": "Sự cố diện rộng"})
 
@@ -330,7 +291,7 @@ class TestTurnAllOff:
         assert not any(f["live"] for f in response.json()["flags"])
         rows = AuditLog.objects.filter(event="rollout_flag_off")
         assert sorted(a.payload["branch"] for a in rows) == sorted(
-            b.value for b in FlagBranch if b is not FlagBranch.REQUESTER_QUESTIONS
+            b.value for b in FlagBranch if b is not FlagBranch.TICKET_CUES
         )
         assert {a.actor_id for a in rows} == {people["anh"].id}
         assert decide(people["lan"], Branch.AUTO_ROUTE).was_held_back() is True

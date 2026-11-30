@@ -23,8 +23,6 @@ from apps.kb.models import (
     RebuildState,
 )
 from apps.kb.services.drafts import KbError, KbRefusal
-from apps.tickets.models import RoutingDecision
-from apps.tickets.domain.router import Branch
 
 
 @dataclass
@@ -70,23 +68,6 @@ class GraphHealth:
     # Pages whose latest rebuild request is pending, or failed.
     pending_requests: int
     failed_requests: int
-    # Auto-replies in the period whose run reports chunk origins (runs since F11).
-    auto_replies: int
-    auto_replies_from_expansion: int
-
-    @property
-    def expansion_share(self) -> float | None:
-        return self.auto_replies_from_expansion / self.auto_replies if self.auto_replies else None
-
-
-def cited_by_expansion(retrieved_chunks: list[dict[str, Any]]) -> bool:
-    """Whether the passage Jev scored highest, the one an auto-reply cites, came from link
-    expansion."""
-    scored = [c for c in retrieved_chunks if c.get("rerank_score") is not None]
-    if not scored:
-        return False
-    top = max(scored, key=lambda c: float(c["rerank_score"]))
-    return top.get("origin", "fused") == "expansion"
 
 
 class KbGraph:
@@ -276,9 +257,8 @@ class KbGraph:
             .update(stale=True)
         )
 
-    def health(self, since: datetime) -> GraphHealth:
-        """The graph's coverage, corrections and the auto-replies since `since` whose cited
-        passage came from link expansion (FR-F11-007)."""
+    def health(self) -> GraphHealth:
+        """The graph's coverage, corrections and rebuild requests (FR-F11-007)."""
         edges = self.edges().filter(source_article__is_active=True, target_article__is_active=True)
         overrides = KbAssociationOverride.objects.all()
         latest_states = (
@@ -286,13 +266,6 @@ class KbGraph:
             .distinct("article_id")
             .values_list("state", flat=True)
         )
-        auto_replies = [
-            run_chunks
-            for run_chunks in RoutingDecision.objects.filter(
-                branch=Branch.AUTO_REPLY.value, decided_at__gte=since, ai_run__isnull=False
-            ).values_list("ai_run__retrieved_chunks", flat=True)
-            if run_chunks and any("origin" in c for c in run_chunks)
-        ]
         return GraphHealth(
             pages=KbArticle.objects.filter(is_active=True).count(),
             pages_with_edges=edges.values("source_article").distinct().count(),
@@ -302,8 +275,6 @@ class KbGraph:
             added=overrides.filter(action=OverrideAction.ADD.value).count(),
             pending_requests=sum(1 for s in latest_states if s == RebuildState.PENDING.value),
             failed_requests=sum(1 for s in latest_states if s == RebuildState.FAILED.value),
-            auto_replies=len(auto_replies),
-            auto_replies_from_expansion=sum(1 for c in auto_replies if cited_by_expansion(c)),
         )
 
 

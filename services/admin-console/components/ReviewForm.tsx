@@ -21,20 +21,12 @@ export interface ReviewDecisionPayload {
 
 const ACTIONS: { value: ReviewDecisionPayload["action_taken"]; label: string; hint: string }[] = [
   { value: "approve", label: "Approve", hint: "Carry out what the AI proposed." },
-  { value: "edit_and_send", label: "Edit and send", hint: "The answer is close; you'll correct it." },
   { value: "reroute", label: "Reroute", hint: "It belongs to a different team." },
   { value: "escalate", label: "Escalate", hint: "Needs a more senior person." },
   { value: "reject", label: "Reject", hint: "The proposal is wrong; handle it manually." },
 ];
 
 const CATEGORY_VERDICTS = ["correct", "wrong"];
-
-const KB_VERDICTS: { value: NonNullable<ReviewDecisionPayload["kb_verdict"]>; label: string }[] = [
-  { value: "correct", label: "Yes" },
-  { value: "partial", label: "Partly" },
-  { value: "wrong", label: "No" },
-  { value: "not_applicable", label: "Can't tell" },
-];
 
 /**
  * Spec §3.4 / §12.4: specific questions, not a single Approve button —
@@ -44,13 +36,11 @@ const KB_VERDICTS: { value: NonNullable<ReviewDecisionPayload["kb_verdict"]>; la
  * reading" metric measures something real.
  */
 export default function ReviewForm({
-  hasAutoReplyProposal,
   aiCategory,
   submitting,
   onSubmit,
   initial = {},
 }: {
-  hasAutoReplyProposal: boolean;
   aiCategory: string | null;
   submitting: boolean;
   onSubmit: (payload: ReviewDecisionPayload) => void;
@@ -58,9 +48,6 @@ export default function ReviewForm({
   initial?: Partial<ReviewDecisionPayload>;
 }) {
   const startedAt = useRef(Date.now());
-  const [kbVerdict, setKbVerdict] = useState<ReviewDecisionPayload["kb_verdict"]>(
-    KB_VERDICTS.some((v) => v.value === initial.kb_verdict) ? initial.kb_verdict! : null,
-  );
   const [categoryVerdict, setCategoryVerdict] = useState<ReviewDecisionPayload["category_verdict"]>(
     CATEGORY_VERDICTS.includes(initial.category_verdict ?? "") ? initial.category_verdict! : null,
   );
@@ -92,7 +79,7 @@ export default function ReviewForm({
     }
     onSubmit({
       action_taken: action,
-      kb_verdict: hasAutoReplyProposal ? kbVerdict : null,
+      kb_verdict: null,
       category_verdict: categoryVerdict,
       corrected_category: categoryVerdict === "wrong" ? correctedCategory || null : null,
       corrected_kb_id: null,
@@ -103,12 +90,6 @@ export default function ReviewForm({
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-5">
-      {hasAutoReplyProposal && (
-        <Question legend="Does the cited help page answer this ticket?">
-          <Segmented options={KB_VERDICTS} value={kbVerdict} onChange={setKbVerdict} />
-        </Question>
-      )}
-
       <Question legend={aiCategory ? `Is "${aiCategory}" the right category?` : "Is the category right?"}>
         <Segmented
           options={[

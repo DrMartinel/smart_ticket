@@ -42,7 +42,7 @@ def open_incident() -> Incident:
 def test_a_tier_floor_raises_the_rules_priority(clock, people, settings):
     set_tier_floor(settings, FLOOR)
 
-    ticket = from_customer(people, company(people, "enterprise"), category="software")
+    ticket = from_customer(people, company(people, "enterprise"), category="platform")
 
     assert ticket.priority == FLOOR["enterprise"] == "P2"
 
@@ -50,7 +50,7 @@ def test_a_tier_floor_raises_the_rules_priority(clock, people, settings):
 def test_a_floor_below_the_rules_priority_never_lowers_it(clock, people, settings):
     set_tier_floor(settings, FLOOR)
 
-    ticket = from_customer(people, company(people, "standard"), category="software")
+    ticket = from_customer(people, company(people, "standard"), category="platform")
 
     assert FLOOR["standard"] == "P4"
     assert ticket.priority == "P3"
@@ -71,7 +71,7 @@ def test_the_tier_floor_raises_never_lowers(clock, people):
 
 @pytest.mark.parametrize("lookup", ["none", "unavailable"])
 def test_no_customer_means_no_floor(clock, people, lookup):
-    ticket = handed_off(people["lan"], category="software", customer_lookup=lookup)
+    ticket = handed_off(people["lan"], category="platform", customer_lookup=lookup)
 
     assert ticket.priority == "P3"
 
@@ -79,7 +79,7 @@ def test_no_customer_means_no_floor(clock, people, lookup):
 def test_a_tier_missing_from_the_floor_map_gets_no_floor(clock, people, settings):
     set_tier_floor(settings, {"business": "P3"})
 
-    ticket = from_customer(people, company(people, "enterprise"), category="software")
+    ticket = from_customer(people, company(people, "enterprise"), category="platform")
 
     assert ticket.priority == "P3"
 
@@ -87,11 +87,11 @@ def test_a_tier_missing_from_the_floor_map_gets_no_floor(clock, people, settings
 def test_a_tier_change_keeps_a_handed_off_tickets_priority(clock, people, settings):
     set_tier_floor(settings, FLOOR)
     sao_mai = company(people, "enterprise")
-    first = from_customer(people, sao_mai, category="software")
+    first = from_customer(people, sao_mai, category="platform")
 
     customers.change(people["huy"], sao_mai.id, {"tier": "standard", "reason": "Downgraded"})
     first.refresh_from_db()
-    second = from_customer(people, sao_mai, category="software")
+    second = from_customer(people, sao_mai, category="platform")
 
     assert first.priority == "P2"
     assert second.priority == "P3"
@@ -99,7 +99,7 @@ def test_a_tier_change_keeps_a_handed_off_tickets_priority(clock, people, settin
 
 def test_sla_started_records_the_rule_priority_and_floor(clock, people, settings):
     set_tier_floor(settings, FLOOR)
-    ticket = from_customer(people, company(people, "enterprise"), category="software")
+    ticket = from_customer(people, company(people, "enterprise"), category="platform")
 
     started = AuditLog.objects.get(event="sla_started", ticket_id=ticket.id).payload
 

@@ -17,13 +17,11 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-021"
+version: "CR-2026-022"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 routing:
-  t_auto: 0.88       # 🔧 calibrate: auto-reply precision >= 0.95
   t_route: 0.72      # 🔧 calibrate: auto-route precision >= 0.85
-  quote_match: 0.95
 
 retrieval:
   # 🔧 On JEV's scale (ADR-0026): compared with the probability Jev's choice
@@ -31,18 +29,17 @@ retrieval:
   # cross-encoder, cosine or RRF score (ADR-0005). Jev choosing `none` is
   # below the floor too, so a floor of 0.5 or less adds nothing. 0.6 is
   # inside the 2026-10-14 probe's gap: every out-of-KB ticket 0.27 or less
-  # (23/23), every clarify ticket 0.76 or more (28/28); about 1% of 423
+  # (23/23), every ambiguous ticket 0.76 or more (28/28); about 1% of 423
   # KB-covered tickets fall below it. Chosen from golden-set data: re-choose
   # on shadow pairs before P3. The top-1 floor of 0.30 refused tickets whose
   # probability Jev split between readings.
   floor: 0.6
   margin: 0.08         # below this → downgrade trust, log "KB ambiguous"
-  # 🔧 On Jev's confidence in its rerank choice (ADR-0026). An auto-reply
-  # needs Jev to have chosen the cited page with at least this. 0.9 is from
-  # the 2026-10-13 probe on the golden set: at >= 0.9 Jev's choice was the
-  # right page 93.3% of the time, and 193 of 423 auto-reply proposals cited
-  # it at >= 0.9, 96.4% of those on the right page. Re-choose it on shadow
-  # pairs before P3.
+  # 🔧 On Jev's confidence in its rerank choice (ADR-0026). The agent's
+  # knowledge-base search shows a page only when Jev chose it with at least
+  # this (ADR-0053). 0.9 is from the 2026-10-13 probe on the golden set: at
+  # >= 0.9 Jev's choice was the right page 93.3% of the time. Re-choose it on
+  # shadow pairs before P3.
   min_rerank_confidence: 0.9
   # Retrieval sizes (BM25_TOP_K, VECTOR_TOP_K, RRF_K, RERANK_TOP_N) are
   # ai-engine's, in .env.example: it never reads this file.
@@ -84,38 +81,13 @@ alerts:
 
 classification:
   # 🔧 Jev's confidence in its category choice (ADR-0017), below which a
-  # route or clarify proposal goes to a human as `category_low_confidence`
+  # route proposal goes to a human as `category_low_confidence`
   # instead of being routed on a category Jev was unsure of. Confidence is
   # low when Jev's probability is spread over several categories. On the
   # 2026-10-04 probe (83 golden tickets, evals/HISTORY.md 2026-10-04 (5)),
   # below 0.65 held 4 tickets, 2 of them misclassified. Chosen from that one
   # probe: re-choose on shadow data before P3.
   min_confidence: 0.65
-
-clarification:
-  # Questions a ticket may ask its requester (ADR-0023). After this many, a
-  # clarify proposal goes to a human as `clarify_round_cap`: a requester
-  # whose answer was still ambiguous is not asked again.
-  max_rounds: 1
-  # 🔧 How long a question stays open in the chat. After it, the requester is
-  # offered a ticket instead (the user's choice, 2026-10-12): nothing goes to
-  # support unless they ask. Chosen as "step away and come back"; re-choose
-  # from shadow data on how long requesters take to answer.
-  wait_minutes: 60
-  # 🔧 Which pages a clarifying question offers (ADR-0023, amended
-  # 2026-10-13 and 2026-10-14): core-api builds the buttons, not the LLM.
-  # Every distinct page in Jev's top 5 whose yes/no score ("does this
-  # passage fix it?", asked per page for a clarify proposal) is within
-  # `option_margin` of the best, in Jev's order, at most `max_options`. On
-  # JEV's yes/no scale (ADR-0005), the scale it was chosen on. 0.1 is
-  # the project owner's choice, checked on 13 live runs of two ambiguous
-  # tickets: "VPN not working" offers exactly the Windows and macOS client
-  # pages, "I forgot my password" the access portal, root and (when
-  # retrieved) WorkSpaces pages; 0.2 also offered administrator pages.
-  # Re-choose on shadow data. Fewer than 2 pages: nothing is asked, a
-  # person gets the ticket in the clarification queue.
-  option_margin: 0.1
-  max_options: 5
 
 masking:
   # 🔧 Share of a ticket's text (subject + body) that tier-2 NER's free-form
@@ -210,8 +182,6 @@ requester:
   # Earlier masked turns of the same conversation sent to ai-engine with a new
   # one, as context for the draft and the proposal only (BR-F3-01, ADR-0034).
   max_prior_turns: 6
-  # Characters of an earlier turn's auto-reply sent with it. 🔧 assumption.
-  answer_excerpt_chars: 300
   # Calendar days after resolution in which a requester reopens the ticket;
   # afterwards reopening submits a new ticket linked to it (BR-F3-08, OQ-09).
   reopen_window_days: 7
@@ -220,8 +190,8 @@ requester:
   # Business days (the team's calendar) a ticket waits on its requester before
   # the sweep resolves it (BR-F3-11, F1 UC-F1-03 1a). 🔧 assumption.
   auto_close_after_business_days: 5
-  # A rating at or below this sends ticket.rated_low to the team lead and, on an
-  # auto-reply, becomes an eval candidate (UC-F3-05 3x: "Rating 1–2").
+  # A rating at or below this sends ticket.rated_low to the team lead
+  # (UC-F3-05 3x: "Rating 1–2").
   low_rating_at_most: 2
 
 security:

@@ -104,7 +104,7 @@ def test_an_override_without_a_reason_is_refused_and_writes_nothing(
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("corrected", ["billing", ""])
+@pytest.mark.parametrize("corrected", ["facilities", ""])
 def test_a_correction_to_an_unknown_category_is_refused_and_writes_nothing(
     employee_user, technician_user, corrected
 ):

@@ -24,16 +24,6 @@ class RetrievalSignals(BaseModel):
     rerank_total: float = Field(default=0.0, ge=0, le=1)
 
 
-class GenerationSignals(BaseModel):
-    quote_match_ratio: float = Field(ge=0, le=1)
-    quote_source_in_topk: bool
-    negation_consistent: bool
-    quote_applicable: bool = True
-    clarify_options_in_topk: bool = False
-    # The auto-reply cites, and quotes, the page Jev chose when reranking (ADR-0026).
-    cited_is_rerank_choice: bool = False
-
-
 class ClassificationSignals(BaseModel):
     """Jev's answer to the category question (ADR-0017). The router takes
     `category_choice` as the ticket's category; the LLM proposes none
@@ -50,11 +40,10 @@ class ClassificationSignals(BaseModel):
 
 class EngineSignals(BaseModel):
     """What ai-engine found about one ticket. core-api adds what it knows
-    itself (the PII level, its own KB read, mass incidents) to build the
+    itself (the PII level, mass incidents, the agent's hand-off) to build the
     `TrustSignals` its router and trust scorer read."""
 
     retrieval: RetrievalSignals
-    generation: GenerationSignals
     classification: ClassificationSignals
     injection_detected: bool
     llm_self_confidence: float | None = None

@@ -7,7 +7,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from ninja import Field, Schema
+from ninja import Schema
 
 from apps.agent.response_schema import AgentTraceOut
 from apps.infra.models import CustomerLookup, CustomerTier
@@ -15,12 +15,6 @@ from apps.sla.response_schema import SlaBadgeOut
 from apps.sla.services.clocks import Badge, sla_clocks
 from apps.tickets.models import PiiAccessLog, RoutingDecision, Ticket, TicketComment
 from apps.tickets.domain.patterns import PIILevel, placeholder_level
-
-
-class TicketSubmitOut(Schema):
-    ticket_public_id: str = Field(alias="public_id")
-    status: str
-    pii_level: str
 
 
 class TicketOut(Schema):
@@ -152,21 +146,9 @@ class AiSummaryOut(Schema):
     proposed_intent: str | None
     category: str | None
     category_confidence: float | None
-    kb_slug: str | None
-    kb_title: str | None
-    answer_draft: str | None
-    verbatim_quote: str | None
     trust_score: float | None
     degraded_reason: str | None
     injection_detected: bool
-
-
-class ClarificationOut(Schema):
-    question: str
-    options: list[str]
-    answer_masked: str | None
-    asked_at: datetime
-    answered_at: datetime | None
 
 
 class PlaceholderOut(Schema):
@@ -209,7 +191,6 @@ class StaffTicketDetail(StaffTicketRow):
     routing: list[RoutingOut]
     ai: AiSummaryOut | None
     reviews: list[OpenReviewOut]
-    clarifications: list[ClarificationOut]
     # The agent's reason when an agent turn handed this ticket to a person (F15).
     agent_handoff_reason: str | None = None
     # What that turn called before it handed off, oldest first (F15 OQ-F15-13).
@@ -279,19 +260,6 @@ class StaffTicketDetail(StaffTicketRow):
         ]
 
     @staticmethod
-    def resolve_clarifications(ticket: Ticket) -> list[ClarificationOut]:
-        return [
-            ClarificationOut(
-                question=c.question,
-                options=[o.get("title", o.get("slug", "")) for o in c.options],
-                answer_masked=c.answer_masked,
-                asked_at=c.asked_at,
-                answered_at=c.answered_at,
-            )
-            for c in ticket.clarifications.all()
-        ]
-
-    @staticmethod
     def resolve_ai(ticket: Ticket) -> AiSummaryOut | None:
         run = next(iter(ticket.ai_runs.all()), None)
         if run is None:
@@ -299,17 +267,12 @@ class StaffTicketDetail(StaffTicketRow):
         proposal = run.proposed_draft or {}
         signals = run.trust_signals or {}
         classification = signals.get("classification") or {}
-        slug = proposal.get("kb_slug")
         return AiSummaryOut(
             proposed_intent=proposal.get("proposed_intent"),
             category=classification.get("category_choice"),
             category_confidence=classification.get("category_confidence")
             if classification
             else None,
-            kb_slug=slug,
-            kb_title=run.cited_kb_title(),
-            answer_draft=proposal.get("answer_draft"),
-            verbatim_quote=proposal.get("verbatim_quote"),
             trust_score=float(run.trust_score) if run.trust_score is not None else None,
             degraded_reason=run.degraded_reason,
             injection_detected=bool((signals.get("policy") or {}).get("injection_detected")),

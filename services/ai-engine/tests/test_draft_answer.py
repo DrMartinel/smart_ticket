@@ -84,22 +84,13 @@ def test_the_draft_runs_on_its_own_model_never_the_proposals(
 def test_earlier_turns_precede_the_ticket_in_the_draft_request(run, make_ticket):
     """ADR-0034: a follow-up is drafted with the conversation's earlier masked turns."""
     ticket = make_ticket("Still failing", "Did that, still fails on [PHONE_VN_1]").model_copy(
-        update={
-            "prior_turns": [
-                PriorTurn(
-                    question_masked="VPN TLS handshake failed",
-                    outcome="answered",
-                    answer_excerpt="Reconnect the AWS VPN Client",
-                )
-            ]
-        }
+        update={"prior_turns": [PriorTurn(question_masked="VPN TLS handshake failed")]}
     )
     _, llm, _ = run(reply=_reply('{"draft": "VPN"}'), ticket=ticket)
 
     _, user = llm.prompts[0]
     assert user == (
         "Earlier in this conversation:\n"
-        "Turn 1 (answered): VPN TLS handshake failed\n"
-        "Answer given: Reconnect the AWS VPN Client\n\n"
+        "Turn 1 (handed to support): VPN TLS handshake failed\n\n"
         "Subject: Still failing\n\nDid that, still fails on [PHONE_VN_1]"
     )

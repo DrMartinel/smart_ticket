@@ -307,7 +307,8 @@ def test_ac_f15_01_an_employee_s_ticket_is_opened_through_the_router(stack, linh
     assert ticket is not None
     assert ticket.proposed_handoff_summary == "VPN drops every ~10 minutes since this morning"
     decision = ticket.routing_decisions.get()
-    assert (decision.branch, decision.reason_code) == ("hitl", "agent_unresolved")
+    assert ticket.agent_handoff_reason == "agent_unresolved"
+    assert (decision.branch, decision.reason_code) == ("hitl", "retrieval_below_floor")
     assert all(PHONE not in prompt for prompt in model.prompts)
 
 
@@ -395,7 +396,14 @@ def test_every_tool_s_tier_is_its_route_s():
 @pytest.mark.django_db
 def test_ac_f15_05_a_turn_at_the_step_limit_hands_off_to_the_router(stack, linh, monkeypatch):
     limits = django_settings.THRESHOLDS.agent
-    roomy = limits.model_copy(update={"max_tool_calls_per_turn": limits.max_steps + 1})
+    step_cap = limits.max_steps or 6
+    roomy = limits.model_copy(
+        update={
+            "max_steps": step_cap,
+            "max_tool_calls_per_turn": step_cap + 1,
+            "max_read_calls_per_turn": step_cap + 1,
+        }
+    )
     monkeypatch.setattr(
         django_settings,
         "THRESHOLDS",
@@ -405,7 +413,7 @@ def test_ac_f15_05_a_turn_at_the_step_limit_hands_off_to_the_router(stack, linh,
 
     turn = stack.send(linh, "Where are all my tickets?")
 
-    assert len(model.prompts) == limits.max_steps
+    assert len(model.prompts) == step_cap
     assert (turn.state, turn.stop_reason) == ("handed_off", "agent_step_limit")
     assert "list_my_tickets" not in turn.reply_text
     assert turn.handoff_ticket is None and turn.offers_ticket()
@@ -546,7 +554,8 @@ def test_ac_f15_14_the_ticket_is_what_the_person_sent_and_the_summary_stays_with
     (request,) = sent
     assert SUMMARY not in request
     decision = ticket.routing_decisions.get()
-    assert (decision.branch, decision.reason_code) == ("hitl", "agent_needs_staff")
+    assert ticket.agent_handoff_reason == "agent_needs_staff"
+    assert (decision.branch, decision.reason_code) == ("hitl", "retrieval_below_floor")
 
 
 @pytest.mark.django_db

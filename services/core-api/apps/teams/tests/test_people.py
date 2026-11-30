@@ -196,18 +196,18 @@ def test_a_team_cannot_claim_an_inactive_category(network, api_as):
 
 
 def test_a_team_claims_a_category_added_as_a_row(network, api_as):
-    """ADR-0049 part 2: a seventh category needs a row, not a code change."""
-    Category.objects.create(slug="billing", name="Billing", description="Invoices.")
+    """ADR-0049 part 2: an extra category needs a row, not a code change."""
+    Category.objects.create(slug="facilities", name="Facilities", description="Office facilities.")
 
     response = send(
         api_as(network.people["huy"]),
         "patch",
         "/api/teams/access",
-        {"categories": ["access", "billing"], "reason": "Access nhận cả hoá đơn"},
+        {"categories": ["access", "facilities"], "reason": "Access nhận cả cơ sở vật chất"},
     )
 
     assert response.status_code == 200
-    assert TeamCategory.objects.get(category="billing").team.slug == "access"
+    assert TeamCategory.objects.get(category="facilities").team.slug == "access"
 
 
 def test_a_team_cannot_claim_a_category_with_no_row(network, api_as):
@@ -215,12 +215,12 @@ def test_a_team_cannot_claim_a_category_with_no_row(network, api_as):
         api_as(network.people["huy"]),
         "patch",
         "/api/teams/access",
-        {"categories": ["access", "billing"], "reason": "x"},
+        {"categories": ["access", "facilities"], "reason": "x"},
     )
 
     assert response.status_code == 422
     assert response.json()["code"] == "unknown_category"
-    assert not TeamCategory.objects.filter(category="billing").exists()
+    assert not TeamCategory.objects.filter(category="facilities").exists()
 
 
 def test_a_category_moves_when_asked_and_is_audited(network, api_as):
@@ -248,7 +248,7 @@ def test_a_new_team_takes_a_category_and_a_technician_cannot_create_one(network,
     body = {
         "slug": "cloud",
         "name": "Cloud",
-        "categories": ["software"],
+        "categories": ["platform"],
         "move_categories": True,
         "reason": "Nhóm cloud mới",
     }
@@ -258,7 +258,7 @@ def test_a_new_team_takes_a_category_and_a_technician_cannot_create_one(network,
 
     assert refused.status_code == 403
     assert created.status_code == 201
-    assert Team.objects.get(categories__category="software").slug == "cloud"
+    assert Team.objects.get(categories__category="platform").slug == "cloud"
 
 
 def test_a_company_sign_in_user_is_added_and_removed_here(network, api_as):

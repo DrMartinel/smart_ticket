@@ -77,7 +77,6 @@ def ticket_detail(body: Any, context: Context) -> dict[str, Any]:
             }
             for r in body.get("routing", [])
         ],
-        "clarifications": [untrusted(c.get("question")) for c in body.get("clarifications", [])],
     }
 
 

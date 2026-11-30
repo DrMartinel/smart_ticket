@@ -161,7 +161,7 @@ def test_the_preview_shows_due_times_without_creating_clocks(people, api_as):
         api_as(people["mai"]),
         "post",
         "/api/sla/preview",
-        {"category": "hardware", "priority": "P3", "start_at": "2026-10-23T08:30:00Z"},
+        {"category": "compute", "priority": "P3", "start_at": "2026-10-23T08:30:00Z"},
     )
 
     body = response.json()
@@ -175,7 +175,7 @@ def test_a_preview_for_an_unknown_category_is_refused(people, api_as):
         api_as(people["mai"]),
         "post",
         "/api/sla/preview",
-        {"category": "billing", "priority": "P3", "start_at": "2026-10-23T08:30:00Z"},
+        {"category": "facilities", "priority": "P3", "start_at": "2026-10-23T08:30:00Z"},
     )
 
     assert response.status_code == 422
@@ -184,7 +184,7 @@ def test_a_preview_for_an_unknown_category_is_refused(people, api_as):
 
 def test_staff_see_the_clocks_and_the_requester_only_the_resolution_due(clock, people, api_as):
     clock.set(2026, 10, 23, 15, 30)
-    ticket = handed_off(people["lan"], category="hardware")
+    ticket = handed_off(people["lan"], category="compute")
     clock.set(2026, 10, 28, 11, 0)
 
     staff = api_as(people["mai"]).get(f"/api/tickets/{ticket.public_id}/sla").json()
@@ -213,7 +213,7 @@ def test_the_breach_list_shows_warned_and_breached_clocks(clock, people, api_as)
 
 
 def test_only_a_manager_rebuilds_clocks(clock, people, api_as):
-    ticket = handed_off(people["lan"], category="hardware")
+    ticket = handed_off(people["lan"], category="compute")
     url = f"/api/tickets/{ticket.public_id}/sla/rebuild"
 
     refused = api_as(people["mai"]).post(url)

@@ -6,7 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { SendHorizontal } from "lucide-react";
 
-// Mirrors ChatAskIn.message in core-api (apps/chat/request_schema.py):
+// Mirrors AgentTurnIn.message in core-api (apps/agent/request_schema.py):
 // shorter is a 422 there, so it is caught here first.
 const MIN_CHARS = 10;
 const MAX_CHARS = 10_000;

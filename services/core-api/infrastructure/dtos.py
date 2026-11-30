@@ -52,8 +52,6 @@ class PriorTurn(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     question_masked: str
-    outcome: Literal["answered", "with_support", "clarify", "suggest_ticket"]
-    answer_excerpt: str = ""
 
 
 class TicketMasked(BaseModel):
@@ -76,14 +74,6 @@ class TicketMasked(BaseModel):
     prior_turns: list[PriorTurn] = Field(default_factory=list)
 
 
-class AutoReplyProposal(BaseModel):
-    proposed_intent: Literal["auto_reply"]
-    kb_slug: str
-    verbatim_quote: str = Field(min_length=10, max_length=500)
-    answer_draft: str
-    self_confidence: float = Field(ge=0, le=100)  # log-only, never used to route
-
-
 class RouteProposal(BaseModel):
     proposed_intent: Literal["route_to_team"]
     rationale: str
@@ -102,25 +92,8 @@ class InsufficientContext(BaseModel):
     missing_information: str
 
 
-class ClarificationProposal(BaseModel):
-    """Several shown KB pages answer different readings of the ticket, and it
-    doesn't say which (ADR-0016). A question for the requester, never an
-    answer: core-api's router decides whether it is asked."""
-
-    proposed_intent: Literal["clarify"]
-    proposed_question: str = Field(min_length=10, max_length=300)
-    # The KB slugs the answer would choose between; the validator checks
-    # they were shown (GenerationSignals.clarify_options_in_topk).
-    proposed_options: list[str] = Field(min_length=2)
-    rationale: str
-
-
 LLMProposal = Annotated[
-    AutoReplyProposal
-    | RouteProposal
-    | RunbookProposal
-    | InsufficientContext
-    | ClarificationProposal,
+    RouteProposal | RunbookProposal | InsufficientContext,
     Field(discriminator="proposed_intent"),
 ]
 
@@ -151,26 +124,6 @@ class RetrievalSignals(BaseModel):
     rerank_total: float = Field(default=0.0, ge=0, le=1)
 
 
-class GenerationSignals(BaseModel):
-    quote_match_ratio: float = Field(ge=0, le=1)
-    quote_source_in_topk: bool
-    negation_consistent: bool
-
-    # Whether the quote checks above were applicable at all. Only an
-    # AutoReplyProposal carries a verbatim quote; a route or runbook
-    # proposal has nothing to quote-check, so the validator reports
-    # ratio=0.0 / in_topk=False for them. Without this flag those zeros
-    # are indistinguishable from a genuine validation failure — which
-    # both mis-scores the ticket (see trust_scorer.extract_features) and
-    # shows a reviewer two red ✗ marks for checks that never ran.
-    quote_applicable: bool = True
-    # A clarify proposal's options are two or more distinct slugs of the
-    # chunks the model was shown (ADR-0016). False for every other proposal.
-    clarify_options_in_topk: bool = False
-    # The auto-reply cites, and quotes, the page Jev chose when reranking (ADR-0026).
-    cited_is_rerank_choice: bool = False
-
-
 # The reasons a ticket the agent handed off may carry: router.py's AGENT_HANDOFF_REASONS.
 AgentHandoffReason = Literal[
     "agent_step_limit",
@@ -195,14 +148,9 @@ AgentHandoffReason = Literal[
 class PolicySignals(BaseModel):
     """Hard gates. Boolean logic — deliberately NOT part of the trust score."""
 
-    kb_auto_reply_allowed: bool
-    kb_risk_tier: str
     pii_level: PIILevel
     injection_detected: bool
     mass_incident: bool
-    # Questions this ticket has already asked its requester, counted by
-    # core-api (ADR-0023).
-    clarifications_asked: int = Field(default=0, ge=0)
     # The agent's reason for handing this ticket to a person (F15).
     agent_handoff_reason: AgentHandoffReason | None = None
 
@@ -224,11 +172,10 @@ class ClassificationSignals(BaseModel):
 class EngineSignals(BaseModel):
     """What ai-engine found about one ticket: the wire shape of
     `AIRunResponse.signals`. core-api adds what it knows itself (the PII
-    level, its own KB read, mass incidents) to build `TrustSignals`
+    level, mass incidents, the agent's hand-off) to build `TrustSignals`
     (`apps/tickets/services/pipeline.py::trust_signals`)."""
 
     retrieval: RetrievalSignals
-    generation: GenerationSignals
     classification: ClassificationSignals
     injection_detected: bool
     llm_self_confidence: float | None = None  # log-only, never used to route
@@ -240,7 +187,6 @@ class TrustSignals(BaseModel):
     findings plus `policy`, which is core-api's own."""
 
     retrieval: RetrievalSignals
-    generation: GenerationSignals
     policy: PolicySignals
     classification: ClassificationSignals
     llm_self_confidence: float | None = None  # log-only, never used to route
@@ -257,7 +203,7 @@ class AIRunRequest(BaseModel):
     retrieval_floor: float = Field(ge=0, le=1)
     # The active categories Jev chooses among (ADR-0049).
     categories: list[CategoryOption] = Field(min_length=1)
-    prompt_version: str = "propose.v10"
+    prompt_version: str = "propose.v11"
 
 
 class AIRunResponse(BaseModel):
@@ -401,7 +347,6 @@ class AgentStep(BaseModel):
     outcome: Literal["ok", "refused", "confirmation_required", "drafted", "failed", "unknown"]
     action_id: UUID | None = None
     injection_flagged: bool = False
-    result_ref: str | None = None
     # Whether the step's tool is `read` tier, whatever its method (F17).
     read: bool = False
 

@@ -59,7 +59,7 @@ def test_a_trigger_needs_every_key_it_sets_to_match():
     p1_network = trigger(category="network", priority="P1")
 
     assert select([p1_network], priority="P2").trigger is None
-    assert select([p1_network], category="software").trigger is None
+    assert select([p1_network], category="platform").trigger is None
     assert select([p1_network]).trigger == p1_network
 
 
@@ -85,13 +85,13 @@ def test_the_preview_can_include_inactive_triggers():
 
 
 def test_no_match_with_a_category_enters_the_default():
-    chosen = select([trigger(category="software")])
+    chosen = select([trigger(category="platform")])
 
     assert (chosen.workflow_id, chosen.selected_by, chosen.trigger) == (DEFAULT_WF, "default", None)
 
 
 def test_no_match_without_a_category_stays_in_the_current_workflow():
-    chosen = select([trigger(category="software")], category=None)
+    chosen = select([trigger(category="platform")], category=None)
 
     assert (chosen.workflow_id, chosen.selected_by) == (None, "current")
 

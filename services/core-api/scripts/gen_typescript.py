@@ -25,26 +25,19 @@ MODELS = [
     "TicketIn",
     "TicketMasked",
     "PriorTurn",
-    "AutoReplyProposal",
     "RouteProposal",
     "RunbookProposal",
     "InsufficientContext",
     "RetrievalSignals",
-    "GenerationSignals",
     "PolicySignals",
     "ClassificationSignals",
     "EngineSignals",
     "TrustSignals",
     "TrustScore",
-    "KBArticleMeta",
     "RoutingDecision",
     "CategoryOption",
     "AIRunRequest",
     "AIRunResponse",
-    "ChatAskIn",
-    "ChatAnswerOut",
-    "ChatClarifyIn",
-    "ChatClarificationOut",
     "ChatTurnOut",
     "AgentTurnIn",
     "AgentReceiptOut",
@@ -69,7 +62,6 @@ MODELS = [
     "StaffTicketBoard",
     "RoutingOut",
     "AiSummaryOut",
-    "ClarificationOut",
     "PlaceholderOut",
     "TicketCustomerOut",
     "AgentStepOut",
@@ -325,21 +317,20 @@ MODELS = [
 
 ENUMS = {
     "PIILevel": ["routine", "sensitive", "critical", "mask_failed"],
-    "Branch": ["auto_reply", "auto_route", "hitl", "block", "escalate", "clarify"],
+    "Branch": ["auto_route", "hitl", "block", "escalate"],
     "ReviewQueue": [
         "pii_verify",
         "low_confidence",
         "injection",
         "mask_failed",
         "runbook_approval",
-        "clarification",
     ],
     "ReviewAction": ["approve", "edit_and_send", "reject", "reroute", "escalate"],
     "Verdict": ["correct", "wrong", "partial", "not_applicable"],
     "UserRole": ["employee", "technician", "manager", "security"],
     "Capability": ["workflow_admin", "kb_editor", "incident_manager"],
     "RiskTier": ["low", "medium", "high"],
-    "ChatState": ["thinking", "answered", "clarify", "suggest_ticket", "with_support"],
+    "ChatState": ["thinking", "with_support"],
     "CommentState": ["shown", "checking", "discarded"],
     "TeamStrategy": ["round_robin", "least_loaded"],
     "Priority": ["P1", "P2", "P3", "P4"],
@@ -416,7 +407,7 @@ def _models() -> dict[str, type[BaseModel]]:
         request_schema as categories_request,
         response_schema as categories_response,
     )
-    from apps.chat import request_schema as chat_request, response_schema as chat_response
+    from apps.chat import response_schema as chat_response
     from apps.incidents import (
         request_schema as incidents_request,
         response_schema as incidents_response,
@@ -456,7 +447,6 @@ def _models() -> dict[str, type[BaseModel]]:
         router,
         trust_scorer,
         dtos,
-        chat_request,
         chat_response,
         agent_request,
         agent_response,
@@ -613,11 +603,10 @@ def main() -> None:
     # The discriminated union itself (infrastructure.dtos.LLMProposal /
     # LLMProposalEnvelope) isn't one of MODELS above — model_json_schema()
     # on the RootModel wrapper doesn't flatten into a plain interface the
-    # way the four concrete variants do. Emit it directly instead of
+    # way the three concrete variants do. Emit it directly instead of
     # letting AIRunResponse.proposal reference an undefined type.
     chunks.append(
         "export type LLMProposal =\n"
-        "  | AutoReplyProposal\n"
         "  | RouteProposal\n"
         "  | RunbookProposal\n"
         "  | InsufficientContext;\n\n"

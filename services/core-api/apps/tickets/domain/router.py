@@ -1,7 +1,7 @@
 """
 Switch Router — spec §8. The only module allowed to decide `Branch`
 (ADR-0001). `Router` is pure: a frozen object built from the thresholds, with
-no I/O, no side effects and no imported globals — `thresholds`, `kb` and the
+no I/O, no side effects and no imported globals — `thresholds` and the
 category set are always passed in, which is what makes 100% branch coverage possible with plain
 unit tests.
 
@@ -14,7 +14,6 @@ that can skip it (ADR-0006).
 
 from __future__ import annotations
 
-import uuid
 
 from dataclasses import dataclass
 from enum import StrEnum
@@ -25,9 +24,7 @@ from pydantic import BaseModel, ConfigDict
 from apps.tickets.domain.patterns import PIILevel
 from apps.tickets.domain.trust_scorer import score as compute_trust
 from infrastructure.dtos import (
-    AutoReplyProposal,
     CategoryOption,
-    ClarificationProposal,
     InsufficientContext,
     LLMProposalEnvelope,
     RouteProposal,
@@ -51,14 +48,10 @@ if TYPE_CHECKING:
 
 
 class Branch(StrEnum):
-    AUTO_REPLY = "auto_reply"
     AUTO_ROUTE = "auto_route"
     HITL = "hitl"
     BLOCK = "block"
     ESCALATE = "escalate"
-    # Ask the requester which of the shown pages they mean (ADR-0016). A live
-    # chat ticket asks the requester (ADR-0023); otherwise human review.
-    CLARIFY = "clarify"
 
 
 class ReasonCode(StrEnum):
@@ -70,15 +63,6 @@ class ReasonCode(StrEnum):
     MASS_INCIDENT = "mass_incident"
     RETRIEVAL_FLOOR = "retrieval_below_floor"
     # trust-based
-    KB_NOT_AUTHORIZED = "kb_not_authorized"
-    QUOTE_INVALID = "quote_invalid"
-    QUOTE_SOURCE_MISMATCH = "quote_source_not_in_topk"
-    NEGATION_MISMATCH = "negation_mismatch"
-    # The auto-reply cites a page other than the one Jev chose, or Jev was
-    # unsure of its choice (ADR-0026)
-    RERANK_DISAGREES = "rerank_disagrees"
-    RERANK_LOW_CONFIDENCE = "rerank_low_confidence"
-    TRUST_BELOW_AUTO = "trust_below_auto_threshold"
     TRUST_BELOW_ROUTE = "trust_below_route_threshold"
     # Jev chose no category, or one it was unsure of (ADR-0017)
     CATEGORY_LOW_CONFIDENCE = "category_low_confidence"
@@ -87,12 +71,6 @@ class ReasonCode(StrEnum):
     CATEGORY_SET_INVALID = "category_set_invalid"
     # Jev's category is one a manager hasn't made routable (ADR-0049)
     CATEGORY_NOT_ROUTABLE = "category_not_routable"
-    # clarify (ADR-0016)
-    CLARIFY_SECURITY = "clarify_security"
-    CLARIFY_OPTIONS_NOT_SHOWN = "clarify_options_not_shown"
-    # The requester already answered a question and the ticket is still
-    # ambiguous: one question, then a human (ADR-0023).
-    CLARIFY_ROUND_CAP = "clarify_round_cap"
     # degraded
     AI_ENGINE_UNAVAILABLE = "ai_engine_unavailable"
     EMBEDDING_UNAVAILABLE = "embedding_unavailable"
@@ -151,6 +129,10 @@ AGENT_HANDOFF_REASONS = frozenset(
 )
 """The reasons a ticket the agent handed off may carry."""
 
+AGENT_ROUTABLE_HANDOFFS = frozenset({ReasonCode.AGENT_NEEDS_STAFF, ReasonCode.AGENT_UNRESOLVED})
+"""The hand-offs the person confirmed with nothing gone wrong, which are routed like any ticket
+(ADR-0060)."""
+
 
 class ReviewQueue(StrEnum):
     PII_VERIFY = "pii_verify"
@@ -158,24 +140,6 @@ class ReviewQueue(StrEnum):
     INJECTION = "injection"
     MASK_FAILED = "mask_failed"
     RUNBOOK_APPROVAL = "runbook_approval"
-    CLARIFICATION = "clarification"
-
-
-class RiskTier(StrEnum):
-    LOW = "low"
-    MEDIUM = "medium"
-    HIGH = "high"
-
-
-class KBArticleMeta(BaseModel):
-    """The slice of a KB article the router needs. Authority lives here,
-    not in anything the LLM says (ADR-0002)."""
-
-    id: uuid.UUID
-    slug: str
-    category: str
-    auto_reply_allowed: bool
-    risk_tier: RiskTier
 
 
 class CategoryMeta(BaseModel):
@@ -223,7 +187,6 @@ class RoutingDecision(BaseModel):
     gate_failed: str | None = None
     trust: float | None = None
     category: str | None = None
-    kb_slug: str | None = None
     queue: ReviewQueue | None = None
     priority: int = 3
     draft_payload: dict[str, Any] | None = None
@@ -288,7 +251,6 @@ class Router:
         self,
         signals: TrustSignals,
         proposal: LLMProposalEnvelope | None,
-        kb: KBArticleMeta | None,
         categories: CategorySet,
     ) -> RoutingDecision:
         """Chooses the branch for one ticket, against the active `categories`."""
@@ -337,90 +299,6 @@ class Router:
                 ReasonCode.RETRIEVAL_FLOOR, queue=ReviewQueue.LOW_CONFIDENCE.value
             )
 
-        # The ticket's category is Jev's, never the LLM's `proposed_category`
-        # (ADR-0017). Only the branches that act on it check its confidence:
-        # an auto-reply takes its KB page's category instead.
-        category = self._confident_category(signals)
-
-        # ── Clarify: ask which of the shown pages the requester means (ADR-0016) ──
-        # Before trust on purpose: a question grants nothing and changes no
-        # system, and the trust score prices the risk of an automatic action.
-        if isinstance(proposal.root, ClarificationProposal):
-            chosen_meta = categories.get(chosen)
-            if chosen_meta is not None and chosen_meta.is_security:
-                # Something may already be wrong. A human gets it now; it never
-                # waits on a requester's answer. A rule, not a threshold: Jev's
-                # confidence doesn't matter, a human gets it either way.
-                return RoutingDecision.hitl(
-                    ReasonCode.CLARIFY_SECURITY, queue=ReviewQueue.LOW_CONFIDENCE.value, priority=2
-                )
-            if category is None:
-                return RoutingDecision.hitl(
-                    ReasonCode.CATEGORY_LOW_CONFIDENCE, queue=ReviewQueue.LOW_CONFIDENCE.value
-                )
-            if not signals.generation.clarify_options_in_topk:
-                return RoutingDecision.hitl(
-                    ReasonCode.CLARIFY_OPTIONS_NOT_SHOWN, queue=ReviewQueue.LOW_CONFIDENCE.value
-                )
-            if signals.policy.clarifications_asked >= th.clarification.max_rounds:
-                # One question per ticket, then a person (ADR-0023).
-                return RoutingDecision.hitl(
-                    ReasonCode.CLARIFY_ROUND_CAP, queue=ReviewQueue.CLARIFICATION.value
-                )
-            return RoutingDecision(
-                branch=Branch.CLARIFY,
-                reason_code=ReasonCode.ALL_CHECKS_PASSED,
-                reason_detail="all clarify checks passed",
-                category=category,
-                queue=ReviewQueue.CLARIFICATION,
-            )
-
-        # ═══════════════ TRUST-BASED ROUTING ═══════════════
-        trust = compute_trust(signals).value
-        g = signals.generation
-
-        # ── Branch A: auto-reply ──
-        if isinstance(proposal.root, AutoReplyProposal):
-            # Authority comes from KB METADATA, not from the LLM. The model
-            # cannot grant itself permission to auto-reply (ADR-0002).
-            if kb is None or not kb.auto_reply_allowed:
-                return RoutingDecision.hitl(
-                    ReasonCode.KB_NOT_AUTHORIZED, queue=ReviewQueue.LOW_CONFIDENCE.value
-                )
-
-            if not g.quote_source_in_topk:
-                return RoutingDecision.hitl(
-                    ReasonCode.QUOTE_SOURCE_MISMATCH, queue=ReviewQueue.LOW_CONFIDENCE.value
-                )
-            if g.quote_match_ratio < th.quote_match:
-                return RoutingDecision.hitl(
-                    ReasonCode.QUOTE_INVALID, queue=ReviewQueue.LOW_CONFIDENCE.value
-                )
-            if not g.negation_consistent:
-                return RoutingDecision.hitl(
-                    ReasonCode.NEGATION_MISMATCH, queue=ReviewQueue.LOW_CONFIDENCE.value
-                )
-            if not g.cited_is_rerank_choice:
-                return RoutingDecision.hitl(
-                    ReasonCode.RERANK_DISAGREES, queue=ReviewQueue.LOW_CONFIDENCE.value
-                )
-            if signals.retrieval.rerank_confidence < th.retrieval.min_rerank_confidence:
-                return RoutingDecision.hitl(
-                    ReasonCode.RERANK_LOW_CONFIDENCE, queue=ReviewQueue.LOW_CONFIDENCE.value
-                )
-            if trust < th.t_auto:
-                return RoutingDecision.hitl(
-                    ReasonCode.TRUST_BELOW_AUTO, queue=ReviewQueue.LOW_CONFIDENCE.value
-                )
-
-            return RoutingDecision(
-                branch=Branch.AUTO_REPLY,
-                reason_code=ReasonCode.ALL_CHECKS_PASSED,
-                reason_detail="all auto-reply checks passed",
-                kb_slug=kb.slug,
-                trust=trust,
-            )
-
         # ── Runbook: ALWAYS through HITL, no exceptions (ADR-0006) ──
         if isinstance(proposal.root, RunbookProposal):
             # No trust comparison in this branch, ever. This is a write to a
@@ -432,32 +310,37 @@ class Router:
                 draft_payload=proposal.root.draft_payload,
             )
 
-        # ── Branch B: auto-route ──
-        if isinstance(proposal.root, RouteProposal):
-            if category is None:
-                return RoutingDecision.hitl(
-                    ReasonCode.CATEGORY_LOW_CONFIDENCE, queue=ReviewQueue.LOW_CONFIDENCE.value
-                )
-            route_meta = categories.get(category)
-            if route_meta is None or not route_meta.is_routable:
-                return RoutingDecision.hitl(
-                    ReasonCode.CATEGORY_NOT_ROUTABLE, queue=ReviewQueue.LOW_CONFIDENCE.value
-                )
-            if trust < th.t_route:
-                return RoutingDecision.hitl(
-                    ReasonCode.TRUST_BELOW_ROUTE, queue=ReviewQueue.LOW_CONFIDENCE.value
-                )
-
-            return RoutingDecision(
-                branch=Branch.AUTO_ROUTE,
-                reason_code=ReasonCode.ALL_CHECKS_PASSED,
-                reason_detail="all auto-route checks passed",
-                category=category,
-                trust=trust,
+        # A proposal kind the router has no branch for reaches a person.
+        if not isinstance(proposal.root, RouteProposal):
+            return RoutingDecision.hitl(
+                ReasonCode.SCHEMA_INVALID, queue=ReviewQueue.LOW_CONFIDENCE.value
             )
 
-        return RoutingDecision.hitl(
-            ReasonCode.SCHEMA_INVALID, queue=ReviewQueue.LOW_CONFIDENCE.value
+        # ── Auto-route ──
+        # The ticket's category is Jev's, never the LLM's `proposed_category`
+        # (ADR-0017).
+        category = self._confident_category(signals)
+        if category is None:
+            return RoutingDecision.hitl(
+                ReasonCode.CATEGORY_LOW_CONFIDENCE, queue=ReviewQueue.LOW_CONFIDENCE.value
+            )
+        route_meta = categories.get(category)
+        if route_meta is None or not route_meta.is_routable:
+            return RoutingDecision.hitl(
+                ReasonCode.CATEGORY_NOT_ROUTABLE, queue=ReviewQueue.LOW_CONFIDENCE.value
+            )
+        trust = compute_trust(signals).value
+        if trust < th.t_route:
+            return RoutingDecision.hitl(
+                ReasonCode.TRUST_BELOW_ROUTE, queue=ReviewQueue.LOW_CONFIDENCE.value
+            )
+
+        return RoutingDecision(
+            branch=Branch.AUTO_ROUTE,
+            reason_code=ReasonCode.ALL_CHECKS_PASSED,
+            reason_detail="all auto-route checks passed",
+            category=category,
+            trust=trust,
         )
 
     def hard_gate(self, signals: TrustSignals) -> RoutingDecision | None:
@@ -479,7 +362,10 @@ class Router:
                 ReasonCode.PII_MASK_FAILED, queue=ReviewQueue.MASK_FAILED.value, priority=1
             )
 
-        if p.agent_handoff_reason is not None:
+        if (
+            p.agent_handoff_reason is not None
+            and ReasonCode(p.agent_handoff_reason) not in AGENT_ROUTABLE_HANDOFFS
+        ):
             return RoutingDecision.hitl(
                 ReasonCode(p.agent_handoff_reason),
                 queue=ReviewQueue.LOW_CONFIDENCE.value,

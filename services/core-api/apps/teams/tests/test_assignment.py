@@ -10,8 +10,8 @@ from django.db import connection
 
 from apps.audit.models import AuditLog
 from apps.categories.models import Category
+from apps.lifecycle.services.engine import lifecycle
 from apps.lifecycle.tests.conftest import make_ticket
-from apps.lifecycle.domain.vocabulary import PipelineStatus
 from apps.notifications.models import Message
 from apps.review.models import EvalCandidate, ReviewItem
 from apps.teams.models import Reassignment, Team, TeamCategory, TeamMembership
@@ -31,7 +31,7 @@ def auto_route(ticket: Ticket, category: str) -> None:
     decision = RoutingDecision(
         branch=Branch.AUTO_ROUTE, reason_code=ReasonCode.ALL_CHECKS_PASSED, category=category
     )
-    _execute_or_enqueue(ticket, None, decision, False, None)
+    _execute_or_enqueue(ticket, None, decision, False)
 
 
 def notices(user, event: str) -> list[Message]:
@@ -106,10 +106,10 @@ def test_no_eligible_member_leaves_unassigned_and_notifies_lead(network):
 
 def test_an_unowned_category_goes_to_the_fallback_team(network):
     """AC-F2-07: still auto_routed, on the fallback team, assignment_failed audited."""
-    TeamCategory.objects.filter(category="software").delete()
+    TeamCategory.objects.filter(category="platform").delete()
     ticket = handed_off(network.people["lan"])
 
-    auto_route(ticket, "software")
+    auto_route(ticket, "platform")
 
     ticket.refresh_from_db()
     assert ticket.status == "auto_routed"
@@ -143,7 +143,7 @@ def test_a_held_back_auto_route_assigns_nothing_until_a_review(network):
         category="network",
     )
 
-    _execute_or_enqueue(ticket, None, decision, True, None)
+    _execute_or_enqueue(ticket, None, decision, True)
 
     ticket.refresh_from_db()
     assert (ticket.team, ticket.assigned_to) == (None, None)
@@ -393,7 +393,7 @@ def test_a_member_cannot_move_a_ticket_out_of_the_team(network, api_as):
     response = reassign(
         api_as(network.people["khoa"]),
         ticket,
-        to_team="hardware",
+        to_team="compute",
         reason_code="wrong_team",
         note="Màn hình không lên, phải là phần cứng",
     )
@@ -531,7 +531,8 @@ def test_security_staff_scope_follows_the_security_flag_not_the_slug(network):
 
 
 def test_a_resolved_ticket_is_not_reassigned(network, api_as):
-    ticket = make_ticket(network.people["lan"], at=PipelineStatus.AUTO_REPLIED)
+    ticket = make_ticket(network.people["lan"])
+    lifecycle.automatic_move(ticket, "resolved")
     ticket.team = network.team
     ticket.save(update_fields=["team"])
 

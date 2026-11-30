@@ -60,7 +60,6 @@ class TicketFacts(BaseModel):
     resolution_warned_in_time = models.BooleanField(null=True, blank=True)
     reassign_count = models.PositiveIntegerField(default=0)
     cross_team_reassign_count = models.PositiveIntegerField(default=0)
-    auto_replied = models.BooleanField(default=False)
     reopened = models.BooleanField(default=False)
     linked_incident = models.BooleanField(default=False)
     csat_score = models.SmallIntegerField(null=True, blank=True)

@@ -337,7 +337,9 @@ Retrieval recall meets the gate against a reviewed baseline measured on this KB.
 
 ---
 
-## 10. Ask the requester when a ticket is ambiguous (clarification branch)
+## 10. ~~Ask the requester when a ticket is ambiguous (clarification branch)~~ (removed 2026-11-30, ADR-0060)
+
+**Superseded:** the chat agent asks its own questions; the `clarify` branch, its chat flow and its queue are gone ([ADR-0060](adr/0060-triage-routes-the-agent-answers.md)). The history below is kept as written.
 
 **Status (2026-10-12):** the requester side is built for chat tickets, [ADR-0023](adr/0023-requester-answers-the-clarifying-question.md) (accepted 2026-11-02): the question is shown, the answer masked and re-run, one round, then a person (`clarify_round_cap`); unanswered after `clarification.wait_minutes` (60 🔧) the chat offers a ticket instead of sending it to support (the owner's choice). **Left:** a live run, golden cases for the second run, and form tickets (no channel back). Earlier, 2026-10-04: the decision path is implemented, [ADR-0016](adr/0016-clarify-branch.md) (accepted 2026-11-02): `ClarificationProposal` and `classify.v6` (`v7` since), the validator's `clarify_options_in_topk`, `Branch.CLARIFY` in `router.py` (after every hard gate, never for `security`), and execution as a review item in the `clarification` queue. g151-g156 expect `clarify`. **Left:** the requester side (steps 4 and 6 below, the round cap of step 3), decided in a later ADR before shadow mode ends.
 
@@ -858,3 +860,19 @@ A trigger has chosen a real ticket's workflow at both handoffs, the canvas has b
 ### Done when
 
 A real hand-off has opened a drafted ticket the person changed, staff have read its conversation on the ticket, and the agent eval has run on v11.
+
+## 31. Four branches: what ADR-0060 leaves (ADR-0060)
+
+**Priority:** High · **ADR:** [0060](adr/0060-triage-routes-the-agent-answers.md) (Accepted 2026-11-30)
+
+### Work
+
+1. Run the eval gate on `propose.v11` (the LLM now proposes only `route_to_team`, `runbook` or `insufficient_context`) and record it in `evals/HISTORY.md`.
+2. Relabel the golden set's `auto_reply` and `clarify` cases (about 600) to what the four-branch router should do with them, reviewed by someone other than the author (rule 9); until then `test_end_to_end` leaves them out and counts them.
+3. Watch confirmed hand-offs (`agent_needs_staff`, `agent_unresolved`) that now auto-route: they act live under ADR-0051 with `t_route` still a placeholder (TODO 28).
+4. Remove the review form's last auto-reply fields from core-api (`ReviewAction.EDIT_AND_SEND`, `kb_verdict` on `DecideIn`) and decide what the KB gap report reads in place of `kb_verdict = wrong`.
+5. Retire the phase-2 requirement text that still describes auto-reply and clarify (F3, F6, F9, F10, F15) when those specs are next revised.
+
+### Done when
+
+`propose.v11` has a full eval run on record, the golden set has no case expecting a removed branch, and a confirmed hand-off has been routed on the live stack.

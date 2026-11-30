@@ -44,7 +44,7 @@ The third is the strongest, and it is why splitting `ai-engine` into its own ser
 │  injection → retrieve│   │  ai_runs, audit_log…   │
 │  → shortlist → rerank│   └────────────────────────┘
 │  → category → infer  │   ┌────────────────────────┐
-│  → validate          │──►│  vLLM (self-hosted)    │
+│                      │──►│  vLLM (self-hosted)    │
 │                      │   │  chat/NER · embed ·    │
 │  NO business writes  │   │  cross-encoder         │
 │  NO routing decisions│   └────────────────────────┘
@@ -72,7 +72,7 @@ There is no shared schema package (ADR-0010). Each type is defined in the module
 | Types | core-api | ai-engine |
 |---|---|---|
 | `TicketIn` (`extra="forbid"`) | `apps/tickets/request_schema.py` | — |
-| `TicketMasked` (`frozen=True`), the proposal union (auto-reply / route / runbook / clarification / insufficient-context), `RetrievalSignals`, `GenerationSignals`, `ClassificationSignals`, `EngineSignals`, `AIRunRequest` (with the `CategoryOption`s Jev chooses among, ADR-0049), `AIRunResponse`, the `/v1/embed` and `/v1/pii/detect` bodies | `infrastructure/dtos.py` | `schemas.py` (the HTTP bodies only); the ticket types in `graph/ticket.py`, the proposals in `graph/nodes/infer/proposals.py`, the signals in `graph/nodes/emit_signals/signals.py` |
+| `TicketMasked` (`frozen=True`), the proposal union (route / runbook / insufficient-context), `RetrievalSignals`, `ClassificationSignals`, `EngineSignals`, `AIRunRequest` (with the `CategoryOption`s Jev chooses among, ADR-0049), `AIRunResponse`, the `/v1/embed` and `/v1/pii/detect` bodies | `infrastructure/dtos.py` | `schemas.py` (the HTTP bodies only); the ticket types in `graph/ticket.py`, the proposals in `graph/nodes/infer/proposals.py`, the signals in `graph/nodes/emit_signals/signals.py` |
 | `PIILevel` | `apps/tickets/domain/patterns.py` | `graph/ticket.py` |
 | `AgentTurnRequest`, `AgentTurnResponse`, `AgentLimits`, `AgentEarlierTurn`, `AgentStep`, `AgentStopReason`, `AgentChoice` (F15) | `infrastructure/dtos.py` | `schemas.py` (the HTTP bodies); the rest in `graph/agent_state.py` |
 | `Branch`, `ReasonCode`, `ReviewQueue`, `RiskTier`, `KBArticleMeta`, `CategoryMeta`, `CategorySet`, `RoutingDecision` | `apps/tickets/domain/router.py` | — |
@@ -93,8 +93,12 @@ Two details worth understanding rather than just accepting:
 
 ### Stage 1 — Submission and masking (synchronous, in the request)
 
+A ticket is opened by the chat agent's hand-off (`POST /api/agent/turns/{id}/ticket`,
+ADR-0059) or a late reopen; both go through `ticket_intake` (ADR-0060 removed
+`POST /api/tickets/submit`).
+
 ```
-POST /api/tickets/submit
+ticket_intake.submit / open_masked
    │
    ├─ Tier 1: regex scan
    │    └─ password / token / API key found?
@@ -182,15 +186,9 @@ injection ──► InjectionDetected ──► emit_signals   (zero tokens spen
        ▼
    select_fewshots   nearest few-shot examples by embedding, across categories
        ▼
-   infer             LLM ──► JSON, schema-constrained
-       ▼
-   validate          quote → fuzzy ≥0.95 → in-top-k → negation;
-                     a clarify proposal's options must be shown pages;
-                     an auto-reply must cite and quote Jev's choice
+   infer             LLM ──► JSON, schema-constrained: route_to_team,
+                     runbook or insufficient_context (propose.v11)
        ▼                 (schema invalid → no retry; emit_signals, then HITL)
-   score_options     a validated clarify only: Jev's yes/no score per top-5
-                     page, the buttons' scores (ADR-0023); otherwise nothing
-       ▼
    emit_signals ──► terminal ──► END
 ```
 
@@ -273,7 +271,10 @@ TrustSignals ──► trust_scorer.score()      ← in core-api, NOT ai-engine
      mass_incident        ──► ESCALATE   (before any duplicate logic)
      pii_level = mask_fail──► HITL       (queue: mask_failed, priority 1)
      agent_handoff_reason ──► HITL       (the agent's reason, F15; queue:
-                                          low_confidence, priority 2)
+                                          low_confidence, priority 2), except
+                                          agent_needs_staff / agent_unresolved,
+                                          which the person confirmed and are
+                                          routed like any ticket (ADR-0060)
      category set unusable,
      or Jev's choice not in it
                           ──► HITL       (category_set_invalid, ADR-0049: no
@@ -286,40 +287,9 @@ TrustSignals ──► trust_scorer.score()      ← in core-api, NOT ai-engine
      insufficient_context ──► HITL       (retrieval_below_floor)
 
    The ticket's category is Jev's choice (signals.classification, ADR-0017),
-   never the LLM's (proposals carry none since propose.v8). Only clarify and
-   auto-route use it; an auto-reply takes its KB page's category.
+   never the LLM's (proposals carry none since propose.v8).
 
-   CLARIFY (ADR-0016), before trust: a question grants nothing
-     ClarificationProposal:
-        Jev's category is_security?     yes ──► HITL / clarify_security
-        Jev's confidence ≥ min?         no  ──► HITL / category_low_confidence
-        clarify_options_in_topk?        no  ──► HITL / clarify_options_not_shown
-        clarifications_asked ≥ max?     yes ──► HITL / clarify_round_cap
-                                                (queue: clarification)
-                                        no  ──► CLARIFY (queue: clarification)
-
-   A live chat ticket's CLARIFY asks the requester (ADR-0023): the decision
-   is held, the question and the options' page titles are shown, and the
-   answer is masked like a ticket, appended to the body as
-   "Requester clarified: <answer>" (propose.v9 reads it as the reading
-   chosen, and asks no more), and run through
-   the whole pipeline again. Unanswered after clarification.wait_minutes,
-   the chat offers a ticket. A form ticket, or any ticket while the
-   `requester_questions` flag is off, gets a review item in the
-   clarification queue for a person to ask.
-
-   TRUST-BASED
-     AutoReplyProposal:
-        kb.auto_reply_allowed?      no ──► HITL / kb_not_authorized
-        quote_source_in_topk?       no ──► HITL / quote_source_mismatch
-        quote_match ≥ threshold?    no ──► HITL / quote_invalid
-        negation_consistent?        no ──► HITL / negation_mismatch
-        cites Jev's rerank choice?  no ──► HITL / rerank_disagrees
-        Jev's rerank confidence
-          ≥ min_rerank_confidence?  no ──► HITL / rerank_low_confidence
-        trust ≥ t_auto?             no ──► HITL / trust_below_auto
-                                    yes ──► AUTO_REPLY
-
+   TRUST-BASED (ADR-0060 removed AUTO_REPLY and CLARIFY)
      RunbookProposal:                   ──► HITL, always. No exceptions.
 
      RouteProposal:
@@ -341,8 +311,7 @@ flag on, or no flag    ──► execute the decision
 ```
 
 A branch acts exactly when its rollout flag is on (ADR-0051): `auto_route`
-and `auto_reply` have their own flags, `clarify` reads
-`requester_questions`, and `hitl`, `block` and `escalate` have none. Every
+has its flag, and `hitl`, `block` and `escalate` have none. Every
 flag starts on. Whether a decision was held back is read off its branch and
 its `rollout_snapshot` (`RoutingDecision.was_held_back()`); nothing else
 stores it. A ticket escalated into a confirmed incident is attached at once,
@@ -350,12 +319,12 @@ with no flag.
 
 The same `route()` runs either way. That identity is the whole point: a held-back decision describes the real behavior, with no divergence introduced by a separate code path.
 
-A live chat ticket's HITL, AUTO_ROUTE or CLARIFY decision is held (`awaiting_requester`) until the requester asks for a ticket, so a requester who got what they needed doesn't create work for support. Decisions that must reach a person (a block, an escalation, a security alert, failed masking, critical PII) are never held. While `requester_questions` is off nothing is held: every chat ticket reaches a reviewer at once, so every decision gets a human label, not only those whose requester gave up on the bot.
+No decision waits for the requester: every chat ticket is an agent hand-off the person already asked for (ADR-0060).
 
 ### Stage 6 — The lifecycle after triage (ADR-0028)
 
 Every status above is a status of the ticket's **workflow** (`apps/lifecycle`).
-The pipeline's statuses (`new`, `pending_review`, `auto_replied`, …) are reserved
+The pipeline's statuses (`new`, `pending_review`, `auto_routed`, …) are reserved
 in every workflow, and only `lifecycle.system_move` enters them: recorded as a
 transfer, never refused, no rules, no actions. After triage a person moves the
 ticket through the workflow's own statuses (`POST /api/lifecycle/tickets/{id}/move`).
@@ -386,7 +355,7 @@ Tables mirror the spec's DDL exactly (same names, via `db_table`).
 | `ticket_embeddings` | Vectors | Split out so re-embedding never locks the main table |
 | `pii_quarantine` | Encrypted real values | AES-GCM, key outside the DB, hard 72h TTL |
 | `pii_access_log` | Every raw-PII read | Reason code and a 10–500 character reason, masked by the regex tier; written in the decrypt's transaction by `PiiReveal.reveal()`; append-only (trigger, `infra/migrations/sql/0007`) |
-| `kb_articles` | KB + **auto-reply authority** | DB `CHECK`: the flag cannot be true without a named approver |
+| `kb_articles` | KB + **answer authority** (what the agent's search may show) | DB `CHECK`: the flag cannot be true without a named approver |
 | `kb_chunks` | Chunks + embedding | HNSW index; pg_search BM25 index on content + section title (ADR-0013) |
 | `kb_authority_log` | Every authority change | Append-only, reason required |
 | `ai_runs` | One row per AI attempt | Signals, proposal, cost, `degraded_reason` |
@@ -444,7 +413,7 @@ Two timeout budgets exist per model call, and the distinction matters: **connect
 
 | To change… | Go to |
 |---|---|
-| When something is auto-replied | `thresholds.yaml`, or `kb_articles.auto_reply_allowed` — **not** the prompt |
+| Which pages the agent may answer from | `kb_articles.auto_reply_allowed` and its text hash, and `retrieval.min_rerank_confidence` — **not** the prompt |
 | How a branch is chosen | `router.py` (and add branch tests) |
 | What the model is asked | `ai-engine/core/prompts/*.md` — versioned, and eval-gated like code |
 | What Jev is asked | `ai-engine/core/prompts/*.json` (`rerank_choice.v*`, `category.v*`) — versioned and eval-gated the same way |

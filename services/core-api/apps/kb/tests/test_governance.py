@@ -24,9 +24,7 @@ from apps.kb.services.gaps import kb_gaps
 from apps.notifications.models import Message
 from apps.review.models import ReviewDecision, ReviewItem
 from apps.tickets.models import RoutingDecision, Ticket
-from apps.tickets.tests.test_router import TH, auto_reply_proposal, good_signals
-from apps.tickets.services.pipeline import _kb_meta, category_set
-from apps.tickets.domain.router import ReasonCode, Router
+from apps.tickets.domain.router import ReasonCode
 
 pytestmark = pytest.mark.django_db
 
@@ -113,7 +111,7 @@ class TestDrafts:
             slug="printer-floor5-hp",
             title="Máy in tầng 5",
             body="Máy in tầng 5 báo offline: khởi động lại.",
-            category="hardware",
+            category="compute",
         )
 
         assert created.status_code == 201
@@ -155,7 +153,12 @@ class TestDrafts:
     def test_a_page_in_an_unknown_category_is_refused(self, clients):
         refused = clients["huy"].post(
             "/api/kb",
-            {"slug": "KB-TEST-002", "title": "Billing", "body": "Pay.", "category": "billing"},
+            {
+                "slug": "KB-TEST-002",
+                "title": "Facilities",
+                "body": "Office.",
+                "category": "facilities",
+            },
             content_type="application/json",
         )
 
@@ -372,13 +375,6 @@ class TestAuthority:
 
         assert page.auto_reply_allowed and not page.is_authorized()
         assert not KbArticle.objects.authorized().filter(pk=page.pk).exists()
-        meta = _kb_meta(auto_reply_proposal(kb_slug=SLUG))
-        assert meta is not None and meta.auto_reply_allowed is False
-        signals = good_signals(**{"policy.kb_auto_reply_allowed": meta.auto_reply_allowed})
-        decision = Router(TH).route(
-            signals, auto_reply_proposal(kb_slug=SLUG), meta, category_set()
-        )
-        assert decision.reason_code is ReasonCode.KB_NOT_AUTHORIZED
         assert [i.article.slug for i in kb_authority.queue()] == [SLUG]
 
     def test_the_database_hash_matches_the_python_hash(self, live):
@@ -617,7 +613,7 @@ class TestGaps:
             slug="printer-floor5-hp",
             title="Máy in tầng 5",
             body="Khởi động lại máy in.",
-            category="hardware",
+            category="compute",
             gap_cluster_id=str(gap.id),
         )
 

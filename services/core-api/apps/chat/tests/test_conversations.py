@@ -5,16 +5,20 @@ becoming context, or the context changing a routing decision."""
 from __future__ import annotations
 
 from datetime import timedelta
+import uuid
 
 import pytest
 from django.utils import timezone
 
 from apps.audit.models import AuditLog
 from apps.chat.models import Conversation
-from apps.chat.services.conversations import conversations
+from apps.chat.services.conversations import ChatError, ChatRefusal, conversations
+from apps.chat.services.turns import chat_turn, subject_of
 from apps.incidents.services.incidents import incidents
-from apps.tickets.models import IncidentVerdict, RoutingDecision, Ticket
+from apps.tickets.models import IncidentVerdict, RoutingDecision, Ticket, TicketSource
 from apps.tickets.domain.masking import NERError
+from apps.tickets.request_schema import TicketIn
+from apps.tickets.services.intake import ticket_intake
 from apps.tickets.services.pipeline import ticket_process
 from apps.tickets.testing import nothing_found
 from infrastructure.ai_engine import ai_engine
@@ -77,17 +81,24 @@ def engine(monkeypatch) -> dict[str, list]:
 
 @pytest.fixture
 def chat(employee_user, api_as, ner_finds_nothing, enqueued, engine):
-    """A live chat: questions are held for the requester, as outcomes like suggest_ticket need."""
+    """A live chat: each question becomes a chat ticket in the conversation and is triaged."""
     client = api_as(employee_user)
 
-    def ask(message: str, conversation_id: str | None = None, *, run: bool = True):
-        body = {"message": message}
-        if conversation_id:
-            body["conversation_id"] = conversation_id
-        reply = client.post("/api/chat/ask", body, content_type="application/json")
-        if run and reply.status_code == 200:
+    def ask(message: str, conversation_id: str | None = None, *, run: bool = True) -> dict:
+        conversation = conversations.for_turn(
+            employee_user, uuid.UUID(conversation_id) if conversation_id else None
+        )
+        ticket = ticket_intake.submit(
+            reporter=employee_user,
+            ticket_in=TicketIn(subject=subject_of(message), body=message),
+            trace_id=None,
+            source=TicketSource.CHAT,
+            conversation=conversation,
+        )
+        conversations.after_submit(ticket)
+        if run:
             ticket_process(enqueued[-1])
-        return reply
+        return chat_turn(ticket).model_dump(mode="json")
 
     ask.client = client  # type: ignore[attr-defined]
     return ask
@@ -102,19 +113,18 @@ def idle(conversation_id: str, minutes: int) -> None:
 class TestPriorTurns:
     def test_follow_up_carries_same_conversation_context(self, chat, engine):
         """AC-F3-01."""
-        first = chat(FIRST).json()
-        second = chat(SECOND, first["conversation_id"]).json()
+        first = chat(FIRST)
+        second = chat(SECOND, first["conversation_id"])
 
         assert second["conversation_id"] == first["conversation_id"]
         sent = engine["masked"][-1]
         assert [t.question_masked for t in sent.prior_turns] == [FIRST]
-        assert sent.prior_turns[0].outcome == "suggest_ticket"
 
     def test_prior_turns_only_from_same_conversation_and_requester(
         self, chat, engine, technician_user
     ):
         """BR-F3-01: a turn another person put in the conversation is never context."""
-        first = chat(FIRST).json()
+        first = chat(FIRST)
         conversation = Conversation.objects.get(id=first["conversation_id"])
         stranger = Ticket.objects.create(
             public_id="TKT-OTHER-000001",
@@ -139,26 +149,27 @@ class TestPriorTurns:
 
     def test_no_context_across_conversations(self, chat, engine):
         """AC-F3-02: 35 minutes idle starts a new conversation with no prior turns."""
-        first = chat(FIRST).json()
+        first = chat(FIRST)
         idle(first["conversation_id"], 35)
 
-        refused = chat(SECOND, first["conversation_id"])
-        assert refused.status_code == 409
-        assert refused.json()["code"] == "conversation_ended"
+        with pytest.raises(ChatError) as refused:
+            chat(SECOND, first["conversation_id"])
+        assert refused.value.status == 409
+        assert refused.value.code is ChatRefusal.CONVERSATION_ENDED
 
-        second = chat(SECOND).json()
+        second = chat(SECOND)
         assert second["conversation_id"] != first["conversation_id"]
         assert engine["masked"][-1].prior_turns == []
         assert Conversation.objects.get(id=first["conversation_id"]).end_reason == "idle"
 
     def test_blocked_turn_ends_conversation(self, chat, engine):
         """AC-F3-03 (BR-F3-02)."""
-        first = chat(FIRST, run=False).json()
+        first = chat(FIRST, run=False)
         engine["flag"].append(first["public_id"])
         ticket_process(str(Ticket.objects.get(public_id=first["public_id"]).id))
         assert RoutingDecision.objects.get(ticket__public_id=first["public_id"]).branch == "block"
 
-        second = chat(SECOND).json()
+        second = chat(SECOND)
 
         assert second["conversation_id"] != first["conversation_id"]
         assert engine["masked"][-1].prior_turns == []
@@ -167,7 +178,7 @@ class TestPriorTurns:
     def test_a_blocked_turn_is_never_context_even_if_the_conversation_stayed_open(
         self, chat, engine
     ):
-        first = chat(FIRST).json()
+        first = chat(FIRST)
         decision = RoutingDecision.objects.get(ticket__public_id=first["public_id"])
         RoutingDecision.objects.filter(pk=decision.pk).update(branch="block")
 
@@ -181,13 +192,13 @@ class TestPriorTurns:
             raise NERError("ner down")
 
         monkeypatch.setattr("apps.tickets.domain.masking.llm_ner", ner_down)
-        first = chat(FIRST, run=False).json()
+        first = chat(FIRST, run=False)
 
         assert Conversation.objects.get(id=first["conversation_id"]).end_reason == "mask_failed"
 
     def test_an_undecided_turn_is_never_context(self, chat, engine):
         """A turn not yet past the injection check can't be context (ADR-0034)."""
-        first = chat(FIRST, run=False).json()
+        first = chat(FIRST, run=False)
 
         chat(SECOND, first["conversation_id"])
 
@@ -196,7 +207,7 @@ class TestPriorTurns:
     def test_at_most_max_prior_turns_most_recent_last(self, chat, engine, settings):
         conversation_id = None
         for n in range(8):
-            reply = chat(f"Câu hỏi số {n} về VPN", conversation_id).json()
+            reply = chat(f"Câu hỏi số {n} về VPN", conversation_id)
             conversation_id = reply["conversation_id"]
 
         sent = engine["masked"][-1].prior_turns
@@ -205,13 +216,13 @@ class TestPriorTurns:
 
     def test_a_failure_building_context_analyses_the_ticket_alone(self, chat, engine, monkeypatch):
         """ADR-0034: degrade toward the old behaviour and end the conversation."""
-        first = chat(FIRST).json()
+        first = chat(FIRST)
 
         def broken(ticket):
             raise RuntimeError("db hiccup")
 
         monkeypatch.setattr(conversations, "prior_turns", broken)
-        second = chat(SECOND, first["conversation_id"]).json()
+        second = chat(SECOND, first["conversation_id"])
 
         assert engine["masked"][-1].prior_turns == []
         assert Conversation.objects.get(id=first["conversation_id"]).end_reason == "context_failed"
@@ -222,10 +233,10 @@ class TestPriorTurns:
 class TestRouterIgnoresPriorTurns:
     def test_router_ignores_prior_turns(self, chat, engine):
         """AC-F3-04 (BR-F3-03): same signals, same branch and reason, with and without context."""
-        first = chat(FIRST).json()
-        with_context = chat(SECOND, first["conversation_id"]).json()
+        first = chat(FIRST)
+        with_context = chat(SECOND, first["conversation_id"])
         idle(first["conversation_id"], 35)
-        alone = chat(SECOND).json()
+        alone = chat(SECOND)
 
         assert engine["masked"][-2].prior_turns != []
         assert engine["masked"][-1].prior_turns == []
@@ -237,45 +248,15 @@ class TestRouterIgnoresPriorTurns:
 
 
 class TestConversationEndpoints:
-    def test_new_conversation_ends_the_current_one(self, chat):
-        first = chat(FIRST).json()
-
-        ended = chat.client.post(f"/api/chat/conversations/{first['conversation_id']}/end")
-
-        assert ended.status_code == 204
-        assert chat(SECOND, first["conversation_id"]).status_code == 409
-        assert Conversation.objects.get(id=first["conversation_id"]).end_reason == "user"
-
     def test_another_persons_conversation_is_not_found(self, chat, technician_user, api_as):
-        first = chat(FIRST).json()
+        first = chat(FIRST)
 
-        other = api_as(technician_user)
-        assert (
-            other.post(f"/api/chat/conversations/{first['conversation_id']}/end").status_code == 404
-        )
-        refused = other.post(
-            "/api/chat/ask",
-            {"message": SECOND, "conversation_id": first["conversation_id"]},
-            content_type="application/json",
-        )
-        assert refused.status_code == 404
-
-    def test_the_chat_shows_only_the_current_conversation(self, chat):
-        """FR-F3-004."""
-        first = chat(FIRST).json()
-        idle(first["conversation_id"], 35)
-
-        assert chat.client.get("/api/chat/tickets").json() == []
-        second = chat(SECOND).json()
-        shown = chat.client.get("/api/chat/tickets").json()
-        assert [t["public_id"] for t in shown] == [second["public_id"]]
-        older = chat.client.get(
-            "/api/chat/tickets", {"conversation_id": first["conversation_id"]}
-        ).json()
-        assert [t["public_id"] for t in older] == [first["public_id"]]
+        with pytest.raises(ChatError) as refused:
+            conversations.for_turn(technician_user, uuid.UUID(first["conversation_id"]))
+        assert refused.value.status == 404
 
     def test_the_sweep_ends_idle_conversations(self, chat):
-        first = chat(FIRST).json()
+        first = chat(FIRST)
         idle(first["conversation_id"], 31)
 
         assert conversations.end_idle() == 1

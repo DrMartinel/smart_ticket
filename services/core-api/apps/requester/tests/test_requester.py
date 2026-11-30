@@ -8,9 +8,7 @@ import pytest
 from apps.audit.models import AuditLog
 from apps.lifecycle.domain.errors import LifecycleError
 from apps.lifecycle.domain.vocabulary import FailureCode
-from apps.metrics.services.dashboard import quality_metrics
 from apps.requester.tests.conftest import (
-    auto_replied,
     move,
     notices,
     reported,
@@ -20,7 +18,7 @@ from apps.requester.tests.conftest import (
 )
 from apps.requester.services.tickets import requester_tickets
 from apps.requester.domain.vocabulary import status_label
-from apps.review.models import EvalCandidate, ReviewItem
+from apps.review.models import ReviewItem
 from apps.sla.models import Clock as SlaClock
 from apps.tickets.models import Ticket, TicketComment, TicketRating, TicketSource
 
@@ -303,10 +301,10 @@ class TestReply:
 
 
 class TestReopen:
-    def test_reopen_autoreply_creates_eval_candidate(self, desk, clock, api_as):
-        """AC-F3-08 (BR-F3-08, BR-F3-09)."""
+    def test_a_reopen_within_the_window_reopens_the_ticket(self, desk, clock, api_as):
+        """AC-F3-08 (BR-F3-08)."""
         lan = desk.people["lan"]
-        ticket = auto_replied(lan, clock, days_ago=2)
+        ticket = resolved(lan, clock, days_ago=2)
 
         response = reopen(api_as(lan), ticket.public_id, "Vẫn lỗi sau khi cài lại client")
 
@@ -314,10 +312,6 @@ class TestReopen:
         ticket.refresh_from_db()
         assert ticket.status == "reopened"
         assert ticket.reopened_count == 1
-        candidate = EvalCandidate.objects.get(ticket=ticket)
-        assert candidate.source == "reopen"
-        assert candidate.ai_prediction["kb_slug"] == "client-vpn-user.windows"
-        assert quality_metrics()["reopen_rate_after_autoreply"] == 1.0
 
     def test_a_reopen_resumes_the_old_resolution_clock(self, desk, clock, api_as):
         """AC-F1-11 (BR-F1-13): elapsed time is kept and no response clock is added."""
@@ -413,15 +407,6 @@ class TestRating:
         assert len(notices(duc, "ticket.rated_low")) == 1
         ticket.refresh_from_db()
         assert ticket.status == "resolved"
-
-    def test_a_low_rated_auto_reply_becomes_an_eval_candidate(self, desk, clock, api_as):
-        lan = desk.people["lan"]
-        ticket = auto_replied(lan, clock, days_ago=1)
-
-        rate(api_as(lan), ticket.public_id, 1)
-        rate(api_as(lan), ticket.public_id, 2)
-
-        assert EvalCandidate.objects.filter(ticket=ticket, source="low_rating").count() == 1
 
     def test_a_good_rating_tells_nobody(self, desk, clock, api_as):
         lan, duc = desk.people["lan"], desk.people["duc"]

@@ -44,7 +44,6 @@ from ai_engine.graph.nodes.rerank import node as rerank_node
 from ai_engine.graph.nodes.classify_category import node as classify_category_node
 from ai_engine.graph.nodes.classify_category.classifier import CategoryChoice
 from ai_engine.graph.nodes.rerank.reranker import Passage, RerankChoice
-from ai_engine.graph.nodes.score_options import node as score_options_node
 from ai_engine.graph.nodes.candidate_pool import links as links_module
 from ai_engine.graph.nodes.retrieve import bm25 as bm25_module
 from ai_engine.graph.nodes.retrieve import node as retrieve_node
@@ -230,7 +229,7 @@ class FakeClassifier:
 
     def __init__(
         self,
-        choice: CategoryChoice = CategoryChoice("software", 0.9),
+        choice: CategoryChoice = CategoryChoice("platform", 0.9),
         error: Exception | None = None,
     ):
         self.calls: list[tuple[str, str, str | None]] = []
@@ -509,17 +508,6 @@ def use_reranker(monkeypatch):
 
     def use(fake):
         monkeypatch.setattr(rerank_node, "reranker", fake)
-        return fake
-
-    return use
-
-
-@pytest.fixture
-def use_option_scorer(monkeypatch):
-    """Install a fake Jev option scorer (ADR-0023)."""
-
-    def use(fake):
-        monkeypatch.setattr(score_options_node, "option_scorer", fake)
         return fake
 
     return use

@@ -349,16 +349,14 @@ NOTIFICATION_SECRET_KEY = env("NOTIFICATION_SECRET_KEY")
 
 
 class RoutingThresholds(BaseModel):
-    t_auto: float = Field(ge=0, le=1)
     t_route: float = Field(ge=0, le=1)
-    quote_match: float = Field(ge=0, le=1)
 
 
 class RetrievalThresholds(BaseModel):
     # On Jev's scale, the final reranker on every run (ADR-0026).
     floor: float = Field(ge=0, le=1)
     margin: float = Field(ge=0, le=1)
-    # On Jev's rerank choice confidence: an auto-reply below it goes to a human.
+    # On Jev's rerank choice confidence: the agent's search shows no page below it.
     min_rerank_confidence: float = Field(ge=0, le=1)
 
 
@@ -400,17 +398,6 @@ class AlertThresholds(BaseModel):
 class ClassificationThresholds(BaseModel):
     # On Jev's choice confidence, the category's classifier (ADR-0017).
     min_confidence: float = Field(ge=0, le=1)
-
-
-class ClarificationThresholds(BaseModel):
-    # Questions asked of a requester per ticket, then a human (ADR-0023).
-    max_rounds: int = Field(ge=0)
-    # How long a chat question stays open before a ticket is offered instead.
-    wait_minutes: int = Field(ge=1)
-    # On Jev's scale: a page is offered within this of Jev's best score.
-    option_margin: float = Field(ge=0, le=1)
-    # At most this many pages offered; at least 2 or nothing is asked.
-    max_options: int = Field(ge=2)
 
 
 class MaskingThresholds(BaseModel):
@@ -479,8 +466,6 @@ class RequesterThresholds(BaseModel):
     conversation_idle_minutes: int = Field(ge=1)
     # Earlier turns of the conversation sent to ai-engine with a new one (BR-F3-01).
     max_prior_turns: int = Field(ge=0)
-    # Characters of an earlier turn's answer sent with it.
-    answer_excerpt_chars: int = Field(ge=0)
     # Days after resolution a requester may reopen; later, a linked ticket (BR-F3-08).
     reopen_window_days: int = Field(ge=1)
     # Days of completed tickets My tickets lists after the open ones.
@@ -624,7 +609,6 @@ class Thresholds(BaseModel):
     budget: BudgetThresholds
     alerts: AlertThresholds
     classification: ClassificationThresholds
-    clarification: ClarificationThresholds
     masking: MaskingThresholds
     lifecycle: LifecycleThresholds
     access_denied: AccessDeniedThresholds
@@ -647,16 +631,8 @@ class Thresholds(BaseModel):
         return self.retrieval.floor
 
     @property
-    def t_auto(self) -> float:
-        return self.routing.t_auto
-
-    @property
     def t_route(self) -> float:
         return self.routing.t_route
-
-    @property
-    def quote_match(self) -> float:
-        return self.routing.quote_match
 
 
 THRESHOLDS_PATH = env_path("THRESHOLDS_PATH")
