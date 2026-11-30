@@ -187,9 +187,17 @@ class NotificationConfig:
         return language
 
     def save_preferences(self, user: User, changes: list[dict[str, Any]]) -> list[PreferenceView]:
-        """Saves `user`'s choices; refuses turning off a mandatory cell (BR-F4-03)."""
+        """Saves `user`'s choices; refuses turning off a mandatory cell (BR-F4-03) and an event
+        only webhook subscribers get."""
         for change in changes:
             event = known_event(change["event"])
+            if CATALOG[event].subscribers_only:
+                raise NotificationError(
+                    422,
+                    NotificationRefusal.SUBSCRIBERS_ONLY_EVENT,
+                    f"{event.value} goes to webhook subscribers only; it has no preference",
+                    {"event": event.value},
+                )
             if not change["enabled"] and CATALOG[event].is_mandatory(Channel(change["channel"])):
                 raise NotificationError(
                     409,

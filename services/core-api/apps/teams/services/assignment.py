@@ -93,14 +93,11 @@ class Assignment:
         try:
             with transaction.atomic():
                 self.hand_to_team(ticket, trigger, category or ticket.category, actor)
+                ticket_events.handed_off(ticket.pk, trigger.value)
         except Exception as e:  # noqa: BLE001 — assignment never undoes the decision it follows
             logger.exception("assignment of %s failed", ticket.public_id)
             ticket.refresh_from_db(fields=["team", "assigned_team", "assigned_to", "version"])
             self.record_failure(ticket, AssignmentFailure.ERROR, {"error": type(e).__name__})
-        ticket.refresh_from_db(
-            fields=["team", "assigned_team", "assigned_to", "version", "status", "workflow_status"]
-        )
-        ticket_events.handed_off(ticket, trigger.value)
 
     def hand_to_team(
         self,

@@ -75,8 +75,14 @@ class TicketEvents:
         if entered is not None and (before is None or before.key != after.key):
             self.emit(entered, ticket, f"{after.key}:{transfer.id}", {"transfer": str(transfer.id)})
 
-    def handed_off(self, ticket: Ticket, trigger: str) -> None:
-        """`ticket.handed_off` once a handed-off ticket is in its workflow and with its team."""
+    def handed_off(self, ticket_id: uuid.UUID, trigger: str) -> None:
+        """`ticket.handed_off` for a handed-off ticket now in its workflow and with a team, from
+        its stored row; nothing for one left without a team."""
+        from apps.tickets.models import Ticket as TicketModel
+
+        ticket = TicketModel.objects.select_related("assigned_to", "customer").get(pk=ticket_id)
+        if ticket.team_id is None:
+            return
         self.emit(
             NotificationEvent.TICKET_HANDED_OFF,
             ticket,

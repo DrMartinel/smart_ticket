@@ -158,7 +158,7 @@ trigger `automation` (new value of `Trigger`), held to the workflow like
 | ID | Requirement |
 |---|---|
 | FR-F18-001 | The event catalog is F4's (`CATALOG` in `apps/notifications/domain/vocabulary.py`); an event only webhook subscribers get is `subscribers_only`, with no person cells. §h.1 is its first version. Built 2026-11-30 (step 1) |
-| FR-F18-002 | `ticket.*` events carry a ticket snapshot: id, masked subject, status and status kind, workflow, category, priority, team, assignee, customer tier, latest branch and reason code, SLA due times, custom field values, `updated_version` |
+| FR-F18-002 | `ticket.*` events carry a ticket snapshot: id, masked subject, status and status kind, workflow, category, priority, team, assignee, customer tier, latest branch and reason code, the resolution SLA due time (`sla_due_at`), custom field values, `updated_version` |
 | FR-F18-003 | Delivery reuses F4's `WebhookSubscription` and dispatcher (signature header, retries, failed queue); subscriptions may name automation events |
 | FR-F18-004 | `automation.idle_sweep` runs every `automation.idle_sweep_minutes` and emits `ticket.idle` once per timer per entry into the status |
 | FR-F18-005 | `AutomationAuth` authenticates `Authorization: Automation <token>`, resolves the principal and its grants, and applies tier, flag, security hold and hop checks before the handler |
@@ -204,7 +204,7 @@ Existing F4 events stay. Added (§k OQ-F18-01 asks which ship first):
 
 | Group | Events |
 |---|---|
-| Ticket lifecycle | `ticket.moved` (every committed status change), `ticket.handed_off` (once the ticket is in its workflow and with its team), `ticket.workflow_changed`, `ticket.priority_changed` (a person's change), `ticket.field_changed`, `ticket.blocked`, `ticket.escalated`, existing `ticket.assigned` / `reassigned` / `unassigned` / `resolved` / `reopened` / `rated_low`. The existing `ticket.status_changed` fires only when a ticket starts waiting on its requester |
+| Ticket lifecycle | `ticket.moved` (every committed status change), `ticket.handed_off` (an auto-route, a review decision or a reopen, once the ticket is in its workflow and with a team; never for a blocked or escalated ticket, nor a HITL one until a reviewer decides), `ticket.workflow_changed`, `ticket.priority_changed` (a person's change), `ticket.field_changed`, `ticket.blocked`, `ticket.escalated`, existing `ticket.assigned` / `reassigned` / `unassigned` / `resolved` / `reopened` / `rated_low`. The existing `ticket.status_changed` fires only when a ticket starts waiting on its requester |
 | Conversation | `ticket.internal_note` (a visible staff note), existing `ticket.public_comment` (support's reply) / `requester_replied` |
 | Time and SLA | `ticket.idle`, existing `sla.warning` / `sla.breached` / `sla.breached_escalated` |
 | Incidents and security | `incident.confirmed`, `incident.resolved`, `incident.ticket_linked`, `security.ticket_released`, existing `incident.proposed` / `security.alert` |

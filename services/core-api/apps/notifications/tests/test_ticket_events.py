@@ -289,6 +289,31 @@ def test_an_internal_note_added_by_staff_raises_internal_note(people, ticket, ne
     assert body["data"]["comment"] == str(note.id)
 
 
+def test_a_new_ticket_s_first_move_is_sent_without_its_text(people, ticket):
+    subscribe(people, NotificationEvent.TICKET_MOVED)
+
+    started(ticket)
+
+    (body,) = bodies(NotificationEvent.TICKET_MOVED)
+    assert body["data"]["to"] == "new"
+    assert (body["ticket"]["subject"], body["ticket"]["fields"]) == (None, None)
+    assert body["ticket"]["text_withheld"] is True
+
+
+def test_an_agent_injection_hand_off_is_sent_without_its_text(people, ticket):
+    subscribe(people, NotificationEvent.TICKET_MOVED)
+    Ticket.objects.filter(pk=ticket.pk).update(
+        agent_handoff_reason=ReasonCode.AGENT_INJECTION_DETECTED.value
+    )
+    ticket.refresh_from_db()
+
+    lifecycle.system_move(started(ticket), PipelineStatus.PENDING_REVIEW)
+
+    body = bodies(NotificationEvent.TICKET_MOVED)[-1]
+    assert body["ticket"]["subject"] is None
+    assert body["ticket"]["held_by_security"] is False
+
+
 def test_a_payload_never_carries_a_proposed_field(people, ticket):
     subscribe(people, NotificationEvent.TICKET_MOVED)
     Ticket.objects.filter(pk=ticket.pk).update(proposed_handoff_summary="PROPOSED-TEXT")
@@ -362,9 +387,28 @@ def test_handed_off_carries_the_ticket_s_workflow_and_team(people, ticket):
     assignment.assign_after_handoff(ticket, AssignmentTrigger.AUTO_ROUTE)
 
     (body,) = bodies(NotificationEvent.TICKET_HANDED_OFF)
+    stored = Ticket.objects.get(pk=ticket.pk)
     assert body["data"] == {"trigger": "auto_route", "status": "auto_routed"}
     assert body["ticket"]["assigned_team"] == "network"
-    assert body["ticket"]["updated_version"] == Ticket.objects.get(pk=ticket.pk).version
+    assert body["ticket"]["updated_version"] == stored.version
+    assert stored.priority is not None
+    assert body["ticket"]["priority"] == stored.priority
+    assert body["ticket"]["sla_due_at"] == (
+        stored.sla_due_at.isoformat().replace("+00:00", "Z") if stored.sla_due_at else None
+    )
+
+
+def test_a_failed_assignment_raises_no_handed_off(people, ticket, monkeypatch):
+    def fail(*a, **kw):
+        raise RuntimeError("boom")
+
+    subscribe(people, NotificationEvent.TICKET_HANDED_OFF)
+    reach(started(ticket), PipelineStatus.AUTO_ROUTED, Branch.AUTO_ROUTE)
+    monkeypatch.setattr(type(assignment), "hand_to_team", fail)
+
+    assignment.assign_after_handoff(ticket, AssignmentTrigger.AUTO_ROUTE)
+
+    assert bodies(NotificationEvent.TICKET_HANDED_OFF) == []
 
 
 def test_a_held_back_decision_says_so(people, ticket):
@@ -420,9 +464,28 @@ def test_a_priority_change_names_before_and_after(people, ticket):
     assert body["ticket"]["priority"] == "P1"
 
 
+def test_setting_the_same_priority_raises_no_event(people, ticket):
+    subscribe(people, NotificationEvent.TICKET_PRIORITY_CHANGED)
+    Ticket.objects.filter(pk=ticket.pk).update(priority="P3", assigned_to=people["ha"])
+    ticket.refresh_from_db()
+
+    sla_clocks.change_priority(ticket, people["ha"], Priority.P3, "Confirmed", ticket.version)
+
+    assert bodies(NotificationEvent.TICKET_PRIORITY_CHANGED) == []
+
+
+def test_a_preference_on_a_subscribers_only_event_is_refused(people):
+    with pytest.raises(NotificationError) as refused:
+        config.save_preferences(
+            people["ha"], [{"event": "ticket.moved", "channel": "email", "enabled": True}]
+        )
+
+    assert refused.value.code is NotificationRefusal.SUBSCRIBERS_ONLY_EVENT
+
+
 def test_a_field_write_sends_the_masked_value(people, ticket, ner_finds_nothing):
     subscribe(people, NotificationEvent.TICKET_FIELD_CHANGED)
-    started(ticket)
+    lifecycle.system_move(started(ticket), PipelineStatus.PENDING_REVIEW)
     field = workflow_config.add_field(
         Workflow.objects.of_ticket(ticket), FieldIn(name="Vendor ticket", field_type=FieldType.TEXT)
     )

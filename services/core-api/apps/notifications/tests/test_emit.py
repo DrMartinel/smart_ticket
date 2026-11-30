@@ -53,7 +53,8 @@ def test_notice_uses_masked_text_only(people, ticket):
     entries = build_quarantine_entries({"[PHONE_VN_1]": PHONE})
     PiiQuarantine.objects.store(ticket, entries)
     ticket.pii_map = {ph: str(e.ref) for ph, e in entries.items()}
-    ticket.save(update_fields=["pii_map"])
+    ticket.status = "pending_review"
+    ticket.save(update_fields=["pii_map", "status"])
     config.subscribe(
         people["tu"],
         {

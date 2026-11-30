@@ -47,7 +47,7 @@ class WebhookPayload:
         """The ticket's masked state; no subject or field values when its text is withheld, no
         proposed field."""
         held = ticket.is_held_by_security()
-        withheld = ticket.withholds_text()
+        withheld = held or ticket.has_unsafe_text()
         status = WorkflowStatus.objects.of_ticket(ticket)
         decision = ticket.routing_decisions.order_by("-decided_at").first()
         customer = ticket.customer

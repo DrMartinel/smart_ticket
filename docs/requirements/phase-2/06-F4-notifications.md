@@ -307,8 +307,8 @@ GET /api/notifications?unread=true
   "data": { "target": "resolution", "due_at": "2026-10-17T09:30:00Z" } }
 ```
 
-A ticket whose text is withheld (blocked, an open item in a security queue, or `pii_level`
-`mask_failed` / `critical`) is sent with `"subject": null`, `"fields": null` and
+A ticket whose text is withheld (still in triage at `new`, blocked, an open item in a security
+queue, `pii_level` `mask_failed` / `critical`, or handed off by the agent for injection) is sent with `"subject": null`, `"fields": null` and
 `"text_withheld": true`. `routing.held_back` says whether a rollout flag held the decision back.
 No `proposed_*` field is ever sent. A webhook body that fails to build is written `failed`
 (`payload_error`) and never sent; the event's person messages still go.

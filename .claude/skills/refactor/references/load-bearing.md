@@ -254,12 +254,18 @@ guard and that comment is later trimmed, the entry is the record.
   there would abort the move's transaction and undo the status change (F18
   step 1). *`test_a_database_failure_in_the_status_events_never_undoes_the_move`.*
 - **`WebhookPayload.snapshot` sending no subject and no field values when
-  `Ticket.withholds_text()`** (held by security, or `pii_level` mask_failed or
-  critical). A blocked ticket's subject may be the injection itself, a
-  mask-failed one holds regex-only text, and a workflow action can copy the
-  subject into a field; n8n flows may hand any of it to an LLM (BR-F18-02,
-  BR-F17-06). *`test_a_blocked_ticket_is_sent_without_its_subject`,
+  `Ticket.withholds_text()`** (still in triage, held by security, `pii_level`
+  mask_failed or critical, or an agent injection hand-off). Before triage no
+  injection screen has run, a blocked ticket's subject may be the injection
+  itself, a mask-failed one holds regex-only text, and a workflow action can
+  copy the subject into a field; n8n flows may hand any of it to an LLM
+  (BR-F18-02, BR-F17-06). *`test_a_new_ticket_s_first_move_is_sent_without_its_text`,
+  `test_a_blocked_ticket_is_sent_without_its_subject`,
   `test_a_ticket_whose_masking_failed_or_found_critical_pii_is_sent_without_its_text`.*
+- **`TicketEvents.handed_off` reading the ticket's stored row, inside
+  `assign_after_handoff`'s savepoint.** The SLA clocks set priority and the due
+  time on the engine's own locked copy; the caller's instance still has them
+  empty. *`test_handed_off_carries_the_ticket_s_workflow_and_team`.*
 - **`Notifier.cells` returning no cell for a `subscribers_only` event, beside
   `save_matrix` refusing one.** A stored row would otherwise mail every status
   change, or a blocked ticket's subject, to people.

@@ -504,7 +504,8 @@ class SlaClocks:
                 payload={"before": before, "after": priority.value, "reason": reason.strip()},
             )
             self.retarget(locked, actor, timezone.now())
-            ticket_events.priority_changed(locked, before, actor)
+            if before != locked.priority:
+                ticket_events.priority_changed(locked, before, actor)
         return locked
 
     def check_may_change(self, ticket: Ticket, actor: User) -> None:
