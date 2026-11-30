@@ -230,6 +230,7 @@ Existing F4 events stay. Added (§k OQ-F18-01 asks which ship first):
 | `POST /api/tickets/{id}/reassign` | WRITE |
 | `POST /api/tickets/{id}/priority` | WRITE |
 | `GET` ticket, thread, SLA, team and incident reads | READ |
+| `GET /api/lifecycle/workflows/{id}` (a flow turns a status key into an id; `workflows:read` grantable) | READ |
 | `POST /api/itsm/review-items/{id}/execute` and every runbook route | NONE |
 | Everything else | NONE |
 

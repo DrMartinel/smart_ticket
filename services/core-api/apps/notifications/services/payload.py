@@ -58,6 +58,7 @@ class WebhookPayload:
             "status": ticket.status,
             "status_kind": status.kind if status else None,
             "workflow": status.workflow.name if status else None,
+            "workflow_id": str(status.workflow_id) if status else None,
             "category": ticket.category,
             "priority": ticket.priority,
             "assigned_team": ticket.assigned_team,

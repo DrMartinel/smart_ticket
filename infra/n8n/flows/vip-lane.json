@@ -1,0 +1,436 @@
+{
+  "id": "st-vip-lane",
+  "name": "VIP lane and low ratings",
+  "nodes": [
+    {
+      "name": "Smart Ticket event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smart-ticket-vip-lane",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "smart-ticket-vip-lane",
+      "id": "smart-ticket-event",
+      "position": [
+        0,
+        240
+      ]
+    },
+    {
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst item = $input.first();\nconst raw = Buffer.from(item.binary.data.data, 'base64');\nconst expected = 'sha256=' + crypto.createHmac('sha256', $env.SMART_TICKET_WEBHOOK_SECRET).update(raw).digest('hex');\nconst got = item.json.headers['x-smartticket-signature'] || '';\nif (got.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(expected))) {\n  throw new Error('X-SmartTicket-Signature does not match: not from this Smart Ticket');\n}\nreturn [{ json: item.json.body }];"
+      },
+      "id": "verify-signature",
+      "position": [
+        280,
+        240
+      ]
+    },
+    {
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const e = $input.first().json;\nconst t = e.ticket || {};\nlet action = 'skip';\nif (!t.text_withheld) {\n  if (e.event === 'ticket.handed_off' && t.customer_tier === 'enterprise' && ['P3', 'P4', null].includes(t.priority)) action = 'vip';\n  else if (e.event === 'ticket.rated_low') action = 'low_rating';\n}\nreturn [{ json: { ...e, action } }];"
+      },
+      "id": "decide",
+      "position": [
+        560,
+        240
+      ]
+    },
+    {
+      "name": "Is vip?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "Is vip?",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "vip",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "is-vip?",
+      "position": [
+        840,
+        240
+      ]
+    },
+    {
+      "name": "Raise to P2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.SMART_TICKET_API }}/api/tickets/{{ $('Decide').first().json.ticket.id }}/priority",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Event",
+              "value": "={{ $('Decide').first().json.event_id }}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Decide').first().json.event_id }}:raise-p2"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ priority: 'P2', reason: 'Enterprise customer', expected_version: $json.ticket.updated_version }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "st-vip-lane",
+          "name": "Smart Ticket vip-lane"
+        }
+      },
+      "id": "raise-to-p2",
+      "position": [
+        1120,
+        240
+      ]
+    },
+    {
+      "name": "Raised to P2?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "Raised to P2?",
+              "leftValue": "={{ $json.statusCode < 300 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        }
+      },
+      "id": "raised-to-p2?",
+      "position": [
+        1400,
+        240
+      ]
+    },
+    {
+      "name": "Note the VIP raise",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SMART_TICKET_API }}/api/tickets/{{ $('Decide').first().json.ticket.id }}/comments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Event",
+              "value": "={{ $('Decide').first().json.event_id }}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Decide').first().json.event_id }}:vip-note"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ body: 'Enterprise customer: raised to P2 on hand-off.', visibility: \"internal\" }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "st-vip-lane",
+          "name": "Smart Ticket vip-lane"
+        }
+      },
+      "id": "note-the-vip-raise",
+      "position": [
+        1680,
+        240
+      ]
+    },
+    {
+      "name": "Tell staff: could-not-raise-vip",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SMART_TICKET_API }}/api/tickets/{{ $('Decide').first().json.ticket.id }}/comments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Event",
+              "value": "={{ $('Decide').first().json.event_id }}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Decide').first().json.event_id }}:could-not-raise-vip"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ body: 'Automation could not raise this enterprise ticket to P2 (' + ($json.body.code || $json.statusCode) + '): ' + ($json.body.message || '') + '. Please handle it by hand.', visibility: \"internal\" }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "st-vip-lane",
+          "name": "Smart Ticket vip-lane"
+        }
+      },
+      "id": "tell-staff:-could-not-raise-vip",
+      "position": [
+        1680,
+        440
+      ]
+    },
+    {
+      "name": "Is low_rating?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "Is low_rating?",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "low_rating",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "is-low_rating?",
+      "position": [
+        840,
+        640
+      ]
+    },
+    {
+      "name": "Ask the lead to follow up",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SMART_TICKET_API }}/api/tickets/{{ $('Decide').first().json.ticket.id }}/comments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Event",
+              "value": "={{ $('Decide').first().json.event_id }}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Decide').first().json.event_id }}:low-rating"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ body: 'Rated ' + $json.data.score + '/5 after resolution ' + $json.data.resolution_seq + '. Team lead, please follow up with the requester.', visibility: \"internal\" }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "st-vip-lane",
+          "name": "Smart Ticket vip-lane"
+        }
+      },
+      "id": "ask-the-lead-to-follow-up",
+      "position": [
+        1120,
+        640
+      ]
+    },
+    {
+      "id": "about-this-flow",
+      "name": "About this flow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -120
+      ],
+      "parameters": {
+        "content": "## VIP lane and low ratings\n- **vip**: an `enterprise` customer's hand-off below P2: raise to P2 and note\n- **low_rating**: `ticket.rated_low`: ask the team lead to follow up\n\n**Every run:** verify the Smart Ticket signature, then **Decide** picks one action from the event and the ticket snapshot (nothing for a ticket whose text is withheld). Each lane below is one action. Every write names the event (`X-Automation-Event`) and a per-step `Idempotency-Key`; a refusal becomes an internal note for staff.",
+        "width": 760,
+        "height": 300,
+        "color": 5
+      }
+    }
+  ],
+  "connections": {
+    "Smart Ticket event": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Is vip?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Is low_rating?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is vip?": {
+      "main": [
+        [
+          {
+            "node": "Raise to P2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Raise to P2": {
+      "main": [
+        [
+          {
+            "node": "Raised to P2?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Raised to P2?": {
+      "main": [
+        [
+          {
+            "node": "Note the VIP raise",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tell staff: could-not-raise-vip",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is low_rating?": {
+      "main": [
+        [
+          {
+            "node": "Ask the lead to follow up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

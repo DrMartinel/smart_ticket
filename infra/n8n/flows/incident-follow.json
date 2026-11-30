@@ -1,0 +1,560 @@
+{
+  "id": "st-incident-follow",
+  "name": "Mass incident: note the link, start investigating",
+  "nodes": [
+    {
+      "name": "Smart Ticket event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smart-ticket-incident-follow",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "smart-ticket-incident-follow",
+      "id": "smart-ticket-event",
+      "position": [
+        0,
+        240
+      ]
+    },
+    {
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst item = $input.first();\nconst raw = Buffer.from(item.binary.data.data, 'base64');\nconst expected = 'sha256=' + crypto.createHmac('sha256', $env.SMART_TICKET_WEBHOOK_SECRET).update(raw).digest('hex');\nconst got = item.json.headers['x-smartticket-signature'] || '';\nif (got.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(expected))) {\n  throw new Error('X-SmartTicket-Signature does not match: not from this Smart Ticket');\n}\nreturn [{ json: item.json.body }];"
+      },
+      "id": "verify-signature",
+      "position": [
+        280,
+        240
+      ]
+    },
+    {
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const e = $input.first().json;\nconst t = e.ticket || {};\nlet action = 'skip';\nif (!t.text_withheld && e.event === 'incident.ticket_linked' && e.data.status !== 'resolved') {\n  action = t.status === 'escalated' ? 'investigate' : 'note';\n}\nreturn [{ json: { ...e, action } }];"
+      },
+      "id": "decide",
+      "position": [
+        560,
+        240
+      ]
+    },
+    {
+      "name": "Is note?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "Is note?",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "note",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "is-note?",
+      "position": [
+        840,
+        240
+      ]
+    },
+    {
+      "name": "Note the link",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SMART_TICKET_API }}/api/tickets/{{ $('Decide').first().json.ticket.id }}/comments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Event",
+              "value": "={{ $('Decide').first().json.event_id }}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Decide').first().json.event_id }}:note"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ body: 'Linked to incident ' + $('Decide').first().json.data.incident + ': ' + $('Decide').first().json.data.title + ' (' + $('Decide').first().json.data.severity + ', ' + $('Decide').first().json.data.tickets + ' tickets).', visibility: \"internal\" }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "st-incident-follow",
+          "name": "Smart Ticket incident-follow"
+        }
+      },
+      "id": "note-the-link",
+      "position": [
+        1120,
+        240
+      ]
+    },
+    {
+      "name": "Is investigate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "Is investigate?",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "investigate",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "is-investigate?",
+      "position": [
+        840,
+        440
+      ]
+    },
+    {
+      "name": "Note the link, then move",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SMART_TICKET_API }}/api/tickets/{{ $('Decide').first().json.ticket.id }}/comments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Event",
+              "value": "={{ $('Decide').first().json.event_id }}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Decide').first().json.event_id }}:note-before-move"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ body: 'Linked to incident ' + $('Decide').first().json.data.incident + ': ' + $('Decide').first().json.data.title + ' (' + $('Decide').first().json.data.severity + ', ' + $('Decide').first().json.data.tickets + ' tickets).', visibility: \"internal\" }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "st-incident-follow",
+          "name": "Smart Ticket incident-follow"
+        }
+      },
+      "id": "note-the-link,-then-move",
+      "position": [
+        1120,
+        440
+      ]
+    },
+    {
+      "name": "Read workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SMART_TICKET_API }}/api/lifecycle/workflows/{{ $('Decide').first().json.ticket.workflow_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Event",
+              "value": "={{ $('Decide').first().json.event_id }}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Decide').first().json.event_id }}:read"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "st-incident-follow",
+          "name": "Smart Ticket incident-follow"
+        }
+      },
+      "id": "read-workflow",
+      "position": [
+        1400,
+        440
+      ]
+    },
+    {
+      "name": "Pick statuses",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// The ids of the statuses this flow moves tickets to, from the ticket's own workflow.\nconst wf = $input.first().json;\nconst byKey = Object.fromEntries((wf.statuses || []).map((s) => [s.key, s.id]));\nconst event = $('Decide').first().json;\nreturn [{ json: { ...event, statusIds: byKey } }];"
+      },
+      "id": "pick-statuses",
+      "position": [
+        1680,
+        440
+      ]
+    },
+    {
+      "name": "Workflow has investigating?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "Workflow has investigating?",
+              "leftValue": "={{ $json.statusIds.investigating || '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ]
+        }
+      },
+      "id": "workflow-has-investigating?",
+      "position": [
+        1960,
+        440
+      ]
+    },
+    {
+      "name": "Move to investigating",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SMART_TICKET_API }}/api/lifecycle/tickets/{{ $('Decide').first().json.ticket.id }}/move",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Event",
+              "value": "={{ $('Decide').first().json.event_id }}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Decide').first().json.event_id }}:investigate"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ status_id: $('Pick statuses').first().json.statusIds['investigating'] }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "st-incident-follow",
+          "name": "Smart Ticket incident-follow"
+        }
+      },
+      "id": "move-to-investigating",
+      "position": [
+        2240,
+        440
+      ]
+    },
+    {
+      "name": "Investigating?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "Investigating?",
+              "leftValue": "={{ $json.statusCode < 300 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        }
+      },
+      "id": "investigating?",
+      "position": [
+        2520,
+        440
+      ]
+    },
+    {
+      "name": "Tell staff: could-not-investigate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SMART_TICKET_API }}/api/tickets/{{ $('Decide').first().json.ticket.id }}/comments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Event",
+              "value": "={{ $('Decide').first().json.event_id }}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Decide').first().json.event_id }}:could-not-investigate"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ body: 'Automation could not move this ticket to investigating (' + ($json.body.code || $json.statusCode) + '): ' + ($json.body.message || '') + '. Please handle it by hand.', visibility: \"internal\" }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "st-incident-follow",
+          "name": "Smart Ticket incident-follow"
+        }
+      },
+      "id": "tell-staff:-could-not-investigate",
+      "position": [
+        2800,
+        440
+      ]
+    },
+    {
+      "id": "about-this-flow",
+      "name": "About this flow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -120
+      ],
+      "parameters": {
+        "content": "## Mass incident follow-through\n- **note**: `incident.ticket_linked`: internal note with the incident, title, severity and size\n- **investigate**: the ticket is escalated: the note, then move to `investigating` if its workflow has it\n\n**Every run:** verify the Smart Ticket signature, then **Decide** picks one action from the event and the ticket snapshot (nothing for a ticket whose text is withheld). Each lane below is one action. Every write names the event (`X-Automation-Event`) and a per-step `Idempotency-Key`; a refusal becomes an internal note for staff.",
+        "width": 760,
+        "height": 300,
+        "color": 5
+      }
+    }
+  ],
+  "connections": {
+    "Smart Ticket event": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Is note?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Is investigate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is note?": {
+      "main": [
+        [
+          {
+            "node": "Note the link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is investigate?": {
+      "main": [
+        [
+          {
+            "node": "Note the link, then move",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Note the link, then move": {
+      "main": [
+        [
+          {
+            "node": "Read workflow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read workflow": {
+      "main": [
+        [
+          {
+            "node": "Pick statuses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick statuses": {
+      "main": [
+        [
+          {
+            "node": "Workflow has investigating?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Workflow has investigating?": {
+      "main": [
+        [
+          {
+            "node": "Move to investigating",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move to investigating": {
+      "main": [
+        [
+          {
+            "node": "Investigating?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Investigating?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Tell staff: could-not-investigate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

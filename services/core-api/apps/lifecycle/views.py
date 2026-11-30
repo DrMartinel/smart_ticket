@@ -112,7 +112,7 @@ def create_workflow(request: AuthedRequest, payload: WorkflowIn) -> Status[Workf
 
 
 @router.get("/workflows/{workflow_id}", auth=SessionAuth(), response=WorkflowDetailOut)
-@require(Permission.WORKFLOWS_READ, agent=AgentTier.NONE)
+@require(Permission.WORKFLOWS_READ, agent=AgentTier.NONE, automation=AutomationTier.READ)
 def get_workflow(request: AuthedRequest, workflow_id: uuid.UUID) -> Workflow:
     return _workflow(workflow_id)
 
