@@ -61,6 +61,7 @@ GRANTABLE = frozenset(
         Permission.TICKETS_COMMENT,
         Permission.TICKETS_REASSIGN,
         Permission.TICKETS_PRIORITY,
+        Permission.WORKFLOWS_READ,
     }
     | SERVICE_CHECKS
 )

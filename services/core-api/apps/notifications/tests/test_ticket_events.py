@@ -571,3 +571,12 @@ def test_a_database_failure_raising_handed_off_keeps_the_assignment(people, tick
         event="notification_emit_failed", payload__event="ticket.handed_off"
     ).exists()
     assert not AuditLog.objects.filter(event="assignment_failed").exists()
+
+
+def test_the_payload_names_the_ticket_s_workflow_id(people, ticket):
+    subscribe(people, NotificationEvent.TICKET_MOVED)
+
+    lifecycle.system_move(started(ticket), PipelineStatus.PENDING_REVIEW)
+
+    body = bodies(NotificationEvent.TICKET_MOVED)[-1]
+    assert body["ticket"]["workflow_id"] == str(Workflow.objects.of_ticket(ticket).id)

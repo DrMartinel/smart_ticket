@@ -348,3 +348,12 @@ def test_an_automation_changes_a_ticket_s_priority(secret, ticket):
 
     assert response.status_code == 200, response.content
     assert Ticket.objects.get(pk=ticket.pk).priority == "P1"
+
+
+def test_an_automation_reads_its_ticket_s_workflow(secret, ticket):
+    workflow = ticket.workflow_status.workflow
+
+    response = client(secret).get(f"/api/lifecycle/workflows/{workflow.id}")
+
+    assert response.status_code == 200, response.content
+    assert "pending_review" in {s["key"] for s in response.json()["statuses"]}
