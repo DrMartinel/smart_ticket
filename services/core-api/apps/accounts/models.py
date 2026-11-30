@@ -19,6 +19,8 @@ class UserRole(StrEnum):
     TECHNICIAN = "technician"
     MANAGER = "manager"
     SECURITY = "security"
+    # An n8n flow's own account (F18, ADR-0062): no rights but its grants, no sign-in.
+    AUTOMATION = "automation"
 
 
 class AuthSource(StrEnum):

@@ -28,6 +28,15 @@ WITHDRAWN_SINCE_SNAPSHOT = {
 }
 
 ADDED_SINCE_SNAPSHOT: dict[str, Permission] = {
+    "GET /api/automation/principals": Permission.AUTOMATION_MANAGE,
+    "POST /api/automation/principals": Permission.AUTOMATION_MANAGE,
+    "PUT /api/automation/principals/{principal_id}/permissions": Permission.AUTOMATION_MANAGE,
+    "POST /api/automation/principals/{principal_id}/tokens": Permission.AUTOMATION_MANAGE,
+    "POST /api/automation/principals/{principal_id}/suspend": Permission.AUTOMATION_MANAGE,
+    "POST /api/automation/principals/{principal_id}/resume": Permission.AUTOMATION_MANAGE,
+    "POST /api/automation/principals/{principal_id}/revoke": Permission.AUTOMATION_MANAGE,
+    "GET /api/automation/writes": Permission.AUTOMATION_MANAGE,
+    "GET /api/automation/grantable": Permission.AUTOMATION_MANAGE,
     "GET /api/notifications/events": Permission.NOTIFICATIONS_WEBHOOKS_MANAGE,
     "GET /api/categories": Permission.CATEGORIES_READ,
     "POST /api/requester/kb/search": Permission.REQUESTER_CHAT,

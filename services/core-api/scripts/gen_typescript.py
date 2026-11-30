@@ -76,6 +76,13 @@ MODELS = [
     "LanguageOut",
     "MatrixCellOut",
     "EventOut",
+    "AutomationPrincipalIn",
+    "AutomationPermissionsIn",
+    "AutomationReasonIn",
+    "AutomationPrincipalOut",
+    "AutomationTokenOut",
+    "AutomationWriteOut",
+    "AutomationGrantableOut",
     "MatrixChangeIn",
     "MatrixIn",
     "DeliveryOut",
@@ -404,6 +411,10 @@ def _models() -> dict[str, type[BaseModel]]:
         response_schema as accounts_response,
     )
     from apps.agent import request_schema as agent_request, response_schema as agent_response
+    from apps.automation import (
+        request_schema as automation_request,
+        response_schema as automation_response,
+    )
     from apps.categories import (
         request_schema as categories_request,
         response_schema as categories_response,
@@ -479,6 +490,8 @@ def _models() -> dict[str, type[BaseModel]]:
         accounts_response,
         lifecycle_request,
         lifecycle_response,
+        automation_request,
+        automation_response,
     )
     found: dict[str, type[BaseModel]] = {}
     for name in MODELS:

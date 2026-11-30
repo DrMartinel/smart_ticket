@@ -571,6 +571,59 @@ export interface EventOut {
   subscribers_only: boolean;
 }
 
+export interface AutomationPrincipalIn {
+  name: string;
+  description?: string;
+  permissions?: string[];
+  reason: string;
+}
+
+export interface AutomationPermissionsIn {
+  permissions: string[];
+  reason: string;
+}
+
+export interface AutomationReasonIn {
+  reason: string;
+}
+
+export interface AutomationPrincipalOut {
+  id: string;
+  name: string;
+  description: string;
+  state: string;
+  username: string;
+  permissions: string[];
+  token_prefix: string | null;
+  token_last_used_at: string | null;
+  created_at: string;
+}
+
+export interface AutomationTokenOut {
+  principal: string;
+  prefix: string;
+  secret: string;
+  issued_at: string;
+}
+
+export interface AutomationWriteOut {
+  id: string;
+  principal: string;
+  method: string;
+  route: string;
+  path: string;
+  event_id: string | null;
+  hops: number;
+  status_code: number | null;
+  refusal: string;
+  created_at: string;
+}
+
+export interface AutomationGrantableOut {
+  permission: string;
+  label: string;
+}
+
 export interface MatrixChangeIn {
   event: string;
   recipient_kind: RecipientKind;

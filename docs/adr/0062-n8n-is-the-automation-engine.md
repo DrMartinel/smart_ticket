@@ -14,6 +14,9 @@ comes from the agent or a late reopen)
 **Amended 2026-11-30 (F18 step 1):** the event catalog, the v1 payload and
 the subscriber-only events live in `apps/notifications`, the outbox they
 extend; `apps/automation` starts in step 2 with the principals and the gate.
+**Amended 2026-12-01 (F18 step 2):** a principal is a staff user with the `automation` base
+role (no permission of its own) holding one F14 custom role; hops come from the webhook message
+an event was sent in, so there is no `automation_events` table.
 **Touches:** a new core-api app `apps/automation` (from step 2), `apps/accounts`
 (authentication, tiers), `apps/notifications` (payloads, subscriptions),
 `apps/lifecycle` (`Trigger.AUTOMATION`), `thresholds.yaml` `automation:`,

@@ -103,10 +103,11 @@ class Trigger(StrEnum):
     ACTION = "action"
     SYSTEM = "system"
     FORCE = "force"
+    AUTOMATION = "automation"
 
 
-# Triggers whose moves are a person's or an action's, held to the workflow.
-GOVERNED_TRIGGERS = frozenset({Trigger.MANUAL, Trigger.ACTION, Trigger.FORCE})
+# Triggers whose moves are a person's, an action's or an automation's, held to the workflow.
+GOVERNED_TRIGGERS = frozenset({Trigger.MANUAL, Trigger.ACTION, Trigger.FORCE, Trigger.AUTOMATION})
 
 
 class TransferState(StrEnum):

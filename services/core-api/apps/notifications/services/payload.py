@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from apps.audit.context import context_fields
 from apps.lifecycle.models import TicketFieldValue, WorkflowStatus
 from apps.notifications.domain.vocabulary import NotificationEvent
 
@@ -36,7 +37,7 @@ class WebhookPayload:
                 "version": VERSION,
                 "event_id": str(self.event_id),
                 "occurred_at": self.occurred_at.isoformat().replace("+00:00", "Z"),
-                "hops": 0,
+                "hops": context_fields().get("automation_hops", 0),
                 "ticket": None if self.ticket is None else self.snapshot(self.ticket),
                 "data": self.data,
             },
