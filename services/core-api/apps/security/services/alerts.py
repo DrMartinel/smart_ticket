@@ -18,7 +18,6 @@ from apps.accounts.models import RefusedCall, User, UserRole
 from apps.audit.models import AuditLog
 from apps.notifications.services.notifier import Notice, notifier
 from apps.notifications.domain.vocabulary import NotificationEvent
-from apps.review.models import SECURITY_QUEUES
 from apps.security.models import SecurityAlert, SecurityAlertEvent
 from apps.security.domain.vocabulary import (
     CREDENTIAL_KINDS,
@@ -248,9 +247,7 @@ class SecurityAlerts:
         from apps.review.request_schema import DecisionIn
         from apps.review.services.decisions import review_decisions
 
-        item = ReviewItem.objects.filter(
-            ticket=ticket, queue__in=SECURITY_QUEUES, state__in=ReviewItem.OPEN_STATES
-        ).first()
+        item = ReviewItem.objects.open_security().filter(ticket=ticket).first()
         if item is not None and ticket.status == "blocked":
             review_decisions.decide(
                 item,
@@ -303,9 +300,7 @@ class SecurityAlerts:
             ticket = Ticket.objects.select_for_update().get(pk=alert.ticket_id)
             if ticket.status != PipelineStatus.BLOCKED.value:
                 raise SecurityError(409, SecurityRefusal.NOT_BLOCKED, "the ticket isn't blocked")
-            item = ReviewItem.objects.filter(
-                ticket=ticket, queue__in=SECURITY_QUEUES, state__in=ReviewItem.OPEN_STATES
-            ).first()
+            item = ReviewItem.objects.open_security().filter(ticket=ticket).first()
             if item is not None:
                 review_decisions.decide(
                     item,

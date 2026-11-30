@@ -250,7 +250,7 @@ class Comments:
             )
             if visibility is CommentVisibility.PUBLIC:
                 sla_clocks.responded(locked, actor)
-                self.announce(locked, comment, actor)
+            self.announce(locked, comment, actor)
         return comment
 
     # ── a reviewer on a comment whose masking failed ──

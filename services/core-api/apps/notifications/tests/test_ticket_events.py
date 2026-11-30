@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import httpx
 import pytest
 from django.db import connection
 
@@ -68,6 +69,18 @@ def keys_of(value: Any) -> set[str]:
     return set()
 
 
+@pytest.fixture
+def ner_finds_nothing(serve_ai_engine):
+    """An ai-engine whose PII detection answers and finds nothing."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/pii/detect":
+            return httpx.Response(200, json={"spans": []})
+        raise httpx.ConnectError(f"not served: {request.url.path}")
+
+    serve_ai_engine(handle)
+
+
 # ── failure paths ──
 
 
@@ -112,6 +125,7 @@ def test_a_blocked_ticket_is_sent_without_its_subject(people, ticket):
 
     (body,) = bodies(NotificationEvent.TICKET_BLOCKED)
     assert body["ticket"]["subject"] is None
+    assert body["ticket"]["fields"] is None
     assert body["ticket"]["held_by_security"] is True
     assert ticket.subject_masked not in json.dumps(body, ensure_ascii=False)
 
@@ -126,6 +140,53 @@ def test_a_ticket_with_an_open_security_item_is_sent_without_its_subject(people,
     body = bodies(NotificationEvent.TICKET_MOVED)[-1]
     assert body["ticket"]["subject"] is None
     assert body["ticket"]["held_by_security"] is True
+
+
+@pytest.mark.parametrize("level", ["mask_failed", "critical"])
+def test_a_ticket_whose_masking_failed_or_found_critical_pii_is_sent_without_its_text(
+    people, ticket, level
+):
+    subscribe(people, NotificationEvent.TICKET_MOVED)
+    Ticket.objects.filter(pk=ticket.pk).update(pii_level=level)
+    ticket.refresh_from_db()
+
+    lifecycle.system_move(started(ticket), PipelineStatus.PENDING_REVIEW)
+
+    body = bodies(NotificationEvent.TICKET_MOVED)[-1]
+    assert (body["ticket"]["subject"], body["ticket"]["fields"]) == (None, None)
+    assert body["ticket"]["text_withheld"] is True
+    assert body["ticket"]["held_by_security"] is False
+
+
+def test_a_field_value_whose_masking_failed_is_not_sent(people, ticket):
+    subscribe(people, NotificationEvent.TICKET_FIELD_CHANGED)
+    started(ticket)
+    field = workflow_config.add_field(
+        Workflow.objects.of_ticket(ticket), FieldIn(name="Vendor ticket", field_type=FieldType.TEXT)
+    )
+
+    field_values.write(ticket.id, {field.id: "Call me on 0912345678"}, actor=people["ha"])
+
+    (body,) = bodies(NotificationEvent.TICKET_FIELD_CHANGED)
+    assert body["ticket"]["fields"] is None
+    assert "Call me" not in json.dumps(body, ensure_ascii=False)
+
+
+def test_an_internal_note_added_by_staff_raises_internal_note(people, ticket, ner_finds_nothing):
+    subscribe(people, NotificationEvent.TICKET_INTERNAL_NOTE)
+    lifecycle.system_move(started(ticket), PipelineStatus.PENDING_REVIEW)
+
+    note = comments.by_staff(
+        ticket,
+        people["ha"],
+        "Checked the volume, IOPS capped",
+        visibility=CommentVisibility.INTERNAL,
+        move_to_waiting=False,
+        expected_version=None,
+    )
+
+    (body,) = bodies(NotificationEvent.TICKET_INTERNAL_NOTE)
+    assert body["data"]["comment"] == str(note.id)
 
 
 def test_a_payload_never_carries_a_proposed_field(people, ticket):
@@ -246,7 +307,7 @@ def test_a_priority_change_names_before_and_after(people, ticket):
     assert body["ticket"]["priority"] == "P1"
 
 
-def test_a_field_write_sends_the_masked_value(people, ticket):
+def test_a_field_write_sends_the_masked_value(people, ticket, ner_finds_nothing):
     subscribe(people, NotificationEvent.TICKET_FIELD_CHANGED)
     started(ticket)
     field = workflow_config.add_field(

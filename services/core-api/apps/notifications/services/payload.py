@@ -43,17 +43,19 @@ class WebhookPayload:
         )
 
     def snapshot(self, ticket: Ticket) -> dict[str, Any]:
-        """The ticket's masked state; no subject while security holds it, no proposed field."""
+        """The ticket's masked state; no subject or field values when its text is withheld, no
+        proposed field."""
         from apps.lifecycle.models import WorkflowStatus
         from apps.lifecycle.services.fields import field_values
 
-        held = self.held_by_security(ticket)
+        held = ticket.is_held_by_security()
+        withheld = ticket.withholds_text()
         status = WorkflowStatus.objects.of_ticket(ticket)
         decision = ticket.routing_decisions.order_by("-decided_at").first()
         customer = ticket.customer
         return {
             "id": ticket.public_id,
-            "subject": None if held else ticket.subject_masked,
+            "subject": None if withheld else ticket.subject_masked,
             "status": ticket.status,
             "status_kind": status.kind if status else None,
             "workflow": status.workflow.name if status else None,
@@ -68,19 +70,8 @@ class WebhookPayload:
             "sla_due_at": ticket.sla_due_at.isoformat().replace("+00:00", "Z")
             if ticket.sla_due_at
             else None,
-            "fields": field_values.by_name(ticket),
+            "fields": None if withheld else field_values.by_name(ticket),
             "updated_version": ticket.version,
             "held_by_security": held,
+            "text_withheld": withheld,
         }
-
-    def held_by_security(self, ticket: Ticket) -> bool:
-        """Whether the ticket is blocked or has an open item in a security queue (F8)."""
-        from apps.lifecycle.domain.vocabulary import PipelineStatus
-        from apps.review.models import SECURITY_QUEUES, ReviewItem
-
-        return (
-            ticket.status == PipelineStatus.BLOCKED.value
-            or ReviewItem.objects.filter(
-                ticket=ticket, queue__in=SECURITY_QUEUES, state__in=ReviewItem.OPEN_STATES
-            ).exists()
-        )

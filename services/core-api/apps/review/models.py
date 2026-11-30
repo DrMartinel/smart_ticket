@@ -54,6 +54,10 @@ class ReviewItemManager(models.Manager["ReviewItem"]):
             qs = qs.filter(queue=queue)
         return qs.order_by("priority", "created_at")
 
+    def open_security(self) -> QuerySet[ReviewItem]:
+        """The items still open in a security queue (F8)."""
+        return self.filter(queue__in=SECURITY_QUEUES, state__in=ReviewItem.OPEN_STATES)
+
 
 class ReviewItem(BaseModel):
     OPEN_STATES = ("pending", "claimed")

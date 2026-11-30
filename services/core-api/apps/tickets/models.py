@@ -34,6 +34,8 @@ from apps.tickets.request_schema import RevealReason
 from apps.accounts.models import User
 from apps.tickets.utils.crypto import QuarantineEntry
 
+_WITHHELD_PII = frozenset({PIILevel.MASK_FAILED.value, PIILevel.CRITICAL.value})
+
 if TYPE_CHECKING:
     from apps.agent.models import AgentTurn
     from apps.lifecycle.models import WorkflowStatus
@@ -510,6 +512,21 @@ class Ticket(BaseModel):
 
     def __str__(self) -> str:
         return self.public_id
+
+    def is_held_by_security(self) -> bool:
+        """Whether security holds the ticket: blocked, or with an open item in a security queue
+        (F8)."""
+        from apps.review.models import ReviewItem
+
+        return (
+            self.status == "blocked"
+            or ReviewItem.objects.open_security().filter(ticket=self).exists()
+        )
+
+    def withholds_text(self) -> bool:
+        """Whether its text stays inside core-api: held by security, or its masking failed or
+        found critical PII (BR-F17-06, BR-F18-02)."""
+        return self.pii_level in _WITHHELD_PII or self.is_held_by_security()
 
     def enter_status(self, status: WorkflowStatus) -> None:
         """Puts the ticket in `status` and saves the fields that changed."""
