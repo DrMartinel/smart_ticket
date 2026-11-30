@@ -18,7 +18,7 @@
       "id": "smart-ticket-event",
       "position": [
         0,
-        0
+        240
       ]
     },
     {
@@ -30,8 +30,8 @@
       },
       "id": "verify-signature",
       "position": [
-        220,
-        0
+        280,
+        240
       ]
     },
     {
@@ -43,8 +43,8 @@
       },
       "id": "decide",
       "position": [
-        440,
-        0
+        560,
+        240
       ]
     },
     {
@@ -73,8 +73,8 @@
       },
       "id": "is-vip?",
       "position": [
-        660,
-        0
+        840,
+        240
       ]
     },
     {
@@ -119,8 +119,8 @@
       },
       "id": "raise-to-p2",
       "position": [
-        1760,
-        160
+        1120,
+        240
       ]
     },
     {
@@ -149,8 +149,8 @@
       },
       "id": "raised-to-p2?",
       "position": [
-        1980,
-        160
+        1400,
+        240
       ]
     },
     {
@@ -195,8 +195,8 @@
       },
       "id": "note-the-vip-raise",
       "position": [
-        880,
-        160
+        1680,
+        240
       ]
     },
     {
@@ -241,8 +241,8 @@
       },
       "id": "tell-staff:-could-not-raise-vip",
       "position": [
-        1100,
-        160
+        1680,
+        440
       ]
     },
     {
@@ -271,8 +271,8 @@
       },
       "id": "is-low_rating?",
       "position": [
-        1320,
-        160
+        840,
+        640
       ]
     },
     {
@@ -317,9 +317,25 @@
       },
       "id": "ask-the-lead-to-follow-up",
       "position": [
-        1540,
-        160
+        1120,
+        640
       ]
+    },
+    {
+      "id": "about-this-flow",
+      "name": "About this flow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -120
+      ],
+      "parameters": {
+        "content": "## VIP lane and low ratings\n- **vip**: an `enterprise` customer's hand-off below P2: raise to P2 and note\n- **low_rating**: `ticket.rated_low`: ask the team lead to follow up\n\n**Every run:** verify the Smart Ticket signature, then **Decide** picks one action from the event and the ticket snapshot (nothing for a ticket whose text is withheld). Each lane below is one action. Every write names the event (`X-Automation-Event`) and a per-step `Idempotency-Key`; a refusal becomes an internal note for staff.",
+        "width": 760,
+        "height": 300,
+        "color": 5
+      }
     }
   ],
   "connections": {

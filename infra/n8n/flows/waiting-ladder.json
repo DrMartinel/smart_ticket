@@ -18,7 +18,7 @@
       "id": "smart-ticket-event",
       "position": [
         0,
-        0
+        240
       ]
     },
     {
@@ -30,8 +30,8 @@
       },
       "id": "verify-signature",
       "position": [
-        220,
-        0
+        280,
+        240
       ]
     },
     {
@@ -43,8 +43,8 @@
       },
       "id": "decide",
       "position": [
-        440,
-        0
+        560,
+        240
       ]
     },
     {
@@ -73,8 +73,8 @@
       },
       "id": "is-remind?",
       "position": [
-        660,
-        0
+        840,
+        240
       ]
     },
     {
@@ -119,8 +119,8 @@
       },
       "id": "post-reminder",
       "position": [
-        1760,
-        160
+        1120,
+        240
       ]
     },
     {
@@ -149,8 +149,8 @@
       },
       "id": "is-resolve?",
       "position": [
-        1980,
-        160
+        840,
+        440
       ]
     },
     {
@@ -195,8 +195,8 @@
       },
       "id": "post-closing-note",
       "position": [
-        880,
-        160
+        1120,
+        440
       ]
     },
     {
@@ -225,8 +225,8 @@
       },
       "id": "is-resume?",
       "position": [
-        1100,
-        160
+        840,
+        840
       ]
     },
     {
@@ -268,8 +268,8 @@
       },
       "id": "read-workflow",
       "position": [
-        1320,
-        160
+        1400,
+        440
       ]
     },
     {
@@ -281,8 +281,8 @@
       },
       "id": "pick-statuses",
       "position": [
-        1540,
-        160
+        1680,
+        440
       ]
     },
     {
@@ -311,8 +311,8 @@
       },
       "id": "closing?",
       "position": [
-        1760,
-        320
+        1960,
+        440
       ]
     },
     {
@@ -357,8 +357,8 @@
       },
       "id": "move-to-resolved",
       "position": [
-        1980,
-        320
+        2240,
+        440
       ]
     },
     {
@@ -387,8 +387,8 @@
       },
       "id": "resolved?",
       "position": [
-        880,
-        320
+        2520,
+        440
       ]
     },
     {
@@ -433,8 +433,8 @@
       },
       "id": "move-to-in-progress-first",
       "position": [
-        1100,
-        320
+        2800,
+        440
       ]
     },
     {
@@ -479,8 +479,8 @@
       },
       "id": "then-to-resolved",
       "position": [
-        1320,
-        320
+        3080,
+        440
       ]
     },
     {
@@ -509,8 +509,8 @@
       },
       "id": "resolved-the-second-way?",
       "position": [
-        1540,
-        320
+        3360,
+        440
       ]
     },
     {
@@ -555,8 +555,8 @@
       },
       "id": "tell-staff:-could-not-resolve",
       "position": [
-        1760,
-        480
+        3640,
+        440
       ]
     },
     {
@@ -601,8 +601,8 @@
       },
       "id": "move-back-to-in-progress",
       "position": [
-        1980,
-        480
+        2240,
+        640
       ]
     },
     {
@@ -631,8 +631,8 @@
       },
       "id": "resumed?",
       "position": [
-        880,
-        480
+        2520,
+        640
       ]
     },
     {
@@ -677,9 +677,25 @@
       },
       "id": "tell-staff:-could-not-resume",
       "position": [
-        1100,
-        480
+        2800,
+        640
       ]
+    },
+    {
+      "id": "about-this-flow",
+      "name": "About this flow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -120
+      ],
+      "parameters": {
+        "content": "## Waiting on requester\n- **remind**: `ticket.idle` at about 3 working days: public reminder\n- **resolve**: at about 7 working days: closing note, then move to `resolved` (via `in_progress` if the workflow is strict)\n- **resume**: `ticket.requester_replied` while waiting: back to `in_progress`\n\n**Every run:** verify the Smart Ticket signature, then **Decide** picks one action from the event and the ticket snapshot (nothing for a ticket whose text is withheld). Each lane below is one action. Every write names the event (`X-Automation-Event`) and a per-step `Idempotency-Key`; a refusal becomes an internal note for staff.",
+        "width": 760,
+        "height": 300,
+        "color": 5
+      }
     }
   ],
   "connections": {

@@ -18,7 +18,7 @@
       "id": "smart-ticket-event",
       "position": [
         0,
-        0
+        240
       ]
     },
     {
@@ -30,8 +30,8 @@
       },
       "id": "verify-signature",
       "position": [
-        220,
-        0
+        280,
+        240
       ]
     },
     {
@@ -43,8 +43,8 @@
       },
       "id": "decide",
       "position": [
-        440,
-        0
+        560,
+        240
       ]
     },
     {
@@ -73,8 +73,8 @@
       },
       "id": "is-warn?",
       "position": [
-        660,
-        0
+        840,
+        240
       ]
     },
     {
@@ -119,8 +119,8 @@
       },
       "id": "note-the-warning",
       "position": [
-        1760,
-        160
+        1120,
+        240
       ]
     },
     {
@@ -149,8 +149,8 @@
       },
       "id": "is-breached?",
       "position": [
-        1980,
-        160
+        840,
+        440
       ]
     },
     {
@@ -195,8 +195,8 @@
       },
       "id": "note-the-breach",
       "position": [
-        880,
-        160
+        1120,
+        440
       ]
     },
     {
@@ -225,8 +225,8 @@
       },
       "id": "is-escalate?",
       "position": [
-        1100,
-        160
+        840,
+        640
       ]
     },
     {
@@ -271,8 +271,8 @@
       },
       "id": "raise-to-p1",
       "position": [
-        1320,
-        160
+        1120,
+        640
       ]
     },
     {
@@ -301,8 +301,8 @@
       },
       "id": "raised?",
       "position": [
-        1540,
-        160
+        1400,
+        640
       ]
     },
     {
@@ -347,8 +347,8 @@
       },
       "id": "note-the-raise",
       "position": [
-        1760,
-        320
+        1680,
+        640
       ]
     },
     {
@@ -393,9 +393,25 @@
       },
       "id": "tell-staff:-could-not-raise",
       "position": [
-        1980,
-        320
+        1680,
+        840
       ]
+    },
+    {
+      "id": "about-this-flow",
+      "name": "About this flow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -120
+      ],
+      "parameters": {
+        "content": "## SLA guard\n- **warn**: `sla.warning`: internal note with the due time\n- **escalate**: `sla.breached` below P1: raise to P1, then note the team lead\n- **breached**: already P1: note the team lead\n\n**Every run:** verify the Smart Ticket signature, then **Decide** picks one action from the event and the ticket snapshot (nothing for a ticket whose text is withheld). Each lane below is one action. Every write names the event (`X-Automation-Event`) and a per-step `Idempotency-Key`; a refusal becomes an internal note for staff.",
+        "width": 760,
+        "height": 300,
+        "color": 5
+      }
     }
   ],
   "connections": {

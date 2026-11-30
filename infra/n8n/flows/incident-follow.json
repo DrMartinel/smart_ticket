@@ -18,7 +18,7 @@
       "id": "smart-ticket-event",
       "position": [
         0,
-        0
+        240
       ]
     },
     {
@@ -30,8 +30,8 @@
       },
       "id": "verify-signature",
       "position": [
-        220,
-        0
+        280,
+        240
       ]
     },
     {
@@ -43,8 +43,8 @@
       },
       "id": "decide",
       "position": [
-        440,
-        0
+        560,
+        240
       ]
     },
     {
@@ -73,8 +73,8 @@
       },
       "id": "is-note?",
       "position": [
-        660,
-        0
+        840,
+        240
       ]
     },
     {
@@ -119,8 +119,8 @@
       },
       "id": "note-the-link",
       "position": [
-        1760,
-        160
+        1120,
+        240
       ]
     },
     {
@@ -149,8 +149,8 @@
       },
       "id": "is-investigate?",
       "position": [
-        1980,
-        160
+        840,
+        440
       ]
     },
     {
@@ -195,8 +195,8 @@
       },
       "id": "note-the-link,-then-move",
       "position": [
-        880,
-        160
+        1120,
+        440
       ]
     },
     {
@@ -238,8 +238,8 @@
       },
       "id": "read-workflow",
       "position": [
-        1100,
-        160
+        1400,
+        440
       ]
     },
     {
@@ -251,8 +251,8 @@
       },
       "id": "pick-statuses",
       "position": [
-        1320,
-        160
+        1680,
+        440
       ]
     },
     {
@@ -281,8 +281,8 @@
       },
       "id": "workflow-has-investigating?",
       "position": [
-        1540,
-        160
+        1960,
+        440
       ]
     },
     {
@@ -327,8 +327,8 @@
       },
       "id": "move-to-investigating",
       "position": [
-        1760,
-        320
+        2240,
+        440
       ]
     },
     {
@@ -357,8 +357,8 @@
       },
       "id": "investigating?",
       "position": [
-        1980,
-        320
+        2520,
+        440
       ]
     },
     {
@@ -403,9 +403,25 @@
       },
       "id": "tell-staff:-could-not-investigate",
       "position": [
-        880,
-        320
+        2800,
+        440
       ]
+    },
+    {
+      "id": "about-this-flow",
+      "name": "About this flow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -120
+      ],
+      "parameters": {
+        "content": "## Mass incident follow-through\n- **note**: `incident.ticket_linked`: internal note with the incident, title, severity and size\n- **investigate**: the ticket is escalated: the note, then move to `investigating` if its workflow has it\n\n**Every run:** verify the Smart Ticket signature, then **Decide** picks one action from the event and the ticket snapshot (nothing for a ticket whose text is withheld). Each lane below is one action. Every write names the event (`X-Automation-Event`) and a per-step `Idempotency-Key`; a refusal becomes an internal note for staff.",
+        "width": 760,
+        "height": 300,
+        "color": 5
+      }
     }
   ],
   "connections": {
