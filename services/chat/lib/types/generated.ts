@@ -563,6 +563,14 @@ export interface MatrixCellOut {
   updated_at: string | null;
 }
 
+export interface EventOut {
+  event: string;
+  label: string;
+  owner: string;
+  active: boolean;
+  subscribers_only: boolean;
+}
+
 export interface MatrixChangeIn {
   event: string;
   recipient_kind: RecipientKind;
@@ -1766,7 +1774,6 @@ export interface GateValueReportOut {
   phase: string;
   value: number | null;
   met: boolean;
-  entered: boolean;
 }
 
 export interface RunbookOut {

@@ -22,6 +22,7 @@ from apps.categories.models import Category
 from apps.core.errors import CodedError
 from apps.notifications.services.notifier import Notice, notifier
 from apps.notifications.domain.vocabulary import NotificationEvent
+from apps.notifications.services.ticket_events import ticket_events
 from apps.teams.models import Reassignment, Team, TeamMembership
 from apps.teams.domain.vocabulary import (
     AssignmentFailure,
@@ -92,6 +93,7 @@ class Assignment:
         try:
             with transaction.atomic():
                 self.hand_to_team(ticket, trigger, category or ticket.category, actor)
+                ticket_events.handed_off(ticket.pk, trigger.value)
         except Exception as e:  # noqa: BLE001 — assignment never undoes the decision it follows
             logger.exception("assignment of %s failed", ticket.public_id)
             ticket.refresh_from_db(fields=["team", "assigned_team", "assigned_to", "version"])

@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import Switch from "@/components/Switch";
 import { ApiError, api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
-import type { MatrixCellOut, WebhookIn, WebhookOut } from "@/lib/types/generated";
+import type { EventOut, WebhookIn, WebhookOut } from "@/lib/types/generated";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -35,7 +35,7 @@ function refusal(err: unknown): string {
 export default function WebhooksPage() {
   const user = useRequireAuth();
   const [hooks, setHooks] = useState<WebhookOut[] | null>(null);
-  const [events, setEvents] = useState<{ event: string; active: boolean }[]>([]);
+  const [events, setEvents] = useState<EventOut[]>([]);
   const [draft, setDraft] = useState<WebhookIn | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -52,12 +52,8 @@ export default function WebhooksPage() {
     if (!user) return;
     void load();
     api
-      .get<MatrixCellOut[]>("/api/notifications/matrix")
-      .then((cells) => {
-        const seen = new Map<string, boolean>();
-        for (const c of cells) seen.set(c.event, c.active);
-        setEvents([...seen].map(([event, active]) => ({ event, active })));
-      })
+      .get<EventOut[]>("/api/notifications/events")
+      .then(setEvents)
       .catch(() => undefined);
   }, [user, load]);
 
@@ -175,10 +171,11 @@ export default function WebhooksPage() {
             <fieldset className="flex flex-col gap-1">
               <legend className="text-[11px] text-muted-foreground">Events</legend>
               <div className="flex flex-wrap gap-x-4 gap-y-1.5 pt-1">
-                {events.map(({ event, active }) => (
-                  <label key={event} className={`flex items-center gap-1.5 text-xs ${active ? "" : "text-muted-foreground"}`}>
+                {events.map(({ event, label, active, subscribers_only }) => (
+                  <label key={event} title={label} className={`flex items-center gap-1.5 text-xs ${active ? "" : "text-muted-foreground"}`}>
                     <Checkbox checked={draft.events.includes(event)} onCheckedChange={() => toggleEvent(event)} />
                     <span className="font-mono">{event}</span>
+                    {subscribers_only && <span className="text-[10px] text-muted-foreground">(webhooks only)</span>}
                   </label>
                 ))}
               </div>

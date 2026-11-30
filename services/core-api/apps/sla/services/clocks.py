@@ -24,6 +24,7 @@ from apps.categories.models import Category
 from apps.core.errors import CodedError
 from apps.notifications.services.notifier import Notice, notifier
 from apps.notifications.domain.vocabulary import NotificationEvent
+from apps.notifications.services.ticket_events import ticket_events
 from apps.sla.models import (
     OPEN_CLOCK_STATES,
     Calendar,
@@ -503,6 +504,8 @@ class SlaClocks:
                 payload={"before": before, "after": priority.value, "reason": reason.strip()},
             )
             self.retarget(locked, actor, timezone.now())
+            if before != locked.priority:
+                ticket_events.priority_changed(locked, before, actor)
         return locked
 
     def check_may_change(self, ticket: Ticket, actor: User) -> None:

@@ -28,6 +28,7 @@ WITHDRAWN_SINCE_SNAPSHOT = {
 }
 
 ADDED_SINCE_SNAPSHOT: dict[str, Permission] = {
+    "GET /api/notifications/events": Permission.NOTIFICATIONS_WEBHOOKS_MANAGE,
     "GET /api/categories": Permission.CATEGORIES_READ,
     "POST /api/requester/kb/search": Permission.REQUESTER_CHAT,
     "PATCH /api/categories/{slug}": Permission.CATEGORIES_MANAGE,

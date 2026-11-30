@@ -75,6 +75,7 @@ MODELS = [
     "LanguageIn",
     "LanguageOut",
     "MatrixCellOut",
+    "EventOut",
     "MatrixChangeIn",
     "MatrixIn",
     "DeliveryOut",

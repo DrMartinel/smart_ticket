@@ -342,6 +342,14 @@ class WorkflowTrigger(BaseModel):
         return sum(key is not None for key in self.keys())
 
 
+class TicketFieldValueQuerySet(QuerySet["TicketFieldValue"]):
+    def by_name(self, ticket: Any) -> dict[str, Any]:
+        """The ticket's values, by field name."""
+        return {
+            v.field.name: v.value for v in self.filter(ticket_id=ticket.id).select_related("field")
+        }
+
+
 class TicketFieldValue(BaseModel):
     """A ticket's value of one custom field."""
 
@@ -351,6 +359,8 @@ class TicketFieldValue(BaseModel):
     field = models.ForeignKey(CustomField, on_delete=models.CASCADE, related_name="values")
     value = models.JSONField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = TicketFieldValueQuerySet.as_manager()
 
     class Meta(BaseModel.Meta):
         db_table = "lifecycle_ticket_field_values"

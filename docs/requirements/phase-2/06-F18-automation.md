@@ -98,7 +98,7 @@ trigger `automation` (new value of `Trigger`), held to the workflow like
 |---|---|
 | `automation_principals` | active → suspended → revoked; a revoked one never returns |
 | `automation_tokens` | issued → rotated / revoked; one active per principal |
-| `automation_events` | written with the change, delivered per subscription (F4 `Message`) |
+| `automation_events` | written with the change, delivered per subscription (F4 `Message`); step 2, with hops |
 | `automation_idle_timers` | active / inactive; data, edited by a workflow admin |
 
 ## d. Use cases
@@ -157,14 +157,14 @@ trigger `automation` (new value of `Trigger`), held to the workflow like
 
 | ID | Requirement |
 |---|---|
-| FR-F18-001 | An event catalog (`apps/automation/domain/events.py`) lists every event with its payload schema; §h.1 is its first version |
-| FR-F18-002 | `ticket.*` events carry a ticket snapshot: id, masked subject, status and status kind, workflow, category, priority, team, assignee, customer tier, latest branch and reason code, SLA due times, custom field values, `updated_version` |
+| FR-F18-001 | The event catalog is F4's (`CATALOG` in `apps/notifications/domain/vocabulary.py`); an event only webhook subscribers get is `subscribers_only`, with no person cells. §h.1 is its first version. Built 2026-11-30 (step 1) |
+| FR-F18-002 | `ticket.*` events carry a ticket snapshot: id, masked subject, status and status kind, workflow, category, priority, team, assignee, customer tier, latest branch and reason code, the resolution SLA due time (`sla_due_at`), custom field values, `updated_version` |
 | FR-F18-003 | Delivery reuses F4's `WebhookSubscription` and dispatcher (signature header, retries, failed queue); subscriptions may name automation events |
 | FR-F18-004 | `automation.idle_sweep` runs every `automation.idle_sweep_minutes` and emits `ticket.idle` once per timer per entry into the status |
 | FR-F18-005 | `AutomationAuth` authenticates `Authorization: Automation <token>`, resolves the principal and its grants, and applies tier, flag, security hold and hop checks before the handler |
 | FR-F18-006 | Admin → Automation: principals, grants, tokens, subscriptions, idle timers, the delivery log and the last 500 automation writes |
 | FR-F18-007 | Compose gains an `n8n` service under the `automation` profile, its host in `OUTBOUND_ALLOWED_HOSTS`, with example flows in `infra/n8n/flows/` |
-| FR-F18-008 | `GET /api/automation/events/catalog` returns the catalog for n8n authors |
+| FR-F18-008 | `GET /api/notifications/events` returns the catalog for subscribers and n8n authors (`notifications:webhooks:manage`). Built 2026-11-30 (step 1) |
 | FR-F18-009 | Notification webhook payloads fill `priority` (today always `null`) |
 
 ## g. Data changes
@@ -204,8 +204,8 @@ Existing F4 events stay. Added (§k OQ-F18-01 asks which ship first):
 
 | Group | Events |
 |---|---|
-| Ticket lifecycle | `ticket.handed_off`, `ticket.workflow_changed`, `ticket.priority_changed`, `ticket.field_changed`, `ticket.blocked`, `ticket.escalated`, existing `ticket.assigned` / `reassigned` / `status_changed` / `resolved` / `reopened` / `rated_low` |
-| Conversation | `ticket.staff_comment`, `ticket.internal_note`, existing `ticket.public_comment` / `requester_replied` |
+| Ticket lifecycle | `ticket.moved` (every committed status change), `ticket.handed_off` (an auto-route, a review decision or a reopen, once the ticket is in its workflow and with a team; never for a blocked or escalated ticket, nor a HITL one until a reviewer decides), `ticket.workflow_changed`, `ticket.priority_changed` (a person's change), `ticket.field_changed`, `ticket.blocked`, `ticket.escalated`, existing `ticket.assigned` / `reassigned` / `unassigned` / `resolved` / `reopened` / `rated_low`. The existing `ticket.status_changed` fires only when a ticket starts waiting on its requester |
+| Conversation | `ticket.internal_note` (a visible staff note), existing `ticket.public_comment` (support's reply) / `requester_replied` |
 | Time and SLA | `ticket.idle`, existing `sla.warning` / `sla.breached` / `sla.breached_escalated` |
 | Incidents and security | `incident.confirmed`, `incident.resolved`, `incident.ticket_linked`, `security.ticket_released`, existing `incident.proposed` / `security.alert` |
 
@@ -217,7 +217,7 @@ Existing F4 events stay. Added (§k OQ-F18-01 asks which ship first):
 | `POST /api/automation/principals/{id}/tokens` | `automation:manage` | NONE | NONE |
 | `POST /api/automation/principals/{id}/suspend` · `/revoke` | `automation:manage` | NONE | NONE |
 | `GET/POST/PATCH /api/automation/idle-timers` | `workflows:manage` | NONE | NONE |
-| `GET /api/automation/events/catalog` | `automation:manage` | NONE | READ |
+| `GET /api/notifications/events` (built, step 1) | `notifications:webhooks:manage` | NONE | READ |
 | `GET /api/automation/writes` | `automation:manage` | NONE | NONE |
 
 ### h.3 Automation tiers on existing routes
@@ -325,7 +325,7 @@ approval; runbook approval and execution; agent turns; opening tickets.
 
 ## n. Build order
 
-1. Event outbox and catalog, `ticket.*` and conversation events, payload v1 on F4 subscriptions.
+1. Event outbox and catalog, `ticket.*` and conversation events, payload v1 on F4 subscriptions. **Built 2026-11-30** in `apps/notifications` (the outbox it extends): `services/payload.py` (v1 body; a ticket whose text is withheld (held by security, or masking failed or found critical PII) goes without its subject and field values), `services/ticket_events.py`; `automation_events` moves to step 2.
 2. Automation principals, tokens, `AutomationAuth`, tiers on routes, the gate (flag, security hold, hops, idempotency, rate limit), audit.
 3. Admin → Automation page.
 4. `n8n` compose service, example flows, onboarding doc.

@@ -69,6 +69,7 @@ from apps.lifecycle.domain.vocabulary import (
     TransitionPolicy,
     Trigger,
 )
+from apps.notifications.services.ticket_events import ticket_events
 from apps.requester.services.notices import ticket_notices
 from apps.sla.services.clocks import sla_clocks
 from apps.tickets.models import Ticket
@@ -195,6 +196,7 @@ class Lifecycle:
         self.audit_status_change(ticket, transfer, current, target, extra=extra)
         sla_clocks.on_status_entered(ticket, transfer)
         ticket_notices.on_status_entered(ticket, transfer)
+        ticket_events.on_status_entered(ticket, transfer)
         cues.on_status_entered(ticket, transfer)
         return transfer
 
@@ -450,6 +452,7 @@ class Lifecycle:
         self.audit_status_change(ticket, transfer, transfer.before_status, transfer.after_status)
         sla_clocks.on_status_entered(ticket, transfer)
         ticket_notices.on_status_entered(ticket, transfer)
+        ticket_events.on_status_entered(ticket, transfer)
         cues.on_status_entered(ticket, transfer)
 
     def audit_status_change(

@@ -53,7 +53,8 @@ def test_notice_uses_masked_text_only(people, ticket):
     entries = build_quarantine_entries({"[PHONE_VN_1]": PHONE})
     PiiQuarantine.objects.store(ticket, entries)
     ticket.pii_map = {ph: str(e.ref) for ph, e in entries.items()}
-    ticket.save(update_fields=["pii_map"])
+    ticket.status = "pending_review"
+    ticket.save(update_fields=["pii_map", "status"])
     config.subscribe(
         people["tu"],
         {
@@ -274,7 +275,7 @@ def test_a_webhook_subscription_gets_the_fixed_body(people, ticket):
     assign_to(ticket, people["ha"], people["huy"])
 
     body = json.loads(Message.objects.get(channel=Channel.WEBHOOK.value).body)
-    assert set(body) == {"event", "event_id", "occurred_at", "ticket", "data"}
+    assert set(body) == {"event", "version", "event_id", "occurred_at", "hops", "ticket", "data"}
     assert body["ticket"]["assignee"] == "ha.vt"
     assert body["data"]["by"] == "huy.pq"
 
@@ -298,9 +299,9 @@ def test_a_webhook_secret_is_stored_sealed(people):
     )
 
 
-def test_every_catalog_event_has_a_cell_and_labels():
+def test_every_catalog_event_reaches_people_or_only_subscribers_and_has_labels():
     for event, spec in CATALOG.items():
-        assert spec.cells, event
+        assert bool(spec.cells) != spec.subscribers_only, event
         assert spec.label_en and spec.label_vi, event
 
 

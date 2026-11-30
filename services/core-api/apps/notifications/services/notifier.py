@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import uuid
 from collections.abc import Iterable
@@ -19,6 +18,7 @@ from apps.audit.models import AuditLog
 from apps.lifecycle.utils.templates import VARIABLES, render
 from apps.notifications.models import MatrixRule, Message, Preference, Template, WebhookSubscription
 from apps.notifications.domain.templates import default_template
+from apps.notifications.services.payload import WebhookPayload
 from apps.notifications.domain.vocabulary import (
     CATALOG,
     PERSON_CHANNELS,
@@ -190,7 +190,10 @@ class Notifier:
         self, event: NotificationEvent, rows: Iterable[MatrixRule]
     ) -> dict[tuple[RecipientKind, Channel], tuple[bool, bool]]:
         """Each (kind, channel) of `event` with its default and whether it is mandatory, from the
-        catalog and `event`'s matrix rows; a mandatory cell is always on."""
+        catalog and `event`'s matrix rows; a mandatory cell is always on, and an event only
+        subscribers get has none."""
+        if CATALOG[event].subscribers_only:
+            return {}
         defaults = {
             (RecipientKind(r.recipient_kind), Channel(r.channel)): r.default_on
             for r in rows
@@ -257,6 +260,16 @@ class Notifier:
         notice: Notice,
         event_id: uuid.UUID,
     ) -> list[Message]:
+        subscriptions = list(
+            WebhookSubscription.objects.filter(is_active=True, events__contains=[event.value])
+        )
+        if CATALOG[event].subscribers_only:
+            if not subscriptions:
+                return []
+            emission = Emission(
+                event, ticket, notice, event_id, now=timezone.now(), variables={}, templates={}
+            )
+            return emission.webhook_messages(subscriptions)
         deliveries = self.deliveries(event, ticket, notice)
         preferences = {
             (p.user_id, Channel(p.channel)): p.enabled
@@ -281,10 +294,7 @@ class Notifier:
             if channel in PERSON_CHANNELS
             and (delivery.mandatory or preferences.get((user_id, channel), delivery.default_on))
         ]
-        subscriptions = WebhookSubscription.objects.filter(
-            is_active=True, events__contains=[event.value]
-        )
-        return messages + [emission.webhook_message(s) for s in subscriptions]
+        return messages + emission.webhook_messages(subscriptions)
 
     def variables(self, ticket: Ticket | None, notice: Notice) -> dict[str, str]:
         """The masked ticket, transfer and notice values a template may name."""
@@ -371,39 +381,38 @@ class Emission:
             return f"{base}/tickets/{self.ticket.public_id}"
         return f"/tickets/{self.ticket.public_id}"
 
-    def webhook_message(self, subscription: WebhookSubscription) -> Message:
-        return Message(
-            event_id=self.event_id,
-            event=self.event.value,
-            ticket=self.ticket,
-            subscription=subscription,
-            channel=Channel.WEBHOOK.value,
-            subject=self.event.value,
-            body=self.webhook_body(),
-            state=MessageState.QUEUED.value,
-        )
+    def webhook_messages(self, subscriptions: list[WebhookSubscription]) -> list[Message]:
+        """One message per subscription with the body built once; failed, with no body, when
+        building it fails."""
+        if not subscriptions:
+            return []
+        body, error = "", ""
+        try:
+            with transaction.atomic():
+                body = self.webhook_body()
+        except Exception as e:  # noqa: BLE001 — a bad body never costs the event its person messages
+            logger.exception("notifications: building the %s webhook body failed", self.event.value)
+            error = f"{FailureReason.PAYLOAD_ERROR}: {type(e).__name__}"
+        return [
+            Message(
+                event_id=self.event_id,
+                event=self.event.value,
+                ticket=self.ticket,
+                subscription=subscription,
+                channel=Channel.WEBHOOK.value,
+                subject=self.event.value,
+                body=body,
+                state=MessageState.FAILED.value if error else MessageState.QUEUED.value,
+                last_error=error,
+            )
+            for subscription in subscriptions
+        ]
 
     def webhook_body(self) -> str:
-        """The fixed JSON every subscription gets, from masked fields only (BR-F4-06)."""
-        ticket = self.ticket
-        body = {
-            "event": self.event.value,
-            "event_id": str(self.event_id),
-            "occurred_at": self.now.isoformat().replace("+00:00", "Z"),
-            "ticket": None
-            if ticket is None
-            else {
-                "id": ticket.public_id,
-                "subject": ticket.subject_masked,
-                "status": ticket.status,
-                "category": ticket.category,
-                "priority": None,
-                "assigned_team": ticket.assigned_team,
-                "assignee": ticket.assigned_to.username if ticket.assigned_to else None,
-            },
-            "data": self.notice.data,
-        }
-        return json.dumps(body, ensure_ascii=False)
+        """The v1 JSON every subscription gets, from masked fields only (BR-F4-06)."""
+        return WebhookPayload(
+            self.event, self.event_id, self.now, self.ticket, self.notice.data
+        ).body()
 
 
 # --- the notifier ---

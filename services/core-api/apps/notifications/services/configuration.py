@@ -62,6 +62,15 @@ class MatrixCellView:
 
 
 @dataclass(frozen=True)
+class EventView:
+    event: str
+    label: str
+    owner: str
+    active: bool
+    subscribers_only: bool
+
+
+@dataclass(frozen=True)
 class TemplateView:
     event: str
     channel: str
@@ -178,9 +187,17 @@ class NotificationConfig:
         return language
 
     def save_preferences(self, user: User, changes: list[dict[str, Any]]) -> list[PreferenceView]:
-        """Saves `user`'s choices; refuses turning off a mandatory cell (BR-F4-03)."""
+        """Saves `user`'s choices; refuses turning off a mandatory cell (BR-F4-03) and an event
+        only webhook subscribers get."""
         for change in changes:
             event = known_event(change["event"])
+            if CATALOG[event].subscribers_only:
+                raise NotificationError(
+                    422,
+                    NotificationRefusal.SUBSCRIBERS_ONLY_EVENT,
+                    f"{event.value} goes to webhook subscribers only; it has no preference",
+                    {"event": event.value},
+                )
             if not change["enabled"] and CATALOG[event].is_mandatory(Channel(change["channel"])):
                 raise NotificationError(
                     409,
@@ -203,6 +220,21 @@ class NotificationConfig:
                 payload={"changes": changes},
             )
         return self.preferences(user)
+
+    # ── the catalog ──
+
+    def events(self) -> list[EventView]:
+        """Every catalog event a webhook subscription may name."""
+        return [
+            EventView(
+                event=event.value,
+                label=spec.label_en,
+                owner=spec.owner,
+                active=spec.active,
+                subscribers_only=spec.subscribers_only,
+            )
+            for event, spec in CATALOG.items()
+        ]
 
     # ── the matrix ──
 
@@ -241,6 +273,13 @@ class NotificationConfig:
         catalog_cells = {}
         for change in changes:
             event = known_event(change["event"])
+            if CATALOG[event].subscribers_only:
+                raise NotificationError(
+                    422,
+                    NotificationRefusal.SUBSCRIBERS_ONLY_EVENT,
+                    f"{event.value} goes to webhook subscribers only; it has no matrix cells",
+                    {"event": event.value},
+                )
             cells = {(c.kind.value, c.channel.value): c for c in CATALOG[event].cells}
             cell = cells.get((change["recipient_kind"], change["channel"]))
             if cell is not None and cell.mandatory and not change["default_on"]:

@@ -79,6 +79,14 @@ class NotificationEvent(StrEnum):
     ACCESS_REVIEW_CLOSING = "access.review_closing"
     ORG_PERSON_MOVED = "org.person_moved"
     INFRA_CHANGE_ON_YOUR_RESOURCE = "infra.change_on_your_resource"
+    TICKET_MOVED = "ticket.moved"
+    TICKET_HANDED_OFF = "ticket.handed_off"
+    TICKET_WORKFLOW_CHANGED = "ticket.workflow_changed"
+    TICKET_BLOCKED = "ticket.blocked"
+    TICKET_ESCALATED = "ticket.escalated"
+    TICKET_PRIORITY_CHANGED = "ticket.priority_changed"
+    TICKET_FIELD_CHANGED = "ticket.field_changed"
+    TICKET_INTERNAL_NOTE = "ticket.internal_note"
 
 
 class NotificationRefusal(StrEnum):
@@ -89,6 +97,7 @@ class NotificationRefusal(StrEnum):
     WEBHOOK_HOST_REFUSED = "webhook_host_refused"
     NOTIFICATION_NOT_FOUND = "notification_not_found"
     SUBSCRIPTION_NOT_FOUND = "subscription_not_found"
+    SUBSCRIBERS_ONLY_EVENT = "subscribers_only_event"
 
 
 class FailureReason(StrEnum):
@@ -98,6 +107,7 @@ class FailureReason(StrEnum):
     NO_ADDRESS = "no_address"
     SEND_FAILED = "send_failed"
     SEND_REFUSED = "send_refused"
+    PAYLOAD_ERROR = "payload_error"
 
 
 @dataclass(frozen=True)
@@ -111,13 +121,15 @@ class Cell:
 
 @dataclass(frozen=True)
 class EventSpec:
-    """One catalog event: the feature that emits it, whether it emits yet, and its cells."""
+    """One catalog event: the feature that emits it, whether it emits yet, its cells, and whether
+    only webhook subscribers get it."""
 
     owner: str
     active: bool
     label_en: str
     label_vi: str
     cells: tuple[Cell, ...]
+    subscribers_only: bool = False
 
     def is_mandatory(self, channel: Channel) -> bool:
         return any(c.mandatory and c.channel is channel for c in self.cells)
@@ -326,6 +338,19 @@ CATALOG: dict[NotificationEvent, EventSpec] = {
         "Bộ phận hỗ trợ đã thay đổi tài nguyên của bạn",
         _cells((K.REQUESTER,), BOTH),
     ),
+    **{
+        event: EventSpec("F18", True, label_en, label_vi, (), subscribers_only=True)
+        for event, label_en, label_vi in [
+            (E.TICKET_MOVED, "Status changed (any)", "Trạng thái thay đổi (mọi lần)"),
+            (E.TICKET_HANDED_OFF, "Handed off", "Đã chuyển cho bộ phận hỗ trợ"),
+            (E.TICKET_WORKFLOW_CHANGED, "Workflow changed", "Quy trình thay đổi"),
+            (E.TICKET_BLOCKED, "Ticket blocked", "Yêu cầu bị chặn"),
+            (E.TICKET_ESCALATED, "Ticket escalated", "Yêu cầu được báo cấp trên"),
+            (E.TICKET_PRIORITY_CHANGED, "Priority changed", "Mức ưu tiên thay đổi"),
+            (E.TICKET_FIELD_CHANGED, "Custom field changed", "Trường tùy chỉnh thay đổi"),
+            (E.TICKET_INTERNAL_NOTE, "Internal note added", "Thêm ghi chú nội bộ"),
+        ]
+    },
 }
 
 

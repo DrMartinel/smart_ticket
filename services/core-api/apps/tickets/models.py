@@ -28,11 +28,14 @@ from apps.core.models import BaseModel
 from apps.rollout.domain.vocabulary import BRANCH_FLAG, FlagState
 from apps.infra.models import CustomerLookup
 from apps.tickets.domain.patterns import PIILevel
-from apps.tickets.domain.router import AGENT_HANDOFF_REASONS, Branch
+from apps.lifecycle.domain.vocabulary import PipelineStatus
+from apps.tickets.domain.router import AGENT_HANDOFF_REASONS, Branch, ReasonCode
 from apps.tickets.request_schema import RevealReason
 
 from apps.accounts.models import User
 from apps.tickets.utils.crypto import QuarantineEntry
+
+_WITHHELD_PII = frozenset({PIILevel.MASK_FAILED.value, PIILevel.CRITICAL.value})
 
 if TYPE_CHECKING:
     from apps.agent.models import AgentTurn
@@ -510,6 +513,29 @@ class Ticket(BaseModel):
 
     def __str__(self) -> str:
         return self.public_id
+
+    def is_held_by_security(self) -> bool:
+        """Whether security holds the ticket: blocked, or with an open item in a security queue
+        (F8)."""
+        from apps.review.models import ReviewItem
+
+        return (
+            self.status == PipelineStatus.BLOCKED.value
+            or ReviewItem.objects.open_security().filter(ticket=self).exists()
+        )
+
+    def has_unsafe_text(self) -> bool:
+        """Whether its text is unscreened or judged unsafe: still in triage, its masking failed or
+        found critical PII, or the agent handed it off for injection (BR-F17-06, BR-F18-02)."""
+        return (
+            self.status == PipelineStatus.NEW.value
+            or self.pii_level in _WITHHELD_PII
+            or self.agent_handoff_reason == ReasonCode.AGENT_INJECTION_DETECTED.value
+        )
+
+    def withholds_text(self) -> bool:
+        """Whether its text stays inside core-api: unsafe, or held by security."""
+        return self.has_unsafe_text() or self.is_held_by_security()
 
     def enter_status(self, status: WorkflowStatus) -> None:
         """Puts the ticket in `status` and saves the fields that changed."""

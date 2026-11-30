@@ -59,6 +59,14 @@ class MatrixCellOut(Schema):
     updated_at: datetime | None
 
 
+class EventOut(Schema):
+    event: str
+    label: str
+    owner: str
+    active: bool
+    subscribers_only: bool
+
+
 class DeliveryOut(Schema):
     id: uuid.UUID
     event: str
