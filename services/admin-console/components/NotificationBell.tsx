@@ -22,7 +22,13 @@ function noticeTime(iso: string): string {
   return `${at.toLocaleDateString("en-GB", { timeZone: zone, weekday: "short" })} ${time}`;
 }
 
-export default function NotificationBell() {
+export default function NotificationBell({
+  onOpenChange,
+  compact = false,
+}: {
+  onOpenChange?: (open: boolean) => void;
+  compact?: boolean;
+} = {}) {
   const router = useRouter();
   const { unread, refresh } = useUnreadCount(true);
   const [open, setOpen] = useState(false);
@@ -30,6 +36,11 @@ export default function NotificationBell() {
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const count = badgeCount(unread);
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -47,7 +58,7 @@ export default function NotificationBell() {
   const openNotice = async (notice: Notice) => {
     if (!notice.read_at) await notificationsApi.read(notice.id).catch(() => undefined);
     refresh();
-    setOpen(false);
+    handleOpenChange(false);
     if (notice.link) router.push(notice.link);
   };
 
@@ -58,19 +69,22 @@ export default function NotificationBell() {
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
           size="sm"
           aria-label={count ? `Notifications, ${unread} unread` : "Notifications"}
-          className="h-9 gap-1 px-2 text-muted-foreground hover:text-foreground"
+          className="relative h-9 gap-1 px-2 text-muted-foreground hover:text-foreground"
         >
           <BellIcon className="size-[18px]" aria-hidden />
-          {count && (
+          {count && !compact && (
             <span className="min-w-5 rounded-full bg-danger-soft px-1.5 text-center font-mono text-xs font-medium tabular-nums text-danger">
               {count}
             </span>
+          )}
+          {count && compact && (
+            <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-danger" aria-hidden />
           )}
         </Button>
       </PopoverTrigger>

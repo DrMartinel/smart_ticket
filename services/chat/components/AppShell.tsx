@@ -1,12 +1,13 @@
 "use client";
 
-// The frame around every signed-in page: a sidebar with new chat, recent conversations, the other
-// areas and the account; on a narrow screen it opens as a drawer from a slim top bar.
+// The frame around every signed-in page: an auto-collapsing icon rail on desktop that expands on
+// hover (or when pinned) to show new chat, recent conversations, navigation and account; on a
+// narrow screen it opens as a drawer from a slim top bar.
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { BookOpen, Building2, LogOut, Menu, Plus, Ticket, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { BookOpen, Building2, History, LogOut, Menu, Pin, PinOff, Plus, Ticket, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AGENT_USE, DEPARTMENT_READ } from "@/lib/session";
 import { useAssistant } from "./AssistantProvider";
@@ -17,8 +18,22 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const BARE = ["/login", "/auth"];
+const HOVER_OPEN_MS = 80;
+const HOVER_CLOSE_MS = 180;
 
-function SidebarBody() {
+function SidebarBody({
+  collapsed = false,
+  pinned = false,
+  onTogglePin,
+  onBellOpenChange,
+  onDialogOpenChange,
+}: {
+  collapsed?: boolean;
+  pinned?: boolean;
+  onTogglePin?: () => void;
+  onBellOpenChange?: (open: boolean) => void;
+  onDialogOpenChange?: (open: boolean) => void;
+}) {
   const { user, logout } = useAuth();
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
   const assistant = useAssistant();
@@ -33,31 +48,56 @@ function SidebarBody() {
   ];
   const onProfile = path.startsWith("/profile");
 
+  const setConfirm = (next: boolean) => {
+    setConfirmingSignOut(next);
+    onDialogOpenChange?.(next);
+  };
+
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 p-3">
-      <Link href="/" className="group flex shrink-0 items-center gap-2.5 rounded-md px-1">
-        <span aria-hidden className="flex size-7 items-center justify-center rounded-md bg-primary font-display text-sm font-semibold text-primary-foreground transition-transform duration-150 group-hover:scale-105">
-          S
-        </span>
-        <span className="flex flex-col leading-tight">
-          <span className="text-sm font-semibold">IT Help</span>
-          <span className="text-2xs text-muted-foreground">Answers from approved help pages</span>
-        </span>
-      </Link>
+    <div className={cn("flex h-full min-h-0 flex-col gap-4", collapsed ? "items-center px-2 py-3" : "p-3")}>
+      <div className={cn("flex shrink-0 items-center", collapsed ? "justify-center" : "justify-between gap-1")}>
+        <Link href="/" title="IT Help" className={cn("group flex min-w-0 items-center gap-2.5 rounded-md", collapsed ? "p-0" : "px-1")}>
+          <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary font-display text-sm font-semibold text-primary-foreground transition-transform duration-150 group-hover:scale-105">
+            S
+          </span>
+          {!collapsed && (
+            <span className="flex min-w-0 flex-col leading-tight">
+              <span className="truncate text-sm font-semibold">IT Help</span>
+              <span className="truncate text-2xs text-muted-foreground">Answers from approved help pages</span>
+            </span>
+          )}
+        </Link>
+        {!collapsed && onTogglePin && (
+          <button
+            type="button"
+            onClick={onTogglePin}
+            aria-label={pinned ? "Unpin sidebar (auto-collapse)" : "Pin sidebar open"}
+            title={pinned ? "Unpin sidebar (auto-collapse)" : "Pin sidebar open"}
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            {pinned ? <PinOff className="size-4" aria-hidden /> : <Pin className="size-4" aria-hidden />}
+          </button>
+        )}
+      </div>
+
       {canChat && (
         <Button
           variant="outline"
+          size={collapsed ? "sm" : "default"}
+          title={collapsed ? "New chat" : undefined}
+          aria-label={collapsed ? "New chat" : undefined}
           onClick={() => {
             void assistant.startNew();
             router.push("/");
           }}
           disabled={assistant.rows.some((r) => r.kind === "sending")}
-          className="justify-start"
+          className={collapsed ? "size-9 p-0" : "justify-start"}
         >
-          <Plus aria-hidden /> New chat
+          <Plus aria-hidden /> {!collapsed && "New chat"}
         </Button>
       )}
-      <nav aria-label="Main" className="flex flex-col gap-0.5">
+
+      <nav aria-label="Main" className={cn("flex flex-col gap-0.5", collapsed ? "items-center" : "w-full")}>
         {links.map(({ href, label, icon: Icon, tour }) => {
           const active = path.startsWith(href);
           return (
@@ -66,19 +106,23 @@ function SidebarBody() {
               href={href}
               data-slot="nav-item"
               data-tour={tour}
+              title={collapsed ? label : undefined}
+              aria-label={collapsed ? label : undefined}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "inline-flex h-9 items-center gap-2 rounded-md px-2 text-sm font-medium transition-colors",
+                "inline-flex items-center rounded-md text-sm font-medium transition-colors",
+                collapsed ? "size-9 justify-center" : "h-9 gap-2 px-2",
                 active ? "bg-primary-soft text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground",
               )}
             >
-              <Icon className="size-4" aria-hidden />
-              {label}
+              <Icon className="size-4 shrink-0" aria-hidden />
+              {!collapsed && label}
             </Link>
           );
         })}
       </nav>
-      {canChat ? (
+
+      {canChat && !collapsed ? (
         <ConversationHistory
           history={assistant.history}
           error={assistant.historyError}
@@ -90,23 +134,67 @@ function SidebarBody() {
           onDelete={assistant.deleteConversations}
         />
       ) : (
-        <div className="flex-1" />
+        <div className="flex flex-1 flex-col items-center pt-2">
+          {canChat && collapsed && (assistant.history?.length ?? 0) > 0 && (
+            <span
+              title={`${assistant.history?.length ?? 0} recent conversations — hover to view`}
+              className="flex size-9 items-center justify-center rounded-md text-muted-foreground/70"
+            >
+              <History className="size-4" aria-hidden />
+            </span>
+          )}
+        </div>
       )}
-      <div className="mt-auto flex shrink-0 items-center gap-1 border-t border-border pt-3">
-        {user && (
-          <Link
-            href="/profile"
-            aria-current={onProfile ? "page" : undefined}
-            className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:text-foreground"
-          >
-            {user.username}
-          </Link>
+
+      <div
+        className={cn(
+          "mt-auto flex shrink-0 border-t border-border pt-3",
+          collapsed ? "flex-col items-center gap-1.5" : "w-full items-center gap-1",
         )}
-        <NotificationBell />
-        <Button variant="ghost" size="sm" onClick={() => setConfirmingSignOut(true)} className="text-muted-foreground" aria-label="Sign out">
-          <LogOut aria-hidden />
-        </Button>
-        <SignOutDialog open={confirmingSignOut} onConfirm={logout} onClose={() => setConfirmingSignOut(false)} />
+      >
+        {collapsed ? (
+          <>
+            <NotificationBell compact onOpenChange={onBellOpenChange} />
+            {user && (
+              <Link
+                href="/profile"
+                title={user.username}
+                aria-label={user.username}
+                aria-current={onProfile ? "page" : undefined}
+                className="flex size-8 items-center justify-center rounded-full bg-muted font-mono text-xs font-medium uppercase text-foreground hover:bg-primary-soft hover:text-primary"
+              >
+                {user.username.slice(0, 2)}
+              </Link>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setConfirm(true)}
+              className="size-9 p-0 text-muted-foreground"
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <LogOut className="size-4" aria-hidden />
+            </Button>
+          </>
+        ) : (
+          <>
+            {user && (
+              <Link
+                href="/profile"
+                aria-current={onProfile ? "page" : undefined}
+                className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:text-foreground"
+              >
+                {user.username}
+              </Link>
+            )}
+            <NotificationBell onOpenChange={onBellOpenChange} />
+            <Button variant="ghost" size="sm" onClick={() => setConfirm(true)} className="text-muted-foreground" aria-label="Sign out">
+              <LogOut aria-hidden />
+            </Button>
+          </>
+        )}
+        <SignOutDialog open={confirmingSignOut} onConfirm={logout} onClose={() => setConfirm(false)} />
       </div>
     </div>
   );
@@ -116,6 +204,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const path = usePathname();
   const [open, setOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
@@ -124,8 +218,25 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     document.addEventListener("keydown", close);
     return () => document.removeEventListener("keydown", close);
   }, [open]);
+  useEffect(() => {
+    return () => {
+      if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    };
+  }, []);
 
   if (!user || BARE.some((p) => path.startsWith(p))) return <>{children}</>;
+
+  const expanded = pinned || hovered || focused || bellOpen || dialogOpen;
+
+  const onEnter = () => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = setTimeout(() => setHovered(true), HOVER_OPEN_MS);
+  };
+
+  const onLeave = () => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = setTimeout(() => setHovered(false), HOVER_CLOSE_MS);
+  };
 
   return (
     <div className="flex h-dvh">
@@ -135,9 +246,39 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       >
         Skip to content
       </a>
-      <aside className="hidden w-64 shrink-0 border-r border-border bg-card md:block">
-        <SidebarBody />
+
+      {/* Layout spacer: stays 56px when auto-collapsing so chat never shifts on hover */}
+      <div
+        aria-hidden
+        className={cn(
+          "hidden shrink-0 transition-[width] duration-200 ease-out md:block",
+          pinned ? "w-64" : "w-14",
+        )}
+      />
+
+      {/* Desktop auto-collapsing icon rail */}
+      <aside
+        onMouseEnter={onEnter}
+        onMouseLeave={onLeave}
+        onFocusCapture={() => setFocused(true)}
+        onBlurCapture={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
+        }}
+        className={cn(
+          "fixed inset-y-0 left-0 z-30 hidden overflow-x-hidden border-r border-border bg-card transition-[width,box-shadow] duration-200 ease-out md:block",
+          expanded ? "w-64" : "w-14",
+          expanded && !pinned && "shadow-float",
+        )}
+      >
+        <SidebarBody
+          collapsed={!expanded}
+          pinned={pinned}
+          onTogglePin={() => setPinned((p) => !p)}
+          onBellOpenChange={setBellOpen}
+          onDialogOpenChange={setDialogOpen}
+        />
       </aside>
+
       {open && (
         <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="Menu">
           <button
@@ -153,6 +294,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </aside>
         </div>
       )}
+
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3 md:hidden">
           <Button variant="ghost" size="sm" onClick={() => setOpen(true)} aria-label="Open menu">
