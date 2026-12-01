@@ -23,7 +23,7 @@ from apps.notifications.services import payload as payload_module
 from apps.notifications.services.configuration import NotificationError, config
 from apps.notifications.services.dispatcher import PermanentSendError, dispatcher
 from apps.notifications.services.notifier import Notifier
-from apps.notifications.services.ticket_events import TicketEvents, ticket_events
+from apps.notifications.services.ticket_events import TicketEvents
 from apps.notifications.tests.conftest import assign_to
 from apps.review.models import ReviewItem
 from apps.rollout.domain.vocabulary import FlagBranch
@@ -207,15 +207,13 @@ def test_a_database_failure_in_the_status_events_never_undoes_the_move(people, t
             cursor.execute("SELECT 1/0")
 
     subscribe(people, NotificationEvent.TICKET_MOVED)
-    monkeypatch.setattr(TicketEvents, "emit", broken)
+    monkeypatch.setattr(lifecycle, "_publish_status_entered_inner", broken)
 
     lifecycle.system_move(started(ticket), PipelineStatus.PENDING_REVIEW)
 
     ticket.refresh_from_db()
     assert ticket.status == PipelineStatus.PENDING_REVIEW.value
-    assert AuditLog.objects.filter(
-        event="notification_emit_failed", payload__event="ticket_status_events"
-    ).exists()
+    assert AuditLog.objects.filter(event="status_events_failed", ticket_id=ticket.id).exists()
 
 
 def test_a_blocked_ticket_is_sent_without_its_subject(people, ticket):
@@ -373,7 +371,7 @@ def test_every_status_change_raises_one_ticket_moved(people, ticket):
     lifecycle.system_move(ticket, PipelineStatus.PENDING_REVIEW)
     first = Transfer.objects.filter(ticket=ticket).latest("committed_at")
     lifecycle.system_move(ticket, PipelineStatus.ESCALATED)
-    ticket_events.on_status_entered(ticket, first)
+    lifecycle.publish_status_entered(ticket, first)
 
     moves = [(b["data"]["from"], b["data"]["to"]) for b in bodies(NotificationEvent.TICKET_MOVED)]
     assert moves == [(None, "new"), ("new", "pending_review"), ("pending_review", "escalated")]

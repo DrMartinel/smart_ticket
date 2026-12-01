@@ -15,7 +15,6 @@ class FlagBranch(StrEnum):
     AGENT_CHAT = "agent_chat"
     AGENT_CONSOLE = "agent_console"
     TICKET_CUES = "ticket_cues"
-    AUTOMATION = "automation"
 
 
 class FlagState(StrEnum):

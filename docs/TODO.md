@@ -891,33 +891,21 @@ A real hand-off has opened a drafted ticket the person changed, staff have read 
 
 Each scenario has been routed on the live stack and the canvas shows the four workflows.
 
-## 33. F18 automation through n8n: build it (ADR-0062)
+## 33. ~~F18 automation through n8n: build it (ADR-0062)~~ *(Superseded by ADR-0063 / item 34)*
 
-**Priority:** Medium · **ADR:** [0062](adr/0062-n8n-is-the-automation-engine.md) (Accepted 2026-11-30) · **Spec:** [F18](requirements/phase-2/06-F18-automation.md)
+**Priority:** Closed · **ADR:** [0062](adr/0062-n8n-is-the-automation-engine.md) (Superseded 2026-12-01 by [0063](adr/0063-an-event-bus-and-auto-transitions.md)) · **Spec:** [F18](requirements/phase-2/06-F18-automation.md)
 
-### Work
+The event catalog and webhook payload v1 from item 1 remain; `apps/automation`, `infra/n8n/`, the `automation` compose profile, and `/admin/settings/automation` were retired in F19, and business-time idle timers moved into `apps/lifecycle`. Left open from item 1: re-saving the same free text with PII re-masks it under new placeholder numbers, so `ticket.field_changed` fires for an unchanged value (telling them apart needs a keyed hash on quarantine entries).
 
-Build in F18 §n's order, one PR each:
+## 34. F19 event bus and event-driven workflow rules (ADR-0063)
 
-1. ~~Event outbox and catalog; ticket-lifecycle and conversation events; payload v1 on F4 subscriptions (fill `priority`).~~ Built 2026-11-30 (F18 §n item 1): eight subscriber-only events, payload v1, `GET /api/notifications/events`. Not checked against a live n8n. Left open: re-saving the same free text with PII re-masks it under new placeholder numbers, so `ticket.field_changed` fires for an unchanged value; telling them apart needs the raw values, which only `PiiReveal` may read (a keyed hash on quarantine entries would do it).
-2. ~~Automation principals (one per n8n flow) on F14 scoped grants, tokens, `AutomationAuth`, an automation tier on every route, and the gate: `automation` flag, security hold, `max_hops`, idempotency, 60 writes a minute (`thresholds.yaml` `automation:`).~~ Built 2026-12-01 (F18 §n item 2).
-3. ~~Admin › Automation page.~~ Built 2026-12-01 (F18 §n item 3); not opened in a browser.
-4. ~~`n8n` compose service under the `automation` profile, its own database and role in `db`, example flows in `infra/n8n/flows/`.~~ Built 2026-12-01 (F18 §n item 4); not started on a live stack.
-5. ~~Idle timers and their sweep (business time, once per stay); incident and security events.~~ Built 2026-12-01 (F18 §n item 5).
-
-### Done when
-
-AC-F18-01 to AC-F18-07 pass, and one example flow from F18 §a runs end to end on the live stack.
-
-## 34. F19 event bus and auto-transitions: decide, then build (ADR-0063)
-
-**Priority:** Medium · **ADR:** [0063](adr/0063-an-event-bus-and-auto-transitions.md) (Proposed 2026-12-01) · **Spec:** [F19](requirements/phase-2/06-F19-event-bus-and-auto-transitions.md)
+**Priority:** Medium · **ADR:** [0063](adr/0063-an-event-bus-and-auto-transitions.md) (Accepted 2026-12-01) · **Spec:** [F19](requirements/phase-2/06-F19-event-bus-and-auto-transitions.md)
 
 ### Work
 
-1. Answer F19 §k (OQ-F19-01..10).
-2. Build in F19 §n's order, one PR each, step 1 with no behaviour change.
+1. ~~Answer F19 §k (OQ-F19-01..10).~~ Done 2026-12-01 (retired external n8n; unified n8n-style `WorkflowEventRule` with no artificial workflow gates or loop caps).
+2. ~~Build in F19 §n's order, retiring `apps/automation` and `infra/n8n/`.~~ Built 2026-12-01 (`apps/events`, unified `WorkflowEventRule`, repeating `IdleTimer`, `AddComment`/`SetPriority`/`CallWebhook` headers, 3-tab workflow editor with `Entry rule` copy).
 
 ### Done when
 
-AC-F19-01..07 pass, and one auto-transition (a reply resuming the work) has fired on the live stack.
+AC-F19-01..07 pass, and both an in-place rule (3-day reminder comment) and a status-moving rule (reply resuming work) are exercised end to end on the live stack.

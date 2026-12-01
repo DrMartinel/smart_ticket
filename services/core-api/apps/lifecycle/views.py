@@ -13,15 +13,17 @@ from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import (
     AgentTier,
     AuthedRequest,
-    AutomationTier,
     SessionAuth,
     require,
 )
 from apps.lifecycle.models import (
     CustomField,
+    IdleTimer,
     Transfer,
     Transition,
     Workflow,
+    WorkflowEventRule,
+    WorkflowEventRuleRun,
     WorkflowTrigger,
     WorkflowStatus,
 )
@@ -29,9 +31,15 @@ from apps.lifecycle.request_schema import (
     AdoptIn,
     CallbackIn,
     ChangeWorkflowIn,
+    EventRuleDeleteIn,
+    EventRuleIn,
+    EventRulePatch,
     FieldIn,
     FieldPatch,
     FieldValuesIn,
+    IdleTimerDeleteIn,
+    IdleTimerIn,
+    IdleTimerPatch,
     MoveIn,
     PositionIn,
     ReorderIn,
@@ -49,7 +57,11 @@ from apps.lifecycle.request_schema import (
 from apps.lifecycle.response_schema import (
     AdoptOut,
     CatalogOut,
+    ConditionCatalogOut,
+    EventRuleOut,
+    EventRuleRunOut,
     FieldOut,
+    IdleTimerOut,
     MoveOptionOut,
     StatusOut,
     TicketLifecycleOut,
@@ -61,9 +73,12 @@ from apps.lifecycle.response_schema import (
     WorkflowOut,
     WorkflowTriggerOut,
 )
+from apps.lifecycle.services.actions import redact_webhook_headers
 from apps.lifecycle.services.config import Catalog, workflow_config
 from apps.lifecycle.services.engine import Adoption, lifecycle
+from apps.lifecycle.services.event_rules import event_rules
 from apps.lifecycle.services.fields import FieldCheck, field_values
+from apps.lifecycle.services.idle import idle_timers
 from apps.lifecycle.services.triggers import Preview, workflow_triggers
 from apps.lifecycle.domain.resolver import MoveOption
 from apps.sla.models import Priority
@@ -91,8 +106,12 @@ def _workflow(workflow_id: uuid.UUID) -> Workflow:
             "statuses__actions",
             "transitions__rules",
             "transitions__actions",
+            "event_rules__status",
+            "event_rules__changed_by",
+            "event_rules__actions",
             "fields__rules",
             "fields__events__actions",
+            "idle_timers__changed_by",
         ),
         pk=workflow_id,
     )
@@ -111,10 +130,27 @@ def create_workflow(request: AuthedRequest, payload: WorkflowIn) -> Status[Workf
     return Status(201, _workflow(workflow.id))
 
 
+def _redact_actions_for_reader(actions: object) -> None:
+    for act in actions:  # type: ignore[attr-defined]
+        if act.action == "call_webhook" and isinstance(act.params, dict) and act.params.get("headers"):
+            act.params = {**act.params, "headers": redact_webhook_headers(act.params["headers"])}
+
+
 @router.get("/workflows/{workflow_id}", auth=SessionAuth(), response=WorkflowDetailOut)
-@require(Permission.WORKFLOWS_READ, agent=AgentTier.NONE, automation=AutomationTier.READ)
+@require(Permission.WORKFLOWS_READ, agent=AgentTier.NONE)
 def get_workflow(request: AuthedRequest, workflow_id: uuid.UUID) -> Workflow:
-    return _workflow(workflow_id)
+    wf = _workflow(workflow_id)
+    if not request.auth.holds(Permission.WORKFLOWS_MANAGE):
+        for status in wf.statuses.all():
+            _redact_actions_for_reader(status.actions.all())
+        for transition in wf.transitions.all():
+            _redact_actions_for_reader(transition.actions.all())
+        for field in wf.fields.all():
+            for fe in field.events.all():
+                _redact_actions_for_reader(fe.actions.all())
+        for rule in wf.event_rules.all():
+            _redact_actions_for_reader(rule.actions.all())
+    return wf
 
 
 @router.patch("/workflows/{workflow_id}", auth=SessionAuth(), response=WorkflowOut)
@@ -391,7 +427,7 @@ def list_moves(request: AuthedRequest, public_id: str) -> list[MoveOption]:
 
 
 @router.post("/tickets/{public_id}/move", auth=SessionAuth(), response=TicketLifecycleOut)
-@require(Permission.TICKETS_MOVE, agent=AgentTier.NONE, automation=AutomationTier.WRITE)
+@require(Permission.TICKETS_MOVE, agent=AgentTier.NONE)
 def move_ticket(request: AuthedRequest, public_id: str, payload: MoveIn) -> Ticket:
     if payload.force:
         request.auth.require(Permission.TICKETS_MOVE_FORCE)
@@ -421,7 +457,7 @@ def change_ticket_workflow(
 
 
 @router.put("/tickets/{public_id}/fields", auth=SessionAuth(), response=TicketLifecycleOut)
-@require(Permission.TICKETS_FIELDS_WRITE, agent=AgentTier.NONE, automation=AutomationTier.WRITE)
+@require(Permission.TICKETS_FIELDS_WRITE, agent=AgentTier.NONE)
 def write_fields(request: AuthedRequest, public_id: str, payload: FieldValuesIn) -> Ticket:
     field_values.write(
         _ticket(request, public_id, Permission.TICKETS_FIELDS_WRITE).id,
@@ -485,4 +521,172 @@ def run_callback(
         message=payload.message,
         output=payload.output,
     )
+    return Status(204, None)
+
+
+# ── workflow event rules (F19, ADR-0063) ──
+
+
+@router.get("/event-rules/conditions", auth=SessionAuth(), response=ConditionCatalogOut)
+@require(Permission.WORKFLOWS_READ, agent=AgentTier.NONE)
+def event_rule_conditions(request: AuthedRequest) -> dict[str, object]:
+    return event_rules.condition_catalog()
+
+
+@router.get(
+    "/workflows/{workflow_id}/event-rules",
+    auth=SessionAuth(),
+    response=list[EventRuleOut],
+)
+@require(Permission.WORKFLOWS_READ, agent=AgentTier.NONE)
+def list_event_rules(request: AuthedRequest, workflow_id: uuid.UUID) -> list[WorkflowEventRule]:
+    rules = event_rules.list_for_workflow(workflow_id)
+    if not request.auth.holds(Permission.WORKFLOWS_MANAGE):
+        for rule in rules:
+            _redact_actions_for_reader(rule.actions.all())
+    return rules
+
+
+@router.post(
+    "/workflows/{workflow_id}/event-rules",
+    auth=SessionAuth(),
+    response={201: EventRuleOut},
+)
+@require(Permission.WORKFLOWS_MANAGE, agent=AgentTier.NONE)
+def create_event_rule(
+    request: AuthedRequest, workflow_id: uuid.UUID, payload: EventRuleIn
+) -> Status[WorkflowEventRule]:
+    row = event_rules.create(
+        request.auth.user,
+        workflow_id,
+        name=payload.name,
+        event=payload.event,
+        status_id=payload.status_id,
+        conditions=[c.dict() for c in payload.conditions],
+        actions=payload.actions,
+        order=payload.order,
+        is_active=payload.is_active,
+        reason=payload.reason,
+    )
+    return Status(201, row)
+
+
+@router.patch(
+    "/event-rules/{rule_id}",
+    auth=SessionAuth(),
+    response=EventRuleOut,
+)
+@require(Permission.WORKFLOWS_MANAGE, agent=AgentTier.NONE)
+def update_event_rule(
+    request: AuthedRequest, rule_id: uuid.UUID, payload: EventRulePatch
+) -> WorkflowEventRule:
+    return event_rules.edit(
+        request.auth.user,
+        rule_id,
+        name=payload.name,
+        event=payload.event,
+        status_id=payload.status_id,
+        status_provided="status_id" in payload.model_fields_set,
+        conditions=None if payload.conditions is None else [c.dict() for c in payload.conditions],
+        actions=payload.actions,
+        order=payload.order,
+        is_active=payload.is_active,
+        reason=payload.reason,
+    )
+
+
+@router.delete(
+    "/event-rules/{rule_id}",
+    auth=SessionAuth(),
+    response={204: None},
+)
+@require(Permission.WORKFLOWS_MANAGE, agent=AgentTier.NONE)
+def delete_event_rule(
+    request: AuthedRequest,
+    rule_id: uuid.UUID,
+    payload: EventRuleDeleteIn | None = None,
+) -> Status[None]:
+    event_rules.delete(
+        request.auth.user,
+        rule_id,
+        reason=payload.reason if payload else "",
+    )
+    return Status(204, None)
+
+
+@router.get(
+    "/workflows/{workflow_id}/event-rule-runs",
+    auth=SessionAuth(),
+    response=list[EventRuleRunOut],
+)
+@require(Permission.WORKFLOWS_READ, agent=AgentTier.NONE)
+def list_event_rule_runs(
+    request: AuthedRequest, workflow_id: uuid.UUID
+) -> list[WorkflowEventRuleRun]:
+    return event_rules.list_runs_for_workflow(workflow_id)
+
+
+# ── idle timers (F19) ──
+
+
+@router.get(
+    "/workflows/{workflow_id}/idle-timers",
+    auth=SessionAuth(),
+    response=list[IdleTimerOut],
+)
+@require(Permission.WORKFLOWS_READ, agent=AgentTier.NONE)
+def list_idle_timers(request: AuthedRequest, workflow_id: uuid.UUID) -> list[IdleTimer]:
+    return idle_timers.list_for_workflow(workflow_id)
+
+
+@router.post(
+    "/workflows/{workflow_id}/idle-timers",
+    auth=SessionAuth(),
+    response={201: IdleTimerOut},
+)
+@require(Permission.WORKFLOWS_MANAGE, agent=AgentTier.NONE)
+def create_idle_timer(
+    request: AuthedRequest, workflow_id: uuid.UUID, payload: IdleTimerIn
+) -> Status[IdleTimer]:
+    timer = idle_timers.create(
+        request.auth.user,
+        workflow_id=workflow_id,
+        status_key=payload.status_key,
+        business_minutes=payload.business_minutes,
+        repeat=payload.repeat,
+        reason=payload.reason,
+    )
+    return Status(201, timer)
+
+
+@router.patch(
+    "/idle-timers/{timer_id}",
+    auth=SessionAuth(),
+    response=IdleTimerOut,
+)
+@require(Permission.WORKFLOWS_MANAGE, agent=AgentTier.NONE)
+def update_idle_timer(
+    request: AuthedRequest, timer_id: uuid.UUID, payload: IdleTimerPatch
+) -> IdleTimer:
+    return idle_timers.set_active(
+        request.auth.user,
+        timer_id,
+        active=payload.is_active,
+        repeat=payload.repeat,
+        reason=payload.reason,
+    )
+
+
+@router.delete(
+    "/idle-timers/{timer_id}",
+    auth=SessionAuth(),
+    response={204: None},
+)
+@require(Permission.WORKFLOWS_MANAGE, agent=AgentTier.NONE)
+def delete_idle_timer(
+    request: AuthedRequest,
+    timer_id: uuid.UUID,
+    payload: IdleTimerDeleteIn | None = None,
+) -> Status[None]:
+    idle_timers.delete(request.auth.user, timer_id, reason=payload.reason if payload else "")
     return Status(204, None)

@@ -329,6 +329,19 @@ class WorkflowConfig:
         self.check_unreferenced(
             self.actions_naming_status(status), FailureCode.STATUS_IN_USE, "deleted"
         )
+        from apps.lifecycle.models import IdleTimer, WorkflowEventRule
+
+        rule_count = WorkflowEventRule.objects.filter(status=status).count()
+        timer_count = IdleTimer.objects.filter(
+            workflow=status.workflow, status_key=status.key
+        ).count()
+        if rule_count or timer_count:
+            raise LifecycleError(
+                409,
+                FailureCode.STATUS_IN_USE,
+                "event rules or idle timers target this status: remove them first",
+                details={"event_rule_count": rule_count, "idle_timer_count": timer_count},
+            )
         target = None
         if migrate_to is not None:
             target = WorkflowStatus.objects.filter(pk=migrate_to, workflow=status.workflow).first()
@@ -519,6 +532,7 @@ class WorkflowConfig:
             self.check_unreferenced(
                 self.actions_naming_field(field), FailureCode.FIELD_IN_USE, "renamed"
             )
+            self.check_event_rule_field_refs(field, "renamed")
             field.name = data.name
         if data.order is not None:
             field.order = data.order
@@ -534,6 +548,7 @@ class WorkflowConfig:
         self.check_unreferenced(
             self.actions_naming_field(field), FailureCode.FIELD_IN_USE, "deleted"
         )
+        self.check_event_rule_field_refs(field, "deleted")
         gates = TransitionRule.objects.filter(field=field).count()
         if gates:
             raise LifecycleError(
@@ -543,6 +558,27 @@ class WorkflowConfig:
                 details={"transition_rule_count": gates},
             )
         field.delete()
+
+    def check_event_rule_field_refs(self, field: CustomField, verb: str) -> None:
+        from apps.lifecycle.models import WorkflowEventRule
+
+        target = f"field.{field.name}"
+        hits = [
+            r.name
+            for r in WorkflowEventRule.objects.filter(workflow=field.workflow).only(
+                "name", "conditions"
+            )
+            if any(
+                isinstance(c, dict) and c.get("path") == target for c in (r.conditions or [])
+            )
+        ]
+        if hits:
+            raise LifecycleError(
+                409,
+                FailureCode.FIELD_IN_USE,
+                f"event rules check this field, so it cannot be {verb}: {', '.join(hits)}",
+                details={"event_rules": hits},
+            )
 
     def check_field(
         self,
@@ -638,6 +674,7 @@ class WorkflowConfig:
             Q(status__workflow=workflow)
             | Q(transition__workflow=workflow)
             | Q(field_event__field__workflow=workflow)
+            | Q(event_rule__workflow=workflow)
         )
 
     def actions_naming_status(self, status: WorkflowStatus) -> list[WorkflowAction]:

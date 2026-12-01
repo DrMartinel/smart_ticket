@@ -21,9 +21,8 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 
 from apps.accounts.models import User
-from apps.audit.context import context_fields
 from apps.audit.models import AuditLog
-from apps.infra.services.cues import cues
+from apps.events.services.bus import Event, event_bus, event_context
 from apps.lifecycle.models import (
     ActionRun,
     CustomField,
@@ -70,9 +69,7 @@ from apps.lifecycle.domain.vocabulary import (
     TransitionPolicy,
     Trigger,
 )
-from apps.notifications.services.ticket_events import ticket_events
-from apps.requester.services.notices import ticket_notices
-from apps.sla.services.clocks import sla_clocks
+from apps.notifications.domain.vocabulary import NotificationEvent
 from apps.tickets.models import Ticket
 
 logger = logging.getLogger(__name__)
@@ -195,10 +192,7 @@ class Lifecycle:
         )
         ticket.enter_status(target)
         self.audit_status_change(ticket, transfer, current, target, extra=extra)
-        sla_clocks.on_status_entered(ticket, transfer)
-        ticket_notices.on_status_entered(ticket, transfer)
-        ticket_events.on_status_entered(ticket, transfer)
-        cues.on_status_entered(ticket, transfer)
+        self.publish_status_entered(ticket, transfer)
         return transfer
 
     # ── people's and actions' moves ──
@@ -217,11 +211,7 @@ class Lifecycle:
             ticket_id,
             target_id,
             actor=actor,
-            trigger=Trigger.FORCE
-            if force
-            else Trigger.AUTOMATION
-            if "automation" in context_fields()
-            else Trigger.MANUAL,
+            trigger=Trigger.FORCE if force else Trigger.MANUAL,
             expected_version=expected_version,
         )
         return Ticket.objects.select_related("workflow_status").get(pk=ticket_id)
@@ -455,10 +445,86 @@ class Lifecycle:
         transfer.committed_at = timezone.now()
         transfer.save(update_fields=["state", "committed_at"])
         self.audit_status_change(ticket, transfer, transfer.before_status, transfer.after_status)
-        sla_clocks.on_status_entered(ticket, transfer)
-        ticket_notices.on_status_entered(ticket, transfer)
-        ticket_events.on_status_entered(ticket, transfer)
-        cues.on_status_entered(ticket, transfer)
+        self.publish_status_entered(ticket, transfer)
+
+    def publish_status_entered(self, ticket: Ticket, transfer: Transfer) -> None:
+        """Publishes `ticket.moved` (and workflow/blocked/escalated events) in an isolated
+        savepoint so an event failure never undoes the move."""
+        try:
+            with transaction.atomic():
+                self._publish_status_entered_inner(ticket, transfer)
+        except Exception as exc:  # noqa: BLE001 — status events never undo a committed move
+            logger.exception("lifecycle: status events for %s failed", ticket.public_id)
+            try:
+                with transaction.atomic():
+                    AuditLog.objects.record(
+                        "status_events_failed",
+                        actor_type="system",
+                        ticket_id=ticket.id,
+                        payload={
+                            "transfer": str(transfer.id),
+                            "error": f"{type(exc).__name__}: {exc}"[:300],
+                        },
+                    )
+            except Exception:  # noqa: BLE001 — audit failure must not escape
+                logger.exception("lifecycle: auditing status_events_failed failed")
+
+    def _publish_status_entered_inner(self, ticket: Ticket, transfer: Transfer) -> None:
+        """Emits `ticket.moved` and any workflow/blocked/escalated events for `transfer`."""
+        before, after = transfer.before_status, transfer.after_status
+        if after is None:
+            return
+        actor_type = "human" if transfer.actor_id else "system"
+        event_bus.publish(
+            Event(
+                name=NotificationEvent.TICKET_MOVED,
+                ticket=ticket,
+                transfer=transfer,
+                event_id=uuid.uuid5(uuid.NAMESPACE_URL, f"{ticket.id}:moved:{transfer.id}"),
+                actor_type=actor_type,
+                actor_id=transfer.actor_id,
+                data={
+                    "from": before.key if before else None,
+                    "to": after.key,
+                    "transfer": str(transfer.id),
+                    "trigger": transfer.trigger,
+                    "by": transfer.actor.username if transfer.actor else "system",
+                },
+            )
+        )
+        if before is not None and before.workflow_id != after.workflow_id:
+            event_bus.publish(
+                Event(
+                    name=NotificationEvent.TICKET_WORKFLOW_CHANGED,
+                    ticket=ticket,
+                    event_id=uuid.uuid5(uuid.NAMESPACE_URL, f"{ticket.id}:workflow:{transfer.id}"),
+                    actor_type=actor_type,
+                    actor_id=transfer.actor_id,
+                    data={
+                        "from": before.workflow.name,
+                        "to": after.workflow.name,
+                        "transfer": str(transfer.id),
+                    },
+                )
+            )
+        entered_map = {
+            PipelineStatus.BLOCKED.value: NotificationEvent.TICKET_BLOCKED,
+            PipelineStatus.ESCALATED.value: NotificationEvent.TICKET_ESCALATED,
+        }
+        entered = entered_map.get(after.key)
+        if entered is not None and (before is None or before.key != after.key):
+            event_bus.publish(
+                Event(
+                    name=entered,
+                    ticket=ticket,
+                    event_id=uuid.uuid5(
+                        uuid.NAMESPACE_URL, f"{ticket.id}:{after.key}:{transfer.id}"
+                    ),
+                    actor_type=actor_type,
+                    actor_id=transfer.actor_id,
+                    data={"transfer": str(transfer.id)},
+                )
+            )
 
     def audit_status_change(
         self,
@@ -545,26 +611,37 @@ class Lifecycle:
             if transfer.state != TransferState.PENDING.value:
                 return transfer.state == TransferState.COMMITTED.value
             if ticket.workflow_status_id != transfer.before_status_id:
+                reason = "the ticket moved while this move waited"
                 self.close(
                     transfer,
                     ticket,
                     TransferState.CANCELLED,
                     FailureCode.STALE_TRANSFER,
-                    "the ticket moved while this move waited",
+                    reason,
                 )
+                from apps.lifecycle.services.event_rules import event_rules
+
+                event_rules.on_transfer_failed(transfer, ticket, reason)
                 return False
             broken = self.broken_rules(ticket, transfer)
             if broken:
+                reason = (
+                    "the ticket no longer passes the transition's rules: "
+                    + "; ".join(v.message for v in broken)
+                )
                 self.close(
                     transfer,
                     ticket,
                     TransferState.FAILED,
                     FailureCode.RULE_VIOLATION,
-                    "the ticket no longer passes the transition's rules: "
-                    + "; ".join(v.message for v in broken),
+                    reason,
                 )
+                from apps.lifecycle.services.event_rules import event_rules
+
+                event_rules.on_transfer_failed(transfer, ticket, reason)
                 return False
-            self.commit_locked(ticket, transfer)
+            with event_context(depth=transfer.depth):
+                self.commit_locked(ticket, transfer)
             return True
 
     def lock(self, transfer_id: uuid.UUID) -> tuple[Ticket, Transfer]:
@@ -642,11 +719,14 @@ class Lifecycle:
 
     def fail(self, transfer_id: uuid.UUID, code: FailureCode, reason: str) -> None:
         """Fails an open transfer: a pending one never moves the ticket."""
+        from apps.lifecycle.services.event_rules import event_rules
+
         with transaction.atomic():
             ticket, transfer = self.lock(transfer_id)
             if not transfer.is_open:
                 return
             self.close(transfer, ticket, TransferState.FAILED, code, reason)
+            event_rules.on_transfer_failed(transfer, ticket, reason)
 
     def close(
         self,
@@ -681,9 +761,26 @@ class Lifecycle:
         )
 
     def resume(self, run: ActionRun) -> None:
-        """Continues the phase of a transfer run that finished outside a worker."""
+        """Continues a transfer phase or event-rule chain after a run finishes outside a worker."""
+        from apps.lifecycle import tasks
+        from apps.lifecycle.services.event_rules import event_rules
+
         if run.transfer_id is not None:
             self.schedule(run.transfer_id, Phase(run.phase))
+            return
+        if run.event_rule_run_id is not None:
+            event_rules.on_action_run_finished(run)
+            remaining = ActionRun.objects.filter(
+                event_rule_run_id=run.event_rule_run_id,
+                seq__gt=run.seq,
+                state=RunState.QUEUED.value,
+            ).order_by("seq")
+            if run.state == RunState.FAILED.value:
+                remaining.update(state=RunState.SKIPPED.value, finished_at=timezone.now())
+            else:
+                ids = [str(r_id) for r_id in remaining.values_list("id", flat=True)]
+                if ids:
+                    transaction.on_commit(lambda: tasks.run_event_actions.delay(ids))
 
     def retry(self, ticket_id: uuid.UUID, actor: User) -> Transfer:
         """Re-runs every unfinished run of the ticket's last failed or stalled transfer."""
@@ -1069,15 +1166,32 @@ class Lifecycle:
         )
 
     def run_events(self, run_ids: list[str]) -> None:
-        """Runs field-event runs in order; a transient failure re-queues that run alone."""
+        """Runs event-triggered action runs in order; a transient failure re-queues this run and
+        any remaining runs in order."""
         from apps.lifecycle import tasks
+        from apps.lifecycle.services.event_rules import event_rules
 
-        for run in ActionRun.objects.filter(id__in=run_ids).order_by("seq"):
-            if runner.execute(run.id) is Outcome.RETRY:
+        runs = list(ActionRun.objects.filter(id__in=run_ids).order_by("seq"))
+        for idx, run in enumerate(runs):
+            outcome = runner.execute(run.id)
+            if outcome is Outcome.RETRY:
                 run.refresh_from_db(fields=["attempt"])
+                remaining = [str(r.id) for r in runs[idx:]]
                 tasks.run_event_actions.apply_async(
-                    args=([str(run.id)],), countdown=self.backoff(run.attempt)
+                    args=(remaining,), countdown=self.backoff(run.attempt)
                 )
+                return
+            if outcome in (Outcome.AWAITING, Outcome.OWNED):
+                return
+            run.refresh_from_db(fields=["state", "error_code", "error"])
+            event_rules.on_action_run_finished(run)
+            if run.event_rule_run_id is not None and outcome in (Outcome.FAILED, Outcome.ABORTED):
+                rest_ids = [r.id for r in runs[idx + 1 :]]
+                if rest_ids:
+                    ActionRun.objects.filter(
+                        id__in=rest_ids, state=RunState.QUEUED.value
+                    ).update(state=RunState.SKIPPED.value, finished_at=timezone.now())
+                return
 
 
 # --- the lifecycle service ---

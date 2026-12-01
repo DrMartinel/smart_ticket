@@ -1,47 +1,47 @@
-# ADR-0063: An event bus in core-api, and workflow transitions that fire on events
+# ADR-0063: An event bus in core-api, and event-driven workflow rules
 
-**Status:** Proposed (2026-12-01). The open questions are in
-[F19 §k](../requirements/phase-2/06-F19-event-bus-and-auto-transitions.md#k-open-questions).
+**Status:** Accepted (2026-12-01). The owner decided every question in
+[F19 §k](../requirements/phase-2/06-F19-event-bus-and-auto-transitions.md#k-open-questions-decided),
+retired F18's external n8n layer, and unified workflow automation into n8n-style event rules
+(`When [Event] + [optional Status] + [Conditions] → [Actions]`) with no artificial workflow gates
+or loop caps.
 **Date:** 2026-12-01
-**Amends:** ADR-0062 decision 1 ("n8n holds the automation logic … this repo ships no rule
-builder"): a workflow's own moves on events become native; n8n keeps everything that leaves
-the system.
+**Supersedes:** [ADR-0062](0062-n8n-is-the-automation-engine.md) (keeps F18's widened event catalog
+and moves business-time idle timers into `apps/lifecycle`; retires n8n, `apps/automation`
+principals/tokens/gate, `Trigger.AUTOMATION`, and the `automation` rollout flag).
 **Builds on:** ADR-0001 (code decides), ADR-0028 (workflows; moves only through the engine),
-ADR-0033 (the notification outbox), ADR-0043 (settings are data, live at once), ADR-0051 (a
-flag makes a branch live), ADR-0062 (the event catalog, hops)
+ADR-0033 (the notification outbox), ADR-0043 (settings are data, live at once)
 **Keeps:** ADR-0058 / 0061 (triggers choose a ticket's workflow at handoff), ADR-0006 (a
-runbook reaches a person), every out-of-reach rule of F18 §m
+runbook reaches a person)
 **Touches:** a new core-api app `apps/events`; every service that emits a notification event
-today; `apps/lifecycle` (model, evaluator, `Trigger.EVENT`, routes); `apps/notifications`,
-`apps/sla`, `apps/requester`, `apps/infra` (as subscribers); `thresholds.yaml`; the rollout
-flags; admin-console's workflow canvas
+today; `apps/lifecycle` (`WorkflowEventRule`, `WorkflowEventRuleRun`, `IdleTimer` with `repeat`,
+`add_comment` / `set_priority` actions, `CallWebhook` custom headers, `event.*` placeholders,
+`Trigger.EVENT`, routes); `apps/notifications`, `apps/sla`, `apps/requester`, `apps/infra` (as
+subscribers); `thresholds.yaml` (`events:`, `lifecycle.idle_sweep_minutes`); admin-console's
+workflow editor; removes `apps/automation`, `infra/n8n/`, and compose's `automation` profile
 
 ## Context
 
-A workflow is already a finite-state machine (ADR-0028). Only people, workflow actions and n8n
-flows fire its transitions. The events that should drive it are already published (F18), but
-only to n8n, and the reactions inside core-api are wired by hand:
+A workflow is already a finite-state machine with a pluggable action catalog (ADR-0028), and
+core-api already defines a rich catalog of domain events (`NotificationEvent`). Previously:
 
-- the lifecycle engine calls four hooks after every committed move;
-- 23 services call `notifier.emit` or `ticket_events` directly, about 48 call sites.
-
-So the simplest automation, "on a reply, resume the work", needs an n8n flow, a webhook round
-trip and an automation account. And each new reaction to a change means editing the code that
-made the change.
+- the lifecycle engine called four hooks directly after every committed move;
+- 23 services called `notifier.emit` or `ticket_events` directly (~48 call sites);
+- reacting to an event (a reply, an idle timer, an SLA breach, a low rating) required an external
+  n8n container, webhook round trips, automation principals, tokens, and a separate editor.
 
 Four ways were weighed:
 
-1. **Keep n8n for everything** (ADR-0062 as written). Simple to reason about, but every
-   in-workflow move pays an external round trip, an account and a separate place to look. A
-   flow can't take part in the change's guarantees.
-2. **A message broker and services that consume each other's events** (Kafka, RabbitMQ).
-   Real decoupling, but core-api is one deployable whose decisions rely on single-transaction
-   guarantees (ADR-0001, BR-X-07), and the owner's machine has little memory to spare.
-3. **Event sourcing.** Replays and history for free, but the whole data model changes and
-   every rule in this repo is written against tables.
-4. **An in-process bus with a transactional event log, and event-triggered transitions on the
-   existing state machine.** It keeps one deployable and one transaction per change. It decouples
-   publishers from reactions and gives workflows their missing input.
+1. **Keep n8n as a separate external engine** (ADR-0062). Adds a separate container, database,
+   editor, token/gate layer, and webhook round trip even for purely internal ticket automation.
+2. **A message broker** (Kafka, RabbitMQ). Unnecessary for a single-deployable core-api whose
+   guarantees rely on single-transaction commits (ADR-0001, BR-X-07).
+3. **Event sourcing.** Rewrites the data model against tables every rule already relies on.
+4. **An in-process event bus with a transactional event log, and n8n-style event rules directly
+   inside `admin/workflows`.** Keeps one deployable, one transaction per change, one editor, and
+   reuses the existing `WorkflowAction` engine (`MoveStatus`, `AddComment`, `SetPriority`,
+   `SetField`, `AssignUser`, `AssignTeam`, `SetSla`, `ChangeWorkflow`, `SendEmail`,
+   `CallWebhook`).
 
 ## Decision
 
@@ -49,51 +49,56 @@ Four ways were weighed:
    - A change (one business operation, committed in one transaction) publishes each named,
      versioned event it implies, once, through `EventBus.publish`; the publisher knows no
      subscriber.
-   - The catalog stays F18's `NotificationEvent`.
+   - The catalog stays `NotificationEvent`.
    - Every publish writes a `domain_events` row in the change's transaction.
 2. **Two kinds of subscriber.**
-   - *In-transaction* subscribers each run in their own savepoint, and a failure is audited
-     and never undoes the change. Today's hooks and the notification outbox become these.
+   - *In-transaction* subscribers each run in their own savepoint; a failure is audited and never
+     undoes the change. Today's lifecycle hooks and the notification outbox become these.
    - *After-commit* subscribers run on Celery from the `domain_events` row once the change has
-     committed: at least once, idempotent on (`event_id`, subscriber). No subscriber ever
-     reacts to a rolled-back change.
-3. **The first step changes no behaviour.** Every hook and emit call moves onto the bus, and the
-   suite passes unchanged before anything new is built on it.
-4. **Auto-transitions.**
-   - A workflow admin marks a transition to fire on a ticket event, optionally under conditions
-     over the event payload, drawn from a fixed catalog of paths and operators.
-   - From one status, the first matching auto-transition in order fires, only while the ticket
-     is still at that status and version.
-   - Its move is `Trigger.EVENT`, governed like a person's: strict policy, transition rules,
-     actions, the failed-transfer queue, audit.
-5. **One chain counter.** An event published inside an event's reaction carries
-   `depth = parent + 1`. Auto-transitions stop at `lifecycle.max_event_depth`, and F18's `hops`
-   reads the same depth.
-6. **Out of reach, whatever is drawn:**
-   - moves out of triage, and out of or into a pipeline status;
-   - a ticket security holds;
-   - routing decisions, categories before handoff, review decisions.
-
-   A refused auto-transition leaves the ticket where it is and writes an internal note for a
-   person.
-7. **The line with n8n.** A move within the ticket's own workflow, on an event, is an
-   auto-transition. Anything that calls another system, waits on a person outside the
-   workflow, or spans several tools is an n8n flow (ADR-0062).
-8. **A rollout flag, `event_transitions`,** starting on (ADR-0051), lets a manager stop every
-   auto-transition at once.
+     committed: at least once, idempotent on (`event_rule`, `event_id`). Nothing reacts to a
+     rolled-back change.
+3. **Unified n8n-style `WorkflowEventRule` (replaces transition-only auto-transitions).**
+   - A workflow admin defines event rules in `admin/workflows`:
+     **`When [Event]`** + **`at [Status | any non-triage status]`** + **`if [Conditions]`** →
+     **`Run [WorkflowActions]`** (ordered, reusing `WorkflowAction` and `ActionRunner`).
+   - Moving a ticket is simply using the `move_status` action (`Trigger.EVENT`, governed like a
+     person's move); in-place automations (3-day reminder comment, SLA breach priority bump,
+     low-rating follow-up note, outbound Slack webhook) run without needing dummy statuses.
+   - Multiple matching rules on the same event all execute in `(order, created_at, id)` order.
+   - Conditions are structured `(path, op, value)` clauses over a fixed catalog (`ticket.*`,
+     `data.*`, `field.<name>`). Action templates also support `{{event.<key>}}` placeholders.
+4. **n8n flexibility — no artificial workflow gates or loop caps.**
+   - No rollout flag (each rule has `is_active`, like workflow actions), no `ticket_version` lock,
+     and no security-hold gate on native workflow rules.
+   - **No fixed depth cap or cycle blocker on event rules:** conditional and looping chains are
+     allowed freely, matching n8n's philosophy. `domain_events.depth` and `cause` are still
+     recorded for audit tracing, while loop termination, delays/timers, and deactivation
+     (`is_active = false`) stay in the workflow author's hands.
+5. **Existing engine boundaries remain intact:**
+   - no transition into a pipeline status (already enforced by the lifecycle engine), and no
+     event rule fires on or targets triage (`new`);
+   - routing decisions, categories before handoff, and review decisions remain untouched because
+     event rules only run governed workflow actions.
+   - If a rule's action fails (e.g. a `move_status` refused by a transition rule), the run is
+     recorded `failed` and an internal system note explains why (degrade toward humans).
+6. **Native internal actions, repeating idle timers, and generic outbound webhooks.**
+   - `add_comment` (internal note or public reply, tagged so system notes do not re-trigger
+     event rules) and `set_priority` join `apps/lifecycle`'s action catalog; `call_webhook` gains
+     optional JSON `headers` for external APIs.
+   - Business-time idle timers (`ticket.idle`) live in `apps/lifecycle` with an optional `repeat`
+     flag so periodic checks can fire every N business minutes while a ticket stays in a status.
+   - F18's external n8n container, `apps/automation` principals/tokens/write gate,
+     `Trigger.AUTOMATION`, and the `automation` rollout flag are retired.
 
 ## Consequences
 
-- Adding a reaction to a change means subscribing to its event, not editing the code that made
-  the change. The four engine hooks and the emit call sites become publishes.
-- A move's side effects are no longer readable in one function. The `domain_events` row, its
-  `cause` and the audit context are where to trace them. `load-bearing.md` must record the
-  subscriber savepoints, the after-commit dispatch, the stale check and the depth limit.
-- Workflows get the statechart shape "state × event [guard] → transition / actions" without a
-  new engine. The existing rules and actions are the guards and effects.
-- In-workflow automations move from n8n to the diagram. The waiting-ladder flow's resume lane
-  becomes an auto-transition.
-- The `domain_events` table grows with every change. It is purged after
-  `events.retention_days`.
-- A broker can still be added later behind `EventBus` if core-api is ever split. Nothing in
-  this decision prevents it, and nothing here needs it.
+- All workflow automation lives in one place (`admin/workflows`) with zero external automation
+  containers, tokens, or webhook round trips.
+- Adding a reaction to a change means subscribing to its event (in code for internal subsystems,
+  or via a `WorkflowEventRule` in the UI for admins), never editing publishers.
+- A move's side effects are traced via `domain_events` (`cause`, `depth`), `lifecycle_event_rule_runs`,
+  `lifecycle_action_runs`, and `audit_log`.
+- Because looping event chains are permitted freely (n8n philosophy), workflow authors are
+  responsible for exit conditions, timer intervals, and toggling `is_active = false` if a rule
+  misbehaves; Celery's task timeout bounds individual action execution.
+- `domain_events` grows with every change and is purged daily after `events.retention_days`.

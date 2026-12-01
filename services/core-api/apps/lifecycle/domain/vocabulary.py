@@ -103,11 +103,41 @@ class Trigger(StrEnum):
     ACTION = "action"
     SYSTEM = "system"
     FORCE = "force"
-    AUTOMATION = "automation"
+    EVENT = "event"
 
 
-# Triggers whose moves are a person's, an action's or an automation's, held to the workflow.
-GOVERNED_TRIGGERS = frozenset({Trigger.MANUAL, Trigger.ACTION, Trigger.FORCE, Trigger.AUTOMATION})
+# Triggers whose moves are a person's, an action's or an event's, held to the workflow.
+GOVERNED_TRIGGERS = frozenset({Trigger.MANUAL, Trigger.ACTION, Trigger.FORCE, Trigger.EVENT})
+
+
+class EventRuleOutcome(StrEnum):
+    """Outcome of running a workflow event rule for one domain event (F19)."""
+
+    QUEUED = "queued"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    STALE = "stale"
+
+
+class EventRuleRefusal(StrEnum):
+    """Why a workflow event rule configuration request is refused (F19 §h.2)."""
+
+    TRIAGE_STATUS = "event_rule_triage_status"
+    EVENT_HAS_NO_TICKET = "event_rule_event_has_no_ticket"
+    CONDITION_INVALID = "event_rule_condition_invalid"
+    STATUS_UNKNOWN = "event_rule_status_unknown"
+    ACTIONS_INVALID = "event_rule_actions_invalid"
+    NOT_FOUND = "event_rule_not_found"
+    REASON_REQUIRED = "reason_required"
+
+
+class IdleTimerRefusal(StrEnum):
+    """Why an idle timer configuration request is refused."""
+
+    STATUS_UNKNOWN = "idle_timer_status_unknown"
+    EXISTS = "idle_timer_exists"
+    NOT_FOUND = "idle_timer_not_found"
+    REASON_REQUIRED = "reason_required"
 
 
 class TransferState(StrEnum):
@@ -206,6 +236,8 @@ class ActionCode(StrEnum):
     ASSIGN_USER = "assign_user"
     ASSIGN_TEAM = "assign_team"
     SET_SLA = "set_sla"
+    SET_PRIORITY = "set_priority"
+    ADD_COMMENT = "add_comment"
     MOVE_STATUS = "move_status"
     CHANGE_WORKFLOW = "change_workflow"
     SEND_EMAIL = "send_email"

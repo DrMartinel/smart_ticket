@@ -508,6 +508,33 @@ class SlaClocks:
                 ticket_events.priority_changed(locked, before, actor)
         return locked
 
+    def set_priority_system(self, ticket: Ticket, priority: Priority, reason: str) -> Ticket:
+        """Sets priority from a workflow action, retargeting clocks and publishing the event."""
+        from apps.tickets.models import Ticket as TicketModel
+
+        with transaction.atomic():
+            locked = (
+                TicketModel.objects.select_for_update(of=("self",))
+                .select_related("team")
+                .get(pk=ticket.pk)
+            )
+            before = locked.priority
+            if before == priority.value:
+                return locked
+            locked.priority = priority.value
+            locked.version += 1
+            locked.save(update_fields=["priority", "version"])
+            AuditLog.objects.record(
+                "ticket_priority_changed",
+                actor_type="system",
+                ticket_id=locked.id,
+                payload={"before": before, "after": priority.value, "reason": reason.strip()},
+            )
+            self.retarget(locked, None, timezone.now())
+            ticket_events.priority_changed(locked, before, None)
+        ticket.priority, ticket.version = locked.priority, locked.version
+        return locked
+
     def check_may_change(self, ticket: Ticket, actor: User) -> None:
         """The assignee, the team lead or a supervisor of the team (UC-F1-05)."""
         if ticket.assigned_to_id == actor.id or Access.of(actor).covers_team(

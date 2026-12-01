@@ -28,8 +28,12 @@ from apps.lifecycle.utils.templates import (
     json_template_errors,
     placeholders,
 )
-from apps.notifications.services.notifier import notifier
+from apps.notifications.domain.vocabulary import NotificationEvent
+from apps.notifications.services.notifier import Notice, notifier
+from apps.sla.models import Priority
 from apps.sla.services.clocks import SlaError, sla_clocks
+from apps.tickets.models import CommentVisibility
+from apps.tickets.services.comments import comments
 from apps.teams.models import Team
 from apps.teams.services.assignment import assignment
 from apps.lifecycle.domain.vocabulary import (
@@ -125,8 +129,10 @@ class ActionHandler:
         ]
         fields = set(workflow.fields.values_list("name", flat=True))
         for path in placeholders(params):
-            known = path in VARIABLES or (
-                path.startswith("field.") and path.removeprefix("field.") in fields
+            known = (
+                path in VARIABLES
+                or path.startswith("event.")
+                or (path.startswith("field.") and path.removeprefix("field.") in fields)
             )
             if not known:
                 errors.append(f"unknown placeholder {{{{{path}}}}}")
@@ -149,6 +155,8 @@ class ActionHandler:
 
 
 def _check_depth(ctx: ActionContext) -> int:
+    if ctx.run.event_rule_run_id is not None:
+        return ctx.run.depth
     depth = ctx.run.depth + 1
     if depth > settings.THRESHOLDS.lifecycle.max_chain_depth:
         raise ActionError(
@@ -156,6 +164,19 @@ def _check_depth(ctx: ActionContext) -> int:
             f"automation chain deeper than {settings.THRESHOLDS.lifecycle.max_chain_depth}",
         )
     return depth
+
+
+def redact_webhook_headers(raw: Any) -> Any:
+    """Replaces header values in a JSON object string with `'***'` so secrets aren't leaked."""
+    if not isinstance(raw, str) or not raw.strip():
+        return raw
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return "***"
+    if isinstance(parsed, dict):
+        return json.dumps({str(k): "***" for k in parsed}, ensure_ascii=False)
+    return "***"
 
 
 def _in_open_transfer(ctx: ActionContext) -> bool:
@@ -310,6 +331,53 @@ class SetSla(ActionHandler):
         return ActionResult({"sla_due_at": clock.due_at.isoformat() if clock.due_at else None})
 
 
+class SetPriorityParams(Params):
+    priority: Literal["P1", "P2", "P3", "P4"] = widget("text", "Priority: P1, P2, P3 or P4")
+    reason: str = widget("text", "Why the workflow changes priority", "Workflow action")
+
+
+class SetPriority(ActionHandler):
+    code = ActionCode.SET_PRIORITY
+    name = "Set priority"
+    description = "Changes the ticket's priority and retargets open SLA clocks."
+    params_model = SetPriorityParams
+
+    def execute(self, params: SetPriorityParams, ctx: ActionContext) -> ActionResult:
+        locked = sla_clocks.set_priority_system(
+            ctx.ticket, Priority(params.priority), params.reason or "Workflow action"
+        )
+        return ActionResult({"priority": locked.priority})
+
+
+class AddCommentParams(Params):
+    visibility: Literal["internal", "public"] = widget(
+        "text", "internal (staff note) or public (visible to requester)", "internal"
+    )
+    body: str = widget("textarea", "The comment body; placeholders allowed")
+
+
+class AddComment(ActionHandler):
+    code = ActionCode.ADD_COMMENT
+    name = "Add comment"
+    description = "Posts an internal system note or public reply on the ticket."
+    params_model = AddCommentParams
+
+    def execute(self, params: AddCommentParams, ctx: ActionContext) -> ActionResult:
+        body = params.body.strip()
+        if not body:
+            raise ActionError(FailureCode.INVALID_PARAM, "comment body cannot be empty")
+        vis = CommentVisibility(params.visibility)
+        comment = comments.system(ctx.ticket, body, visibility=vis)
+        if vis is CommentVisibility.PUBLIC:
+            notifier.emit(
+                NotificationEvent.TICKET_PUBLIC_COMMENT,
+                ctx.ticket,
+                Notice(actor="system", message=body, data={"comment": str(comment.id)}),
+                suppress_auto_transitions=True,
+            )
+        return ActionResult({"comment_id": str(comment.id), "visibility": vis.value})
+
+
 class MoveStatusParams(Params):
     status: str = widget("workflowstatus", "The key of a status in this workflow")
 
@@ -331,9 +399,10 @@ class MoveStatus(ActionHandler):
             return ActionResult({"skipped": "already there"})
         if _in_open_transfer(ctx):
             return ActionResult({"deferred_move": str(target.id)})
+        trigger = Trigger.EVENT if ctx.run.event_rule_run_id is not None else Trigger.ACTION
         try:
             transfer = lifecycle.request_move(
-                ctx.ticket.id, target.id, actor=None, trigger=Trigger.ACTION, depth=depth
+                ctx.ticket.id, target.id, actor=None, trigger=trigger, depth=depth
             )
         except LifecycleError as e:
             if e.code is FailureCode.TICKET_TRANSFORMING:
@@ -452,6 +521,7 @@ class CallWebhookParams(Params):
         "text", "POST, PUT, PATCH or GET", "POST"
     )
     body: str = widget("textarea", "A JSON body; placeholders allowed", "")
+    headers: str = widget("textarea", "Optional JSON object of HTTP headers; placeholders allowed", "")
 
 
 class CallWebhook(ActionHandler):
@@ -461,13 +531,35 @@ class CallWebhook(ActionHandler):
     params_model = CallWebhookParams
     blocking = True
     phases = frozenset({Phase.BEFORE, Phase.ENTER, Phase.AFTER, Phase.EVENT})
-    json_params = frozenset({"body"})
+    json_params = frozenset({"body", "headers"})
 
     def config_errors(self, params: dict[str, Any], workflow: Workflow) -> list[str]:
-        return super().config_errors(params, workflow) + url_errors(params.get("url"))
+        errors = super().config_errors(params, workflow) + url_errors(params.get("url"))
+        raw_headers = params.get("headers")
+        if isinstance(raw_headers, str) and raw_headers.strip():
+            try:
+                parsed = json.loads(raw_headers)
+                if not isinstance(parsed, dict) or not all(
+                    isinstance(k, str) and isinstance(v, str) for k, v in parsed.items()
+                ):
+                    errors.append("headers must be a JSON object of string key/value pairs")
+            except ValueError:
+                pass
+        return errors
 
     def execute(self, params: CallWebhookParams, ctx: ActionContext) -> ActionResult:
-        response = _send(params.url, params.method, _json_or_text(params.body))
+        headers: dict[str, str] | None = None
+        if params.headers.strip():
+            parsed = _json_or_text(params.headers)
+            if not isinstance(parsed, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) for k, v in parsed.items()
+            ):
+                raise ActionError(
+                    FailureCode.INVALID_PARAM,
+                    "headers must be a JSON object of string key/value pairs",
+                )
+            headers = parsed
+        response = _send(params.url, params.method, _json_or_text(params.body), headers=headers)
         if response.ok:
             return ActionResult({"status": response.status})
         message = f"{params.url} answered {response.status}: {response.text[:200]}"
@@ -564,8 +656,12 @@ def _json_or_text(body: str) -> Any:
         return body
 
 
-def _send(url: str, method: str, body: Any) -> Any:
+def _send(
+    url: str, method: str, body: Any, *, headers: dict[str, str] | None = None
+) -> Any:
     try:
+        if headers is not None:
+            return outbound.send(url, method=method, json_body=body, headers=headers)
         return outbound.send(url, method=method, json_body=body)
     except OutboundRefused as e:
         raise ActionError(FailureCode.WEBHOOK_HOST_REFUSED, str(e)) from e
@@ -583,6 +679,8 @@ HANDLERS: dict[ActionCode, ActionHandler] = {
         AssignUser(),
         AssignTeam(),
         SetSla(),
+        SetPriority(),
+        AddComment(),
         MoveStatus(),
         ChangeWorkflow(),
         SendEmail(),

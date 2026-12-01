@@ -33,7 +33,6 @@ from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import (
     AgentTier,
     AuthedRequest,
-    AutomationTier,
     SessionAuth,
     require,
 )
@@ -106,7 +105,6 @@ def take(request: AuthedRequest, public_id: str, payload: TakeIn) -> Ticket:
     Permission.TICKETS_REASSIGN,
     agent=AgentTier.HUMAN_ONLY,
     target=AgentTargetKind.TICKET,
-    automation=AutomationTier.WRITE,
 )
 def reassign(request: AuthedRequest, public_id: str, payload: ReassignIn) -> Ticket:
     _staff_ticket(request, public_id, Permission.TICKETS_REASSIGN)
@@ -125,7 +123,7 @@ def reassign(request: AuthedRequest, public_id: str, payload: ReassignIn) -> Tic
 
 
 @router.get("/{public_id}/comments", auth=SessionAuth(), response=list[CommentOut])
-@require(Permission.TICKETS_READ, agent=AgentTier.READ, automation=AutomationTier.READ)
+@require(Permission.TICKETS_READ, agent=AgentTier.READ)
 def ticket_comments(request: AuthedRequest, public_id: str) -> list[CommentOut]:
     ticket = _staff_ticket(request, public_id, Permission.TICKETS_READ)
     assignment.check_category_scope(request.auth.user, ticket)
@@ -139,7 +137,6 @@ def ticket_comments(request: AuthedRequest, public_id: str) -> list[CommentOut]:
     Permission.TICKETS_COMMENT,
     agent=AgentTier.CONFIRM,
     target=AgentTargetKind.TICKET,
-    automation=AutomationTier.WRITE,
 )
 def add_comment(request: AuthedRequest, public_id: str, payload: CommentIn) -> CommentOut:
     comment = comments.by_staff(
@@ -168,7 +165,6 @@ def ticket_sla(request: AuthedRequest, public_id: str) -> dict[str, Any]:
     Permission.TICKETS_PRIORITY,
     agent=AgentTier.HUMAN_ONLY,
     target=AgentTargetKind.TICKET,
-    automation=AutomationTier.WRITE,
 )
 def change_priority(request: AuthedRequest, public_id: str, payload: PriorityIn) -> dict[str, Any]:
     ticket = sla_clocks.change_priority(

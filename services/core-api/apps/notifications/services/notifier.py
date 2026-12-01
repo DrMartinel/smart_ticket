@@ -32,6 +32,7 @@ from apps.notifications.domain.vocabulary import (
 from apps.teams.models import MembershipRole, TeamMembership
 
 if TYPE_CHECKING:
+    from apps.events.services.bus import Event
     from apps.lifecycle.models import Transfer
     from apps.tickets.models import Ticket
 
@@ -85,21 +86,42 @@ class Notifier:
         notice: Notice | None = None,
         *,
         event_id: uuid.UUID | None = None,
+        suppress_auto_transitions: bool = False,
     ) -> list[Message]:
-        """The messages written for `event`; a failure here is audited and never reaches the caller."""
+        """Publishes `event` on the domain event bus (which delivers notifications in-txn and
+        dispatches after-commit subscribers)."""
+        from apps.events.services.bus import Event, event_bus
+
         notice = notice or Notice()
         event_id = event_id or uuid.uuid4()
+        event_bus.publish(
+            Event(
+                name=event,
+                ticket=ticket,
+                data=dict(notice.data),
+                event_id=event_id,
+                notice=notice,
+                transfer=notice.transfer,
+                suppress_auto_transitions=suppress_auto_transitions,
+            )
+        )
+        return list(Message.objects.filter(event_id=event_id))
+
+    def deliver(self, event: Event) -> list[Message]:
+        """In-transaction bus subscriber: writes notification messages for `event` and schedules
+        their async send after commit."""
+        notice = event.notice or Notice(data=dict(event.data))
         try:
             with transaction.atomic():
-                messages = self.messages_for(event, ticket, notice, event_id)
+                messages = self.messages_for(event.name, event.ticket, notice, event.event_id)
                 Message.objects.bulk_create(messages, ignore_conflicts=True)
         except Exception:  # noqa: BLE001 — a notice never breaks the event that caused it
-            logger.exception("notifications: emitting %s failed", event.value)
+            logger.exception("notifications: emitting %s failed", event.name.value)
             AuditLog.objects.record(
                 "notification_emit_failed",
                 actor_type="system",
-                ticket_id=ticket.id if ticket else None,
-                payload={"event": event.value, "event_id": str(event_id)},
+                ticket_id=event.ticket.id if event.ticket else None,
+                payload={"event": event.name.value, "event_id": str(event.event_id)},
             )
             return []
         queued = [m.id for m in messages if m.state == MessageState.QUEUED.value]

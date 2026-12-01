@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-024"
+version: "CR-2026-025"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 routing:
@@ -114,6 +114,18 @@ lifecycle:
   # an SMTP error) before its run fails and its transfer lands in the
   # failed-transfer queue.
   action_max_attempts: 3
+  # Minutes between the sweeps that raise ticket.idle for a ticket past an
+  # idle timer; an event can come this much later than its threshold.
+  # 🔧 assumption, not measured.
+  idle_sweep_minutes: 5
+
+events:
+  # Days domain_events rows are kept before events.purge deletes them (F19 OQ-F19-08).
+  # Auto-transition run history keeps event_id as a plain UUID so purging preserves runs.
+  retention_days: 90
+  # Retries on transient errors (DB error or ticket briefly in waiting_transform)
+  # when dispatching after-commit event subscribers. 🔧 assumption, not measured.
+  dispatch_attempts: 5
 
 access_denied:
   # A refused call writes one access_denied audit row per user, route and
@@ -361,17 +373,3 @@ cues:
   # shown as cut, never as complete. 🔧 assumptions, not measured.
   max_points: 120
   overview_points: 12
-
-automation:
-  # F18 (ADR-0062): an automation write that reacts to an event at this many
-  # hops, or more, is refused (automation_loop), so two flows that answer each
-  # other stop. 🔧 assumption, not measured.
-  max_hops: 5
-  # An Idempotency-Key replays its first answer for this long. 🔧 assumption.
-  idempotency_window_hours: 24
-  # Writes one automation principal may make a minute (OQ-F18-10).
-  max_writes_per_minute_per_principal: 60
-  # Minutes between the sweeps that raise ticket.idle for a ticket past an
-  # idle timer; an event can come this much later than its threshold.
-  # 🔧 assumption, not measured.
-  idle_sweep_minutes: 5

@@ -279,26 +279,37 @@ guard and that comment is later trimmed, the entry is the record.
   mandatory security alerts included.
   *`test_a_payload_failure_keeps_the_event_s_person_messages`.*
 
-### Automation (F18, ADR-0062)
+### Event bus and workflow event rules (F19, ADR-0063)
 
-- **The automation tier checked before the permission, in `Caller.admit`.** A principal
-  that holds a permission still may not call a route without `READ` or `WRITE`: its grants are
-  for the services behind the automation routes, not for every route that names them.
-  *`test_every_route_without_an_automation_tier_refuses_an_automation_token`.*
-- **`AutomationGate.admit` refusing before the handler runs, and recording every write,
-  refused ones too.** The flag, rate, hops and security hold must hold whatever the route
-  does; a refused write left unrecorded would not count against the rate.
-  *`test_the_automation_flag_off_refuses_every_write`,
-  `test_a_ticket_security_holds_refuses_automation_writes`.*
-- **Hops read from the webhook body the event was sent in, and events raised inside a write
-  carrying the write's hops (the audit context's `automation_hops`).** Without both, two flows
-  that answer each other's events never stop. *`test_a_write_past_max_hops_is_refused`,
-  `test_events_an_automation_write_raises_carry_its_hops`.*
-- **`Trigger.AUTOMATION` in `GOVERNED_TRIGGERS`.** An automation's move must be refused where
-  a person's would be. *`test_a_strict_workflow_refuses_an_automation_move_it_would_refuse_a_person`.*
-- **The `automation` base role holding no permission.** Everything a principal may do comes
-  from its one grant, which is limited to `GRANTABLE`.
-  *`test_a_permission_outside_the_grantable_set_is_refused`.*
+- **`EventBus.publish` running each in-transaction subscriber in its own savepoint and queueing
+  after-commit dispatch via `transaction.on_commit`.** A failing subscriber must never roll back
+  the domain write that emitted the event, and Celery must never read an uncommitted `DomainEvent`
+  row. *`test_publish_writes_domain_event_and_isolates_failing_in_txn_subscriber`.*
+- **`Lifecycle.publish_status_entered` running inside a savepoint and catching errors.** It runs
+  inside the commit transaction right after a status move; a database or bus error must be audited
+  as `status_events_failed` and never undo the committed move.
+  *`test_a_database_failure_in_the_status_events_never_undoes_the_move`.*
+- **`WorkflowEventRuleRun` claimed atomically (`get_or_create` on `(event_rule, event_id)`) before
+  queueing any actions, with `event_id` stored as a plain UUID (no FK to `domain_events`).**
+  Retried dispatches must not re-fire a rule for the same event, and `events.purge` must be able
+  to delete expired `DomainEvent` rows without cascading or failing on rule history.
+  *`test_event_rule_is_idempotent_per_event`.*
+- **`EventRules.handle_event` re-checking `workflow_id`, `is_triage`, and `status_id` before each
+  matched rule.** Rules run in order; if an earlier rule moves the ticket off a pinned status or
+  into another workflow, later rules for the old status/workflow must record `STALE` rather than
+  acting on stale state. *`test_stale_rule_skipped_after_earlier_rule_moves_ticket`.*
+- **`Event.suppress_auto_transitions` on system-posted comments (such as refusal notes) and
+  `AddComment` actions.** System comments must not re-trigger `ticket.internal_note` /
+  `ticket.public_comment` rules into unintended comment feedback loops.
+  *`test_refusal_note_does_not_retrigger_internal_note_rule`.*
+- **`CallWebhook` redacting `headers` in `ActionRun.resolved_params` and in API read responses for
+  callers without `Permission.WORKFLOWS_MANAGE`.** Webhook headers may hold bearer tokens or API
+  keys that read-only technicians and run history must never see in plaintext.
+  *`test_webhook_headers_redacted_for_read_only_caller_and_resolved_params`.*
+- **`Trigger.EVENT` in `GOVERNED_TRIGGERS`, with `EventRules` imposing no depth cap or cycle
+  blocker.** Event-driven `MoveStatus` actions stay subject to strict-workflow transitions and
+  transition rules, while n8n-style workflow rules allow flexible multi-step chains without
+  artificial depth limits. *`test_strict_workflow_refusal_posts_internal_note_and_does_not_retrigger`.*
 
 ### Teams and assignment (F2)
 

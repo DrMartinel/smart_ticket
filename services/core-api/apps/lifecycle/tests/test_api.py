@@ -65,7 +65,7 @@ def test_the_catalog_lists_every_action_with_its_parameters(api_as, technician_u
     assert {a["code"] for a in body["actions"]} == {c.value for c in HANDLERS}
     webhook = next(a for a in body["actions"] if a["code"] == "call_webhook")
     assert webhook["blocking"] is True
-    assert {p["name"] for p in webhook["params"]} == {"url", "method", "body"}
+    assert {p["name"] for p in webhook["params"]} == {"url", "method", "body", "headers"}
     assert "ticket.subject" in body["variables"]
 
 
@@ -174,9 +174,11 @@ def n8n_run(ticket, strict, celery, webhooks):
     return ActionRun.objects.get(transfer__ticket=ticket), webhooks.calls[0]["body"]
 
 
-def test_a_callback_needs_no_login_but_its_token(client, ticket, strict, celery, webhooks):
+def test_a_callback_needs_no_login_but_its_token(
+    client, ticket, strict, celery, webhooks, settings
+):
     run, sent = n8n_run(ticket, strict, celery, webhooks)
-    url = sent["callbackUrl"].removeprefix("http://localhost:8000")
+    url = sent["callbackUrl"].removeprefix(settings.LIFECYCLE_PUBLIC_BASE_URL.rstrip("/"))
     assert url == f"{BASE}/action-runs/{run.id}/callback"
 
     forged = client.post(

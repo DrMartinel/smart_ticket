@@ -5,7 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 from apps.core.errors import CodedError
-from apps.lifecycle.domain.vocabulary import FailureCode, TriggerRefusal
+from apps.lifecycle.domain.vocabulary import (
+    EventRuleRefusal,
+    FailureCode,
+    IdleTimerRefusal,
+    TriggerRefusal,
+)
 
 
 class LifecycleError(CodedError):
@@ -26,5 +31,27 @@ class WorkflowTriggerError(CodedError):
 
     def __init__(
         self, status: int, code: TriggerRefusal, message: str = "", details: Any = None
+    ) -> None:
+        super().__init__(status, code, message, details)
+
+
+class EventRuleError(CodedError):
+    """A workflow event rule configuration request core-api refuses (F19)."""
+
+    code: EventRuleRefusal
+
+    def __init__(
+        self, status: int, code: EventRuleRefusal, message: str = "", details: Any = None
+    ) -> None:
+        super().__init__(status, code, message, details)
+
+
+class IdleTimerError(CodedError):
+    """An idle timer configuration request core-api refuses."""
+
+    code: IdleTimerRefusal
+
+    def __init__(
+        self, status: int, code: IdleTimerRefusal, message: str = "", details: Any = None
     ) -> None:
         super().__init__(status, code, message, details)

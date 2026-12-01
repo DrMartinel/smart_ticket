@@ -1,279 +1,256 @@
-# 6. F19 Event bus and auto-transitions: workflows that react to events — NEW + CHANGED
+# 6. F19 Event bus and event-driven workflow rules — NEW + CHANGED
 
-Should · Wave 9 · proposes
-[ADR-0063](../../adr/0063-an-event-bus-and-auto-transitions.md) (Proposed) ·
+Should · Wave 9 · implements
+[ADR-0063](../../adr/0063-an-event-bus-and-auto-transitions.md) (Accepted) ·
 builds on [ADR-0028](../../adr/0028-configurable-ticket-lifecycle.md) (workflows as state
-machines), [F18](06-F18-automation.md) / [ADR-0062](../../adr/0062-n8n-is-the-automation-engine.md)
-(the event catalog, the outbox, the hop limit), [ADR-0033](../../adr/0033-notifications-through-an-outbox.md)
-(the notification outbox) · amends ADR-0062 decision 1.
+machines and action catalog), [ADR-0033](../../adr/0033-notifications-through-an-outbox.md)
+(the notification outbox) · supersedes [F18](06-F18-automation.md) /
+[ADR-0062](../../adr/0062-n8n-is-the-automation-engine.md) (keeps the widened event catalog and
+moves business-time idle timers into `apps/lifecycle`; retires n8n and `apps/automation`).
 
-**Status:** Draft, 2026-12-01, for the owner's review. Nothing in §k is decided yet. Paths and
-call sites were checked against `main` @ `a6e50884`.
+**Status:** Accepted, 2026-12-01. All questions in §k are decided. Workflow automation uses a
+single unified n8n-style `WorkflowEventRule` mechanism (`When [Event] + [optional Status] +
+[Conditions] → Run [WorkflowActions]`) with no extra gates or fixed loop caps.
 
 ## a. Problem & goal
 
-A workflow is already a finite-state machine: statuses are its states, transitions its edges,
-transition rules its guards, and status and transition actions its side effects (ADR-0028). What
-fires a transition today is only a person, a workflow action, or an n8n flow calling the move
-route (F18). The events that should drive it (a reply, an SLA breach, an idle timer, an incident
-link) are already fired. But nothing inside core-api can turn "in this status, on this event,
-under this condition" into a move:
+A workflow already has statuses, governed transitions, rules, and a pluggable action catalog
+(`MoveStatus`, `SetField`, `AssignUser`, `AssignTeam`, `SetSla`, `ChangeWorkflow`, `SendEmail`,
+`CallWebhook`, plus `AddComment` and `SetPriority`). What was missing was an internal event bus
+and a way for workflows to react directly to domain events (`ticket.requester_replied`,
+`ticket.idle`, `sla.breached`, `ticket.assigned`, `ticket.rated_low`, `incident.ticket_linked`)
+without an external n8n server:
 
-- "When the requester replies while we wait on them, go back to *In progress*." Today this is an
-  n8n flow, a webhook round trip and an automation account.
-- "When a ticket has sat in *Waiting on vendor* for 5 business days, go to *Escalated to vendor
-  manager*." Today only n8n can do this.
-- "When the incident a ticket belongs to resolves, move it to *Resolved*." Close-all does this,
-  but it is hard-coded in `Incidents.close_all`.
+- "When a ticket sits in *Waiting on requester* for 3 business days, post a public reminder
+  comment (staying in *Waiting on requester*), and at 7 business days fill *Resolution* and move
+  to *Resolved*."
+- "When the requester replies while we wait on them, move back to *In progress*."
+- "When SLA breaches in any active status, raise priority to P1, add an internal note, and post
+  to a Slack webhook."
+- "Every 15 business minutes while *Verifying*, call a check webhook."
 
-The code that reacts to a change is also wired by hand. The lifecycle engine calls
-`sla_clocks`, `ticket_notices`, `ticket_events` and `cues` directly after every committed move
-(`engine.py`, two places). And 23 services call `notifier.emit` or a `ticket_events` method
-themselves, about 48 call sites in all. A new reaction means editing the code that made the
-change.
+The code reacting to changes was also wired by hand (`engine.py` called four hooks directly, and
+23 services called `notifier.emit` / `ticket_events` directly).
 
 **Goal:**
 
-1. **An event bus in core-api.** A change publishes each named, versioned event it implies, once (BR-F19-01). Every reaction
-   subscribes to it, and the publisher no longer knows who reacts. Behaviour is unchanged: this
-   step rewires and decides nothing new.
-2. **Auto-transitions.** A workflow admin marks a transition to fire on an event, optionally
-   under a condition. The engine takes it with the same rules, actions, policy and audit as a
-   person's move: an event-driven state machine.
-3. **n8n keeps what leaves the system.** Paging, vendor APIs, approvals, multi-step logic across
-   tools. ADR-0063 draws the line.
+1. **An event bus in core-api (`apps/events`).** Every business change publishes each event it
+   implies once inside its transaction (`BR-F19-01`). Internal hooks and the notification outbox
+   become savepoint-isolated in-transaction subscribers; workflow event rules run after commit.
+2. **Unified n8n-style `WorkflowEventRule` in `admin/workflows`.** A workflow admin defines
+   `When [Event] + [optional Status] + [Conditions] → [Actions]`, reusing the full
+   `WorkflowAction` catalog (including `move_status`, `add_comment`, `set_priority`,
+   `call_webhook` with custom headers, and `send_email`) plus one-shot or repeating business-time
+   idle timers (`ticket.idle`).
+3. **Retire F18's external n8n layer.** `infra/n8n/`, compose's `automation` profile,
+   `apps/automation` (principals, tokens, write gate), `Trigger.AUTOMATION`, and the `automation`
+   rollout flag are removed. Passive outbound F4 webhooks and `call_webhook` remain.
 
 **Not goals:**
 
-- A message broker (Kafka, RabbitMQ) or services consuming each other's events. core-api stays
-  one deployable (§m).
-- Event sourcing. Tables stay the state; the event log is a log.
-- Auto-transitions that change a routing decision, a category before handoff, a review
-  decision, or anything `router.py` owns (ADR-0001).
-- New action kinds. An auto-transition runs the transition's existing actions.
-
-**Benchmark** ([benchmark.md](benchmark.md)):
-
-- *Adopt:* statecharts' "state × event [guard] → transition / action" (Harel). Jira's automatic
-  transitions on events and Zendesk's triggers.
-- *Adapt:* the guard is the transition's existing rules plus a payload condition. The automatic
-  move is a governed transfer, never a status write.
-- *Skip:* ServiceNow's flows that write records directly. Every change here goes through the
-  engine.
+- A message broker (Kafka, RabbitMQ) or cross-service event bus.
+- Event sourcing. Tables remain the source of truth; `domain_events` is an operational log.
+- Event rules that override routing decisions, pre-handoff categories, triage (`new`), or human
+  review decisions (ADR-0001).
 
 ## b. Process flow
 
 ```mermaid
 flowchart LR
-  C[A change commits] --> P[publish event]
+  C[A change commits] --> P[EventBus.publish]
   P --> L[(domain_events)]
-  P --> S[In-txn subscribers]
-  L --> D[After-commit dispatch]
-  D --> A[Auto-transitions]
-  D --> O[Webhooks to n8n]
+  P --> S[In-txn subscribers<br/>SLA, notices, cues, outbox]
+  L --> D[After-commit dispatch<br/>Celery]
+  D --> R[WorkflowEventRules<br/>When Event + Status + Conditions]
+  R --> A[ActionRunner<br/>MoveStatus, AddComment,<br/>SetPriority, CallWebhook, ...]
 ```
 
-```mermaid
-flowchart TB
-  E[Event on ticket] --> M{Status has an\nauto-transition\non this event?}
-  M -- no --> X[Nothing]
-  M -- yes --> G{Condition holds\nand ticket still\nat that status?}
-  G -- no --> X
-  G -- yes --> T[Governed move\nTrigger.EVENT]
-  T -- refused --> N[Audit + note\nfor staff]
-  T -- done --> E2[ticket.moved\ndepth + 1]
-```
-
-In-transaction subscribers are today's hooks and the notification outbox. They run inside the
-change's transaction, each in its own savepoint. A failure is audited and never reaches the
-change. After-commit subscribers, auto-transitions first, run on Celery from the
-`domain_events` row once the change has committed, so nothing reacts to a rolled-back change.
+In-transaction subscribers run inside the change's transaction, each in its own savepoint. A
+failure is audited and never undoes the change. After-commit subscribers run on Celery from the
+`domain_events` row once committed, so nothing reacts to a rolled-back change.
 
 ## c. State changes
 
-No new ticket states. A move an auto-transition makes is a transfer with trigger `event` (a new
-`Trigger` value, in `GOVERNED_TRIGGERS`). An event published inside a move carries
-`depth = parent.depth + 1`. Rows:
+No new ticket states. A `move_status` action run by a `WorkflowEventRule` executes a governed
+transfer with `Trigger.EVENT` (in `GOVERNED_TRIGGERS`). Events emitted inside a rule's actions
+carry `depth = parent.depth + 1` and `cause = parent.event_id` for tracing. Rows:
 
 | Row | Life |
 |---|---|
 | `domain_events` | written in the change's transaction; dispatched after commit; purged after `events.retention_days` |
-| `lifecycle_auto_transitions` | active / inactive; data a workflow admin edits with a reason |
-| `lifecycle_auto_transition_runs` | one per (auto-transition, event) evaluated and matched: `moved`, `refused`, `stale`, `skipped_depth`, `skipped_hold` |
+| `lifecycle_event_rules` | active / inactive; workflow-scoped event rules (`status` nullable = any non-triage status) owning `WorkflowAction` rows |
+| `lifecycle_event_rule_runs` | one per `(event_rule, event_id)` claimed before executing actions: `queued`, `succeeded`, `failed`, `stale` |
+| `lifecycle_idle_timers` | active / inactive; one-shot (`repeat=false`) or repeating (`repeat=true`) business-time timers per workflow status |
+| `lifecycle_idle_notices` | one per `(timer, ticket, transfer, occurrence)` so each timer occurrence fires once |
 
 ## d. Use cases
 
-| Field | UC-F19-01 · A reply resumes the work |
+| Field | UC-F19-01 · 3-day reminder in place + 7-day auto-close + reply resume |
 |---|---|
-| Actor | The engine, on `ticket.requester_replied` |
-| Preconditions | Workflow *IT Support – standard*: transition `waiting_on_requester → in_progress` has an auto-transition on `ticket.requester_replied`, active |
-| Main flow | 1. The requester's reply commits and publishes `ticket.requester_replied`. 2. After commit, the dispatcher finds the auto-transitions from the ticket's current status naming that event. 3. The condition holds (none here), the ticket is still at `waiting_on_requester` at the event's version, and the chain depth is under the limit. 4. The engine requests the move with `Trigger.EVENT`: rules, `before` actions and policy apply. 5. The move commits and publishes `ticket.moved` with depth 1. |
-| Alternate | 3a. The ticket has moved since the event: run `stale`, nothing else. |
-| Exception | 4x. A rule refuses (a required field) or a `before` action aborts: run `refused`; an internal system note names the auto-transition and the refusal; the ticket stays. |
-| Postconditions | Transfer with `trigger=event` and the run's id; audit row `auto_transition_fired` |
-| Rules | BR-F19-04..09 |
+| Actor | The engine, on `ticket.idle` and `ticket.requester_replied` |
+| Preconditions | Status `waiting_on_requester` has idle timers at 1440 and 3360 business minutes. Three active rules: (1) on `ticket.idle` (`data.business_minutes == 1440`) → `add_comment` (public reminder); (2) on `ticket.requester_replied` → `move_status(in_progress)`; (3) on `ticket.idle` (`data.business_minutes >= 3360`) → `set_field(resolution)` + `add_comment` (public) + `move_status(resolved)`. |
+| Main flow | 1. At 3 business days, `idle_sweep` publishes `ticket.idle`. Rule 1 posts the public reminder while keeping the ticket in `waiting_on_requester`; notifications email the requester. 2. If the requester replies, `ticket.requester_replied` fires Rule 2 and moves the ticket to `in_progress` (`Trigger.EVENT`). 3. If still silent at 7 business days, Rule 3 sets `Resolution`, posts the closing note, and moves to `resolved`. |
+| Exception | If `move_status` is refused by a transition rule or a `before` action fails, the rule run is marked `failed` and an internal system note explains why. |
+| Rules | BR-F19-04..11 |
 
-| Field | UC-F19-02 · A timer escalates a stalled vendor wait |
+| Field | UC-F19-02 · SLA breach escalates in place and notifies Slack |
 |---|---|
-| Actor | The engine, on `ticket.idle` (F18 idle timers) |
-| Preconditions | An idle timer of 2400 business minutes on `waiting_on_vendor`; an auto-transition `waiting_on_vendor → vendor_escalated` on `ticket.idle` with condition `data.business_minutes ≥ 2400` |
-| Main flow | As UC-F19-01, fired by the idle sweep's event. |
-| Rules | BR-F19-05 |
+| Actor | The engine, on `sla.breached` |
+| Preconditions | Workflow-wide rule (`status = null`) on `sla.breached` with condition `ticket.customer_tier in ["business", "enterprise"]` and actions `set_priority(P1)` + `add_comment(internal)` + `call_webhook(Slack URL, headers, body)`. |
+| Main flow | When `sla.breached` commits for any non-triage status in the workflow, all three actions execute in order without changing the ticket's status. |
+| Rules | BR-F19-05, 06, 08 |
 
-| Field | UC-F19-03 · A workflow admin draws an auto-transition |
+| Field | UC-F19-03 · Repeating periodic check |
+|---|---|
+| Actor | The engine, on `ticket.idle` (`repeat = true`) |
+| Preconditions | Status `verifying` has an `IdleTimer(business_minutes=15, repeat=true)`; rule on `ticket.idle` at `verifying` runs `call_webhook` to check health. |
+| Main flow | Every 15 business minutes while the ticket stays in `verifying`, `idle_sweep` publishes a fresh `ticket.idle` (`occurrence = 1, 2, 3, ...`), and the rule runs the webhook check each time until the ticket leaves `verifying`. |
+| Rules | BR-F19-07 |
+
+| Field | UC-F19-04 · A workflow admin creates an event rule |
 |---|---|
 | Actor | Workflow admin (`workflows:manage`) |
-| Main flow | 1. Opens a transition on the workflow's diagram. 2. *Fires on*: picks an event from the catalog's ticket events, adds conditions, a reason. 3. Saves; the diagram marks the edge. |
-| Exception | 2x. The transition leaves a pipeline status (`new` and the rest; only the pipeline moves those) or enters one: 422 `auto_transition_pipeline_status`. 2y. The event carries no ticket (e.g. `incident.confirmed`): 422 `auto_transition_event_has_no_ticket`. 2z. An unknown path or operator in a condition: 422 `auto_transition_condition_invalid`. |
-| Rules | BR-F19-10, 11 |
-
-| Field | UC-F19-04 · Two auto-transitions would loop |
-|---|---|
-| Actor | The engine |
-| Preconditions | A → B on `ticket.moved` and B → A on `ticket.moved` |
-| Main flow | 1. A move publishes `ticket.moved` (depth 0) → B (depth 1) → A (depth 2) … 2. At `lifecycle.max_event_depth` the next match is not taken: run `skipped_depth`, audit `auto_transition_loop_stopped`, an internal note. |
-| Rules | BR-F19-07 |
+| Main flow | 1. Opens **Admin › Workflows › [Workflow] › Event rules**. 2. Picks name, event, optional status (any status or specific non-triage status), conditions, ordered actions, reason. 3. Saves; live immediately. Rules containing `move_status` also show a bolt on the matching diagram edge. |
+| Exception | 2x. Status is triage (`new`): 422 `event_rule_triage_status`. 2y. Event carries no ticket: 422 `event_rule_event_has_no_ticket`. 2z. Invalid condition or action params: 422 `event_rule_condition_invalid` / `event_rule_actions_invalid`. |
+| Rules | BR-F19-08, 10 |
 
 ## e. Business rules
 
 | ID | Rule |
 |---|---|
-| BR-F19-01 | A change is one business operation a service commits in one transaction: a move, an assignment, a comment, a priority or field write, an SLA or idle sweep's notice, an incident or security decision, an access grant. Each event a change implies (a move into `blocked` implies `ticket.moved` and `ticket.blocked`) is published exactly once through `events.publish`, inside that transaction, so it commits or rolls back with the change, with a deterministic `event_id` where it has one today. Reads and incidental writes (audit rows, a token's `last_used_at`, sessions) publish nothing |
+| BR-F19-01 | A change is one business operation committed in one transaction. Each event it implies is published once through `event_bus.publish` inside that transaction, committing or rolling back with the change, with a deterministic `event_id` where it has one today |
 | BR-F19-02 | An in-transaction subscriber runs in its own savepoint; its failure is audited (`event_subscriber_failed`) and never undoes the change or stops the next subscriber (BR-X-07) |
-| BR-F19-03 | After-commit subscribers run only for committed events, at least once, idempotent on (`event_id`, subscriber) |
-| BR-F19-04 | An auto-transition fires only when the ticket is still at the transition's `from_status` and at the event's `ticket_version`; otherwise its run is `stale` |
-| BR-F19-05 | A condition is a list of (path, operator, value) clauses, all of which must hold, over the event payload (`ticket.*`, `data.*`, `field.<name>`); paths and operators come from a fixed catalog |
-| BR-F19-06 | An auto-transition's move is `Trigger.EVENT`: governed like a person's (strict policy, transition rules, `before` / `after` / `enter` actions, the failed-transfer queue), never a status write (ADR-0028) |
-| BR-F19-07 | An event published inside an auto-transition's move carries `depth = parent.depth + 1`; at `lifecycle.max_event_depth` no auto-transition fires. F18's `hops` reads the same depth |
-| BR-F19-08 | No auto-transition fires on a ticket security holds, a ticket in triage (`new`), or out of or into a pipeline status; routing decisions, categories before handoff and review decisions are never an auto-transition's to change |
-| BR-F19-09 | A refused auto-transition (rule, `before` action, policy) leaves the ticket where it is and writes an internal system note naming the auto-transition and the refusal, so a person sees it (degrade toward humans) |
-| BR-F19-10 | Creating, changing, turning off and deleting an auto-transition takes a reason and writes an audit row; the change is live at once (ADR-0043) |
-| BR-F19-11 | From one status, at most one auto-transition fires per event: the first in the status's `order` whose condition holds |
-| BR-F19-12 | Auto-transitions act only while the `event_transitions` rollout flag is live (ADR-0051: starts on), checked per run |
+| BR-F19-03 | After-commit subscribers run only for committed events, at least once; each `WorkflowEventRuleRun` is claimed atomically on (`event_rule`, `event_id`) before running actions so duplicate deliveries never double-execute |
+| BR-F19-04 | A rule pinned to a specific `status` fires only while the ticket is at that status; a workflow-wide rule (`status = null`) fires for any non-triage status in that workflow. No `ticket_version` lock |
+| BR-F19-05 | A condition is a list of `(path, op, value)` clauses, all of which must hold, over `ticket.*`, `data.*`, and `field.<name>` from a fixed catalog |
+| BR-F19-06 | Every action runs through `ActionRunner` (`Phase.EVENT`). A `move_status` action from an event rule uses `Trigger.EVENT` (governed like a person's move: strict policy, transition rules, actions, failed-transfer queue) |
+| BR-F19-07 | Following n8n's philosophy, event rules impose no fixed depth cap or cycle blocker—looping chains and repeating timers are allowed freely; `depth` and `cause` are recorded on `domain_events` for traceability, while exit conditions, timer intervals, and `is_active` control live with the workflow author |
+| BR-F19-08 | Existing lifecycle boundaries remain intact: transitions into pipeline statuses are forbidden, no event rule fires while a ticket is in triage (`new`) or can be pinned to `new`, and routing / pre-handoff categories / review decisions stay untouched. Handoff pipeline statuses (`auto_routed`, `escalated`, `pending_review`, `reopened`) may be matched freely, and no extra rollout flag or security-hold gate wraps workflows |
+| BR-F19-09 | When any action in an event rule fails (e.g. a `move_status` refused by a transition rule or failed `before` action), the rule run is marked `failed`, `event_rule_failed` is audited, and an internal system note explains why (degrade toward humans); system notes never re-trigger event rules |
+| BR-F19-10 | Creating, changing, toggling and deleting an event rule or idle timer takes a reason and writes an audit row; changes are live at once (ADR-0043) |
+| BR-F19-11 | All active rules matching `(workflow, event, status, conditions)` execute in `(order, created_at, id)` order |
 
 ## f. Functional requirements
 
 | ID | Requirement |
 |---|---|
-| FR-F19-001 | `apps/events`: `Event` (name, version, ticket, data, `event_id`, depth, cause), `EventBus.publish`, `subscribe(name or "*", handler, phase)`; the catalog stays `NotificationEvent` (F4/F18), renamed nowhere |
-| FR-F19-002 | `domain_events` row per publish, in the change's transaction; after commit, `events.dispatch(event_id)` runs the after-commit subscribers |
-| FR-F19-003 | Step 1, no behaviour change: the engine's four status hooks, `TicketEvents` and every `notifier.emit` call site become publishes; notifications, SLA clocks, requester notices and cues become subscribers. The whole suite passes unchanged |
-| FR-F19-004 | `lifecycle_auto_transitions`: transition, event name, conditions (JSON), `order`, `is_active`, `changed_by`, `change_reason` |
-| FR-F19-005 | The dispatcher subscribes to every ticket event: for the ticket's current status, the active auto-transitions naming the event, in order; the first whose condition holds is taken (BR-F19-04..12) |
-| FR-F19-006 | Routes under `/api/lifecycle/transitions/{id}/auto-transitions` (`workflows:manage`, agent tier NONE, automation tier NONE); a condition catalog route lists paths and operators |
-| FR-F19-007 | Admin › Workflows canvas: a *Fires on* panel on a transition; an edge with an auto-transition shows a bolt and its event |
-| FR-F19-008 | `lifecycle_auto_transition_runs` lists the last runs per workflow on the canvas, refusals first |
+| FR-F19-001 | `apps/events`: `Event`, `EventBus.publish`, `subscribe(name or "*", handler, phase)`; catalog stays `NotificationEvent` |
+| FR-F19-002 | `domain_events` row per publish in the change's transaction; after commit, `events.dispatch(event_id)` runs after-commit subscribers |
+| FR-F19-003 | Lifecycle status hooks, `TicketEvents`, and `notifier.emit` run on `EventBus`; notifications, SLA clocks, requester notices and cues are `IN_TXN` subscribers |
+| FR-F19-004 | `lifecycle_event_rules`: workflow, status (nullable), name, event, conditions (JSON), order, `is_active`, `changed_by`, `change_reason`; owns `WorkflowAction` rows (`event_rule` FK) |
+| FR-F19-005 | Event rule dispatcher subscribes (`AFTER_COMMIT`) to every ticket event, claims `WorkflowEventRuleRun` atomically, and runs ordered `ActionRun` rows via `ActionRunner` (supporting `{{event.*}}` placeholders) |
+| FR-F19-006 | Native actions `add_comment`, `set_priority`, `call_webhook` (with optional JSON `headers`), and `lifecycle_idle_timers` (with `repeat` flag) |
+| FR-F19-007 | Routes under `/api/lifecycle/workflows/{id}/event-rules`, `/api/lifecycle/event-rules/{id}`, `/api/lifecycle/event-rules/conditions`, `/api/lifecycle/workflows/{id}/event-rule-runs`, and `/api/lifecycle/workflows/{id}/idle-timers` (`workflows:read` / `workflows:manage`, `agent=NONE`) |
+| FR-F19-008 | Admin › Workflows UI: **Event rules** tab (create/edit/delete rules with event, optional status, typed conditions, ordered actions), **Idle timers** tab (with repeat toggle), **Runs** tab (failures first), and `⚡` badges on diagram edges targeted by a rule's `move_status` |
 | FR-F19-009 | `events.purge` (beat, daily) deletes `domain_events` older than `events.retention_days` |
 
 ## g. Data changes
 
-`domain_events`: `id` (= `event_id`), `name`, `version`, `ticket` (null), `ticket_version` (null),
-`data` (JSON, masked only), `depth` (0), `cause` (parent `event_id`, null), `actor_type`,
-`actor_id`, `occurred_at`, `dispatched_at` (null).
+- `domain_events`: `id`, `name`, `version`, `ticket` (null), `data` (JSON, masked), `depth` (0),
+  `cause` (null), `actor_type`, `actor_id`, `occurred_at`, `dispatched_at` (null).
+- `lifecycle_event_rules`: `id`, `workflow`, `status` (null), `name`, `event`, `conditions`
+  (JSON), `order` (0), `is_active` (true), `changed_by`, `change_reason`, timestamps.
+- `lifecycle_workflow_actions`: adds nullable `event_rule` FK (4th owner in
+  `chk_workflow_action_one_owner`).
+- `lifecycle_event_rule_runs`: `id`, `event_rule`, `event_id` (plain UUID), `ticket`, `outcome`,
+  `detail` (JSON), `created_at`; unique `(event_rule, event_id)`.
+- `lifecycle_action_runs`: adds nullable `event_rule_run` FK, `event_data` (JSON), `event_cause`
+  (UUID).
+- `lifecycle_idle_timers`: `id`, `workflow`, `status_key`, `business_minutes`, `repeat` (false),
+  `is_active` (true), `changed_by`, `change_reason`, timestamps.
+- `lifecycle_idle_notices`: `id`, `timer`, `ticket`, `transfer`, `occurrence` (1), `created_at`;
+  unique `(timer, ticket, transfer, occurrence)`.
 
-`lifecycle_auto_transitions`: `id`, `transition`, `event`, `conditions` (JSON list),
-`order` (0), `is_active` (true), `changed_by`, `change_reason`, timestamps; unique (`transition`,
-`event`, `conditions` hash).
-
-`lifecycle_auto_transition_runs`: `id`, `auto_transition`, `event_id`, `ticket`, `outcome`,
-`transfer` (null), `detail` (JSON), `created_at`; unique (`auto_transition`, `event_id`).
-
-```json
-{ "transition": "waiting_on_requester → in_progress",
-  "event": "ticket.requester_replied",
-  "conditions": [ { "path": "ticket.customer_tier", "op": "in", "value": ["business", "enterprise"] } ],
-  "order": 0, "is_active": true, "change_reason": "Business customers resume at once" }
-```
-
-Thresholds: `lifecycle.max_event_depth` (proposed 3), `events.retention_days` (proposed 90). A
-new rollout flag `event_transitions`.
+Thresholds: `events.retention_days` (90), `events.dispatch_attempts` (5),
+`lifecycle.idle_sweep_minutes` (5). No rollout flag.
 
 ## h. API changes, tasks, events
 
 ### h.1 Routes
 
-| Route | Permission | Agent | Automation |
-|---|---|---|---|
-| `GET /api/lifecycle/transitions/{id}/auto-transitions` | `workflows:read` | NONE | NONE |
-| `POST /api/lifecycle/transitions/{id}/auto-transitions` | `workflows:manage` | NONE | NONE |
-| `PATCH/DELETE /api/lifecycle/auto-transitions/{id}` | `workflows:manage` | NONE | NONE |
-| `GET /api/lifecycle/auto-transitions/conditions` | `workflows:read` | NONE | NONE |
-| `GET /api/lifecycle/workflows/{id}/auto-transition-runs` | `workflows:read` | NONE | NONE |
+| Route | Permission | Agent |
+|---|---|---|
+| `GET /api/lifecycle/event-rules/conditions` | `workflows:read` | NONE |
+| `GET /api/lifecycle/workflows/{id}/event-rules` | `workflows:read` | NONE |
+| `POST /api/lifecycle/workflows/{id}/event-rules` | `workflows:manage` | NONE |
+| `PATCH/DELETE /api/lifecycle/event-rules/{id}` | `workflows:manage` | NONE |
+| `GET /api/lifecycle/workflows/{id}/event-rule-runs` | `workflows:read` | NONE |
+| `GET/POST /api/lifecycle/workflows/{id}/idle-timers` | `workflows:read` / `workflows:manage` | NONE |
+| `PATCH/DELETE /api/lifecycle/idle-timers/{id}` | `workflows:manage` | NONE |
 
 ### h.2 Refusal codes
 
-`auto_transition_pipeline_status`, `auto_transition_event_has_no_ticket`,
-`auto_transition_condition_invalid`, `auto_transition_not_found`, `reason_required`.
+`event_rule_triage_status`, `event_rule_event_has_no_ticket`, `event_rule_condition_invalid`,
+`event_rule_status_unknown`, `event_rule_actions_invalid`, `event_rule_not_found`,
+`reason_required`.
 
 ### h.3 Celery
 
-`events.dispatch(event_id)` (after commit, default queue), `events.purge` (beat). The
-dispatcher retries a run that hit a database error up to `events.dispatch_attempts`; after that,
-an audited `auto_transition_failed` and a note.
-
-### h.4 Payload
-
-F18's webhook body reads `hops` from the event's `depth`; nothing else changes.
+`events.dispatch(event_id)` (after commit), `events.purge` (beat, daily),
+`lifecycle.idle_sweep` (beat, every `lifecycle.idle_sweep_minutes`), and
+`lifecycle.run_event_actions` (sequential action execution with backoff retry).
 
 ## i. Impact on existing behaviour and regression tests
 
-- Step 1 is a refactor: the whole suite must pass with no test changed except those that assert
-  how a hook is called. `test_a_database_failure_in_the_status_events_never_undoes_the_move`
-  and the other savepoint tests move to the bus's subscriber savepoint.
-- `Incidents.close_all` stays as it is; an auto-transition on `incident.resolved` cannot replace
-  it, because that event carries no ticket (OQ-F19-06).
-- The n8n waiting-ladder flow and an auto-transition on `ticket.requester_replied` would both
-  move the ticket; the second finds it `stale`. The README says to use one or the other.
+- Step 1 keeps the full core-api suite passing unchanged (savepoint isolation moves to `EventBus`).
+- `Incidents.close_all` stays as is (`incident.resolved` carries no ticket).
+- F18's `apps/automation`, `infra/n8n/`, `Trigger.AUTOMATION`, `AutomationTier`, and the
+  `automation` rollout flag are retired cleanly.
 - Leans on BR-X-02, BR-X-03, BR-X-07, BR-X-08.
 
 ## j. Acceptance criteria
 
 ```gherkin
-Scenario: AC-F19-01 step 1 changes nothing
-  Given the bus replaces the engine's hooks and every notifier.emit call
+Scenario: AC-F19-01 event bus preserves existing behaviour
+  Given EventBus replaces the engine's hooks and wraps notifier.emit
   Then the full core-api suite passes unchanged
 
-Scenario: AC-F19-02 a reply resumes the work
-  Given an auto-transition waiting_on_requester → in_progress on ticket.requester_replied
-  When the requester replies to a waiting ticket
+Scenario: AC-F19-02 3-day reminder in place + reply resume
+  Given an idle timer of 1440 business minutes on waiting_on_requester
+  And a rule on ticket.idle (business_minutes == 1440) that runs add_comment (public)
+  And a rule on ticket.requester_replied that runs move_status(in_progress)
+  When the ticket sits idle 1440 business minutes
+  Then a public reminder comment is posted and the ticket stays in waiting_on_requester
+  When the requester replies
   Then the ticket moves to in_progress with trigger "event"
 
-Scenario: AC-F19-03 a refused auto-transition reaches a person
-  Given the transition's rule requires the field Resolution
-  When its event fires and the field is empty
-  Then the ticket stays and an internal note names the auto-transition and the rule
+Scenario: AC-F19-03 a refused move reaches a person
+  Given a rule running move_status(resolved) where Resolution is required
+  When its event fires and Resolution is empty
+  Then the ticket stays, the rule run is "failed", and an internal note names the rule and refusal
 
-Scenario: AC-F19-04 a stale event moves nothing
-  When a person moves the ticket before the dispatcher runs
-  Then the run is "stale" and the ticket stays where the person put it
+Scenario: AC-F19-04 repeating idle timer fires periodically
+  Given an idle timer of 15 business minutes with repeat=true on verifying
+  When 30 business minutes elapse while the ticket stays in verifying
+  Then ticket.idle fires for occurrence 1 and occurrence 2
 
-Scenario: AC-F19-05 a loop stops at max_event_depth
-  Given two auto-transitions that answer each other on ticket.moved
-  Then at most max_event_depth moves happen and an audit row says the loop stopped
+Scenario: AC-F19-05 looping event rules are not blocked by a fixed depth cap
+  Given conditional event rules that loop back across more than 5 chained events
+  Then the loop runs until its exit condition stops it
 
-Scenario: AC-F19-06 out of reach
-  Then no auto-transition can be drawn out of or into a pipeline status
-  And none fires on a ticket security holds
+Scenario: AC-F19-06 triage boundary
+  Then no event rule can be pinned to triage (new)
+  And no event rule fires while a ticket is in triage (new)
 
 Scenario: AC-F19-07 a rolled-back change fires nothing
   When the change that published an event rolls back
   Then no after-commit subscriber runs for it
 ```
 
-## k. Open questions
+## k. Open questions (decided)
 
-| ID | Question | Proposal |
+| ID | Question | Decision (owner, 2026-12-01) |
 |---|---|---|
-| OQ-F19-01 | Auto-transitions in the change's transaction, or after commit? | After commit: nothing reacts to a rolled-back change, and a slow rule never holds the row lock |
-| OQ-F19-02 | Several auto-transitions match from one status? | The first in `order` (BR-F19-11); the canvas shows the order |
-| OQ-F19-03 | The condition language? | Structured clauses over a fixed path and operator catalog, no expressions |
-| OQ-F19-04 | `lifecycle.max_event_depth`? | 3 |
-| OQ-F19-05 | Does F18's `hops` become the bus's `depth`? | Yes, one chain counter for moves and n8n writes |
-| OQ-F19-06 | Should incident events fan out to their tickets, so `incident.resolved` can drive auto-transitions? | Not in F19; close-all keeps that job |
-| OQ-F19-07 | Who is the actor of an auto-transition's move? | None (`actor_type=system`), with the auto-transition and event on the transfer and audit row |
-| OQ-F19-08 | `events.retention_days`? | 90 |
-| OQ-F19-09 | A refused auto-transition: an internal note, or the failed-transfer queue only? | Both: the note on the ticket; the queue for a `before` action that failed |
-| OQ-F19-10 | A rollout flag of its own, or F18's `automation`? | Its own, `event_transitions`, starting on |
+| OQ-F19-01 | Event rules in-transaction or after commit? | After commit: nothing reacts to a rolled-back change and slow actions never hold row locks |
+| OQ-F19-02 | Multiple rules match the same event? | All matching rules execute in `(order, created_at, id)` order (n8n philosophy) |
+| OQ-F19-03 | Condition language? | Structured `(path, op, value)` clauses over a fixed catalog, no arbitrary expressions |
+| OQ-F19-04 | Fixed depth cap or cycle blocker on event rules? | Neither — copy n8n's philosophy: allow conditional and looping chains freely; `depth`/`cause` are logged for tracing only |
+| OQ-F19-05 | External n8n engine vs. native rules? | Retire F18's external n8n layer (`ADR-0062` superseded); keep everything native in `admin/workflows` with `WorkflowEventRule` + `CallWebhook` (custom headers) + `SendEmail` |
+| OQ-F19-06 | Fan out `incident.resolved` to linked tickets? | Not in F19; `Incidents.close_all` keeps that job |
+| OQ-F19-07 | Actor of an event rule's actions/moves? | `None` (`actor_type=system`), with the rule and event recorded on runs and audit rows |
+| OQ-F19-08 | `events.retention_days`? | 90 (and `event_rule_runs.event_id` is a plain UUID so purging `domain_events` preserves run history) |
+| OQ-F19-09 | Failed event rule action: internal note or failed-transfer queue? | Both: internal system note on the ticket (which does not re-trigger rules); failed-transfer queue if a `move_status` `before` action fails |
+| OQ-F19-10 | Rollout flag / extra gates on workflows? | None — no rollout flag, no `ticket_version` lock, no security-hold gate; each rule has `is_active` |
 
 ## l. Cross-feature rules this feature leans on
 
@@ -282,15 +259,15 @@ BR-X-01, BR-X-02, BR-X-03, BR-X-07, BR-X-08.
 ## m. Out of reach
 
 A message broker or cross-service events; event sourcing; changing a routing decision, a
-category before handoff or a review decision; moving a ticket out of triage or into or out of
-a pipeline status; acting on a ticket security holds; new action kinds.
+category before handoff or a review decision; moving a ticket out of triage (`new`) or into a
+pipeline status.
 
 ## n. Build order
 
-1. `apps/events`: `Event`, `EventBus`, `domain_events`, after-commit dispatch; every publisher
-   and hook moved onto it with no behaviour change (FR-F19-001..003).
-2. Auto-transitions: model, condition catalog and evaluator (pure, in `lifecycle/domain`), the
-   dispatcher subscriber, `Trigger.EVENT`, runs, routes, the flag, thresholds.
-3. The canvas: *Fires on* panel, the bolt on edges, the runs list.
-4. Docs: the n8n README's line between auto-transitions and flows; the waiting-ladder flow drops
-   its resume lane in favour of an auto-transition.
+1. `apps/events`: `Event`, `EventBus`, `domain_events`, after-commit dispatch; hooks and
+   `notifier.emit` moved onto it.
+2. `apps/lifecycle`: unified `WorkflowEventRule` + `WorkflowEventRuleRun` (owning
+   `WorkflowAction`), repeating `IdleTimer`, `add_comment` / `set_priority` / `call_webhook`
+   headers, `{{event.*}}` placeholders, routes; retire F18's `apps/automation` and `infra/n8n/`.
+3. `admin/workflows` UI: **Event rules**, **Idle timers** (with repeat), **Runs**, and canvas
+   `⚡` edge indicators.

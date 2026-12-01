@@ -95,7 +95,7 @@ INSTALLED_APPS = [
     "apps.reports",
     "apps.agent",
     "apps.infra",
-    "apps.automation",
+    "apps.events",
 ]
 
 MIDDLEWARE = [
@@ -412,6 +412,15 @@ class LifecycleThresholds(BaseModel):
     max_chain_depth: int = Field(ge=1)
     # Attempts at an action that fails transiently, then the run fails.
     action_max_attempts: int = Field(ge=1)
+    # Minutes between the sweeps that raise ticket.idle for workflow idle timers.
+    idle_sweep_minutes: int = Field(ge=1)
+
+
+class EventsThresholds(BaseModel):
+    # Days a domain_events row is kept before events.purge deletes it (F19 FR-F19-009).
+    retention_days: int = Field(ge=1)
+    # Retries on transient errors when dispatching after-commit event subscribers.
+    dispatch_attempts: int = Field(ge=1)
 
 
 class AccessDeniedThresholds(BaseModel):
@@ -566,17 +575,6 @@ class AgentThresholds(BaseModel):
     max_guard_refusals: int = Field(ge=0)
 
 
-class AutomationThresholds(BaseModel):
-    # An automation's writes (F18, ADR-0062): how long a chain of events and
-    # writes may grow, how long an idempotency key holds, and each principal's
-    # writes a minute.
-    max_hops: int = Field(ge=1)
-    idempotency_window_hours: int = Field(ge=1)
-    max_writes_per_minute_per_principal: int = Field(ge=1)
-    # Minutes between the sweeps that raise ticket.idle (FR-F18-004).
-    idle_sweep_minutes: int = Field(ge=1)
-
-
 class InfraThresholds(BaseModel):
     # Caps on one structured query of metrics, logs or traces (BR-F17-12).
     max_range_hours: int = Field(ge=1)
@@ -637,7 +635,7 @@ class Thresholds(BaseModel):
     agent: AgentThresholds
     infra: InfraThresholds
     cues: CuesThresholds
-    automation: AutomationThresholds
+    events: EventsThresholds
 
     @property
     def retrieval_floor(self) -> float:
@@ -673,9 +671,13 @@ if THRESHOLDS.agent.token_ttl_seconds < AI_ENGINE_AGENT_READ_TIMEOUT_SEC:
         "agent.token_ttl_seconds must be at least AI_ENGINE_AGENT_READ_TIMEOUT_SEC"
     )
 
-CELERY_BEAT_SCHEDULE["automation-idle-sweep"] = {
-    "task": "apps.automation.tasks.idle_sweep",
-    "schedule": THRESHOLDS.automation.idle_sweep_minutes * 60.0,
+CELERY_BEAT_SCHEDULE["events-purge"] = {
+    "task": "events.purge",
+    "schedule": crontab(hour=3, minute=0),
+}
+CELERY_BEAT_SCHEDULE["lifecycle-idle-sweep"] = {
+    "task": "apps.lifecycle.tasks.idle_sweep",
+    "schedule": THRESHOLDS.lifecycle.idle_sweep_minutes * 60.0,
 }
 CELERY_BEAT_SCHEDULE["identity-sync"] = {
     "task": "apps.accounts.tasks.identity_sync",

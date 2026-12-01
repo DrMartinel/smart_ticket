@@ -8,7 +8,15 @@ from typing import Any
 
 from ninja import Schema
 
-from apps.lifecycle.models import Transfer, TicketFieldValue, Workflow, WorkflowTrigger
+from apps.lifecycle.models import (
+    IdleTimer,
+    TicketFieldValue,
+    Transfer,
+    Workflow,
+    WorkflowEventRule,
+    WorkflowEventRuleRun,
+    WorkflowTrigger,
+)
 from apps.lifecycle.domain.resolver import MoveOption
 
 
@@ -49,6 +57,99 @@ class RuleOut(Schema):
     rule: str
     params: dict[str, Any]
     is_active: bool
+
+
+class EventRuleOut(Schema):
+    id: uuid.UUID
+    workflow_id: uuid.UUID
+    status_id: uuid.UUID | None
+    status_key: str | None
+    status_name: str | None
+    name: str
+    event: str
+    conditions: list[dict[str, Any]]
+    actions: list[ActionOut]
+    order: int
+    is_active: bool
+    changed_by: str | None
+    change_reason: str
+    created_at: datetime
+    updated_at: datetime
+
+    @staticmethod
+    def resolve_status_key(obj: WorkflowEventRule) -> str | None:
+        return obj.status.key if obj.status else None
+
+    @staticmethod
+    def resolve_status_name(obj: WorkflowEventRule) -> str | None:
+        return obj.status.name if obj.status else None
+
+    @staticmethod
+    def resolve_changed_by(obj: WorkflowEventRule) -> str | None:
+        return obj.changed_by.username if obj.changed_by else None
+
+
+class EventRuleRunOut(Schema):
+    id: uuid.UUID
+    event_rule_id: uuid.UUID
+    rule_name: str
+    status_key: str | None
+    event: str
+    event_id: uuid.UUID
+    ticket_public_id: str
+    outcome: str
+    detail: dict[str, Any]
+    created_at: datetime
+
+    @staticmethod
+    def resolve_rule_name(obj: WorkflowEventRuleRun) -> str:
+        return obj.event_rule.name
+
+    @staticmethod
+    def resolve_status_key(obj: WorkflowEventRuleRun) -> str | None:
+        return obj.event_rule.status.key if obj.event_rule.status else None
+
+    @staticmethod
+    def resolve_event(obj: WorkflowEventRuleRun) -> str:
+        return obj.event_rule.event
+
+    @staticmethod
+    def resolve_ticket_public_id(obj: WorkflowEventRuleRun) -> str:
+        return obj.ticket.public_id
+
+
+class ConditionEventOut(Schema):
+    code: str
+    label_en: str
+    label_vi: str
+
+
+class ConditionPathOut(Schema):
+    path: str
+    label: str
+    value_type: str
+
+
+class ConditionCatalogOut(Schema):
+    events: list[ConditionEventOut]
+    paths: list[ConditionPathOut]
+    operators: list[str]
+
+
+class IdleTimerOut(Schema):
+    id: uuid.UUID
+    workflow_id: uuid.UUID
+    status_key: str
+    business_minutes: int
+    repeat: bool
+    is_active: bool
+    changed_by: str | None
+    change_reason: str
+    updated_at: datetime
+
+    @staticmethod
+    def resolve_changed_by(obj: IdleTimer) -> str | None:
+        return obj.changed_by.username if obj.changed_by else None
 
 
 class TransitionOut(Schema):
@@ -129,6 +230,8 @@ class WorkflowDetailOut(WorkflowOut):
     statuses: list[StatusOut]
     transitions: list[TransitionOut]
     fields: list[FieldOut]
+    event_rules: list[EventRuleOut] = []
+    idle_timers: list[IdleTimerOut] = []
 
 
 class ActionParamOut(Schema):

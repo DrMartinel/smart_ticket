@@ -59,6 +59,10 @@ export type ReasonCode = "injection_detected" | "pii_critical" | "pii_mask_faile
 
 export type Language = "vi" | "en";
 
+export type ActionCode = "set_field" | "clear_field" | "assign_user" | "assign_team" | "set_sla" | "set_priority" | "add_comment" | "move_status" | "change_workflow" | "send_email" | "call_webhook" | "trigger_n8n";
+
+export type Position = "before" | "after" | "both";
+
 export type AgentSurface = "chat" | "console";
 
 export type AgentTurnState = "queued" | "running" | "replied" | "awaiting_confirmation" | "handed_off";
@@ -571,78 +575,128 @@ export interface EventOut {
   subscribers_only: boolean;
 }
 
-export interface AutomationPrincipalIn {
-  name: string;
-  description?: string;
-  permissions?: string[];
-  reason: string;
+export interface ActionIn {
+  action: ActionCode;
+  params?: Record<string, unknown>;
+  position?: Position;
+  is_active?: boolean;
 }
 
-export interface AutomationPermissionsIn {
-  permissions: string[];
-  reason: string;
-}
-
-export interface AutomationReasonIn {
-  reason: string;
-}
-
-export interface AutomationPrincipalOut {
+export interface ActionOut {
   id: string;
-  name: string;
-  description: string;
-  state: string;
-  username: string;
-  permissions: string[];
-  token_prefix: string | null;
-  token_last_used_at: string | null;
-  created_at: string;
+  action: string;
+  params: Record<string, unknown>;
+  position: string;
+  is_active: boolean;
+  sort_order: number;
 }
 
-export interface AutomationTokenOut {
-  principal: string;
-  prefix: string;
-  secret: string;
-  issued_at: string;
-}
-
-export interface AutomationWriteOut {
-  id: string;
-  principal: string;
-  method: string;
-  route: string;
+export interface ConditionClauseIn {
   path: string;
-  event_id: string | null;
-  hops: number;
-  status_code: number | null;
-  refusal: string;
+  op: string;
+  value?: unknown;
+}
+
+export interface EventRuleIn {
+  name: string;
+  event: string;
+  status_id?: string | null;
+  conditions?: ConditionClauseIn[];
+  actions: ActionIn[];
+  order?: number;
+  is_active?: boolean;
+  reason?: string;
+}
+
+export interface EventRulePatch {
+  name?: string | null;
+  event?: string | null;
+  status_id?: string | null;
+  conditions?: ConditionClauseIn[] | null;
+  actions?: ActionIn[] | null;
+  order?: number | null;
+  is_active?: boolean | null;
+  reason?: string;
+}
+
+export interface EventRuleDeleteIn {
+  reason?: string;
+}
+
+export interface EventRuleOut {
+  id: string;
+  workflow_id: string;
+  status_id: string | null;
+  status_key: string | null;
+  status_name: string | null;
+  name: string;
+  event: string;
+  conditions: Record<string, unknown>[];
+  actions: ActionOut[];
+  order: number;
+  is_active: boolean;
+  changed_by: string | null;
+  change_reason: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EventRuleRunOut {
+  id: string;
+  event_rule_id: string;
+  rule_name: string;
+  status_key: string | null;
+  event: string;
+  event_id: string;
+  ticket_public_id: string;
+  outcome: string;
+  detail: Record<string, unknown>;
   created_at: string;
 }
 
-export interface AutomationGrantableOut {
-  permission: string;
-  label: string;
+export interface ConditionEventOut {
+  code: string;
+  label_en: string;
+  label_vi: string;
 }
 
-export interface AutomationIdleTimerIn {
-  workflow_id: string;
+export interface ConditionPathOut {
+  path: string;
+  label: string;
+  value_type: string;
+}
+
+export interface ConditionCatalogOut {
+  events: ConditionEventOut[];
+  paths: ConditionPathOut[];
+  operators: string[];
+}
+
+export interface IdleTimerIn {
   status_key: string;
   business_minutes: number;
-  reason: string;
+  repeat?: boolean;
+  reason?: string;
 }
 
-export interface AutomationIdleTimerPatch {
-  is_active: boolean;
-  reason: string;
+export interface IdleTimerPatch {
+  is_active?: boolean | null;
+  repeat?: boolean | null;
+  reason?: string;
 }
 
-export interface AutomationIdleTimerOut {
+export interface IdleTimerDeleteIn {
+  reason?: string;
+}
+
+export interface IdleTimerOut {
   id: string;
   workflow_id: string;
-  workflow: string;
   status_key: string;
   business_minutes: number;
+  repeat: boolean;
   is_active: boolean;
+  changed_by: string | null;
   change_reason: string;
   updated_at: string;
 }

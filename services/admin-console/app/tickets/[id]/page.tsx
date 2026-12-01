@@ -717,8 +717,10 @@ function Timeline({ detail, transfers }: { detail: Detail; transfers: Transfer[]
               : t.actor_username
                 ? `by ${t.actor_username}`
                 : t.trigger === "action"
-                  ? "by an automation"
-                  : "by the system",
+                  ? "by a workflow action"
+                  : t.trigger === "event"
+                    ? "by an auto-transition"
+                    : "by the system",
         tone: t.state === "failed" ? ("danger" as const) : undefined,
       })),
   ].sort((a, b) => b.at.localeCompare(a.at));

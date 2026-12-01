@@ -11,69 +11,18 @@ from typing import TYPE_CHECKING
 from django.db import transaction
 
 from apps.audit.models import AuditLog
-from apps.lifecycle.domain.vocabulary import PipelineStatus
 from apps.notifications.domain.vocabulary import NotificationEvent
 from apps.notifications.services.notifier import Notice, notifier
 
 if TYPE_CHECKING:
     from apps.accounts.models import User
-    from apps.lifecycle.models import Transfer
     from apps.tickets.models import Ticket, TicketComment
 
 logger = logging.getLogger(__name__)
 
-_ENTERED = {
-    PipelineStatus.BLOCKED.value: NotificationEvent.TICKET_BLOCKED,
-    PipelineStatus.ESCALATED.value: NotificationEvent.TICKET_ESCALATED,
-}
-
 
 class TicketEvents:
     """Emits the subscriber-only ticket events after the change that raises them."""
-
-    def on_status_entered(self, ticket: Ticket, transfer: Transfer) -> None:
-        """The status events of a committed `transfer`; a failure is audited and never reaches the
-        move."""
-        try:
-            with transaction.atomic():
-                self.status_events(ticket, transfer)
-        except Exception:  # noqa: BLE001 — an event never undoes the move that raised it
-            logger.exception("notifications: ticket events for %s failed", ticket.public_id)
-            AuditLog.objects.record(
-                "notification_emit_failed",
-                actor_type="system",
-                ticket_id=ticket.id,
-                payload={"event": "ticket_status_events", "transfer": str(transfer.id)},
-            )
-
-    def status_events(self, ticket: Ticket, transfer: Transfer) -> None:
-        """`ticket.moved`, and `workflow_changed`, `blocked` or `escalated` when the transfer is
-        one."""
-        before, after = transfer.before_status, transfer.after_status
-        if after is None:
-            return
-        moved = {
-            "from": before.key if before else None,
-            "to": after.key,
-            "transfer": str(transfer.id),
-            "trigger": transfer.trigger,
-            "by": transfer.actor.username if transfer.actor else "system",
-        }
-        self.emit(NotificationEvent.TICKET_MOVED, ticket, f"moved:{transfer.id}", moved)
-        if before is not None and before.workflow_id != after.workflow_id:
-            self.emit(
-                NotificationEvent.TICKET_WORKFLOW_CHANGED,
-                ticket,
-                f"workflow:{transfer.id}",
-                {
-                    "from": before.workflow.name,
-                    "to": after.workflow.name,
-                    "transfer": str(transfer.id),
-                },
-            )
-        entered = _ENTERED.get(after.key)
-        if entered is not None and (before is None or before.key != after.key):
-            self.emit(entered, ticket, f"{after.key}:{transfer.id}", {"transfer": str(transfer.id)})
 
     def handed_off(self, ticket_id: uuid.UUID, trigger: str) -> None:
         """`ticket.handed_off` for a handed-off ticket now in its workflow and with a team, from
@@ -103,13 +52,13 @@ class TicketEvents:
                 payload={"event": NotificationEvent.TICKET_HANDED_OFF.value},
             )
 
-    def priority_changed(self, ticket: Ticket, before: str | None, actor: User) -> None:
-        """`ticket.priority_changed` for a person's change."""
+    def priority_changed(self, ticket: Ticket, before: str | None, actor: User | None) -> None:
+        """`ticket.priority_changed` for a person's or system's change."""
         self.emit(
             NotificationEvent.TICKET_PRIORITY_CHANGED,
             ticket,
             f"priority:{ticket.version}",
-            {"from": before, "to": ticket.priority, "by": actor.username},
+            {"from": before, "to": ticket.priority, "by": actor.username if actor else "system"},
         )
 
     def fields_changed(

@@ -18,6 +18,7 @@ from apps.lifecycle.domain.rules import EventCode, FieldType, RuleCode
 from apps.lifecycle.domain.vocabulary import (
     OPEN_TRANSFER_STATES,
     ActionCode,
+    EventRuleOutcome,
     TRIAGE_STATUSES,
     HANDOFF_STATUSES,
     Direction,
@@ -257,7 +258,7 @@ class FieldEvent(BaseModel):
 
 
 class WorkflowAction(BaseModel):
-    """An action configured on exactly one of a status, a transition or a field event."""
+    """An action configured on exactly one of a status, a transition, a field event or an event rule."""
 
     status = models.ForeignKey(
         WorkflowStatus, null=True, blank=True, on_delete=models.CASCADE, related_name="actions"
@@ -267,6 +268,13 @@ class WorkflowAction(BaseModel):
     )
     field_event = models.ForeignKey(
         FieldEvent, null=True, blank=True, on_delete=models.CASCADE, related_name="actions"
+    )
+    event_rule = models.ForeignKey(
+        "WorkflowEventRule",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="actions",
     )
     action = models.CharField(max_length=30, choices=_choices(ActionCode))
     params = models.JSONField(default=dict, blank=True)
@@ -282,9 +290,30 @@ class WorkflowAction(BaseModel):
         constraints = [
             models.CheckConstraint(
                 condition=(
-                    Q(status__isnull=False, transition__isnull=True, field_event__isnull=True)
-                    | Q(status__isnull=True, transition__isnull=False, field_event__isnull=True)
-                    | Q(status__isnull=True, transition__isnull=True, field_event__isnull=False)
+                    Q(
+                        status__isnull=False,
+                        transition__isnull=True,
+                        field_event__isnull=True,
+                        event_rule__isnull=True,
+                    )
+                    | Q(
+                        status__isnull=True,
+                        transition__isnull=False,
+                        field_event__isnull=True,
+                        event_rule__isnull=True,
+                    )
+                    | Q(
+                        status__isnull=True,
+                        transition__isnull=True,
+                        field_event__isnull=False,
+                        event_rule__isnull=True,
+                    )
+                    | Q(
+                        status__isnull=True,
+                        transition__isnull=True,
+                        field_event__isnull=True,
+                        event_rule__isnull=False,
+                    )
                 ),
                 name="chk_workflow_action_one_owner",
             ),
@@ -479,11 +508,20 @@ class ActionRun(BaseModel):
     field_event = models.ForeignKey(
         FieldEvent, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
+    event_rule_run = models.ForeignKey(
+        "WorkflowEventRuleRun",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="action_runs",
+    )
     source_action = models.ForeignKey(
         WorkflowAction, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
     action = models.CharField(max_length=30, choices=_choices(ActionCode))
     params = models.JSONField(default=dict)
+    event_data = models.JSONField(default=dict, blank=True)
+    event_cause = models.UUIDField(null=True, blank=True)
     phase = models.CharField(max_length=6, choices=_choices(Phase))
     seq = models.PositiveIntegerField()
     depth = models.PositiveSmallIntegerField(default=0)
@@ -509,4 +547,127 @@ class ActionRun(BaseModel):
         indexes = [
             models.Index(fields=["transfer", "seq"], name="idx_action_run_transfer"),
             models.Index(fields=["state", "started_at"], name="idx_action_run_state"),
+        ]
+
+
+class WorkflowEventRuleQuerySet(QuerySet["WorkflowEventRule"]):
+    def active(self) -> WorkflowEventRuleQuerySet:
+        return self.filter(is_active=True)
+
+
+class WorkflowEventRule(BaseModel):
+    """Unified n8n-style event rule: When `event` (+ optional `status` + `conditions`) -> run
+    its ordered `WorkflowAction` rows (F19, ADR-0063)."""
+
+    workflow = models.ForeignKey(Workflow, on_delete=models.CASCADE, related_name="event_rules")
+    status = models.ForeignKey(
+        WorkflowStatus,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="event_rules",
+    )
+    name = models.CharField(max_length=120)
+    event = models.CharField(max_length=60, db_index=True)
+    conditions = models.JSONField(default=list, blank=True)
+    order = models.IntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    change_reason = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = WorkflowEventRuleQuerySet.as_manager()
+
+    class Meta(BaseModel.Meta):
+        db_table = "lifecycle_event_rules"
+        ordering = ["order", "created_at", "id"]
+        indexes = [
+            models.Index(fields=["workflow", "event"], name="idx_event_rule_workflow_event"),
+        ]
+
+
+class WorkflowEventRuleRun(BaseModel):
+    """One execution of a `WorkflowEventRule` for one domain event (F19).
+    `event_id` is a plain UUID so purging `domain_events` keeps run history intact."""
+
+    event_rule = models.ForeignKey(
+        WorkflowEventRule, on_delete=models.CASCADE, related_name="runs"
+    )
+    event_id = models.UUIDField(db_index=True)
+    ticket = models.ForeignKey(
+        "tickets.Ticket", on_delete=models.CASCADE, related_name="event_rule_runs"
+    )
+    outcome = models.CharField(max_length=20, choices=_choices(EventRuleOutcome))
+    detail = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta(BaseModel.Meta):
+        db_table = "lifecycle_event_rule_runs"
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["event_rule", "event_id"],
+                name="uq_lifecycle_event_rule_run",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["event_rule", "-created_at"], name="idx_event_rule_run_at"
+            ),
+        ]
+
+
+class IdleTimerQuerySet(QuerySet["IdleTimer"]):
+    def active(self) -> IdleTimerQuerySet:
+        return self.filter(is_active=True)
+
+
+class IdleTimer(BaseModel):
+    """Raises `ticket.idle` once a ticket has sat `business_minutes` in `status_key` of `workflow`
+    (once per stay by default, or every `business_minutes` when `repeat=True`)."""
+
+    workflow = models.ForeignKey(Workflow, on_delete=models.CASCADE, related_name="idle_timers")
+    status_key = models.CharField(max_length=20)
+    business_minutes = models.PositiveIntegerField()
+    repeat = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    change_reason = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = IdleTimerQuerySet.as_manager()
+
+    class Meta(BaseModel.Meta):
+        db_table = "lifecycle_idle_timers"
+        ordering = ["workflow", "status_key", "business_minutes"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workflow", "status_key", "business_minutes"],
+                name="uq_lifecycle_idle_timer",
+            )
+        ]
+
+
+class IdleNotice(BaseModel):
+    """Records one `ticket.idle` raised for one timer, stay, and occurrence."""
+
+    timer = models.ForeignKey(IdleTimer, on_delete=models.CASCADE, related_name="+")
+    ticket = models.ForeignKey("tickets.Ticket", on_delete=models.CASCADE, related_name="+")
+    transfer = models.ForeignKey(Transfer, on_delete=models.CASCADE, related_name="+")
+    occurrence = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta(BaseModel.Meta):
+        db_table = "lifecycle_idle_notices"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["timer", "ticket", "transfer", "occurrence"],
+                name="uq_lifecycle_idle_notice",
+            )
         ]

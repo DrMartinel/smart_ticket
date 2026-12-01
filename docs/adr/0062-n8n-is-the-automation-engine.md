@@ -1,8 +1,6 @@
 # ADR-0062: n8n is the automation engine; core-api emits events and governs every write
 
-**Status:** Accepted (2026-11-30). The owner chose n8n as the engine and
-accepted every proposal in [F18 §k](../requirements/phase-2/06-F18-automation.md#k-open-questions-decided)
-the same day. Not built.
+**Status:** Superseded (2026-12-01) by [ADR-0063](0063-an-event-bus-and-auto-transitions.md). The owner decided workflow automation stays internal to core-api: the widened event catalog (F18 step 1) and business-time idle timers (moved into `apps/lifecycle`) are kept, while n8n, `apps/automation` (principals, tokens, write gate), `Trigger.AUTOMATION`, and the `automation` rollout flag are retired.
 **Date:** 2026-11-30
 **Builds on:** ADR-0001 (code decides), ADR-0028 (moves only through the
 engine), ADR-0033 / F4 (the event catalog and signed webhooks), ADR-0045

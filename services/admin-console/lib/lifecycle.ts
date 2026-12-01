@@ -1,6 +1,6 @@
 // Shapes the lifecycle endpoints return, and the canvas's connection-point geometry.
 
-import type { WorkflowTriggerOut } from "@/lib/types/generated";
+import type { EventRuleOut, IdleTimerOut, WorkflowTriggerOut } from "@/lib/types/generated";
 
 export type StatusKind = "backlog" | "active" | "completed";
 
@@ -95,6 +95,8 @@ export interface WorkflowDetail extends Workflow {
   statuses: Status[];
   transitions: Transition[];
   fields: Field[];
+  event_rules?: EventRuleOut[];
+  idle_timers?: IdleTimerOut[];
 }
 
 export interface ActionParam {

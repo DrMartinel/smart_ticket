@@ -45,8 +45,8 @@ interface Tie {
 }
 
 const ANY: Keys = { category: "", branch: "", priority: "" };
-/** What the default workflow takes besides its own triggers. */
-export const DEFAULT_TAKES = "Every ticket with a category that no other workflow's trigger takes";
+/** What the default workflow takes besides its own entry rules. */
+export const DEFAULT_TAKES = "Every ticket with a category that no other workflow's entry rule takes";
 
 function failure(err: unknown, fallback: string): string {
   if (!(err instanceof ApiError)) return fallback;
@@ -94,7 +94,7 @@ export function TriggerKeys({ trigger }: { trigger: WorkflowTriggerOut }) {
 /** One line naming what a workflow's triggers start it on. */
 export function triggerSummary(workflow: Workflow): string {
   const active = workflow.triggers.filter((t) => t.is_active);
-  if (active.length === 0) return workflow.is_default ? DEFAULT_TAKES : "No active trigger";
+  if (active.length === 0) return workflow.is_default ? DEFAULT_TAKES : "No active entry rule";
   const lines = active.map((t) => keyWords(t).join(" · ") || "every ticket");
   return workflow.is_default ? `${lines.join("; ")}; and ${DEFAULT_TAKES.toLowerCase()}` : lines.join("; ");
 }
@@ -202,7 +202,7 @@ export function TriggerDialog({
       else await api.post<WorkflowTriggerOut>(url, body satisfies WorkflowTriggerIn);
       onSaved();
     } catch (err) {
-      setError(failure(err, "Couldn't save the trigger."));
+      setError(failure(err, "Couldn't save the entry rule."));
     } finally {
       setBusy(false);
     }
@@ -216,7 +216,7 @@ export function TriggerDialog({
       await api.delete(`${url}/${trigger.id}`, { reason: reason.trim() } satisfies WorkflowTriggerDeleteIn);
       onSaved();
     } catch (err) {
-      setError(failure(err, "Couldn't delete the trigger."));
+      setError(failure(err, "Couldn't delete the entry rule."));
     } finally {
       setBusy(false);
     }
@@ -238,8 +238,8 @@ export function TriggerDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title={trigger ? "Edit trigger" : "New trigger"}
-      subtitle="A ticket handed off with these keys enters this workflow. A key left as any matches every ticket; when two workflows' triggers match, the one that sets more keys wins."
+      title={trigger ? "Edit entry rule" : "New entry rule"}
+      subtitle="A ticket handed off with these keys enters this workflow. A key left as any matches every ticket; when two workflows' entry rules match, the one that sets more keys wins."
       footer={
         <>
           {trigger && (
@@ -273,13 +273,13 @@ export function TriggerDialog({
           <Checkbox className="mt-0.5" checked={active} onCheckedChange={(on) => setActive(on === true)} />
           <span>
             Active
-            <span className="block text-xs text-muted-foreground">Off: the trigger matches no ticket; the preview can still count it.</span>
+            <span className="block text-xs text-muted-foreground">Off: the entry rule matches no ticket; the preview can still count it.</span>
           </span>
         </label>
         <Labeled label="Reason" required hint="Saving and deleting both need one.">
           <Textarea value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
         </Labeled>
-        {error && <ErrorState compact title="The trigger wasn't changed">{error}</ErrorState>}
+        {error && <ErrorState compact title="The entry rule wasn't changed">{error}</ErrorState>}
       </div>
     </Modal>
   );
@@ -322,7 +322,7 @@ export function TriggerPreview({ workflows }: { workflows: Workflow[] }) {
       <div>
         <h2 className="text-sm font-semibold">Which workflow would a ticket enter?</h2>
         <p className="text-xs text-muted-foreground">
-          When a ticket is handed to people, the most specific active trigger that matches its category, how it was handed off
+          When a ticket is handed to people, the most specific active entry rule that matches its category, how it was handed off
           and its priority chooses its workflow; no match, the default. A ticket already in a workflow is never moved by a later
           change.
         </p>
@@ -338,7 +338,7 @@ export function TriggerPreview({ workflows }: { workflows: Workflow[] }) {
       </div>
       <label className="flex items-center gap-2 text-sm">
         <Checkbox checked={withInactive} onCheckedChange={(on) => setWithInactive(on === true)} />
-        Count inactive triggers as if they were on
+        Count inactive entry rules as if they were on
       </label>
       {error && <ErrorState compact title={error} />}
       {preview && (
@@ -346,15 +346,15 @@ export function TriggerPreview({ workflows }: { workflows: Workflow[] }) {
           {preview.workflow_name ? (
             <>
               It would enter <span className="font-semibold">{preview.workflow_name}</span>
-              {preview.trigger_id ? ", by its trigger." : ", the default: no trigger matches."}
+              {preview.trigger_id ? ", by its entry rule." : ", the default: no entry rule matches."}
               {preview.tied_workflows.length > 0 && (
                 <span className="block text-warn">
-                  {preview.tied_workflows.join(" and ")} tie here: turning both triggers on would be refused.
+                  {preview.tied_workflows.join(" and ")} tie here: turning both entry rules on would be refused.
                 </span>
               )}
             </>
           ) : (
-            "No trigger matches and there is no category: it would stay in the workflow it is in."
+            "No entry rule matches and there is no category: it would stay in the workflow it is in."
           )}
         </p>
       )}

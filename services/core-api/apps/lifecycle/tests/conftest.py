@@ -81,8 +81,13 @@ class FakeOutbound:
     def check_url(self, url: str) -> tuple[str, int | None]:
         return OutboundHttp().check_url(url)
 
-    def send(self, url: str, *, method: str, json_body: Any = None) -> OutboundResponse:
-        self.calls.append({"url": url, "method": method, "body": json_body})
+    def send(
+        self, url: str, *, method: str, json_body: Any = None, headers: Any = None
+    ) -> OutboundResponse:
+        call: dict[str, Any] = {"url": url, "method": method, "body": json_body}
+        if headers is not None:
+            call["headers"] = headers
+        self.calls.append(call)
         return OutboundResponse(self.status, self.text)
 
 

@@ -47,7 +47,6 @@ from apps.agent.services.actions import (
 from apps.agent.services.steps import agent_steps
 from apps.agent.domain.vocabulary import AgentError, AgentRefusal
 from apps.audit.context import audit_context
-from apps.automation.domain.origin import AutomationOrigin
 from apps.audit.models import AuditLog
 from apps.core.errors import CodedError
 
@@ -69,27 +68,8 @@ class AgentTier(StrEnum):
     NONE = "none"
 
 
-class AutomationTier(StrEnum):
-    """What an automation principal's token may do on a route (F18 BR-F18-05)."""
-
-    READ = "read"
-    WRITE = "write"
-    NONE = "none"
-
-
 class SessionAuth(JWTAuth):
-    """Accepts an access token only while the sign-in it was issued to is live (ADR-0029), and
-    an automation principal's token under the `Automation` scheme (ADR-0062)."""
-
-    def __call__(self, request: HttpRequest) -> Any:
-        from apps.automation.domain.vocabulary import AUTOMATION_SCHEME
-
-        scheme, _, secret = request.headers.get("Authorization", "").partition(" ")
-        if scheme == AUTOMATION_SCHEME:
-            from apps.automation.services.gate import automation_gate
-
-            return automation_gate.authenticate(request, secret.strip())
-        return super().__call__(request)
+    """Accepts an access token only while the sign-in it was issued to is live (ADR-0029)."""
 
     def jwt_authenticate(self, request: HttpRequest, token: str) -> Any:
         # ninja_jwt annotates both as returning classes; they return a token and a user.
@@ -145,7 +125,6 @@ class AccessRefusal(StrEnum):
     PERMISSION_MISSING = "permission_missing"
     AGENT_NOT_ALLOWED = "agent_not_allowed"
     HUMAN_ONLY_ACTION = "human_only_action"
-    AUTOMATION_TIER_NONE = "automation_tier_none"
 
 
 class AccessError(CodedError):
@@ -166,7 +145,6 @@ class Gate:
     permission: Permission
     agent_tier: AgentTier | None = None
     target: AgentTargetKind | None = None
-    automation_tier: AutomationTier | None = None
 
 
 @dataclass(frozen=True)
@@ -181,7 +159,6 @@ class Caller:
     trace_id: str | None = None
     agent: AgentOrigin | None = None
     session_family: uuid.UUID | None = None
-    automation: AutomationOrigin | None = None
 
     def holds(self, permission: Permission) -> bool:
         return Access.of(self.user).holds(permission)
@@ -197,27 +174,8 @@ class Caller:
             self.refuse(Gate(permission))
 
     def admit(self, gate: Gate) -> None:
-        """Refuses an automation on a route whose automation tier doesn't let it make this call,
-        then this caller without the gate's permission, then any agent acting for them on a
+        """Refuses this caller without the gate's permission, then any agent acting for them on a
         route whose tier refuses agents."""
-        if self.automation is not None and not self.automation_may_call(gate):
-            AuditLog.objects.record(
-                "automation_call_refused",
-                actor_type="automation",
-                actor_id=self.user.id,
-                payload={
-                    "route": self.route,
-                    "method": self.method,
-                    "permission": gate.permission.value,
-                    "automation": self.automation.name,
-                },
-                trace_id=self.trace_id,
-            )
-            raise AccessError(
-                AccessRefusal.AUTOMATION_TIER_NONE,
-                "an automation may not make this call",
-                {"permission": gate.permission.value},
-            )
         self.require(gate.permission)
         if self.agent is not None and gate.agent_tier in (None, AgentTier.NONE):
             AuditLog.objects.record(
@@ -237,12 +195,6 @@ class Caller:
                 "an agent may not call this route",
                 {"permission": gate.permission.value},
             )
-
-    def automation_may_call(self, gate: Gate) -> bool:
-        """Whether the route's automation tier lets an automation make this call."""
-        if gate.automation_tier is AutomationTier.WRITE:
-            return True
-        return gate.automation_tier is AutomationTier.READ and self.method in ("GET", "HEAD")
 
     def refuse(self, gate: Gate) -> NoReturn:
         """Refuses this caller for lacking the gate's permission, auditing it once a window."""
@@ -300,15 +252,13 @@ def require(
     *,
     agent: AgentTier | None = None,
     target: AgentTargetKind | None = None,
-    automation: AutomationTier | None = None,
 ):
-    """Decorator for Django Ninja handlers: lets in a user who holds `permission`, an agent
-    acting for them as the route's `agent` tier allows, and an automation principal as its
-    `automation` tier allows. A `confirm` or `human_only` route names its `target`, the kind of
-    thing its one path parameter names. `request` must be the first arg and `request.auth` its
-    `Caller`."""
+    """Decorator for Django Ninja handlers: lets in a user who holds `permission`, and an agent
+    acting for them as the route's `agent` tier allows. A `confirm` or `human_only` route names
+    its `target`, the kind of thing its one path parameter names. `request` must be the first arg
+    and `request.auth` its `Caller`."""
 
-    gate = Gate(permission, agent, target, automation)
+    gate = Gate(permission, agent, target)
 
     def decorator[**P, R](
         fn: Callable[Concatenate[AuthedRequest, P], R],
@@ -324,16 +274,6 @@ def require(
                 if caller.agent is not None:
                     agent_steps.record_refused(caller.agent, request, exc.status)
                 raise
-            if caller.automation is not None:
-                from apps.automation.services.gate import automation_gate
-
-                return automation_gate.run(
-                    caller,
-                    request,
-                    kwargs,
-                    lambda: fn(request, *args, **kwargs),
-                    writes=gate.automation_tier is AutomationTier.WRITE,
-                )
             if caller.agent is not None:
                 caps = settings.THRESHOLDS.agent
                 read = gate.agent_tier is AgentTier.READ

@@ -17,7 +17,6 @@ from apps.lifecycle.tests.conftest import StrictFlow, make_ticket, put_in, statu
 from apps.review.models import ReviewAction, ReviewItem
 from apps.review.request_schema import DecisionIn
 from apps.review.services.decisions import review_decisions
-from apps.sla.services.clocks import sla_clocks
 from apps.tickets.domain.router import Branch, ReasonCode, ReviewQueue, RoutingDecision
 from apps.tickets.models import AiRun, Ticket
 from apps.tickets.services.pipeline import _execute_or_enqueue
@@ -177,7 +176,7 @@ def test_a_move_that_fails_after_writing_leaves_no_part_of_it_behind(
     def boom(*a, **kw):
         raise RuntimeError("clock failed")
 
-    monkeypatch.setattr(sla_clocks, "on_status_entered", boom)
+    monkeypatch.setattr(lifecycle, "audit_status_change", boom)
 
     lifecycle.enter_handoff_workflow(ticket, "network", actor=None)
 

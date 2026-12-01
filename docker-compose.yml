@@ -12,7 +12,6 @@ volumes:
   graph_build:
   keycloak_data:
   es_data:
-  n8n_data:
 
 # Every value comes from .env beside this file (`cp .env.example .env`, the
 # template that documents each one); nothing here repeats a default, and
@@ -660,68 +659,4 @@ services:
       CLOUD_SIM_TOKEN_TTL_SEC: ${CLOUD_SIM_TOKEN_TTL_SEC:?see .env.example}
     ports:
       - "8090:8090"
-    networks: [smart-triage]
-
-  # n8n, the automation engine (F18, ADR-0062), off by default:
-  # `docker compose --profile automation up -d`. Its own database and role in
-  # `db` (OQ-F18-05), made by n8n-db-setup; it reaches core-api at
-  # http://core-api:8000 and core-api reaches it at http://n8n:5678, so `n8n`
-  # must be in LIFECYCLE_WEBHOOK_ALLOWED_HOSTS. Flows to import are in
-  # infra/n8n/flows/ (infra/n8n/README.md).
-  n8n-db-setup:
-    image: postgres:17-alpine
-    profiles: ["automation"]
-    environment:
-      PGHOST: db
-      PGUSER: ${POSTGRES_APP_USER:?see .env.example}
-      PGPASSWORD: ${POSTGRES_APP_PASSWORD:?see .env.example}
-      PGDATABASE: ${POSTGRES_DB:?see .env.example}
-      N8N_DB_NAME: ${N8N_DB_NAME:?see .env.example}
-      N8N_DB_USER: ${N8N_DB_USER:?see .env.example}
-      N8N_DB_PASSWORD: ${N8N_DB_PASSWORD:?see .env.example}
-    command:
-      - sh
-      - -c
-      - >-
-        psql -v ON_ERROR_STOP=1 -tc "SELECT 1 FROM pg_roles WHERE rolname = '$$N8N_DB_USER'" | grep -q 1 ||
-        psql -v ON_ERROR_STOP=1 -c "CREATE ROLE \"$$N8N_DB_USER\" LOGIN PASSWORD '$$N8N_DB_PASSWORD'" &&
-        psql -v ON_ERROR_STOP=1 -tc "SELECT 1 FROM pg_database WHERE datname = '$$N8N_DB_NAME'" | grep -q 1 ||
-        psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$$N8N_DB_NAME\" OWNER \"$$N8N_DB_USER\"" &&
-        psql -v ON_ERROR_STOP=1 -c "REVOKE ALL ON DATABASE \"$$N8N_DB_NAME\" FROM PUBLIC"
-    restart: "no"
-    depends_on:
-      db:
-        condition: service_healthy
-    networks: [smart-triage]
-
-  n8n:
-    restart: ${COMPOSE_RESTART_POLICY:?see .env.example}
-    image: n8nio/n8n:1.64.0
-    profiles: ["automation"]
-    environment:
-      DB_TYPE: postgresdb
-      DB_POSTGRESDB_HOST: db
-      DB_POSTGRESDB_PORT: "5432"
-      DB_POSTGRESDB_DATABASE: ${N8N_DB_NAME:?see .env.example}
-      DB_POSTGRESDB_USER: ${N8N_DB_USER:?see .env.example}
-      DB_POSTGRESDB_PASSWORD: ${N8N_DB_PASSWORD:?see .env.example}
-      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?see .env.example}
-      N8N_HOST: ${N8N_HOST:?see .env.example}
-      WEBHOOK_URL: ${N8N_WEBHOOK_URL:?see .env.example}
-      GENERIC_TIMEZONE: ${N8N_TIMEZONE:?see .env.example}
-      # Read by the example flows: the subscriptions' signing secret and
-      # core-api's in-network address.
-      SMART_TICKET_WEBHOOK_SECRET: ${N8N_SMART_TICKET_WEBHOOK_SECRET:?see .env.example}
-      SMART_TICKET_API: http://core-api:8000
-      # The flows verify X-SmartTicket-Signature with node's crypto.
-      NODE_FUNCTION_ALLOW_BUILTIN: crypto
-      N8N_DIAGNOSTICS_ENABLED: "false"
-      N8N_PERSONALIZATION_ENABLED: "false"
-    ports:
-      - "5678:5678"
-    volumes:
-      - n8n_data:/home/node/.n8n
-    depends_on:
-      n8n-db-setup:
-        condition: service_completed_successfully
     networks: [smart-triage]

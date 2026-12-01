@@ -36,6 +36,7 @@ VARIABLES: dict[str, str] = {
     "transfer.afterStatus": "The status name moved to",
     "transfer.afterStatusKey": "The status key moved to",
     "field.<name>": "A custom field's value",
+    "event.<key>": "An event payload value (e.g. event.business_minutes)",
     "now": "The current time, ISO 8601",
     "today": "Today's date, ISO 8601",
 }

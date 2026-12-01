@@ -39,8 +39,8 @@ def drop(apps, schema_editor, transitions):
 def between(Transition, a, b):
     """The transition drawn from `a` to `b` or from `b` to `a`, if there is one."""
     return (
-        Transition.objects.filter(from_status=a, to_status=b).first()
-        or Transition.objects.filter(from_status=b, to_status=a).first()
+        Transition.objects.filter(from_status_id=a.id, to_status_id=b.id).first()
+        or Transition.objects.filter(from_status_id=b.id, to_status_id=a.id).first()
     )
 
 
@@ -80,14 +80,19 @@ def to_a_line(apps, schema_editor):
             continue
         workflow, working, waiting, resolved = found
         Transition.objects.filter(
-            from_status=working, to_status=waiting, is_bidirectional=True
+            from_status_id=working.id, to_status_id=waiting.id, is_bidirectional=True
         ).update(is_bidirectional=False)
         drop(
-            apps, schema_editor, Transition.objects.filter(from_status=working, to_status=resolved)
+            apps,
+            schema_editor,
+            Transition.objects.filter(from_status_id=working.id, to_status_id=resolved.id),
         )
         if between(Transition, waiting, resolved) is None:
             Transition.objects.create(
-                workflow=workflow, from_status=waiting, to_status=resolved, name=resolved.name
+                workflow_id=workflow.id,
+                from_status_id=waiting.id,
+                to_status_id=resolved.id,
+                name=resolved.name,
             )
 
 

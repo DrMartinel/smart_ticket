@@ -60,7 +60,7 @@ export default function WorkflowsPage() {
         eyebrow="Admin / Settings"
         title="Workflows"
         description={<>The stages a ticket moves through after triage, which moves are allowed, and what runs when they happen.
-            Each workflow&apos;s triggers say which handed-off tickets enter it; set them on its diagram.
+            Each workflow&apos;s entry rules say which handed-off tickets enter it; set them on its diagram.
             Every workflow keeps the triage statuses; only the triage pipeline moves tickets into them.</>}
         actions={
       <>

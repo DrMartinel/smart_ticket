@@ -40,8 +40,8 @@ from config.settings.base import (
     ReportsThresholds,
     AccessThresholds,
     AgentThresholds,
-    AutomationThresholds,
     CuesThresholds,
+    EventsThresholds,
     InfraThresholds,
     SecurityThresholds,
     SlaThresholds,
@@ -95,7 +95,9 @@ def make_thresholds(**overrides) -> Thresholds:
         ),
         classification=ClassificationThresholds(min_confidence=0.65),
         masking=MaskingThresholds(ner_max_share=0.5),
-        lifecycle=LifecycleThresholds(max_chain_depth=5, action_max_attempts=3),
+        lifecycle=LifecycleThresholds(
+            max_chain_depth=5, action_max_attempts=3, idle_sweep_minutes=5
+        ),
         access_denied=AccessDeniedThresholds(audit_window_seconds=60),
         pii_reveal=PiiRevealThresholds(max_per_user_per_hour=20, display_seconds=60),
         identity=IdentityThresholds(
@@ -194,11 +196,9 @@ def make_thresholds(**overrides) -> Thresholds:
             max_points=120,
             overview_points=12,
         ),
-        automation=AutomationThresholds(
-            max_hops=5,
-            idempotency_window_hours=24,
-            max_writes_per_minute_per_principal=60,
-            idle_sweep_minutes=5,
+        events=EventsThresholds(
+            retention_days=90,
+            dispatch_attempts=5,
         ),
     )
     base.update(overrides)

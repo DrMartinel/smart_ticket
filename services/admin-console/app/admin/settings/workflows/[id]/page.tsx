@@ -15,6 +15,13 @@ import WorkflowCanvas from "@/components/workflow/WorkflowCanvas";
 import FieldDialog from "@/components/workflow/FieldDialog";
 import { DeleteDialog, ReorderDialog, StatusDialog, TransitionDialog, type TransitionDraft } from "@/components/workflow/Dialogs";
 import { TriggerDialog } from "@/components/workflow/Triggers";
+import {
+  AutomationWorkspace,
+  EventRuleDialog,
+  IdleTimerDialog,
+  formatMinutes,
+  type EventRulePreset,
+} from "@/components/workflow/EventRules";
 import { KIND_LABEL, type Action, type Catalog, type Field, type Status, type Transition, type Workflow, type WorkflowDetail } from "@/lib/lifecycle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,12 +29,14 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { P, can } from "@/lib/permissions";
-import type { WorkflowTriggerOut } from "@/lib/types/generated";
+import type { ConditionCatalogOut, EventRuleOut, EventRuleRunOut, IdleTimerOut, WorkflowTriggerOut } from "@/lib/types/generated";
 
 type Selection = { kind: "status" | "transition"; id: string } | null;
 type Open =
   | { kind: "status"; status: Status | null }
   | { kind: "transition"; transition: Transition | null; draft?: TransitionDraft }
+  | { kind: "eventRule"; existing: EventRuleOut | null; preset?: EventRulePreset }
+  | { kind: "idleTimer"; statusKey?: string }
   | { kind: "reorder" }
   | { kind: "field"; field: Field | null }
   | { kind: "delete"; status?: Status; transition?: Transition }
@@ -39,22 +48,28 @@ export default function WorkflowEditorPage() {
   const { id } = useParams<{ id: string }>();
   const [wf, setWf] = useState<WorkflowDetail | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [conditionCatalog, setConditionCatalog] = useState<ConditionCatalogOut | null>(null);
+  const [runs, setRuns] = useState<EventRuleRunOut[]>([]);
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"diagram" | "fields">("diagram");
+  const [tab, setTab] = useState<"diagram" | "automation" | "fields">("diagram");
   const [selected, setSelected] = useState<Selection>(null);
   const [open, setOpen] = useState<Open>(null);
 
   const load = useCallback(async () => {
     try {
-      const [w, c, all] = await Promise.all([
+      const [w, c, all, conds, ruleRuns] = await Promise.all([
         api.get<WorkflowDetail>(`/api/lifecycle/workflows/${id}`),
         api.get<Catalog>("/api/lifecycle/catalog"),
         api.get<Workflow[]>("/api/lifecycle/workflows"),
+        api.get<ConditionCatalogOut>("/api/lifecycle/event-rules/conditions"),
+        api.get<EventRuleRunOut[]>(`/api/lifecycle/workflows/${id}/event-rule-runs`),
       ]);
       setWf(w);
       setCatalog(c);
       setWorkflows(all);
+      setConditionCatalog(conds);
+      setRuns(ruleRuns);
     } catch {
       setError("Couldn't load this workflow.");
     }
@@ -159,13 +174,18 @@ export default function WorkflowEditorPage() {
           onChange={setTab}
           tabs={[
             { key: "diagram", label: "Diagram" },
+            {
+              key: "automation",
+              label: "Automation",
+              count: (wf.event_rules ?? []).length + (wf.idle_timers ?? []).length,
+            },
             { key: "fields", label: "Fields", count: wf.fields.length },
           ]}
         />
         {canEdit && tab === "diagram" && (
           <div className="mb-3 flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setOpen({ kind: "trigger", trigger: null })}>
-              Add trigger
+              Add entry rule
             </Button>
             <Button variant="outline" onClick={() => setOpen({ kind: "status", status: null })}>
               Add status
@@ -192,6 +212,8 @@ export default function WorkflowEditorPage() {
               statuses={wf.statuses}
               transitions={wf.transitions}
               triggers={wf.triggers}
+              eventRules={wf.event_rules ?? []}
+              idleTimers={wf.idle_timers ?? []}
               isDefault={wf.is_default}
               editable={canEdit}
               selected={selected}
@@ -210,7 +232,7 @@ export default function WorkflowEditorPage() {
             />
             {canEdit && (
               <p className="pointer-events-none absolute left-3 top-3 rounded-md bg-card/90 px-2 py-1 text-xs text-muted-foreground">
-                Drag from a status's edge to another status to connect them. Double-click to edit. Click a trigger to change it.
+                Drag from a status's edge to another status to connect them. Double-click to edit. Click an entry rule to change it.
               </p>
             )}
           </Card>
@@ -226,6 +248,9 @@ export default function WorkflowEditorPage() {
                   onEdit={() => setOpen({ kind: "status", status: selectedStatus })}
                   onDelete={() => setOpen({ kind: "delete", status: selectedStatus })}
                   onPickTransition={(t) => setSelected({ kind: "transition", id: t.id })}
+                  onEditRule={(existing, preset) => setOpen({ kind: "eventRule", existing, preset })}
+                  onAddTimer={(statusKey) => setOpen({ kind: "idleTimer", statusKey })}
+                  onReload={() => void load()}
                 />
               ) : selectedTransition ? (
                 <TransitionPanel
@@ -236,13 +261,35 @@ export default function WorkflowEditorPage() {
                   onBack={() => setSelected(null)}
                   onEdit={() => setOpen({ kind: "transition", transition: selectedTransition })}
                   onDelete={() => setOpen({ kind: "delete", transition: selectedTransition })}
+                  onEditRule={(existing, preset) =>
+                    setOpen({ kind: "eventRule", existing, preset })
+                  }
                 />
               ) : (
-                <StatusList wf={wf} onPick={(s) => setSelected({ kind: "status", id: s.id })} />
+                <StatusList
+                  wf={wf}
+                  runs={runs}
+                  canEdit={canEdit}
+                  onPick={(s) => setSelected({ kind: "status", id: s.id })}
+                  onEditRule={(existing, preset) => setOpen({ kind: "eventRule", existing, preset })}
+                  onOpenAutomation={() => setTab("automation")}
+                />
               )}
             </aside>
           </Card>
         </div>
+      ) : tab === "automation" ? (
+        <AutomationWorkspace
+          statuses={wf.statuses}
+          rules={wf.event_rules ?? []}
+          timers={wf.idle_timers ?? []}
+          runs={runs}
+          canEdit={canEdit}
+          onAddRule={(preset) => setOpen({ kind: "eventRule", existing: null, preset })}
+          onEditRule={(existing) => setOpen({ kind: "eventRule", existing })}
+          onAddTimer={(statusKey) => setOpen({ kind: "idleTimer", statusKey })}
+          onReload={() => void load()}
+        />
       ) : (
         <FieldsTable
           wf={wf}
@@ -286,6 +333,29 @@ export default function WorkflowEditorPage() {
         workflow={wf}
         trigger={open?.kind === "trigger" ? open.trigger : null}
       />
+      {open?.kind === "eventRule" && conditionCatalog && (
+        <EventRuleDialog
+          workflowId={wf.id}
+          existing={open.existing}
+          preset={open.preset}
+          conditionCatalog={conditionCatalog}
+          lifecycleCatalog={catalog}
+          statuses={wf.statuses}
+          fields={wf.fields}
+          workflows={workflows}
+          onClose={close}
+          onSaved={saved}
+        />
+      )}
+      {open?.kind === "idleTimer" && (
+        <IdleTimerDialog
+          workflowId={wf.id}
+          statuses={wf.statuses}
+          defaultStatusKey={open.statusKey}
+          onClose={close}
+          onSaved={saved}
+        />
+      )}
       <ReorderDialog open={open?.kind === "reorder"} onClose={close} onSaved={saved} workflow={wf} />
       <FieldDialog
         open={open?.kind === "field"}
@@ -354,17 +424,37 @@ function ActionList({ actions, catalog, empty }: { actions: Action[]; catalog: C
   );
 }
 
-function StatusList({ wf, onPick }: { wf: WorkflowDetail; onPick: (s: Status) => void }) {
+function StatusList({
+  wf,
+  runs,
+  canEdit,
+  onPick,
+  onEditRule,
+  onOpenAutomation,
+}: {
+  wf: WorkflowDetail;
+  runs: EventRuleRunOut[];
+  canEdit: boolean;
+  onPick: (s: Status) => void;
+  onEditRule: (existing: EventRuleOut | null, preset?: EventRulePreset) => void;
+  onOpenAutomation: () => void;
+}) {
   const statuses = [...wf.statuses].sort((a, b) => a.order - b.order);
+  const rules = wf.event_rules ?? [];
+  const timers = wf.idle_timers ?? [];
+  const globalRules = rules.filter((r) => !r.status_id);
+  const failedRuns = runs.filter((r) => r.outcome === "failed").length;
   return (
     <>
       <div className="border-b border-border px-4 py-3">
         <h2 className="eyebrow !text-foreground/80">Statuses</h2>
-        <p className="text-xs text-muted-foreground">Select a status or transition to see what it does.</p>
+        <p className="text-xs text-muted-foreground">Select a status or transition to edit its moves, rules, and timers.</p>
       </div>
-      <ul>
+      <ul className="border-b border-border">
         {statuses.map((s) => {
           const out = wf.transitions.filter((t) => t.from_status_id === s.id || (t.is_bidirectional && t.to_status_id === s.id)).length;
+          const sRules = rules.filter((r) => r.is_active && r.status_id === s.id).length;
+          const sTimers = timers.filter((t) => t.is_active && t.status_key === s.key).length;
           return (
             <li key={s.id}>
               <button onClick={() => onPick(s)} className="flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-muted">
@@ -376,14 +466,55 @@ function StatusList({ wf, onPick }: { wf: WorkflowDetail; onPick: (s: Status) =>
                     {s.is_pipeline && " · triage"}
                   </span>
                 </span>
-                <span className="text-xs text-muted-foreground" title="Moves out">
-                  {out} →
+                <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                  {sTimers > 0 && <span title={`${sTimers} idle timer(s)`}>⏱{sTimers}</span>}
+                  {sRules > 0 && <span title={`${sRules} event rule(s)`}>⚡{sRules}</span>}
+                  <span title="Moves out">{out} →</span>
                 </span>
               </button>
             </li>
           );
         })}
       </ul>
+      <Section title={`Workflow-wide rules (${globalRules.length})`}>
+        {globalRules.length ? (
+          <ul className="flex flex-col gap-1.5">
+            {globalRules.map((r) => (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  disabled={!canEdit}
+                  onClick={() => onEditRule(r)}
+                  className={`w-full rounded-md border border-border px-2.5 py-1.5 text-left enabled:hover:bg-muted ${r.is_active ? "" : "opacity-50"}`}
+                >
+                  <span className="block truncate text-xs font-medium">{r.name}</span>
+                  <span className="block truncate font-mono text-[11px] text-muted-foreground">⚡ {r.event}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs text-muted-foreground">No workflow-wide rules (any status).</p>
+        )}
+        {canEdit && (
+          <Button variant="outline" size="sm" className="mt-2 w-full" onClick={() => onEditRule(null, { status_id: null })}>
+            + Add workflow-wide rule
+          </Button>
+        )}
+      </Section>
+      <div className="flex items-center justify-between px-4 py-3 text-xs">
+        <span className="text-muted-foreground">
+          {runs.length} recent {runs.length === 1 ? "run" : "runs"}
+          {failedRuns > 0 && (
+            <Badge variant="danger" className="ml-1.5">
+              {failedRuns} failed
+            </Badge>
+          )}
+        </span>
+        <Button variant="link" size="inline" onClick={onOpenAutomation}>
+          Open Automation →
+        </Button>
+      </div>
     </>
   );
 }
@@ -397,6 +528,9 @@ function StatusPanel({
   onEdit,
   onDelete,
   onPickTransition,
+  onEditRule,
+  onAddTimer,
+  onReload,
 }: {
   status: Status;
   wf: WorkflowDetail;
@@ -406,10 +540,21 @@ function StatusPanel({
   onEdit: () => void;
   onDelete: () => void;
   onPickTransition: (t: Transition) => void;
+  onEditRule: (existing: EventRuleOut | null, preset?: EventRulePreset) => void;
+  onAddTimer: (statusKey: string) => void;
+  onReload: () => void;
 }) {
   const byId = Object.fromEntries(wf.statuses.map((s) => [s.id, s]));
   const outgoing = wf.transitions.filter((t) => t.from_status_id === status.id);
   const incoming = wf.transitions.filter((t) => t.to_status_id === status.id);
+  const statusRules = (wf.event_rules ?? []).filter((r) => r.status_id === status.id);
+  const statusTimers = (wf.idle_timers ?? []).filter((t) => t.status_key === status.key);
+  const removeTimer = async (t: IdleTimerOut) => {
+    const why = window.prompt("Reason to delete this idle timer:");
+    if (!why?.trim()) return;
+    await api.delete(`/api/lifecycle/idle-timers/${t.id}`, { reason: why.trim() });
+    onReload();
+  };
   const row = (t: Transition, other: Status | undefined, arrow: string) => (
     <li key={t.id}>
       <button onClick={() => onPickTransition(t)} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-sm hover:bg-muted">
@@ -438,6 +583,72 @@ function StatusPanel({
         <Section title="On enter">
           <ActionList actions={status.actions} catalog={catalog} empty="Nothing runs." />
         </Section>
+      )}
+      {status.key !== "new" && (
+        <>
+          <Section title={`Event rules (${statusRules.length})`}>
+            {statusRules.length ? (
+              <ul className="flex flex-col gap-1.5">
+                {statusRules.map((r) => (
+                  <li key={r.id}>
+                    <button
+                      type="button"
+                      disabled={!canEdit}
+                      onClick={() => onEditRule(r)}
+                      className={`w-full rounded-md border border-border px-2.5 py-1.5 text-left enabled:hover:bg-muted ${r.is_active ? "" : "opacity-50"}`}
+                    >
+                      <span className="block truncate text-xs font-medium">{r.name}</span>
+                      <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                        ⚡ {r.event} · {r.actions.map((a) => a.action).join(", ")}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-muted-foreground">No rules pinned to this status.</p>
+            )}
+            {canEdit && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2 w-full"
+                onClick={() => onEditRule(null, { status_id: status.id })}
+              >
+                + Add event rule
+              </Button>
+            )}
+          </Section>
+          <Section title={`Idle timers (${statusTimers.length})`}>
+            {statusTimers.length ? (
+              <ul className="flex flex-col gap-1.5 text-xs">
+                {statusTimers.map((t) => (
+                  <li
+                    key={t.id}
+                    className={`flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-1.5 ${t.is_active ? "" : "opacity-50"}`}
+                  >
+                    <span className="min-w-0 truncate">
+                      ⏱ {formatMinutes(t.business_minutes)}
+                      <span className="ml-1.5 text-muted-foreground">· {t.repeat ? "repeat" : "once"}</span>
+                    </span>
+                    {canEdit && (
+                      <Button variant="link" size="inline" className="text-danger" onClick={() => void removeTimer(t)}>
+                        ×
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-muted-foreground">No idle timers.</p>
+            )}
+            {canEdit && (
+              <Button variant="outline" size="sm" className="mt-2 w-full" onClick={() => onAddTimer(status.key)}>
+                + Add idle timer
+              </Button>
+            )}
+          </Section>
+        </>
       )}
       <Section title={`Moves out (${outgoing.length})`}>
         {outgoing.length ? <ul>{outgoing.map((t) => row(t, byId[t.to_status_id], "→"))}</ul> : <p className="text-sm text-muted-foreground">None.</p>}
@@ -469,6 +680,7 @@ function TransitionPanel({
   onBack,
   onEdit,
   onDelete,
+  onEditRule,
 }: {
   transition: Transition;
   wf: WorkflowDetail;
@@ -477,11 +689,24 @@ function TransitionPanel({
   onBack: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onEditRule: (existing: EventRuleOut | null, preset?: EventRulePreset) => void;
 }) {
   const byId = Object.fromEntries(wf.statuses.map((s) => [s.id, s]));
   const fieldName = Object.fromEntries(wf.fields.map((f) => [f.id, f.name]));
   const from = byId[transition.from_status_id];
   const to = byId[transition.to_status_id];
+  const matchingRules = (wf.event_rules ?? []).filter((r) => {
+    const targets = r.actions
+      .filter((a) => a.action === "move_status")
+      .map((a) => String(a.params?.status ?? ""));
+    const forward = (!r.status_id || r.status_id === transition.from_status_id) && to && targets.includes(to.key);
+    const reverse =
+      transition.is_bidirectional &&
+      (!r.status_id || r.status_id === transition.to_status_id) &&
+      from &&
+      targets.includes(from.key);
+    return Boolean(forward || reverse);
+  });
   return (
     <>
       <PanelHeader title="Transition" onBack={onBack} />
@@ -492,6 +717,53 @@ function TransitionPanel({
           <StatusChip name={to?.name ?? "?"} color={to?.color} />
         </span>
         {transition.is_bidirectional && <p className="mt-1.5 text-xs text-muted-foreground">Tickets can move both ways.</p>}
+      </Section>
+      <Section title={`Event rules (${matchingRules.length})`}>
+        {matchingRules.length ? (
+          <ul className="flex flex-col gap-1.5 text-sm">
+            {matchingRules.map((r) => (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  disabled={!canEdit}
+                  onClick={() => onEditRule(r)}
+                  className={`w-full rounded-md border border-border px-2.5 py-1.5 text-left enabled:hover:bg-muted ${r.is_active ? "" : "opacity-50"}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-xs">{r.name}</span>
+                    <span className="text-[11px] text-muted-foreground">#{r.order}</span>
+                  </div>
+                  <span className="font-mono text-xs text-muted-foreground">⚡ {r.event}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">Manual only.</p>
+        )}
+        {canEdit && from?.key !== "new" && to && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-2 w-full"
+            onClick={() =>
+              onEditRule(null, {
+                name: `${from?.name ?? ""} → ${to.name}`,
+                status_id: transition.from_status_id,
+                actions: [
+                  {
+                    action: "move_status",
+                    params: { status: to.key },
+                    position: "after",
+                    is_active: true,
+                  },
+                ],
+              })
+            }
+          >
+            + Add event rule
+          </Button>
+        )}
       </Section>
       <Section title={`Checks (${transition.rules.length})`}>
         {transition.rules.length ? (

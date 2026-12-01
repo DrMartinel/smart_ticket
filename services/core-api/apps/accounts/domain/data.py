@@ -60,11 +60,6 @@ class Permission(StrEnum):
         obj.scopes = scopes
         return obj
 
-    AUTOMATION_MANAGE = _p(
-        "urn:smart-ticket:perm:automation:manage",
-        "Create, grant, suspend and revoke automation accounts and their tokens",
-        locked=True,
-    )
     ACCESS_GRANT = _p(
         "urn:smart-ticket:perm:access:grant",
         "Set a person's base role and grant roles",
@@ -514,7 +509,6 @@ class SystemRole(StrEnum):
     INCIDENT_MANAGER = "urn:smart-ticket:role:system:incident-manager"
     TEAM_LEAD = "urn:smart-ticket:role:system:team-lead"
     DEPARTMENT_HEAD = "urn:smart-ticket:role:system:department-head"
-    AUTOMATION = "urn:smart-ticket:role:system:automation"
 
 
 BASE_ROLES: dict[UserRole, SystemRole] = {
@@ -522,7 +516,6 @@ BASE_ROLES: dict[UserRole, SystemRole] = {
     UserRole.TECHNICIAN: SystemRole.TECHNICIAN,
     UserRole.MANAGER: SystemRole.MANAGER,
     UserRole.SECURITY: SystemRole.SECURITY,
-    UserRole.AUTOMATION: SystemRole.AUTOMATION,
 }
 ADD_ON_ROLES: dict[Capability, SystemRole] = {
     Capability.WORKFLOW_ADMIN: SystemRole.WORKFLOW_ADMIN,
@@ -592,7 +585,6 @@ SYSTEM_ROLE_PERMISSIONS: dict[SystemRole, frozenset[Permission]] = {
     SystemRole.MANAGER: frozenset(
         {
             Permission.AGENT_USE,
-            Permission.AUTOMATION_MANAGE,
             Permission.CATEGORIES_DEFINE,
             Permission.CATEGORIES_MANAGE,
             Permission.CATEGORIES_READ,
@@ -716,7 +708,6 @@ SYSTEM_ROLE_PERMISSIONS: dict[SystemRole, frozenset[Permission]] = {
     SystemRole.WORKFLOW_ADMIN: frozenset(
         {
             Permission.ACCESS_PEOPLE_READ,
-            Permission.AUTOMATION_MANAGE,
             Permission.CATEGORIES_MANAGE,
             Permission.NOTIFICATIONS_DELIVERIES_MANAGE,
             Permission.NOTIFICATIONS_MATRIX_MANAGE,
@@ -768,7 +759,6 @@ SYSTEM_ROLE_PERMISSIONS: dict[SystemRole, frozenset[Permission]] = {
             Permission.REQUESTER_DEPARTMENT_READ,
         }
     ),
-    SystemRole.AUTOMATION: frozenset(),
 }
 
 SYSTEM_ROLE_NAMES: dict[SystemRole, str] = {
@@ -781,5 +771,4 @@ SYSTEM_ROLE_NAMES: dict[SystemRole, str] = {
     SystemRole.INCIDENT_MANAGER: "Incident manager",
     SystemRole.TEAM_LEAD: "Team lead",
     SystemRole.DEPARTMENT_HEAD: "Department head",
-    SystemRole.AUTOMATION: "Automation",
 }

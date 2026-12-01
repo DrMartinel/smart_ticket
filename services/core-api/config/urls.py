@@ -34,7 +34,6 @@ from apps.rollout.views import thresholds_router
 from apps.incidents.views import router as incidents_router
 from apps.security.views import router as security_router
 from apps.sla.views import router as sla_router
-from apps.automation.views import router as automation_router
 from apps.categories.views import router as categories_router
 from apps.teams.views import me_router
 from apps.teams.views import router as teams_router
@@ -69,7 +68,6 @@ api.add_router("/incidents", incidents_router)
 api.add_router("/rollout", rollout_router)
 api.add_router("/thresholds", thresholds_router)
 api.add_router("/agent", agent_router)
-api.add_router("/automation", automation_router)
 gate_authentication(api._routers)
 
 

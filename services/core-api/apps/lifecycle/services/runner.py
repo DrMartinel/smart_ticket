@@ -12,12 +12,14 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
+from apps.events.services.bus import event_context
 from apps.lifecycle.models import ActionRun, Transfer, Workflow
 from apps.lifecycle.services.actions import (
     HANDLERS,
     ActionContext,
     ActionError,
     RetryableActionError,
+    redact_webhook_headers,
 )
 from apps.lifecycle.services.fields import field_values
 from apps.lifecycle.utils.templates import render, render_json
@@ -54,9 +56,9 @@ class ActionRunner:
         handler = HANDLERS[ActionCode(run.action)]
 
         unknown: list[str] = []
-        variables = self.variables(ticket, run.transfer, workflow)
+        variables = self.variables(ticket, run.transfer, workflow, run.event_data or None)
         try:
-            run.resolved_params = {
+            rendered_params = {
                 name: render_json(value, variables, unknown)
                 if name in handler.json_params
                 else render(value, variables, unknown)
@@ -64,9 +66,17 @@ class ActionRunner:
             }
         except ValueError as e:
             return self.fail(run, FailureCode.INVALID_PARAM, f"not a JSON template: {e}")
+        run.resolved_params = (
+            {
+                **rendered_params,
+                "headers": redact_webhook_headers(rendered_params.get("headers")),
+            }
+            if run.action == ActionCode.CALL_WEBHOOK.value and "headers" in rendered_params
+            else rendered_params
+        )
         try:
-            with transaction.atomic():
-                params = handler.parse(run.resolved_params)
+            with transaction.atomic(), event_context(depth=run.depth, cause=run.event_cause):
+                params = handler.parse(rendered_params)
                 result = handler.execute(params, ActionContext(run, ticket, run.transfer, workflow))
         except RetryableActionError as e:
             if run.attempt < settings.THRESHOLDS.lifecycle.action_max_attempts:
@@ -133,7 +143,11 @@ class ActionRunner:
         return outcome
 
     def variables(
-        self, ticket: Ticket, transfer: Transfer | None, workflow: Workflow
+        self,
+        ticket: Ticket,
+        transfer: Transfer | None,
+        workflow: Workflow,
+        event_data: dict[str, Any] | None = None,
     ) -> dict[str, str]:
         """The placeholder values an action may use: masked ticket text, never quarantined PII."""
         status = ticket.workflow_status
@@ -174,6 +188,9 @@ class ActionRunner:
         for field in workflow.fields.all():
             value = values.get(field.name)
             variables[f"field.{field.name}"] = "" if value is None else str(value)
+        if event_data:
+            for key, val in event_data.items():
+                variables[f"event.{key}"] = "" if val is None else str(val)
         return variables
 
 

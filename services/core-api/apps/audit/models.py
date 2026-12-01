@@ -36,8 +36,6 @@ class AuditLogManager(models.Manager["AuditLog"]):
         should be present in `payload` for AI-related events.
         """
         context = context_fields()
-        if actor_type == "human" and "automation" in context:
-            actor_type = "automation"
         return self.create(
             ticket_id=ticket_id,
             actor_type=actor_type,

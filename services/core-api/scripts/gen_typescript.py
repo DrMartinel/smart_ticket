@@ -76,16 +76,21 @@ MODELS = [
     "LanguageOut",
     "MatrixCellOut",
     "EventOut",
-    "AutomationPrincipalIn",
-    "AutomationPermissionsIn",
-    "AutomationReasonIn",
-    "AutomationPrincipalOut",
-    "AutomationTokenOut",
-    "AutomationWriteOut",
-    "AutomationGrantableOut",
-    "AutomationIdleTimerIn",
-    "AutomationIdleTimerPatch",
-    "AutomationIdleTimerOut",
+    "ActionIn",
+    "ActionOut",
+    "ConditionClauseIn",
+    "EventRuleIn",
+    "EventRulePatch",
+    "EventRuleDeleteIn",
+    "EventRuleOut",
+    "EventRuleRunOut",
+    "ConditionEventOut",
+    "ConditionPathOut",
+    "ConditionCatalogOut",
+    "IdleTimerIn",
+    "IdleTimerPatch",
+    "IdleTimerDeleteIn",
+    "IdleTimerOut",
     "MatrixChangeIn",
     "MatrixIn",
     "DeliveryOut",
@@ -414,10 +419,6 @@ def _models() -> dict[str, type[BaseModel]]:
         response_schema as accounts_response,
     )
     from apps.agent import request_schema as agent_request, response_schema as agent_response
-    from apps.automation import (
-        request_schema as automation_request,
-        response_schema as automation_response,
-    )
     from apps.categories import (
         request_schema as categories_request,
         response_schema as categories_response,
@@ -493,8 +494,6 @@ def _models() -> dict[str, type[BaseModel]]:
         accounts_response,
         lifecycle_request,
         lifecycle_response,
-        automation_request,
-        automation_response,
     )
     found: dict[str, type[BaseModel]] = {}
     for name in MODELS:
@@ -566,9 +565,12 @@ def main() -> None:
 
     from apps.accounts.models import Language
     from apps.agent import models as agent_models
+    from apps.lifecycle.domain.vocabulary import ActionCode, Position
 
     for enum in (
         Language,
+        ActionCode,
+        Position,
         agent_models.AgentSurface,
         agent_models.AgentTurnState,
         agent_models.AgentStepOutcome,

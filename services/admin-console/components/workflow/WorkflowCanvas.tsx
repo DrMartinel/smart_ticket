@@ -23,9 +23,16 @@ import {
 import "@xyflow/react/dist/style.css";
 import { DEFAULT_TAKES, TriggerKeys } from "@/components/workflow/Triggers";
 import { KIND_LABEL, POINTS, POINT_PLACEMENT, parseCoordinates, type Point, type Status, type Transition } from "@/lib/lifecycle";
-import type { WorkflowTriggerOut } from "@/lib/types/generated";
+import type { EventRuleOut, IdleTimerOut, WorkflowTriggerOut } from "@/lib/types/generated";
 
-type StatusNodeData = { status: Status; used: Set<Point>; editable: boolean; selected: boolean };
+type StatusNodeData = {
+  status: Status;
+  used: Set<Point>;
+  editable: boolean;
+  selected: boolean;
+  ruleCount: number;
+  timerCount: number;
+};
 type StatusNode = Node<StatusNodeData, "status">;
 type TriggerNodeData = {
   triggers: WorkflowTriggerOut[];
@@ -48,7 +55,7 @@ const ROW = 144;
 const DOUBLE_CLICK_MS = 400;
 
 function StatusNodeView({ data }: NodeProps<StatusNode>) {
-  const { status, used, editable, selected } = data;
+  const { status, used, editable, selected, ruleCount, timerCount } = data;
   const color = status.color || "#6b665c";
   return (
     <div
@@ -87,7 +94,14 @@ function StatusNodeView({ data }: NodeProps<StatusNode>) {
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <span className="truncate">{KIND_LABEL[status.kind]}</span>
-          {status.actions.length > 0 && <span title="Actions run on enter">⚡ {status.actions.length}</span>}
+          <span className="flex shrink-0 items-center gap-1.5">
+            {timerCount > 0 && <span title={`${timerCount} active idle timer(s)`}>⏱ {timerCount}</span>}
+            {status.actions.length + ruleCount > 0 && (
+              <span title={`${status.actions.length} enter action(s), ${ruleCount} event rule(s)`}>
+                ⚡ {status.actions.length + ruleCount}
+              </span>
+            )}
+          </span>
         </div>
       </div>
     </div>
@@ -100,7 +114,7 @@ function TriggerNodeView({ data }: NodeProps<TriggerNode>) {
     <div className="w-[240px] rounded-lg border-2 border-dashed bg-card text-left shadow-sm" style={{ borderColor: `${TRIGGER_COLOR}99` }}>
       <Handle id="out" type="source" position={Position.Right} isConnectable={false} style={{ background: TRIGGER_COLOR, borderColor: TRIGGER_COLOR }} />
       <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
-        <span className="text-[13px] font-semibold">⚡ When a ticket is handed off</span>
+        <span className="text-[13px] font-semibold">Tickets enter here</span>
         {editable && (
           <button
             type="button"
@@ -109,7 +123,7 @@ function TriggerNodeView({ data }: NodeProps<TriggerNode>) {
               e.stopPropagation();
               onEdit(null);
             }}
-            aria-label="Add trigger"
+            aria-label="Add entry rule"
           >
             + Add
           </button>
@@ -126,7 +140,7 @@ function TriggerNodeView({ data }: NodeProps<TriggerNode>) {
                 e.stopPropagation();
                 onEdit(t);
               }}
-              title={t.is_active ? (editable ? "Edit trigger" : undefined) : "Off: matches no ticket"}
+              title={t.is_active ? (editable ? "Edit entry rule" : undefined) : "Off: matches no ticket"}
             >
               <TriggerKeys trigger={t} />
             </button>
@@ -134,7 +148,7 @@ function TriggerNodeView({ data }: NodeProps<TriggerNode>) {
         ))}
         {triggers.length === 0 && (
           <li className="px-1 py-1 text-xs text-muted-foreground">
-            {isDefault ? `${DEFAULT_TAKES}.` : "No trigger: no ticket enters at handoff."}
+            {isDefault ? `${DEFAULT_TAKES}.` : "No entry rules: no ticket enters at handoff."}
           </li>
         )}
         {triggers.length > 0 && isDefault && (
@@ -151,6 +165,8 @@ export default function WorkflowCanvas({
   statuses,
   transitions,
   triggers,
+  eventRules = [],
+  idleTimers = [],
   isDefault,
   editable,
   selected,
@@ -164,6 +180,8 @@ export default function WorkflowCanvas({
   statuses: Status[];
   transitions: Transition[];
   triggers: WorkflowTriggerOut[];
+  eventRules?: EventRuleOut[];
+  idleTimers?: IdleTimerOut[];
   isDefault: boolean;
   editable: boolean;
   selected: { kind: "status" | "transition"; id: string } | null;
@@ -205,18 +223,29 @@ export default function WorkflowCanvas({
         if (t.from_status_id === status.id) used.add(t.point_start);
         if (t.to_status_id === status.id) used.add(t.point_end);
       }
+      const ruleCount = eventRules.filter((r) => r.is_active && r.status_id === status.id).length;
+      const timerCount = idleTimers.filter((t) => t.is_active && t.status_key === status.key).length;
       return {
         id: status.id,
         type: "status",
         position: positions.get(status.id)!,
         draggable: editable,
-        data: { status, used, editable, selected: selected?.kind === "status" && selected.id === status.id },
+        data: {
+          status,
+          used,
+          editable,
+          selected: selected?.kind === "status" && selected.id === status.id,
+          ruleCount,
+          timerCount,
+        },
       };
     })];
-  }, [statuses, transitions, triggers, isDefault, editable, selected, onEditTrigger]);
+  }, [statuses, transitions, triggers, eventRules, idleTimers, isDefault, editable, selected, onEditTrigger]);
 
   const builtEdges = useMemo<Edge[]>(() => {
+    const byId = Object.fromEntries(statuses.map((s) => [s.id, s]));
     const colorOf = Object.fromEntries(statuses.map((s) => [s.id, s.color || "#6b665c"]));
+    const activeRules = eventRules.filter((r) => r.is_active);
     const entries: Edge[] = statuses
       .filter((s) => HANDOFF_KEYS.has(s.key))
       .map((s) => ({
@@ -236,6 +265,25 @@ export default function WorkflowCanvas({
       const stroke = isSelected ? "var(--foreground)" : colorOf[t.from_status_id];
       const marker = { type: MarkerType.ArrowClosed, width: 14, height: 14, color: isSelected ? (dark ? "#ece9e2" : "#1f1d1a") : colorOf[t.from_status_id] };
       const extras = t.rules.length + t.actions.length;
+      const fromKey = byId[t.from_status_id]?.key;
+      const toKey = byId[t.to_status_id]?.key;
+      const matchingEvents = activeRules
+        .filter((r) => {
+          const targets = r.actions
+            .filter((a) => a.is_active && a.action === "move_status")
+            .map((a) => String(a.params?.status ?? ""));
+          const forward = (!r.status_id || r.status_id === t.from_status_id) && toKey && targets.includes(toKey);
+          const reverse =
+            t.is_bidirectional &&
+            (!r.status_id || r.status_id === t.to_status_id) &&
+            fromKey &&
+            targets.includes(fromKey);
+          return Boolean(forward || reverse);
+        })
+        .map((r) => r.event);
+      const uniqueEvents = Array.from(new Set(matchingEvents));
+      const baseLabel = extras ? `${t.name} · ${extras}` : t.name;
+      const autoSuffix = uniqueEvents.length ? ` ⚡ ${uniqueEvents.join(", ")}` : "";
       return {
         id: t.id,
         source: t.from_status_id,
@@ -243,7 +291,7 @@ export default function WorkflowCanvas({
         sourceHandle: t.point_start,
         targetHandle: t.point_end,
         type: "smoothstep",
-        label: extras ? `${t.name} · ${extras}` : t.name,
+        label: `${baseLabel}${autoSuffix}`,
         labelStyle: { fontSize: 11, fill: "var(--foreground)", fontWeight: isSelected ? 600 : 400 },
         labelBgStyle: { fill: "var(--card)" },
         labelBgPadding: [4, 2] as [number, number],
@@ -253,7 +301,7 @@ export default function WorkflowCanvas({
         markerStart: t.is_bidirectional ? marker : undefined,
       };
     })];
-  }, [statuses, transitions, selected, dark]);
+  }, [statuses, transitions, eventRules, selected, dark]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(builtNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(builtEdges);

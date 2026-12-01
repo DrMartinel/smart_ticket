@@ -228,3 +228,58 @@ class WorkflowTriggerPatch(In):
 
 class WorkflowTriggerDeleteIn(In):
     reason: Reason = ""
+
+
+# ── workflow event rules (F19, ADR-0063) ──
+
+
+class ConditionClauseIn(In):
+    path: str = Field(min_length=1, max_length=120)
+    op: str = Field(min_length=1, max_length=20)
+    value: Any = None
+
+
+class EventRuleIn(In):
+    name: Name
+    event: str = Field(min_length=1, max_length=60)
+    status_id: uuid.UUID | None = None
+    conditions: list[ConditionClauseIn] = Field(default=[], max_length=30)
+    actions: list[ActionIn] = Field(min_length=1, max_length=50)
+    order: int = 0
+    is_active: bool = True
+    reason: Reason = ""
+
+
+class EventRulePatch(In):
+    name: Name | None = None
+    event: str | None = Field(default=None, min_length=1, max_length=60)
+    status_id: uuid.UUID | None = None
+    conditions: list[ConditionClauseIn] | None = Field(default=None, max_length=30)
+    actions: list[ActionIn] | None = Field(default=None, min_length=1, max_length=50)
+    order: int | None = None
+    is_active: bool | None = None
+    reason: Reason = ""
+
+
+class EventRuleDeleteIn(In):
+    reason: Reason = ""
+
+
+# ── idle timers (F19) ──
+
+
+class IdleTimerIn(In):
+    status_key: str = Field(min_length=1, max_length=20)
+    business_minutes: int = Field(ge=1, le=525_600)
+    repeat: bool = False
+    reason: Reason = ""
+
+
+class IdleTimerPatch(In):
+    is_active: bool | None = None
+    repeat: bool | None = None
+    reason: Reason = ""
+
+
+class IdleTimerDeleteIn(In):
+    reason: Reason = ""
