@@ -11,7 +11,7 @@ import { api, ApiError } from "@/lib/api";
 import { humanize } from "@/lib/format";
 import StatusChip from "@/components/StatusChip";
 import { Tabs } from "@/components/Modal";
-import WorkflowCanvas from "@/components/workflow/WorkflowCanvas";
+import WorkflowCanvas, { handoffEntryKeys, isStatusVisibleOnCanvas } from "@/components/workflow/WorkflowCanvas";
 import FieldDialog from "@/components/workflow/FieldDialog";
 import { DeleteDialog, ReorderDialog, StatusDialog, TransitionDialog, type TransitionDraft } from "@/components/workflow/Dialogs";
 import { TriggerDialog } from "@/components/workflow/Triggers";
@@ -53,6 +53,7 @@ export default function WorkflowEditorPage() {
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"diagram" | "automation" | "fields">("diagram");
+  const [showAllTriage, setShowAllTriage] = useState(false);
   const [selected, setSelected] = useState<Selection>(null);
   const [open, setOpen] = useState<Open>(null);
 
@@ -122,6 +123,10 @@ export default function WorkflowEditorPage() {
 
   const selectedStatus = selected?.kind === "status" ? byId[selected.id] : undefined;
   const selectedTransition = selected?.kind === "transition" ? wf.transitions.find((t) => t.id === selected.id) : undefined;
+  const entryKeys = handoffEntryKeys(wf.triggers, wf.is_default);
+  const hiddenTriageCount = wf.statuses.filter(
+    (s) => !isStatusVisibleOnCanvas(s, entryKeys, wf.event_rules ?? [], wf.idle_timers ?? [], selected),
+  ).length;
 
   return (
     <div className="flex min-h-[80dvh] flex-col lg:h-[calc(100dvh-3.5rem)]">
@@ -182,20 +187,29 @@ export default function WorkflowEditorPage() {
             { key: "fields", label: "Fields", count: wf.fields.length },
           ]}
         />
-        {canEdit && tab === "diagram" && (
+        {tab === "diagram" && (
           <div className="mb-3 flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => setOpen({ kind: "trigger", trigger: null })}>
-              Add entry rule
-            </Button>
-            <Button variant="outline" onClick={() => setOpen({ kind: "status", status: null })}>
-              Add status
-            </Button>
-            <Button variant="outline" onClick={() => setOpen({ kind: "transition", transition: null })}>
-              Add transition
-            </Button>
-            <Button variant="outline" onClick={() => setOpen({ kind: "reorder" })}>
-              Reorder
-            </Button>
+            {(hiddenTriageCount > 0 || showAllTriage) && (
+              <Button variant="outline" onClick={() => setShowAllTriage((v) => !v)}>
+                {showAllTriage ? "Hide unused triage" : `Show all triage (${hiddenTriageCount} hidden)`}
+              </Button>
+            )}
+            {canEdit && (
+              <>
+                <Button variant="outline" onClick={() => setOpen({ kind: "trigger", trigger: null })}>
+                  Add entry rule
+                </Button>
+                <Button variant="outline" onClick={() => setOpen({ kind: "status", status: null })}>
+                  Add status
+                </Button>
+                <Button variant="outline" onClick={() => setOpen({ kind: "transition", transition: null })}>
+                  Add transition
+                </Button>
+                <Button variant="outline" onClick={() => setOpen({ kind: "reorder" })}>
+                  Reorder
+                </Button>
+              </>
+            )}
           </div>
         )}
         {canEdit && tab === "fields" && (
@@ -216,6 +230,7 @@ export default function WorkflowEditorPage() {
               idleTimers={wf.idle_timers ?? []}
               isDefault={wf.is_default}
               editable={canEdit}
+              showAllTriage={showAllTriage}
               selected={selected}
               onSelect={setSelected}
               onMove={savePosition}
@@ -270,6 +285,10 @@ export default function WorkflowEditorPage() {
                   wf={wf}
                   runs={runs}
                   canEdit={canEdit}
+                  showAllTriage={showAllTriage}
+                  entryKeys={entryKeys}
+                  hiddenTriageCount={hiddenTriageCount}
+                  onToggleTriage={() => setShowAllTriage((v) => !v)}
                   onPick={(s) => setSelected({ kind: "status", id: s.id })}
                   onEditRule={(existing, preset) => setOpen({ kind: "eventRule", existing, preset })}
                   onOpenAutomation={() => setTab("automation")}
@@ -428,6 +447,10 @@ function StatusList({
   wf,
   runs,
   canEdit,
+  showAllTriage,
+  entryKeys,
+  hiddenTriageCount,
+  onToggleTriage,
   onPick,
   onEditRule,
   onOpenAutomation,
@@ -435,13 +458,19 @@ function StatusList({
   wf: WorkflowDetail;
   runs: EventRuleRunOut[];
   canEdit: boolean;
+  showAllTriage: boolean;
+  entryKeys: Set<string>;
+  hiddenTriageCount: number;
+  onToggleTriage: () => void;
   onPick: (s: Status) => void;
   onEditRule: (existing: EventRuleOut | null, preset?: EventRulePreset) => void;
   onOpenAutomation: () => void;
 }) {
-  const statuses = [...wf.statuses].sort((a, b) => a.order - b.order);
   const rules = wf.event_rules ?? [];
   const timers = wf.idle_timers ?? [];
+  const statuses = [...wf.statuses]
+    .filter((s) => showAllTriage || isStatusVisibleOnCanvas(s, entryKeys, rules, timers, null))
+    .sort((a, b) => a.order - b.order);
   const globalRules = rules.filter((r) => !r.status_id);
   const failedRuns = runs.filter((r) => r.outcome === "failed").length;
   return (
@@ -475,6 +504,19 @@ function StatusList({
             </li>
           );
         })}
+        {(hiddenTriageCount > 0 || showAllTriage) && (
+          <li>
+            <button
+              type="button"
+              onClick={onToggleTriage}
+              className="w-full px-4 py-2 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              {showAllTriage
+                ? "Hide unused triage statuses"
+                : `+ Show ${hiddenTriageCount} unused triage ${hiddenTriageCount === 1 ? "status" : "statuses"}`}
+            </button>
+          </li>
+        )}
       </ul>
       <Section title={`Workflow-wide rules (${globalRules.length})`}>
         {globalRules.length ? (

@@ -44,9 +44,54 @@ type TriggerNode = Node<TriggerNodeData, "trigger">;
 type CanvasNode = StatusNode | TriggerNode;
 
 const TRIGGER_NODE = "triggers";
-// The statuses a handed-off ticket enters a workflow at.
-const HANDOFF_KEYS = new Set(["auto_routed", "pending_review", "escalated"]);
+const DEFAULT_HANDOFF_KEYS = ["auto_routed", "pending_review", "escalated"] as const;
+const ALL_HANDOFF_KEYS = ["auto_routed", "pending_review", "escalated", "blocked"] as const;
+const BRANCH_TO_STATUS: Record<string, string> = {
+  auto_route: "auto_routed",
+  hitl: "pending_review",
+  escalate: "escalated",
+  block: "blocked",
+};
 const TRIGGER_COLOR = "#8a6d3b";
+
+/** The handoff status keys that tickets can actually enter this workflow at via its entry rules. */
+export function handoffEntryKeys(triggers: WorkflowTriggerOut[], isDefault: boolean): Set<string> {
+  const keys = new Set<string>();
+  const addFrom = (list: WorkflowTriggerOut[]) => {
+    for (const t of list) {
+      if (!t.branch) {
+        for (const k of ALL_HANDOFF_KEYS) keys.add(k);
+      } else if (BRANCH_TO_STATUS[t.branch]) {
+        keys.add(BRANCH_TO_STATUS[t.branch]);
+      }
+    }
+  };
+  addFrom(triggers.filter((t) => t.is_active));
+  if (isDefault) {
+    for (const k of DEFAULT_HANDOFF_KEYS) keys.add(k);
+  }
+  if (keys.size === 0) addFrom(triggers);
+  if (keys.size === 0) {
+    for (const k of DEFAULT_HANDOFF_KEYS) keys.add(k);
+  }
+  return keys;
+}
+
+/** Whether a status should appear on the diagram when unused triage statuses are hidden. */
+export function isStatusVisibleOnCanvas(
+  status: Status,
+  entryKeys: Set<string>,
+  eventRules: EventRuleOut[],
+  idleTimers: IdleTimerOut[],
+  selected: { kind: "status" | "transition"; id: string } | null,
+): boolean {
+  if (!status.is_pipeline) return true;
+  if (entryKeys.has(status.key) || status.key === "reopened") return true;
+  if (selected?.kind === "status" && selected.id === status.id) return true;
+  if (eventRules.some((r) => r.status_id === status.id)) return true;
+  if (idleTimers.some((t) => t.status_key === status.key)) return true;
+  return false;
+}
 
 const SIDE: Record<string, Position> = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left };
 const GRID = 16;
@@ -169,6 +214,7 @@ export default function WorkflowCanvas({
   idleTimers = [],
   isDefault,
   editable,
+  showAllTriage = false,
   selected,
   onSelect,
   onMove,
@@ -184,6 +230,7 @@ export default function WorkflowCanvas({
   idleTimers?: IdleTimerOut[];
   isDefault: boolean;
   editable: boolean;
+  showAllTriage?: boolean;
   selected: { kind: "status" | "transition"; id: string } | null;
   onSelect: (sel: { kind: "status" | "transition"; id: string } | null) => void;
   onMove: (status: Status, at: { x: number; y: number }) => void;
@@ -201,14 +248,35 @@ export default function WorkflowCanvas({
     return () => q.removeEventListener("change", on);
   }, []);
 
+  const entryKeys = useMemo(() => handoffEntryKeys(triggers, isDefault), [triggers, isDefault]);
+
+  const visibleStatuses = useMemo(() => {
+    if (showAllTriage) return statuses;
+    const selectedTransition =
+      selected?.kind === "transition" ? transitions.find((t) => t.id === selected.id) : undefined;
+    return statuses.filter(
+      (s) =>
+        isStatusVisibleOnCanvas(s, entryKeys, eventRules, idleTimers, selected) ||
+        selectedTransition?.from_status_id === s.id ||
+        selectedTransition?.to_status_id === s.id,
+    );
+  }, [statuses, transitions, showAllTriage, entryKeys, eventRules, idleTimers, selected]);
+
+  const visibleIds = useMemo(() => new Set(visibleStatuses.map((s) => s.id)), [visibleStatuses]);
+
+  const visibleTransitions = useMemo(
+    () => transitions.filter((t) => visibleIds.has(t.from_status_id) && visibleIds.has(t.to_status_id)),
+    [transitions, visibleIds],
+  );
+
   const builtNodes = useMemo<CanvasNode[]>(() => {
-    const ordered = [...statuses].sort((a, b) => a.order - b.order);
+    const ordered = [...visibleStatuses].sort((a, b) => a.order - b.order);
     const placed = ordered.map((s) => parseCoordinates(s.coordinates)).filter((p) => p !== null);
     const top = placed.length ? Math.max(...placed.map((p) => p.y)) + ROW : 0;
     const left = placed.length ? Math.min(...placed.map((p) => p.x)) : 0;
     let unplaced = 0;
     const positions = new Map(ordered.map((s) => [s.id, parseCoordinates(s.coordinates) ?? autoPlace(unplaced++, left, top)]));
-    const handoffY = ordered.filter((s) => HANDOFF_KEYS.has(s.key)).map((s) => positions.get(s.id)!.y);
+    const handoffY = ordered.filter((s) => entryKeys.has(s.key)).map((s) => positions.get(s.id)!.y);
     const trigger: TriggerNode = {
       id: TRIGGER_NODE,
       type: "trigger",
@@ -219,7 +287,7 @@ export default function WorkflowCanvas({
     };
     return [trigger, ...ordered.map((status): StatusNode => {
       const used = new Set<Point>();
-      for (const t of transitions) {
+      for (const t of visibleTransitions) {
         if (t.from_status_id === status.id) used.add(t.point_start);
         if (t.to_status_id === status.id) used.add(t.point_end);
       }
@@ -240,14 +308,14 @@ export default function WorkflowCanvas({
         },
       };
     })];
-  }, [statuses, transitions, triggers, eventRules, idleTimers, isDefault, editable, selected, onEditTrigger]);
+  }, [visibleStatuses, visibleTransitions, triggers, entryKeys, eventRules, idleTimers, isDefault, editable, selected, onEditTrigger]);
 
   const builtEdges = useMemo<Edge[]>(() => {
-    const byId = Object.fromEntries(statuses.map((s) => [s.id, s]));
-    const colorOf = Object.fromEntries(statuses.map((s) => [s.id, s.color || "#6b665c"]));
+    const byId = Object.fromEntries(visibleStatuses.map((s) => [s.id, s]));
+    const colorOf = Object.fromEntries(visibleStatuses.map((s) => [s.id, s.color || "#6b665c"]));
     const activeRules = eventRules.filter((r) => r.is_active);
-    const entries: Edge[] = statuses
-      .filter((s) => HANDOFF_KEYS.has(s.key))
+    const entries: Edge[] = visibleStatuses
+      .filter((s) => entryKeys.has(s.key))
       .map((s) => ({
         id: `${TRIGGER_NODE}-${s.id}`,
         source: TRIGGER_NODE,
@@ -260,7 +328,7 @@ export default function WorkflowCanvas({
         style: { stroke: TRIGGER_COLOR, strokeWidth: 1.5, strokeDasharray: "6 4" },
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: TRIGGER_COLOR },
       }));
-    return [...entries, ...transitions.map((t): Edge => {
+    return [...entries, ...visibleTransitions.map((t): Edge => {
       const isSelected = selected?.kind === "transition" && selected.id === t.id;
       const stroke = isSelected ? "var(--foreground)" : colorOf[t.from_status_id];
       const marker = { type: MarkerType.ArrowClosed, width: 14, height: 14, color: isSelected ? (dark ? "#ece9e2" : "#1f1d1a") : colorOf[t.from_status_id] };
@@ -301,7 +369,7 @@ export default function WorkflowCanvas({
         markerStart: t.is_bidirectional ? marker : undefined,
       };
     })];
-  }, [statuses, transitions, eventRules, selected, dark]);
+  }, [visibleStatuses, visibleTransitions, entryKeys, eventRules, selected, dark]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(builtNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(builtEdges);
