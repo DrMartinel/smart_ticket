@@ -17,6 +17,7 @@ import PiiText from "@/components/PiiText";
 import StatusChip from "@/components/StatusChip";
 import ReviewForm, { type ReviewDecisionPayload } from "@/components/ReviewForm";
 import RunbookPanel from "@/components/RunbookPanel";
+import TicketFieldsPanel, { type TicketFieldDef, type TicketFieldValueItem } from "@/components/TicketFieldsPanel";
 import TrustSignalsPanel, { type TrustSignalsPanelProps } from "@/components/TrustSignalsPanel";
 import AgentDrafts from "@/components/AgentDrafts";
 import AgentTrace from "@/components/AgentTrace";
@@ -37,10 +38,13 @@ type Detail = StaffTicketDetail;
 
 interface Lifecycle {
   status: string;
+  workflow_id: string | null;
+  workflow_name: string | null;
   workflow_status: { id: string; key: string; name: string; is_pipeline: boolean } | null;
   version: number;
   waiting_transform: boolean;
-  field_values: { field_id: string; field_name: string; value: unknown }[];
+  fields: TicketFieldDef[];
+  field_values: TicketFieldValueItem[];
 }
 
 interface Move {
@@ -620,17 +624,18 @@ export default function TicketPage() {
             />
           </Section>
 
-          {lifecycle && lifecycle.field_values.length > 0 && (
-            <Section title="Fields">
-              <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-                {lifecycle.field_values.map((f) => (
-                  <div key={f.field_id} className="contents">
-                    <dt className="text-muted-foreground">{f.field_name}</dt>
-                    <dd className="break-words">{f.value === null ? "—" : String(f.value)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </Section>
+          {lifecycle && lifecycle.fields.length > 0 && (
+            <TicketFieldsPanel
+              publicId={detail.public_id}
+              fields={lifecycle.fields}
+              values={lifecycle.field_values}
+              canEdit={can(user, P.ticketsFieldsWrite)}
+              disabled={busy || lifecycle.waiting_transform}
+              onSaved={() => {
+                toast.success("Fields saved");
+                void load();
+              }}
+            />
           )}
         </aside>
       </div>

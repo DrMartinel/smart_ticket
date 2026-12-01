@@ -310,14 +310,43 @@ class FieldValueOut(Schema):
         return obj.field.name
 
 
+class TicketFieldOut(Schema):
+    id: uuid.UUID
+    name: str
+    field_type: str
+    options: list[str]
+    order: int
+    rules: list[FieldRuleOut]
+
+
 class TicketLifecycleOut(Schema):
     public_id: str
     status: str
+    workflow_id: uuid.UUID | None
+    workflow_name: str | None
     workflow_status: StatusBriefOut | None
     version: int
     waiting_transform: bool
     resolved_at: datetime | None
+    fields: list[TicketFieldOut]
     field_values: list[FieldValueOut]
+
+    @staticmethod
+    def resolve_workflow_id(obj: Any) -> uuid.UUID | None:
+        return obj.workflow_status.workflow_id if obj.workflow_status else None
+
+    @staticmethod
+    def resolve_workflow_name(obj: Any) -> str | None:
+        return obj.workflow_status.workflow.name if obj.workflow_status else None
+
+    @staticmethod
+    def resolve_fields(obj: Any) -> list[Any]:
+        if not obj.workflow_status:
+            return []
+        return sorted(
+            obj.workflow_status.workflow.fields.all(),
+            key=lambda f: (f.order, f.name),
+        )
 
 
 class ActionRunOut(Schema):

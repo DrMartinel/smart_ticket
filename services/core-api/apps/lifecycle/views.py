@@ -408,7 +408,10 @@ def _ticket(request: AuthedRequest, public_id: str, permission: Permission) -> T
 
 def _lifecycle_of(public_id: str) -> Ticket:
     return get_object_or_404(
-        Ticket.objects.select_related("workflow_status").prefetch_related("field_values__field"),
+        Ticket.objects.select_related("workflow_status__workflow").prefetch_related(
+            "field_values__field",
+            "workflow_status__workflow__fields__rules",
+        ),
         public_id=public_id,
     )
 

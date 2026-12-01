@@ -71,6 +71,7 @@ export const P = {
   teamsSupervise: perm("teams:supervise"),
   ticketsRead: perm("tickets:read"),
   ticketsComment: perm("tickets:comment"),
+  ticketsFieldsWrite: perm("tickets:fields:write"),
   ticketsTake: perm("tickets:take"),
   ticketsPriority: perm("tickets:priority"),
   ticketsAllCategories: perm("tickets:all-categories"),
