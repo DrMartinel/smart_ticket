@@ -203,3 +203,79 @@ class TestExecute:
         )
 
         assert response.status_code == 404
+
+    def test_panel_reports_rejected_review_state(self, people, api_as):
+        approve_catalog(people["huy.pq"])
+        item = runbook_item(people["lan.nt"])
+        record_decision(item, people["ha.vt"], ReviewAction.REJECT)
+        item.state = "resolved"
+        item.save(update_fields=["state"])
+
+        panel = api_as(people["ha.vt"]).get(f"/api/itsm/review-items/{item.id}/runbook")
+
+        assert panel.status_code == 200
+        body = panel.json()
+        assert body["approved"] is False
+        assert body["review_state"] == "resolved"
+        assert body["review_decision"] == "reject"
+
+
+@pytest.mark.django_db
+class TestManualTicketRunbooks:
+    def test_lists_only_live_runbooks_and_executes_manually(self, people, iam, api_as):
+        from apps.itsm_mock.services.runbooks import runbooks
+
+        approve_catalog(people["huy.pq"], "RB-UNLOCK-ACCOUNT")
+        iam.users["lan.nt"] = "kc-lan"
+        ticket = runbook_item(people["lan.nt"]).ticket
+
+        listed = api_as(people["ha.vt"]).get(f"/api/itsm/tickets/{ticket.public_id}/runbooks")
+        assert listed.status_code == 200
+        assert [r["code"] for r in listed.json()["catalog"]] == ["RB-UNLOCK-ACCOUNT"]
+        assert listed.json()["executions"] == []
+
+        executed = api_as(people["ha.vt"]).post(
+            f"/api/itsm/tickets/{ticket.public_id}/runbooks/RB-UNLOCK-ACCOUNT/execute",
+            {"payload": {"target_username": "lan.nt"}},
+            content_type="application/json",
+        )
+        assert executed.status_code == 200
+        body = executed.json()
+        assert body["state"] == "queued"
+        assert body["approved_by"] == "ha.vt"
+        assert body["executed_by"] == "ha.vt"
+
+        # Worker executes the queued manual runbook cleanly
+        import uuid
+
+        finished = runbooks.run(uuid.UUID(body["id"]))
+        assert finished is not None
+        assert finished.state == "succeeded"
+
+        listed_after = api_as(people["ha.vt"]).get(f"/api/itsm/tickets/{ticket.public_id}/runbooks")
+        assert len(listed_after.json()["executions"]) == 1
+        assert listed_after.json()["executions"][0]["state"] == "succeeded"
+
+    def test_manual_execution_enforces_reporter_target_rule(self, people, iam, api_as):
+        approve_catalog(people["huy.pq"], "RB-UNLOCK-ACCOUNT")
+        ticket = runbook_item(people["lan.nt"]).ticket
+
+        response = api_as(people["ha.vt"]).post(
+            f"/api/itsm/tickets/{ticket.public_id}/runbooks/RB-UNLOCK-ACCOUNT/execute",
+            {"payload": {"target_username": "huy.pq"}},
+            content_type="application/json",
+        )
+        assert response.status_code == 422
+        assert response.json()["code"] == "target_not_reporter"
+        assert iam.calls == []
+
+    def test_manual_execution_refuses_unapproved_runbook(self, people, api_as):
+        ticket = runbook_item(people["lan.nt"]).ticket
+
+        response = api_as(people["ha.vt"]).post(
+            f"/api/itsm/tickets/{ticket.public_id}/runbooks/RB-UNLOCK-ACCOUNT/execute",
+            {"payload": {"target_username": "lan.nt"}},
+            content_type="application/json",
+        )
+        assert response.status_code == 409
+        assert response.json()["code"] == "runbook_not_approved"

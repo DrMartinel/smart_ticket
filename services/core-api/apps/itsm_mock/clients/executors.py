@@ -28,6 +28,7 @@ class RunbookRefusal(StrEnum):
     APPROVER_NOT_A_PERSON = "approver_not_a_person"
     EXECUTOR_NOT_STAFF = "executor_not_staff"
     REVIEW_ITEM_NOT_FOUND = "review_item_not_found"
+    TICKET_NOT_FOUND = "ticket_not_found"
     UNKNOWN_RUNBOOK = "unknown_runbook"
     RUNBOOK_NOT_APPROVED = "runbook_not_approved"
     MISSING_FIELDS = "missing_fields"

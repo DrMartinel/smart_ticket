@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import {
   AlarmClock,
@@ -48,6 +48,7 @@ import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import AgentPanel from "./AgentPanel";
 import NotificationBell from "./NotificationBell";
+import { useTours } from "./tour/TourProvider";
 
 const VIEW_ICON: Record<string, LucideIcon> = {
   review: ListChecks,
@@ -93,6 +94,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "";
   const search = useSearchParams();
   const { user } = useAuth();
+  const { expandSidebar, phaseKey } = useTours();
   const counts = useViewCounts(!!user);
   const [drawer, setDrawer] = useState(false);
   const [pinned, setPinned] = useState(false);
@@ -114,7 +116,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const area = areaOf(pathname);
   const home = area === "admin" ? "/admin" : "/tickets?view=review";
   const view = search.get("view") ?? "review";
-  const expanded = pinned || hovered || focused || bellOpen || dialogOpen;
+  const expanded = pinned || hovered || focused || bellOpen || dialogOpen || expandSidebar;
   const collapsed = !expanded;
 
   const onEnter = () => {
@@ -237,7 +239,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 py-5 outline-none sm:px-6 sm:py-6 lg:px-8 lg:py-7">
-        {children}
+        <Fragment key={phaseKey}>{children}</Fragment>
       </main>
       {area !== "admin" && can(user, P.agentUse) && can(user, P.ticketsRead) && <AgentPanel />}
     </div>

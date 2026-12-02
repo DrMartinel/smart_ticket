@@ -94,6 +94,7 @@ TICKET_EVENT_RULE_EVENTS: frozenset[NotificationEvent] = frozenset(
         NotificationEvent.INCIDENT_TICKET_NOT_CLOSED,
         NotificationEvent.SECURITY_CREDENTIAL_EXPOSED,
         NotificationEvent.SECURITY_TICKET_RELEASED,
+        NotificationEvent.RUNBOOK_STARTED,
         NotificationEvent.RUNBOOK_FINISHED,
         NotificationEvent.INFRA_CHANGE_ON_YOUR_RESOURCE,
     }

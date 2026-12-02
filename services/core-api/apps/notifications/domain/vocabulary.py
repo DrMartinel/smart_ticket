@@ -72,6 +72,7 @@ class NotificationEvent(StrEnum):
     ROLLOUT_FLAG_CHANGED = "rollout.flag_changed"
     ROLLOUT_GATE_UNMET = "rollout.gate_unmet"
     REPORT_WEEKLY = "report.weekly"
+    RUNBOOK_STARTED = "runbook.started"
     RUNBOOK_FINISHED = "runbook.finished"
     ACCESS_GRANTED = "access.granted"
     ACCESS_GRANT_EXPIRING = "access.grant_expiring"
@@ -359,6 +360,7 @@ CATALOG: dict[NotificationEvent, EventSpec] = {
             (E.INCIDENT_RESOLVED, "Incident resolved", "Sự cố đã được giải quyết"),
             (E.INCIDENT_TICKET_LINKED, "Ticket linked to an incident", "Yêu cầu gắn với sự cố"),
             (E.SECURITY_TICKET_RELEASED, "Blocked ticket released", "Yêu cầu bị chặn được trả lại"),
+            (E.RUNBOOK_STARTED, "Runbook started", "Runbook đã bắt đầu chạy"),
         ]
     },
 }

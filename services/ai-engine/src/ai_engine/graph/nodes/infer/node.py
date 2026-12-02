@@ -14,8 +14,13 @@ import logging
 
 from pydantic import ValidationError
 
-from ai_engine.graph.nodes.infer.proposals import LLMProposalEnvelope
+from ai_engine.graph.nodes.infer.proposals import (
+    LLMProposalEnvelope,
+    RouteProposal,
+    RunbookProposal,
+)
 from ai_engine.graph.state import TriageState
+from ai_engine.graph.ticket import RunbookOption
 
 from ai_engine.graph.build.node import BaseNode
 from ai_engine.core.providers import clients
@@ -32,6 +37,16 @@ logger = logging.getLogger(__name__)
 _PROPOSAL_SCHEMA = LLMProposalEnvelope.model_json_schema()
 
 
+def _format_runbook(r: RunbookOption) -> str:
+    fields = ", ".join(r.required_fields) if r.required_fields else "(none)"
+    parts = [
+        f"- code={r.code} | title={r.title} | required_fields=[{fields}] | target_rule={r.target_rule} | risk={r.risk}"
+    ]
+    if r.allowed_groups:
+        parts.append(f"allowed_groups={r.allowed_groups}")
+    return " | ".join(parts)
+
+
 class InferNode(BaseNode[TriageState]):
     def __call__(self, state: TriageState) -> dict[str, Any]:
         ticket = state.ticket
@@ -43,9 +58,15 @@ class InferNode(BaseNode[TriageState]):
             f"Input: {f['input_text']}\nOutput: {json.dumps(f['output_json'], ensure_ascii=False)}"
             for f in state.fewshots
         )
+        catalog_text = (
+            "\n".join(_format_runbook(r) for r in state.runbooks)
+            if state.runbooks
+            else "(none available — do NOT propose intent 'runbook'; use 'route_to_team' instead)"
+        )
 
         earlier = ticket.earlier_turns()
         user_prompt = (
+            f"## Available runbooks\n{catalog_text}\n\n"
             f"## KB excerpts\n{excerpts or '(no relevant excerpts found)'}\n\n"
             f"## Few-shot examples\n{examples or '(none available)'}\n\n"
             + (f"## Earlier in this conversation\n{earlier}\n\n" if earlier else "")
@@ -72,6 +93,24 @@ class InferNode(BaseNode[TriageState]):
         try:
             parsed = json.loads(result.text)
             proposal = LLMProposalEnvelope(root=parsed)
+            if isinstance(proposal.root, RunbookProposal):
+                known = {r.code for r in state.runbooks}
+                if proposal.root.runbook_id not in known:
+                    logger.warning(
+                        "infer: LLM proposed unknown runbook_id=%r (known=%s); downgrading to route_to_team",
+                        proposal.root.runbook_id,
+                        sorted(known),
+                    )
+                    proposal = LLMProposalEnvelope(
+                        root=RouteProposal(
+                            proposed_intent="route_to_team",
+                            rationale=(
+                                f"Ticket requests an action ({proposal.root.runbook_id}) "
+                                "with no matching live runbook in the catalog."
+                            ),
+                            self_confidence=proposal.root.self_confidence,
+                        )
+                    )
             update["proposal"] = proposal
         except (json.JSONDecodeError, ValidationError, TypeError) as e:
             logger.warning("infer: LLM output failed schema validation: %s", e)

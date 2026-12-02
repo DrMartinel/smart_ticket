@@ -35,7 +35,7 @@ from apps.itsm_mock.clients.executors import (
 from apps.notifications.services.notifier import Notice, notifier
 from apps.notifications.domain.vocabulary import NotificationEvent
 from apps.review.models import DecidedVia, ReviewDecision, ReviewItem
-from apps.tickets.models import CommentVisibility
+from apps.tickets.models import CommentVisibility, Ticket
 from apps.tickets.services.comments import comments
 from apps.tickets.domain.router import ReviewQueue
 
@@ -57,12 +57,22 @@ OUTCOME_VI = {
 @dataclass
 class RunbookPanel:
     """What a review item's runbook panel shows: the proposal, its catalog entry, whether a
-    person approved it, and its executions."""
+    person approved it, its review state/decision, and its executions."""
 
     runbook_id: str | None
     draft_payload: dict[str, Any]
     runbook: Runbook | None
     approved: bool
+    review_state: str
+    review_decision: str | None
+    executions: list[RunbookExecution]
+
+
+@dataclass
+class TicketRunbooks:
+    """Runnable catalog entries and manual executions on a ticket."""
+
+    catalog: list[Runbook]
     executions: list[RunbookExecution]
 
 
@@ -75,6 +85,7 @@ class Runbooks:
             raise RunbookError(404, R.REVIEW_ITEM_NOT_FOUND, "review item not found")
         draft = (item.ai_run.proposed_draft or {}) if item.ai_run else {}
         code = draft.get("runbook_id") if isinstance(draft.get("runbook_id"), str) else None
+        latest_decision = item.decisions.order_by("-decided_at").first()
         try:
             self.approval_of(item)
             approved = True
@@ -87,12 +98,30 @@ class Runbooks:
             .filter(code=code)
             .first(),
             approved=approved,
+            review_state=item.state,
+            review_decision=latest_decision.action_taken if latest_decision else None,
             executions=list(
                 RunbookExecution.objects.filter(review_item=item).select_related(
                     "runbook", "executed_by", "approved_by", "second_approver", "resolved_by"
                 )
             ),
         )
+
+    def ticket_panel(self, public_id: str) -> TicketRunbooks:
+        ticket = Ticket.objects.filter(public_id=public_id).first()
+        if ticket is None:
+            raise RunbookError(404, R.TICKET_NOT_FOUND, f"ticket {public_id!r} not found")
+        catalog = list(
+            Runbook.objects.select_related("approved_by", "drafted_by")
+            .filter(is_active=True, approved_at__isnull=False)
+            .order_by("code")
+        )
+        executions = list(
+            RunbookExecution.objects.filter(ticket=ticket, review_item__isnull=True).select_related(
+                "runbook", "executed_by", "approved_by", "second_approver", "resolved_by"
+            )
+        )
+        return TicketRunbooks(catalog=catalog, executions=executions)
 
     # ── approval (ADR-0006, BR-F12-01) ──
 
@@ -145,7 +174,9 @@ class Runbooks:
             )
         return runbook
 
-    def check_payload(self, runbook: Runbook, item: ReviewItem, payload: dict[str, Any]) -> None:
+    def check_payload(
+        self, runbook: Runbook, ticket: Ticket, payload: dict[str, Any]
+    ) -> None:
         """Required fields, the target rule (BR-F12-02) and the executor's own limits."""
         executor = EXECUTORS[ExecutorKind(runbook.executor)]
         needed = set(runbook.required_fields) | executor.needs(runbook.config)
@@ -156,7 +187,7 @@ class Runbooks:
                 R.MISSING_FIELDS,
                 f"runbook {runbook.code} missing required fields: {missing}",
             )
-        reporter = item.ticket.reporter.username
+        reporter = ticket.reporter.username
         if runbook.target_rule == TargetRule.REPORTER.value and (
             payload.get("target_username") != reporter
         ):
@@ -186,7 +217,7 @@ class Runbooks:
                 raise RunbookError(404, R.REVIEW_ITEM_NOT_FOUND, "review item not found")
             decision = self.approval_of(item)
             runbook = self.runbook_of(item)
-            self.check_payload(runbook, item, payload)
+            self.check_payload(runbook, item.ticket, payload)
             if RunbookExecution.objects.blocking_a_new_attempt(item).exists():
                 raise RunbookError(
                     409,
@@ -210,6 +241,63 @@ class Runbooks:
                 idempotency_key=f"{item.id}:{attempt}",
             )
             self.audit("runbook_approved", execution, actor, {})
+            self.enqueue(execution)
+        return execution
+
+    def execute_on_ticket(
+        self, public_id: str, code: str, actor: User, payload: dict[str, Any]
+    ) -> RunbookExecution:
+        """Staff-initiated execution of a live catalog runbook on a ticket (human-only)."""
+        if not Access.of(actor).holds(Permission.RUNBOOKS_EXECUTE):
+            raise RunbookError(
+                403, R.EXECUTOR_NOT_STAFF, "only a technician or manager may execute a runbook"
+            )
+        with transaction.atomic():
+            ticket = (
+                Ticket.objects.select_for_update(of=("self",))
+                .select_related("reporter")
+                .filter(public_id=public_id)
+                .first()
+            )
+            if ticket is None:
+                raise RunbookError(404, R.TICKET_NOT_FOUND, f"ticket {public_id!r} not found")
+            runbook = Runbook.objects.filter(code=code, is_active=True).first()
+            if runbook is None:
+                raise RunbookError(422, R.UNKNOWN_RUNBOOK, f"unknown runbook_id: {code!r}")
+            if not runbook.is_runnable():
+                raise RunbookError(
+                    409,
+                    R.RUNBOOK_NOT_APPROVED,
+                    f"runbook {runbook.code} has no manager approval",
+                )
+            self.check_payload(runbook, ticket, payload)
+            if RunbookExecution.objects.blocking_a_new_manual_attempt(ticket, runbook).exists():
+                raise RunbookError(
+                    409,
+                    R.EXECUTION_EXISTS,
+                    "this runbook already has an execution on this ticket that has not failed",
+                )
+            attempt = (
+                RunbookExecution.objects.filter(
+                    ticket=ticket, review_item__isnull=True, runbook=runbook
+                ).count()
+                + 1
+            )
+            execution = RunbookExecution.objects.create(
+                ticket=ticket,
+                review_item=None,
+                runbook=runbook,
+                runbook_code=runbook.code,
+                payload=payload,
+                executed_payload=payload,
+                executed_by=actor,
+                approved_by=actor,
+                executor=runbook.executor,
+                state=ExecutionState.QUEUED.value,
+                attempt=attempt,
+                idempotency_key=f"ticket:{ticket.id}:{runbook.code}:{attempt}",
+            )
+            self.audit("runbook_approved", execution, actor, {"manual": True})
             self.enqueue(execution)
         return execution
 
@@ -248,14 +336,28 @@ class Runbooks:
             execution.state = ExecutionState.RUNNING.value
             execution.awaiting_until = now + timedelta(seconds=settings.ITSM_RUN_STUCK_SEC)
             execution.save(update_fields=["state", "started_at", "awaiting_until"])
+            notifier.emit(
+                NotificationEvent.RUNBOOK_STARTED,
+                execution.ticket,
+                Notice(
+                    message=f"{execution.runbook_code}: running",
+                    link=f"/tickets/{execution.ticket.public_id}",
+                    data={"execution": str(execution.id), "runbook": execution.runbook_code},
+                ),
+            )
         return execution
 
     def why_not_runnable(self, execution: RunbookExecution) -> str | None:
         """Why a queued execution may not run now, re-checked by the worker."""
-        try:
-            self.approval_of(execution.review_item)
-        except RunbookError as e:
-            return e.message
+        if execution.review_item is not None:
+            try:
+                self.approval_of(execution.review_item)
+            except RunbookError as e:
+                return e.message
+        elif execution.approved_by is None or not Access.of(execution.approved_by).holds(
+            Permission.RUNBOOKS_EXECUTE
+        ):
+            return "manual execution was not initiated by an authorised staff member"
         runbook = execution.runbook
         if runbook is None or not runbook.is_runnable():
             return "the runbook is no longer approved or active"
@@ -404,7 +506,7 @@ class Runbooks:
     def lock(self, execution_id: uuid.UUID) -> RunbookExecution:
         execution = (
             RunbookExecution.objects.select_for_update(of=("self",))
-            .select_related("runbook", "ticket", "review_item")
+            .select_related("runbook", "ticket", "review_item", "approved_by")
             .filter(pk=execution_id)
             .first()
         )

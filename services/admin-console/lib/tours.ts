@@ -2,19 +2,19 @@
 
 import { adminGroups } from "./areas";
 import { P, can, canEverywhere } from "./permissions";
+import { DEMO_IDS } from "./tour-mock";
 import type { CurrentUser } from "./auth";
 import type { Tour, Words } from "@/components/tour/types";
 
 const w = (vi: string, en: string): Words => ({ vi, en });
 
-const nav = (href: string) => `aside a[href="${href}"]`;
 const HEADER = "main header";
 const H1 = "main h1";
 const TABLE = 'main [data-slot="table-container"]';
 const TICKET_PAGE = "^/tickets/[^/]+$";
 const OPEN_A_TICKET = w(
-  "Mở một phiếu bất kỳ trong bảng (bấm vào tiêu đề) để đi tiếp.",
-  "Open any ticket in the table (click its subject) to go on.",
+  "Mở một phiếu mẫu trong bảng (bấm vào tiêu đề), hoặc bấm \"Mở mục mẫu\" để đi tiếp.",
+  "Open a sample ticket in the table (click its subject), or press \"Open sample\" to go on.",
 );
 
 const has = (urn: string) => (u: CurrentUser) => can(u, urn);
@@ -39,8 +39,8 @@ export const TOURS: Tour[] = [
         title: w("Chào mừng đến Smart Ticket", "Welcome to Smart Ticket"),
         href: "/tickets?view=review",
         body: w(
-          "Đây là nơi cán bộ IT xử lý phiếu hỗ trợ. AI đọc từng phiếu, đề xuất câu trả lời hoặc nhóm phụ trách, rồi một quy tắc cố định quyết định: tự trả lời, chuyển nhóm, hỏi lại người gửi, hay đưa cho người duyệt.\n\nAI chỉ đề xuất, con người và quy tắc mới quyết định. Hướng dẫn này đi qua từng phần của màn hình.",
-          "This is where IT staff handle support tickets. The AI reads each ticket and proposes an answer or a team; fixed rules then decide: answer it, route it, ask the requester, or hand it to a reviewer.\n\nThe AI only proposes; people and rules decide. This guide walks through each part of the screen.",
+          "Đây là nơi cán bộ IT xử lý phiếu hỗ trợ. Ở cổng Chat, trợ lý AI (Assistant) trả lời người dùng từ các trang trợ giúp đã được cấp quyền, kiểm tra tài nguyên Cloud, và soạn sẵn phiếu khi cần bàn giao.\n\nKhi phiếu vào hệ thống, bộ phân loại (Triage) chấm điểm và rẽ theo 4 nhánh cố định: tự chuyển nhóm (auto_route), chờ người duyệt (hitl), chặn bảo mật (block), hoặc leo thang (escalate). AI chỉ đề xuất; con người và quy tắc mới quyết định.",
+          "This is where IT staff handle support tickets. In Chat, the AI Assistant answers from authorised help pages, inspects cloud resources, and drafts a ticket on handoff.\n\nOnce a ticket arrives, Triage scores it and follows 4 deterministic branches: auto-route to the owning team (auto_route), human review (hitl), security block (block), or escalate. The AI only proposes; people and rules decide.",
         ),
       },
       {
@@ -49,8 +49,8 @@ export const TOURS: Tour[] = [
         side: "right",
         when: hasAdmin,
         body: w(
-          "Workspace là nơi làm việc hằng ngày: phiếu, nhóm, trang trợ giúp, cảnh báo. Admin là nơi theo dõi và quản trị hệ thống: số liệu, quyền trả lời tự động, triển khai, ngưỡng và cài đặt. Bấm để chuyển qua lại.",
-          "The Workspace is for daily work: tickets, teams, help pages, alerts. Admin is for watching and running the system: figures, automatic-answer authority, rollout, thresholds and settings. Click to switch between them.",
+          "Workspace là nơi làm việc hằng ngày: phiếu, nhóm, trang trợ giúp, tài nguyên Cloud và bảo mật. Admin là nơi theo dõi và quản trị hệ thống: số liệu, quyền KB, cờ triển khai, ngưỡng và cài đặt. Bấm để chuyển qua lại.",
+          "Workspace is for daily work: tickets, teams, help pages, cloud resources and security. Admin is for watching and running the system: insights, KB authority, rollout, thresholds and settings. Click to switch between them.",
         ),
       },
       {
@@ -86,8 +86,28 @@ export const TOURS: Tour[] = [
         target: '[data-tour="nav-knowledge"]',
         side: "right",
         body: w(
-          "Kho trang trợ giúp mà AI dựa vào để trả lời. Chỉ trang được quản lý cấp quyền mới được dùng cho câu trả lời tự động. Biên tập viên viết và sửa trang qua bản nháp có người thứ hai duyệt.",
-          "The help pages the AI answers from. Only pages a manager has authorised can be used for automatic answers. Editors write and change pages through drafts a second person approves.",
+          "Kho trang trợ giúp mà trợ lý AI (Chat Assistant) trích dẫn khi trả lời người dùng. Chỉ trang được quản lý cấp quyền mới được trợ lý dùng để trả lời tự động. Biên tập viên viết và sửa trang qua bản nháp có người thứ hai duyệt.",
+          "The help pages the Chat Assistant cites when answering users. Only pages a manager has authorised can be used for automatic answers. Editors write and change pages through drafts a second person approves.",
+        ),
+      },
+      {
+        title: w("Tài nguyên Cloud", "Cloud resources"),
+        target: '[data-tour="nav-cloud"]',
+        side: "right",
+        when: has(P.infraRead),
+        body: w(
+          "Xem máy chủ, ổ đĩa (volumes), mạng, cảnh báo đang kích hoạt và số liệu Prometheus trong các dự án bạn có quyền truy cập. Có hướng dẫn riêng \"Tài nguyên Cloud\".",
+          "Browse servers, volumes, networks, firing alerts and Prometheus metrics across the projects you can reach. See the dedicated \"Cloud resources\" guide.",
+        ),
+      },
+      {
+        title: w("Trợ lý bảng điều khiển", "Console Assistant"),
+        target: 'button[aria-label="Open the assistant"]',
+        side: "left",
+        when: (u) => can(u, P.agentUse) && can(u, P.ticketsRead),
+        body: w(
+          "Nút Assistant nằm ở góc dưới bên phải mọi trang Workspace. Trợ lý chạy với đúng quyền của bạn: tra cứu phiếu, trang trợ giúp, tài nguyên Cloud và soạn sẵn đề xuất hoặc thẻ xác nhận — không bao giờ tự ghi thay đổi khi bạn chưa bấm xác nhận.",
+          "The Assistant button sits at the bottom-right of every Workspace page. It reads tickets, help pages and cloud resources as you and prepares review drafts or confirmation cards — it never writes anything without your explicit OK.",
         ),
       },
       {
@@ -107,8 +127,8 @@ export const TOURS: Tour[] = [
         side: "right",
         when: hasAdmin,
         body: w(
-          "Đây là khu vực Admin. Dashboard cho biết AI đang làm tốt đến đâu; Báo cáo cho số liệu SLA, nhóm, người duyệt, trang trợ giúp và hơn nữa, tuỳ vai trò của bạn.",
-          "This is the Admin area. Dashboard shows how well the AI is doing; Reports has SLA, team, reviewer, help-page figures and more, depending on your role.",
+          "Đây là khu vực Admin. Dashboard cho biết chất lượng phân loại và vận hành; Báo cáo cho số liệu SLA, nhóm, người duyệt, KB, CSAT, triển khai, bảo mật, sự cố và thông báo tuỳ quyền của bạn.",
+          "This is the Admin area. Dashboard shows triage quality and operations; Reports covers SLA, teams, reviewers, KB, CSAT, rollout, security, incidents and notifications according to your permissions.",
         ),
       },
       {
@@ -117,18 +137,18 @@ export const TOURS: Tour[] = [
         side: "right",
         when: hasAdmin,
         body: w(
-          "Ai được làm gì một mình: quyền trả lời tự động của từng trang trợ giúp và nhật ký của nó, cờ triển khai tự động hoá, và tệp ngưỡng đang chạy.",
-          "What may act on its own: each help page's automatic-answer authority and its log, the automation rollout flags, and the loaded thresholds.",
+          "Kiểm soát phạm vi tự động hoá: quyền trả lời tự động của từng trang trợ giúp và nhật ký của nó, cờ triển khai tự chuyển nhóm (Rollout), và tệp ngưỡng đang chạy.",
+          "Controls what may act on its own: each help page's automatic-answer authority and log, the auto-routing rollout flag, and the loaded thresholds.",
         ),
       },
       {
         title: w("Admin: cài đặt", "Admin: settings"),
         target: '[data-tour="nav-settings"]',
         side: "right",
-        when: has(P.teamsManage),
+        when: (u) => can(u, P.teamsManage) || can(u, P.workflowsManage) || can(u, P.categoriesRead) || can(u, P.peopleRead),
         body: w(
-          "Quy trình, SLA, nhóm, thông báo và runbook. Thay đổi ở đây có hiệu lực ngay khi người có quyền lưu, kèm lý do trong nhật ký.",
-          "Workflows, SLAs, teams, notifications and runbooks. A change here takes effect when someone allowed to make it saves it, with a reason in the audit log.",
+          "Danh mục phiếu, Khách hàng (hạng ưu tiên Cloud), Quy trình, SLA, Nhân sự & phân quyền (Nhân sự, Phòng ban, Nhóm, Vai trò, Rà soát quyền), Thông báo và Runbook. Mọi thay đổi đều ghi lý do vào nhật ký kiểm toán.",
+          "Categories, Customers (cloud priority tiers), Workflows, SLA, People & access (People, Departments, Teams, Roles, Access reviews), Notifications and Runbooks. Every change requires a reason and is logged.",
         ),
       },
       {
@@ -137,8 +157,8 @@ export const TOURS: Tour[] = [
         target: '[data-tour="account"]',
         side: "right",
         body: w(
-          "My notifications: chọn ngôn ngữ và kênh nhận thông báo. Availability: báo bạn đang nghỉ để không được giao phiếu mới. Sign out để đăng xuất.",
-          "My notifications: choose your language and which notices you get. Availability: mark yourself away so new tickets skip you. Sign out to leave.",
+          "• My notifications: chọn ngôn ngữ và kênh nhận thông báo.\n• My availability: báo nghỉ để tạm dừng giao phiếu mới.\n• My access: xem toàn bộ quyền hiện tại của bạn và nguồn cấp.\n• My access reviews: giữ lại hoặc thu hồi quyền đang chờ bạn rà soát.",
+          "• My notifications: choose your language and channels.\n• My availability: mark yourself away so new tickets skip you.\n• My access: inspect every permission you hold and where it comes from.\n• My access reviews: keep or revoke grants awaiting your review.",
         ),
       },
       {
@@ -157,8 +177,8 @@ export const TOURS: Tour[] = [
     id: "review",
     title: w("Duyệt phiếu", "Review a ticket"),
     summary: w(
-      "Từ hàng chờ duyệt đến quyết định: đọc phiếu, xem AI kết luận gì, nhận phiếu, trả lời bốn câu hỏi và lưu.",
-      "From the review queue to a decision: read the ticket, see what the AI concluded, claim it, answer four questions and save.",
+      "Từ hàng chờ duyệt đến quyết định: đọc phiếu, xem phân tích AI & tóm tắt trợ lý, nhận phiếu, trả lời ba câu hỏi và lưu.",
+      "From the review queue to a decision: read the ticket, inspect triage & assistant context, claim it, answer three questions and save.",
     ),
     audience: isReviewer,
     steps: [
@@ -167,13 +187,13 @@ export const TOURS: Tour[] = [
         href: "/tickets?view=review",
         target: H1,
         body: w(
-          "Mọi phiếu AI không đủ chắc để tự xử lý đều đến đây: thiếu dữ liệu, độ tin cậy thấp, có dữ liệu cá nhân không che được, hay đang ở chế độ shadow. Phiếu ưu tiên cao và chờ lâu nhất nằm trên cùng.",
-          "Every ticket the AI isn't sure enough to handle comes here: missing data, low confidence, personal data it couldn't mask, or shadow mode. High priority and longest waiting come first.",
+          "Mọi phiếu bộ phân loại không đủ chắc để tự chuyển nhóm (auto_route) đều đến đây: độ tin cậy thấp, có dữ liệu cá nhân chưa che hết, có runbook cần phê duyệt, hoặc đang chạy shadow. Phiếu ưu tiên cao và chờ lâu nhất nằm trên cùng.",
+          "Every ticket triage isn't sure enough to auto-route comes here: low confidence, unmasked personal data, a runbook needing approval, or shadow mode. High priority and longest waiting come first.",
         ),
       },
       {
         title: w("Tìm phiếu", "Find a ticket"),
-        target: '[aria-label="Search tickets"]',
+        target: '[aria-label^="Search tickets"]',
         body: w(
           "Gõ mã phiếu (TKT-…) hoặc vài chữ trong tiêu đề rồi bấm Search.",
           "Type a ticket id (TKT-…) or words from the subject and press Search.",
@@ -192,27 +212,33 @@ export const TOURS: Tour[] = [
         title: w("Yêu cầu", "The request"),
         target: '[data-tour="ticket-request"]',
         path: TICKET_PAGE,
+        demoHref: `/tickets/${DEMO_IDS.reviewTicket}`,
+        mockPhase: "pending",
         wait: OPEN_A_TICKET,
         side: "right",
         body: w(
-          "Nội dung người gửi viết, đã che dữ liệu cá nhân. Các ô như [EMAIL_1] là chỗ dữ liệu bị che. Nếu bạn đã nhận phiếu, bấm vào ô để xem giá trị thật: bạn phải ghi lý do và mỗi lần xem đều được ghi nhật ký.\n\nNếu hệ thống đã hỏi lại người gửi, câu hỏi và câu trả lời hiện ở dưới.",
-          "What the requester wrote, with personal data masked. Chips like [EMAIL_1] stand for masked values. Once you've claimed the ticket, click one to see the real value: you give a reason, and every reveal is logged.\n\nIf the system asked the requester a question, it and the answer show below.",
+          "Nội dung người gửi viết, đã che dữ liệu cá nhân. Các ô như [EMAIL_1] là chỗ dữ liệu bị che. Nếu bạn đã nhận phiếu, bấm vào ô để xem giá trị thật: bạn phải ghi lý do và mỗi lần xem đều được ghi nhật ký.",
+          "What the requester wrote, with personal data masked. Chips like [EMAIL_1] stand for masked values. Once you've claimed the ticket, click one to see the real value: you give a reason, and every reveal is logged.",
         ),
       },
       {
         title: w("AI kết luận gì", "What the AI concluded"),
         target: '[data-tour="ticket-what-the-ai-concluded"]',
         path: TICKET_PAGE,
+        demoHref: `/tickets/${DEMO_IDS.reviewTicket}`,
+        mockPhase: "pending",
         side: "right",
         body: w(
-          "Dòng đầu là quyết định của quy tắc (tự trả lời, chuyển nhóm, hỏi lại, hay cho người duyệt) và lý do. \"Shadow mode\" nghĩa là hệ thống chỉ ghi lại điều nó sẽ làm, còn người vẫn xử lý.\n\nBên dưới: AI đề xuất gì, danh mục và độ chắc chắn, trang trợ giúp được trích, điểm tin cậy và bản trả lời nháp. Mở \"Show the scoring details\" để xem điểm được tính thế nào.",
-          "The first line is the rule's decision (answer, route, ask the requester, or a reviewer) and why. \"Shadow mode\" means the system only records what it would have done; a person still handles it.\n\nBelow: what the AI proposed, the category and how sure it is, the help page it cited, the trust score and the drafted answer. Open \"Show the scoring details\" to see how the score was built.",
+          "Dòng đầu là quyết định phân loại (auto_route, hitl, block hoặc escalate) và lý do. \"Shadow mode\" nghĩa là hệ thống chỉ ghi lại điều nó sẽ làm, còn người vẫn duyệt.\n\nNếu phiếu được bàn giao từ Chat Assistant, mục này còn hiện tóm tắt của trợ lý, các nguồn trợ lý đã kiểm tra và cuộc trò chuyện trước đó. Bên dưới là danh mục, độ chắc chắn, điểm tin cậy và \"Show the scoring details\".",
+          "The first line is the routing decision (auto_route, hitl, block, or escalate) and why. \"Shadow mode\" means the system only records what it would have done while a person still decides.\n\nFor tickets handed off from Chat, you also see the Assistant's summary, what it checked, and the conversation that led here — plus category, confidence, trust score and \"Show the scoring details\".",
         ),
       },
       {
         title: w("Nhận phiếu để duyệt", "Claim the review"),
         target: '[data-tour="ticket-review"]',
         path: TICKET_PAGE,
+        demoHref: `/tickets/${DEMO_IDS.reviewTicket}`,
+        mockPhase: "pending",
         side: "right",
         body: w(
           "Bấm \"Claim it\" để nhận việc duyệt; người khác sẽ thấy bạn đang làm. Phiếu không có mục Review nghĩa là không cần duyệt.",
@@ -220,29 +246,35 @@ export const TOURS: Tour[] = [
         ),
       },
       {
-        title: w("Bốn câu hỏi", "Four questions"),
+        title: w("Ba câu hỏi & bản nháp trợ lý", "Three questions & assistant drafts"),
         target: '[data-tour="ticket-review"]',
         path: TICKET_PAGE,
+        demoHref: `/tickets/${DEMO_IDS.reviewTicket}`,
+        mockPhase: "claimed",
         side: "right",
         body: w(
-          "1. Trang trợ giúp được trích có trả lời đúng phiếu không? (Yes / Partly / No / Can't tell)\n2. Danh mục AI chọn có đúng không? Nếu No, chọn danh mục đúng.\n3. Nên làm gì?\n   • Approve: làm đúng như AI đề xuất.\n   • Edit and send: câu trả lời gần đúng, bạn sửa rồi gửi.\n   • Reroute: chuyển sang nhóm khác.\n   • Escalate: cần người cấp cao hơn.\n   • Reject: đề xuất sai, xử lý thủ công.\n4. Vì sao? Ghi điều AI làm sai hoặc thiếu.",
-          "1. Does the cited help page answer this ticket? (Yes / Partly / No / Can't tell)\n2. Is the AI's category right? If No, pick the right one.\n3. What should happen?\n   • Approve: do what the AI proposed.\n   • Edit and send: the answer is close; you correct it.\n   • Reroute: it belongs to another team.\n   • Escalate: needs someone more senior.\n   • Reject: the proposal is wrong; handle it by hand.\n4. Why? Say what the AI got wrong or missed.",
+          "1. Danh mục AI chọn có đúng không? Nếu No, chọn danh mục đúng.\n2. Nên làm gì?\n   • Approve: đồng ý để phiếu đi đúng như phân loại đề xuất.\n   • Reroute: chuyển sang nhóm khác.\n   • Escalate: đẩy lên cấp xử lý cao hơn.\n   • Reject: từ chối đề xuất để xử lý thủ công.\n3. Vì sao? Bắt buộc cho mọi lựa chọn khác Approve — ghi điều AI làm sai hoặc thiếu.\n\nNếu Trợ lý bảng điều khiển đã soạn nháp quyết định, bạn kiểm tra, chỉnh sửa rồi áp dụng ngay tại đây.",
+          "1. Is the AI's category right? If No, pick the right category.\n2. What should happen?\n   • Approve: go ahead with what triage proposed.\n   • Reroute: send it to another team.\n   • Escalate: hand to someone more senior.\n   • Reject: decline the proposal and handle manually.\n3. Why? Required for anything other than Approve — note what triage missed.\n\nIf the Console Assistant prepared a review draft, inspect, edit or apply it right here.",
         ),
       },
       {
         title: w("Lưu quyết định", "Save the decision"),
         target: '[data-tour="ticket-review"]',
         path: TICKET_PAGE,
+        demoHref: `/tickets/${DEMO_IDS.reviewTicket}`,
+        mockPhase: "claimed",
         side: "right",
         body: w(
-          "Lưu xong, quyết định của bạn được thực hiện: câu trả lời được gửi, hoặc phiếu được giao cho nhóm đúng. Mỗi quyết định được ghi nhật ký kiểm toán, và câu trả lời của bạn trở thành ví dụ huấn luyện cho AI.",
-          "Once saved, your decision is carried out: the answer is sent, or the ticket goes to the right team. Every decision is written to the audit log, and your answers become training examples for the AI.",
+          "Lưu xong, quyết định của bạn được thực hiện ngay: phiếu vào đúng nhóm phụ trách, leo thang hoặc chờ xử lý thủ công. Mọi quyết định đều ghi nhật ký kiểm toán và trở thành ví dụ huấn luyện cho mô hình phân loại.",
+          "Once saved, your decision runs immediately: the ticket routes to the right team, escalates, or stays manual. Every decision is logged for audit and becomes a training example for triage.",
         ),
       },
       {
         title: w("Lịch sử", "History"),
         target: '[data-tour="ticket-history"]',
         path: TICKET_PAGE,
+        demoHref: `/tickets/${DEMO_IDS.reviewTicket}`,
+        mockPhase: "claimed",
         side: "right",
         body: w(
           "Mọi việc đã xảy ra với phiếu, theo thời gian: AI chạy, quyết định, chuyển trạng thái, đổi người phụ trách.",
@@ -274,6 +306,7 @@ export const TOURS: Tour[] = [
         title: w("Người phụ trách", "Owner"),
         target: '[data-tour="ticket-owner"]',
         path: TICKET_PAGE,
+        demoHref: `/tickets/${DEMO_IDS.workTicket}`,
         wait: OPEN_A_TICKET,
         side: "left",
         body: w(
@@ -285,6 +318,7 @@ export const TOURS: Tour[] = [
         title: w("Trả lời và ghi chú", "Reply and note"),
         target: '[data-tour="ticket-comments"]',
         path: TICKET_PAGE,
+        demoHref: `/tickets/${DEMO_IDS.workTicket}`,
         side: "right",
         body: w(
           "• Public reply: người gửi đọc được. Trả lời công khai đầu tiên dừng đồng hồ phản hồi của SLA.\n• Internal note: chỉ nhân viên thấy.\nCần thêm thông tin? Tích \"Also move to Waiting on requester\": phiếu chờ người gửi và đồng hồ SLA tạm dừng.\n\nMọi bình luận đều được che dữ liệu cá nhân trước khi lưu.",
@@ -295,6 +329,7 @@ export const TOURS: Tour[] = [
         title: w("Chuyển trạng thái", "Move the status"),
         target: '[data-tour="ticket-status"]',
         path: TICKET_PAGE,
+        demoHref: `/tickets/${DEMO_IDS.workTicket}`,
         side: "left",
         body: w(
           "\"Move to\" chỉ hiện những bước quy trình cho phép từ trạng thái hiện tại. Số \"checks\" là các điều kiện phải thoả trước khi chuyển (ví dụ phải có ghi chú giải quyết). Khi phiếu đang ở giai đoạn phân loại, chưa chuyển được.",
@@ -302,23 +337,49 @@ export const TOURS: Tour[] = [
         ),
       },
       {
-        title: w("Độ ưu tiên và SLA", "Priority and SLA"),
+        title: w("Độ ưu tiên, khách hàng và SLA", "Priority, customer & SLA"),
         target: '[data-tour="ticket-details"]',
         path: TICKET_PAGE,
+        demoHref: `/tickets/${DEMO_IDS.workTicket}`,
         side: "left",
         body: w(
-          "\"Change…\" bên cạnh Priority đổi độ ưu tiên, kèm lý do; hạn SLA được tính lại theo chính sách mới. Ô SLA cho biết còn bao lâu đến hạn, hoặc đã trễ.",
-          "\"Change…\" beside Priority changes it, with a reason; the SLA deadline is recalculated from the new policy. The SLA badge shows the time left, or that it's late.",
+          "\"Change…\" bên cạnh Priority đổi độ ưu tiên kèm lý do; hạn SLA được tính lại theo chính sách mới. Nếu người gửi thuộc một khách hàng Cloud, hạng khách hàng (standard / business / enterprise) hiện ngay ở đây và nâng sàn ưu tiên ban đầu của phiếu.",
+          "\"Change…\" beside Priority changes it with a reason; the SLA deadline recalculates from the new policy. If the requester belongs to a cloud customer, their tier (standard / business / enterprise) appears here and raises the ticket's starting priority floor.",
+        ),
+      },
+      {
+        title: w("Trường tuỳ chỉnh của quy trình", "Workflow custom fields"),
+        target: '[data-tour="ticket-fields"]',
+        path: TICKET_PAGE,
+        demoHref: `/tickets/${DEMO_IDS.workTicket}`,
+        side: "left",
+        body: w(
+          "Các trường do quy trình định nghĩa (như Root cause, Resolution summary, Needs vendor escalation). Một số trường bắt buộc phải điền trước khi chuyển trạng thái, hoặc tự kích hoạt hành động khi bạn đổi giá trị.",
+          "Fields defined by the ticket's workflow (such as Root cause, Resolution summary, Needs vendor escalation). Some gate status moves via checks, or fire automatic actions when changed.",
+        ),
+      },
+      {
+        title: w("Tín hiệu Cloud (Cues)", "Cloud cues"),
+        target: '[data-tour="ticket-cues"]',
+        path: TICKET_PAGE,
+        demoHref: `/tickets/${DEMO_IDS.workTicket}`,
+        when: has(P.infraRead),
+        side: "right",
+        body: w(
+          "Nếu phiếu nhắc đến máy chủ, ổ đĩa hoặc mạng trong Cloud, hệ thống tự thu thập trạng thái và liên kết trực tiếp tới trang tài nguyên đó ngay tại đây để bạn kiểm tra nhanh.",
+          "When a ticket references a cloud server, volume or network, triage gathers live cues and links straight to that resource's page here for fast inspection.",
         ),
       },
       {
         title: w("Runbook", "Runbooks"),
         target: '[data-tour="ticket-runbook"]',
         path: TICKET_PAGE,
+        demoHref: `/tickets/${DEMO_IDS.workTicket}`,
+        when: has(P.runbooksExecute),
         side: "right",
         body: w(
-          "Một số phiếu (như mở khoá tài khoản) có runbook: một thao tác tự động trên hệ thống thật. Runbook luôn cần người: duyệt đề xuất trước, kiểm tra dữ liệu AI điền, rồi bấm \"Chạy runbook\". Nếu kết quả chưa rõ, bạn kiểm tra hệ thống đích và xác nhận kèm ghi chú.\n\nPhiếu không có runbook thì không có mục này.",
-          "Some tickets (an account unlock, say) come with a runbook: an automated action on a real system. A runbook always needs a person: approve the proposal first, check the data the AI filled in, then press \"Chạy runbook\". If the outcome is unclear, check the target system and confirm with a note.\n\nTickets without a runbook have no such section.",
+          "Một số phiếu (như mở khoá tài khoản) có runbook: một thao tác tự động trên hệ thống thật. Runbook luôn cần người: duyệt đề xuất trước, kiểm tra dữ liệu AI điền, rồi bấm \"Run runbook\". Nếu kết quả chưa rõ, bạn kiểm tra hệ thống đích và xác nhận kèm ghi chú.\n\nPhiếu không có runbook thì không có mục này.",
+          "Some tickets (an account unlock, say) come with a runbook: an automated action on a real system. A runbook always needs a person: approve the proposal first, check the data the AI filled in, then press \"Run runbook\". If the outcome is unclear, check the target system and confirm with a note.\n\nTickets without a runbook have no such section.",
         ),
       },
       {
@@ -524,16 +585,23 @@ export const TOURS: Tour[] = [
         title: w("Xác nhận hoặc bác bỏ", "Confirm or dismiss"),
         target: HEADER,
         path: "^/incidents/(?!new)[^/]+$",
-        wait: w("Mở một sự cố trong danh sách để đi tiếp.", "Open an incident from the list to go on."),
+        demoHref: `/incidents/${DEMO_IDS.incident}`,
+        mockPhase: "proposed",
+        wait: w(
+          "Mở một sự cố mẫu trong danh sách, hoặc bấm \"Mở mục mẫu\" để đi tiếp.",
+          "Open a sample incident from the list, or press \"Open sample\" to go on.",
+        ),
         body: w(
           "• \"Xác nhận…\": đặt tên, giai đoạn và gửi cập nhật đầu tiên. Mọi phiếu liên quan đang chờ duyệt được duyệt dưới tên bạn, và đồng hồ SLA của chúng tạm dừng.\n• \"Không phải sự cố\": gỡ liên kết, các phiếu chờ duyệt như bình thường.\nCần quyền người quản lý sự cố.",
-          "• \"Xác nhận…\" (confirm): name it, set the stage and send the first update. Every linked ticket waiting for review is approved under your name, and their SLA clocks pause.\n• \"Không phải sự cố\" (not an incident): unlink, and the tickets go through review as usual.\nNeeds the incident manager capability.",
+          "• \"Confirm incident…\": name it, set the stage and send the first update. Every linked ticket waiting for review is approved under your name, and their SLA clocks pause.\n• \"Not an incident…\": unlink, and the tickets go through review as usual.\nNeeds the incident manager capability.",
         ),
       },
       {
         title: w("Số liệu", "At a glance"),
         target: "main section.grid",
         path: "^/incidents/(?!new)[^/]+$",
+        demoHref: `/incidents/${DEMO_IDS.incident}`,
+        mockPhase: "confirmed",
         side: "top",
         body: w(
           "Các ô cho biết cách phát hiện, số phiếu liên quan, SLA của sự cố và lần cập nhật gần nhất.",
@@ -546,9 +614,12 @@ export const TOURS: Tour[] = [
         text: "Broadcast an update",
         closest: "section",
         path: "^/incidents/(?!new)[^/]+$",
+        demoHref: `/incidents/${DEMO_IDS.incident}`,
+        mockPhase: "confirmed",
+        when: has(P.incidentsManage),
         body: w(
-          "Viết cập nhật (tiếng Việt, tiếng Anh tuỳ chọn), chọn giai đoạn và ETA (hoặc \"chưa xác định\"), rồi \"Gửi cập nhật\". Mọi người gửi phiếu liên quan đều nhận được, nên không ai phải hỏi lại. Lịch sử cập nhật nằm bên dưới.",
-          "Write the update (Vietnamese, optional English), pick the stage and ETA (or unknown), then \"Gửi cập nhật\" (send). Every linked requester gets it, so nobody has to ask. The broadcast history is below.",
+          "Viết cập nhật (tiếng Việt, tiếng Anh tuỳ chọn), chọn giai đoạn và ETA (hoặc \"chưa xác định\"), rồi \"Send update\". Mọi người gửi phiếu liên quan đều nhận được, nên không ai phải hỏi lại. Lịch sử cập nhật nằm bên dưới.",
+          "Write the update (Vietnamese, optional English), pick the stage and ETA (or unknown), then \"Send update\". Every linked requester gets it, so nobody has to ask. The broadcast history is below.",
         ),
       },
       {
@@ -557,18 +628,22 @@ export const TOURS: Tour[] = [
         text: "Linked",
         closest: "section",
         path: "^/incidents/(?!new)[^/]+$",
+        demoHref: `/incidents/${DEMO_IDS.incident}`,
+        mockPhase: "confirmed",
         body: w(
-          "Các phiếu gắn với sự cố. Phiếu bị gắn nhầm? \"Gỡ liên kết\" kèm lý do: phiếu quay lại hàng chờ duyệt và đồng hồ chạy lại.",
-          "Tickets linked to the incident. One linked by mistake? \"Gỡ liên kết\" (unlink) with a reason: it goes back to the review queue and its clock runs again.",
+          "Các phiếu gắn với sự cố. Phiếu bị gắn nhầm? \"Unlink…\" kèm lý do: phiếu quay lại hàng chờ duyệt và đồng hồ chạy lại.",
+          "Tickets linked to the incident. One linked by mistake? \"Unlink…\" with a reason: it goes back to the review queue and its clock runs again.",
         ),
       },
       {
         title: w("Khắc phục xong", "Resolve"),
         target: HEADER,
         path: "^/incidents/(?!new)[^/]+$",
+        demoHref: `/incidents/${DEMO_IDS.incident}`,
+        mockPhase: "confirmed",
         body: w(
-          "\"Đã khắc phục…\" gửi cập nhật cuối cho mọi người gửi, kèm ghi chú khắc phục công khai. Tích \"đóng tất cả\" để chuyển từng phiếu sang đã giải quyết theo quy trình của nó; phiếu nào không chuyển được sẽ được liệt kê và người phụ trách được báo.\n\nLỗi quay lại? \"Mở lại\" sự cố.",
-          "\"Đã khắc phục…\" (resolved) sends the final update to every requester, with a public resolution note. Tick close-all to move each ticket to resolved through its own workflow; any that can't move are listed and their owners told.\n\nCame back? \"Mở lại\" (reopen) the incident.",
+          "\"Mark resolved…\" gửi cập nhật cuối cho mọi người gửi, kèm ghi chú khắc phục công khai. Tích \"Close all\" để chuyển từng phiếu sang đã giải quyết theo quy trình của nó; phiếu nào không chuyển được sẽ được liệt kê và người phụ trách được báo.\n\nLỗi quay lại? \"Reopen…\" sự cố.",
+          "\"Mark resolved…\" sends the final update to every requester, with a public resolution note. Tick close-all to move each ticket to resolved through its own workflow; any that can't move are listed and their owners told.\n\nCame back? \"Reopen…\" the incident.",
         ),
       },
     ],
@@ -588,8 +663,8 @@ export const TOURS: Tour[] = [
         href: "/kb",
         target: H1,
         body: w(
-          "Đây là nội dung AI dựa vào để trả lời. AI tìm trang phù hợp, một mô hình thứ hai chấm điểm, và chỉ câu trả lời trích đúng một trang được cấp quyền mới có thể gửi tự động.",
-          "This is what the AI answers from. The AI finds matching pages, a second model scores them, and only an answer citing one authorised page can be sent automatically.",
+          "Đây là nguồn tri thức mà Trợ lý AI (Chat Assistant) trích dẫn khi trả lời người dùng. Chỉ các trang đã được quản lý cấp quyền mới được phép dùng để trả lời tự động trong Chat.",
+          "This is the knowledge base the Chat Assistant cites when answering users. Only pages authorised by a manager may be used for automatic answers in Chat.",
         ),
       },
       {
@@ -651,30 +726,39 @@ export const TOURS: Tour[] = [
         title: w("Viết và lưu", "Write and save"),
         target: "main",
         path: "^/kb/drafts/(?!new)[^/]+$",
-        wait: w("Mở một bản nháp (hoặc tạo bản mới) để đi tiếp.", "Open a draft (or create one) to go on."),
+        demoHref: `/kb/drafts/${DEMO_IDS.draft}`,
+        mockPhase: "author",
+        wait: w(
+          "Mở một bản nháp mẫu trong danh sách, hoặc bấm \"Mở mục mẫu\" để đi tiếp.",
+          "Open a sample draft from the list, or press \"Open sample\" to go on.",
+        ),
         side: "top",
         body: w(
-          "Viết nội dung bằng Markdown, ghi chú thay đổi và mức rủi ro đề xuất. \"Lưu\" lưu lại; \"Xem trước chunk\" cho thấy trang được cắt thành các đoạn AI tìm kiếm thế nào. Bản nháp không được AI dùng cho đến khi xuất bản.",
-          "Write the body in Markdown, a change note and the proposed risk tier. \"Lưu\" saves; \"Xem trước chunk\" shows how the page is cut into the passages the AI searches. A draft isn't used by the AI until it's published.",
+          "Viết nội dung bằng Markdown, ghi chú thay đổi và mức rủi ro đề xuất. \"Save draft\" lưu lại; \"Preview chunks\" cho thấy trang được cắt thành các đoạn AI tìm kiếm thế nào. Bản nháp không được AI dùng cho đến khi xuất bản.",
+          "Write the body in Markdown, a change note and the proposed risk tier. \"Save draft\" saves; \"Preview chunks\" shows how the page is cut into the passages the AI searches. A draft isn't used by the AI until it's published.",
         ),
       },
       {
         title: w("Gửi duyệt", "Submit for review"),
         target: HEADER,
         path: "^/kb/drafts/(?!new)[^/]+$",
+        demoHref: `/kb/drafts/${DEMO_IDS.draft}`,
+        mockPhase: "author",
         body: w(
-          "\"Gửi duyệt\" gửi bản nháp cho người duyệt; \"Rút\" lấy lại để sửa tiếp. Nếu trang gốc đã thay đổi từ khi bạn bắt đầu, bấm \"Cập nhật theo trang hiện tại\" rồi gửi lại.",
-          "\"Gửi duyệt\" sends it to a reviewer; \"Rút\" takes it back to keep editing. If the live page changed since you started, press \"Cập nhật theo trang hiện tại\" (rebase) and submit again.",
+          "\"Send for review\" gửi bản nháp cho người duyệt; \"Withdraw…\" lấy lại để sửa tiếp. Nếu trang gốc đã thay đổi từ khi bạn bắt đầu, bấm \"Update to the current page\" rồi gửi lại.",
+          "\"Send for review\" sends it to a reviewer; \"Withdraw…\" takes it back to keep editing. If the live page changed since you started, press \"Update to the current page\" (rebase) and submit again.",
         ),
       },
       {
         title: w("Người khác duyệt", "Someone else reviews"),
         target: "main",
         path: "^/kb/drafts/(?!new)[^/]+$",
+        demoHref: `/kb/drafts/${DEMO_IDS.draft}`,
+        mockPhase: "reviewer",
         side: "top",
         body: w(
-          "Người duyệt (không phải tác giả) so sánh với trang hiện tại, rồi \"Yêu cầu sửa\" kèm nhận xét, hoặc \"Duyệt và xuất bản\". Xuất bản bản sửa sẽ thu hồi quyền trả lời tự động của trang cho đến khi quản lý đọc và cấp lại.",
-          "The reviewer (never the author) compares it with the live page, then \"Yêu cầu sửa\" (request changes) with a comment, or \"Duyệt và xuất bản\" (approve and publish). Publishing an edit revokes the page's automatic-answer authority until a manager reads it and grants it again.",
+          "Người duyệt (không phải tác giả) so sánh với trang hiện tại, rồi \"Request changes\" kèm nhận xét, hoặc \"Approve and publish\". Xuất bản bản sửa sẽ thu hồi quyền trả lời tự động của trang cho đến khi quản lý đọc và cấp lại.",
+          "The reviewer (never the author) compares it with the live page, then \"Request changes\" with a comment, or \"Approve and publish\". Publishing an edit revokes the page's automatic-answer authority until a manager reads it and grants it again.",
         ),
       },
       {
@@ -775,7 +859,11 @@ export const TOURS: Tour[] = [
         title: w("Hành động đầu tiên", "First actions"),
         target: "main header",
         path: "^/security/alerts/[^/]+$",
-        wait: w("Mở một cảnh báo để đi tiếp.", "Open an alert to go on."),
+        demoHref: `/security/alerts/${DEMO_IDS.alert}`,
+        wait: w(
+          "Mở một cảnh báo mẫu trong bảng, hoặc bấm \"Mở mục mẫu\" để đi tiếp.",
+          "Open a sample alert from the table, or press \"Open sample\" to go on.",
+        ),
         body: w(
           "• \"Acknowledge\": nhận cảnh báo, dừng đồng hồ xác nhận.\n• \"Notify requester\": báo người gửi (ví dụ đổi mật khẩu đã lộ).\n• \"End sign-ins\": chấm dứt các phiên đăng nhập của người liên quan.",
           "• \"Acknowledge\": take the alert; stops the acknowledge clock.\n• \"Notify requester\": tell the requester (to change a leaked password, say).\n• \"End sign-ins\": end the person's active sessions.",
@@ -785,6 +873,7 @@ export const TOURS: Tour[] = [
         title: w("Ghi chú và đóng", "Note and close"),
         target: "main",
         path: "^/security/alerts/[^/]+$",
+        demoHref: `/security/alerts/${DEMO_IDS.alert}`,
         side: "top",
         body: w(
           "Ghi chú được che dữ liệu cá nhân. Để đóng, chọn kết quả và lý do: \"Release and close\" gỡ chặn phiếu để quy trình tiếp tục, \"Close, keep blocked\" giữ phiếu bị chặn. \"Assign\" giao cảnh báo cho người bảo mật khác. Đóng nhầm? Mở lại kèm lý do.",
@@ -833,7 +922,11 @@ export const TOURS: Tour[] = [
       {
         title: w("Hàng chờ", "The queue"),
         path: "^/teams/[^/]+$",
-        wait: w("Mở nhóm của bạn trong mục Teams ở thanh bên.", "Open your team under Teams in the sidebar."),
+        demoHref: (u) => `/teams/${u.teams?.[0]?.team ?? DEMO_IDS.teamFallback}`,
+        wait: w(
+          "Mở nhóm của bạn trong mục Teams ở thanh bên, hoặc bấm \"Mở mục mẫu\" để đi tiếp.",
+          "Open your team under Teams in the sidebar, or press \"Open sample\" to go on.",
+        ),
         target: TABLE,
         side: "top",
         body: w(
@@ -845,6 +938,7 @@ export const TOURS: Tour[] = [
         title: w("Khối lượng việc", "Workload"),
         target: 'main a[href$="/workload"]',
         path: "^/teams/[^/]+$",
+        demoHref: (u) => `/teams/${u.teams?.[0]?.team ?? DEMO_IDS.teamFallback}`,
         body: w(
           "Mỗi người trong nhóm đang giữ bao nhiêu phiếu, có đang nghỉ không, và giới hạn phiếu mở mỗi người.",
           "How many tickets each member holds, who's away, and the per-member open limit.",
@@ -878,18 +972,18 @@ export const TOURS: Tour[] = [
         target: H1,
         when: has(P.reportsDashboard),
         body: w(
-          "Con số quan trọng nhất là \"Reopened after an automatic answer\": câu trả lời tự động sai mà vẫn đóng phiếu chỉ lộ ra khi người gửi mở lại. Bên cạnh là tỷ lệ tự động hoá, SLA giải quyết và số phiếu chờ duyệt.",
-          "The number that matters most is \"Reopened after an automatic answer\": a wrong automatic answer that closed the ticket stays hidden until the requester reopens it. Beside it: automation rate, resolution SLA, and tickets waiting for review.",
+          "Ba chỉ số chính nằm trên cùng:\n• Automation, live: tỷ lệ phiếu được tự chuyển nhóm thực tế và tỷ lệ \"would have\" (nếu nhánh shadow đang bật) — chỉ dùng để theo dõi, không phải chỉ tiêu ép chạy.\n• Resolution SLA: tỷ lệ phiếu giải quyết đúng hạn (không tính phiếu gắn sự cố diện rộng).\n• Waiting for review: số phiếu đang chờ duyệt cùng thời gian chờ p50 / p95.",
+          "Three headline cards sit at the top:\n• Automation, live: live auto-routed share alongside the \"would have\" shadow rate — shown for visibility, never as a target.\n• Resolution SLA: share of tickets resolved on time (excluding incident-linked tickets).\n• Waiting for review: current queue depth plus p50 / p95 wait time.",
         ),
       },
       {
-        title: w("Chất lượng và hệ thống", "Quality and system"),
+        title: w("Chất lượng, hệ thống và người duyệt", "Quality, system & reviewers"),
         target: "main",
         when: has(P.reportsDashboard),
         side: "top",
         body: w(
-          "\"Quality of AI decisions\": tỷ lệ người duyệt sửa, chuyển nhóm, từ chối. \"System\": độ trễ, chi phí mỗi phiếu, tỷ lệ lần chạy bị lỗi.",
-          "\"Quality of AI decisions\": how often reviewers override, reroute, refuse. \"System\": latency, cost per ticket, degraded runs.",
+          "• Quality of AI decisions: tỷ lệ người duyệt sửa (Overridden), chuyển nhóm (Rerouted) và từ chối trả lời (Refused to answer).\n• System: độ trễ phân loại p50/p95, chi phí AI/phiếu và tỷ lệ lần chạy giảm cấp (Degraded runs).\n• Reviewers: tốc độ và tỷ lệ đồng ý của từng người duyệt — hệ thống gắn cờ nếu trung vị dưới 10 giây (\"may not be reading\").",
+          "• Quality of AI decisions: rates of Overridden, Rerouted and Refused to answer.\n• System: triage latency p50/p95, AI cost per ticket and Degraded runs.\n• Reviewers: approve rate and median time per reviewer — median under 10 s is flagged as \"may not be reading\".",
         ),
       },
       {
@@ -926,29 +1020,29 @@ export const TOURS: Tour[] = [
 
   {
     id: "rollout",
-    title: w("Bật tự động hoá", "Turn on automation"),
+    title: w("Bật / tắt tự động chuyển nhóm", "Automation rollout"),
     summary: w(
-      "Hai chìa khoá để một nhánh chạy thật, cờ triển khai, và tệp ngưỡng đang chạy.",
-      "The two keys a branch needs to act live, rollout flags, and the loaded thresholds.",
+      "Cờ triển khai auto_route, cổng chất lượng P3, nút tắt khẩn cấp và tệp ngưỡng đang chạy.",
+      "The auto_route rollout flag, P3 quality gate, instant off switch, and loaded thresholds.",
     ),
-    audience: has(P.rolloutOn),
+    audience: (u) => can(u, P.rolloutRead) || can(u, P.rolloutOn) || can(u, P.rolloutOff),
     steps: [
       {
-        title: w("Hai chìa khoá", "Two keys"),
+        title: w("Cờ tự động chuyển nhóm (auto_route)", "The auto_route flag"),
         href: "/admin/settings/rollout",
         target: HEADER,
         body: w(
-          "Một nhánh (tự trả lời, chuyển nhóm, hỏi lại) chỉ chạy thật khi cả hai cùng mở: môi trường không ở chế độ shadow, và cờ của nhánh đang bật. Thiếu một là mọi thứ vẫn ở shadow: ghi lại, người xử lý.",
-          "A branch (answer, route, ask) acts live only when both turn: the environment isn't in shadow, and the branch's flag is on. Either missing and everything stays in shadow: recorded, handled by people.",
+          "Nhánh tự động của bộ phân loại là auto_route (tự đưa phiếu thẳng về nhóm sở hữu khi đủ tin cậy). Mặc định cờ này bắt đầu ở trạng thái BẬT; khi bị tắt, các quyết định auto_route rơi về chế độ shadow (ghi nhận lại nhưng vẫn đi qua hàng chờ người duyệt).",
+          "Triage's automated branch is auto_route (sending confident tickets straight to the owning team). It starts ON by default; when turned off, auto_route decisions run in shadow mode (recorded, while people still review the ticket).",
         ),
       },
       {
-        title: w("Bật một nhánh", "Turn a branch on"),
+        title: w("Bật, tắt và cổng chất lượng", "Turn on, turn off & quality gate"),
         target: "main",
         side: "top",
         body: w(
-          "\"Turn on…\" bật ngay kèm lý do; mỗi nhánh có một cổng (ví dụ độ chính xác ≥ 0.95 trên tập kiểm tra), cổng chưa đạt thì cần lý do vượt cổng. \"Turn off\" chỉ cần một người và có hiệu lực ngay. Runbook không có cờ: luôn cần người.",
-          "\"Turn on…\" turns it on at once with a reason; each branch has a gate (precision ≥ 0.95 on the holdout, say), and a gate not met needs an override reason. \"Turn off\" needs one person and is instant. Runbooks have no flag: always a person.",
+          "• Turn off: chỉ cần MỘT người (kể cả nhóm bảo mật) và có hiệu lực ngay lập tức.\n• Turn on…: một quản lý bật lại kèm lý do; nhánh được kiểm tra theo cổng P3 (ví dụ tỷ lệ chuyển lại reroute rate < 15 % trong 14 ngày trên quyết định shadow) — nếu cổng chưa đạt thì phải nhập lý do vượt cổng.\n• Runbook không có cờ: luôn bắt buộc người duyệt.",
+          "• Turn off: takes ONE person (including security) and takes effect immediately.\n• Turn on…: one manager turns it back on with a reason; the P3 gate checks shadow quality (e.g. reroute rate < 15 % over 14 days) — turning on with an unmet gate requires an override reason.\n• Runbooks have no flag: they always require a human.",
         ),
       },
       {
@@ -956,8 +1050,8 @@ export const TOURS: Tour[] = [
         href: "/admin/settings/thresholds",
         target: HEADER,
         body: w(
-          "Mọi con số điều chỉnh được nằm trong một tệp duy nhất, hiện ở đây đúng như core-api đã nạp. Tệp đổi qua pull request với phiên bản mới; mỗi quyết định ghi lại các con số nó dùng.",
-          "Every tunable number lives in one file, shown here as core-api loaded it. It changes by pull request under a new version; every decision records the numbers it ran under.",
+          "Mọi con số điều chỉnh được nằm trong một tệp duy nhất (thresholds.yaml), hiện ở đây đúng như core-api đã nạp. Tệp chỉ đổi qua pull request với phiên bản mới; mỗi quyết định ghi lại đúng phiên bản ngưỡng nó đã dùng.",
+          "Every tunable number lives in one file (thresholds.yaml), shown here as core-api loaded it. It changes by pull request under a new version; every decision records the exact threshold version it ran under.",
         ),
       },
     ],
@@ -967,38 +1061,140 @@ export const TOURS: Tour[] = [
     id: "workflows",
     title: w("Quy trình", "Workflows"),
     summary: w(
-      "Thiết kế trạng thái, bước chuyển, điều kiện, hành động và trường của quy trình xử lý phiếu.",
-      "Design a ticket workflow's statuses, moves, checks, actions and fields.",
+      "Hướng dẫn chuyên sâu để xây ngay một quy trình hoàn chỉnh: quy tắc vào & thử nghiệm, trạng thái & cổng chặn Before/After, tự động hoá sự kiện + bộ đếm chờ nhiều tầng, và trường tuỳ chỉnh.",
+      "End-to-end guide to building a sophisticated workflow right away: entry rules & simulator, statuses, checks & blocking Before/After gates, multi-stage event + idle timer automation, and custom fields.",
     ),
     audience: has(P.workflowsManage),
     steps: [
       {
-        title: w("Quy trình", "Workflows"),
+        title: w("Kiến trúc & thứ tự xây quy trình", "Architecture & build order"),
         href: "/admin/settings/workflows",
         target: HEADER,
         body: w(
-          "Các trạng thái một phiếu đi qua sau khi phân loại, bước chuyển nào được phép, và điều gì chạy khi chuyển. \"New workflow\" tạo quy trình mới; mở một quy trình để sửa.",
-          "The statuses a ticket moves through after triage, which moves are allowed, and what runs when they happen. \"New workflow\" makes one; open one to edit it.",
+          "Quy trình điều phối toàn bộ vòng đời phiếu sau phân loại. Các trạng thái phân loại luôn có sẵn (chỉ pipeline mới đưa phiếu vào đó); phần bạn thiết kế là chặng xử lý của đội IT.\n\nThứ tự xây nhanh một quy trình chuẩn:\n1. Tạo trường tuỳ chỉnh (Fields)\n2. Vẽ trạng thái (Statuses) & nối bước chuyển + điều kiện chặn (Checks)\n3. Gắn quy tắc vào (Entry rules) & kiểm thử bằng Preview\n4. Bật tự động hoá (Event rules + Idle timers).",
+          "Workflows orchestrate a ticket's entire post-triage lifecycle. Triage statuses are built in (only the pipeline moves tickets into them); you design how staff work the ticket.\n\nRecommended order to build a sophisticated workflow:\n1. Define custom Fields\n2. Draw Statuses, Transitions & Checks\n3. Set Entry rules & verify with Preview\n4. Layer on Event rules + Idle timers.",
         ),
       },
       {
-        title: w("Trình sửa", "The editor"),
-        target: ".react-flow",
+        title: w("Tạo quy trình & chọn chính sách chuyển", "Create & pick a move policy"),
+        href: "/admin/settings/workflows",
+        target: "main button",
+        text: "New workflow",
+        body: w(
+          "Bấm \"New workflow\", đặt tên và chọn chính sách chuyển:\n• Only the transitions you define (chặt chẽ — khuyên dùng): ép phiếu đi đúng mũi tên đã vẽ và kiểm tra đầy đủ điều kiện (Checks) trước khi chuyển.\n• Any status to any status (mở): chuyển tự do giữa mọi trạng thái, phù hợp quy trình linh hoạt.",
+          "Press \"New workflow\", name it, and choose its move policy:\n• Only the transitions you define (strict — recommended for SOPs): enforces your drawn arrows and required checks before any move.\n• Any status to any status (open): lets staff jump to any status freely.",
+        ),
+      },
+      {
+        title: w("Danh sách quy trình & cột Starts on", "Workflow list & Starts on"),
+        href: "/admin/settings/workflows",
+        target: TABLE,
+        side: "top",
+        body: w(
+          "Hệ thống có thể chạy nhiều quy trình song song (ví dụ Standard IT Support cho phiếu thường và High Priority Escalation cho P1).\n\nCột \"Starts on\" tóm tắt các quy tắc vào đang bật; quy trình gắn nhãn Default nhận mọi phiếu không khớp quy tắc riêng nào. Phiếu đã vào quy trình sẽ không bị đổi khi bạn sửa quy tắc sau đó.",
+          "Several workflows can run side by side (e.g. Standard IT Support alongside High Priority Escalation for P1).\n\n\"Starts on\" summarizes each workflow's active entry rules; the Default workflow catches everything unmatched. Changing rules never pulls tickets already inside a workflow.",
+        ),
+      },
+      {
+        title: w("Kiểm thử chọn quy trình (Preview)", "Test routing with Trigger Preview"),
+        href: "/admin/settings/workflows",
+        target: '[data-tour="wf-trigger-preview"]',
+        side: "top",
+        body: w(
+          "Dùng bộ thử nghiệm này trước khi bật quy tắc vào mới:\n• Chọn tổ hợp Category + How it was handed off + Priority để xem phiếu sẽ vào quy trình nào.\n• Quy tắc đặt nhiều tiêu chí hơn (cụ thể hơn) luôn thắng; nếu hai quy trình ngang nhau trên cùng một loại phiếu, hệ thống sẽ báo trùng và từ chối lưu.\n• Tích \"Count inactive entry rules\" để thử quy tắc nháp trước khi bật thật.",
+          "Use this simulator before turning new entry rules on:\n• Pick any Category + Handoff branch + Priority to see which workflow wins.\n• More specific rules (more keys set) always win; if two workflows tie on any ticket, saving is refused.\n• Tick \"Count inactive entry rules\" to dry-run draft rules safely.",
+        ),
+      },
+      {
+        title: w("Sơ đồ trạng thái & Counts as", "Status diagram & Counts as"),
+        target: '[data-tour="wf-canvas"]',
         path: "^/admin/settings/workflows/[^/]+$",
-        wait: w("Mở một quy trình để đi tiếp.", "Open a workflow to go on."),
+        demoHref: `/admin/settings/workflows/${DEMO_IDS.workflow}?tab=diagram`,
+        wait: w(
+          "Bấm tên một quy trình mẫu trong bảng, hoặc bấm \"Mở mục mẫu\" để vào trình sửa.",
+          "Click a sample workflow in the table, or press \"Open sample\" to open the editor.",
+        ),
         side: "left",
         body: w(
-          "Mỗi ô là một trạng thái; \"Counts as\" của nó (Not started, In progress, Resolved) quyết định SLA, khối lượng việc và báo cáo, nên tên trạng thái tuỳ ý. Kéo từ cạnh một trạng thái sang trạng thái khác để nối; nhấp đúp để sửa. \"Add status\" và \"Add transition\" làm điều tương tự qua biểu mẫu; \"Reorder\" đổi thứ tự cột trên bảng.",
-          "Each box is a status; its \"Counts as\" (Not started, In progress, Resolved) decides the SLA, workload and reports, so its name can be anything. Drag from a status's edge to another to connect them; double-click to edit. \"Add status\" and \"Add transition\" do the same through a form; \"Reorder\" changes the board's column order.",
+          "Mỗi ô là một trạng thái với thuộc tính \"Counts as\" quyết định hành vi hệ thống (bạn đặt tên hiển thị tuỳ ý):\n• Not started: chưa nhận xử lý; đồng hồ SLA chưa chạy.\n• In progress: đang xử lý; đồng hồ SLA chạy và tính vào khối lượng việc.\n• Resolved: đã giải quyết; dừng đồng hồ SLA và ghi nhận vào báo cáo.\n\nKéo từ 1 trong 8 điểm nối ở cạnh ô sang ô khác để vẽ bước chuyển; nhấp đúp bất kỳ ô hay mũi tên nào để mở hộp thoại sửa.",
+          "Each box is a status whose \"Counts as\" kind drives system behavior regardless of display name:\n• Not started: not picked up yet; SLA doesn't run.\n• In progress: active work; SLA runs and counts toward workload.\n• Resolved: stops SLA clocks and counts as completed in reports.\n\nDrag from any of the 8 edge handles to connect a transition; double-click any box or arrow to edit.",
         ),
       },
       {
-        title: w("Điều kiện và hành động", "Checks and actions"),
-        target: '[aria-label="Which moves are allowed"]',
+        title: w("Thanh công cụ: Entry rule, Trạng thái & Thứ tự cột", "Canvas toolbar: entry rules, statuses & order"),
+        href: `/admin/settings/workflows/${DEMO_IDS.workflow}?tab=diagram`,
+        target: '[data-tour="wf-toolbar"]',
         path: "^/admin/settings/workflows/[^/]+$",
+        side: "bottom",
         body: w(
-          "Mỗi bước chuyển có thể có điều kiện (ví dụ phải có ghi chú giải quyết) và hành động khi vào trạng thái (gửi thông báo, gọi webhook…). \"Add field\" thêm trường người xử lý điền. \"Make default\" đặt quy trình mặc định; \"Open board\" xem nó trên bảng.",
-          "Each move can have checks (a resolution note, say) and on-enter actions (send a notice, call a webhook…). \"Add field\" adds a field people fill in. \"Make default\" makes it the default workflow; \"Open board\" shows it on the board.",
+          "• Add entry rule: tạo quy tắc đưa phiếu vào quy trình này (có thể tắt Active để giữ dạng nháp; luôn yêu cầu ghi lý do).\n• Add status: thêm trạng thái mới, chọn màu, Counts as và hành động On enter.\n• Add transition: tạo bước chuyển 1 chiều hoặc 2 chiều (↔) bằng biểu mẫu.\n• Reorder: sắp xếp thứ tự cột sẽ hiển thị trên Bảng kéo thả (Board).\n• Show/Hide unused triage: ẩn bớt các trạng thái phân loại chưa dùng cho sơ đồ gọn.",
+          "• Add entry rule: define which tickets enter this workflow (toggle Active off to draft; always requires a reason).\n• Add status: create a status with color, Counts as, and On-enter actions.\n• Add transition: create one-way or bidirectional (↔) moves via form.\n• Reorder: sets left-to-right column order on the Kanban Board.\n• Show/Hide unused triage: keep unused triage statuses out of the way.",
+        ),
+      },
+      {
+        title: w("Chi tiết Trạng thái: On enter, ⚡ & ⏱", "Status inspector: On enter, rules & timers"),
+        href: `/admin/settings/workflows/${DEMO_IDS.workflow}?tab=diagram&select=status:st-waiting`,
+        target: '[data-tour="wf-inspector"]',
+        path: "^/admin/settings/workflows/[^/]+$",
+        side: "left",
+        body: w(
+          "Đang chọn trạng thái \"Waiting on requester\". Khi bấm bất kỳ trạng thái nào, thanh chi tiết cho phép bạn cấu hình:\n• On enter: hành động tự chạy mỗi khi phiếu bước vào trạng thái này (ví dụ tự đăng bình luận nhắc người gửi, gửi email, gán nhóm hoặc đổi độ ưu tiên).\n• Event rules (⚡) & Idle timers (⏱): các tự động hoá gắn riêng cho trạng thái này.\n• Moves: toàn bộ mũi tên đi vào và đi ra — bấm vào một mũi tên để nhảy sang cấu hình bước chuyển.",
+          "\"Waiting on requester\" is selected. Clicking any status opens its controls:\n• On enter: actions that run automatically every time a ticket enters (e.g. post a public prompt, send email, assign team, or change priority).\n• Event rules (⚡) & Idle timers (⏱): automation scoped specifically to this status.\n• Moves: all incoming and outgoing arrows — click any move to inspect it.",
+        ),
+      },
+      {
+        title: w("Chi tiết Bước chuyển: Checks, cổng Before & {{biến}}", "Transition inspector: checks, Before gates & {{placeholders}}"),
+        href: `/admin/settings/workflows/${DEMO_IDS.workflow}?tab=diagram&select=transition:tr-3`,
+        target: '[data-tour="wf-inspector"]',
+        path: "^/admin/settings/workflows/[^/]+$",
+        side: "left",
+        body: w(
+          "Đang chọn bước chuyển \"Resolve ticket\" (In progress → Resolved):\n• Checks: ép nhân viên điền đủ trường trước khi chuyển (ví dụ Resolution summary & Root cause đều Required; hỗ trợ min_length, pattern regex, before_sla, must_be_checked, valid_url…).\n• Actions — Before vs After: hành động \"Before\" chạy trước khi đổi trạng thái. Riêng Call webhook và Trigger n8n là hành động CHẶN (blocking): phiếu giữ trạng thái chờ cho đến khi hệ thống ngoài phản hồi thành công (dùng làm cổng phê duyệt tự động!). \"After\" chạy ngay sau khi chuyển (Send email, Set field, Change workflow…).\n• Placeholders: dùng {{ticket.id}}, {{ticket.reporterEmail}}, {{field.Root cause}} trong nội dung và JSON.",
+          "\"Resolve ticket\" (In progress → Resolved) is selected:\n• Checks: gate the move on custom fields (here both Resolution summary and Root cause are Required; supports min_length, regex pattern, before_sla, must_be_checked, valid_url…).\n• Before vs After actions: \"Before\" runs prior to moving. Call webhook and Trigger n8n are BLOCKING gates — the ticket waits until the external system approves/responds before completing the move! \"After\" runs once moved (Send email, Set field, Change workflow…).\n• Placeholders: embed {{ticket.id}}, {{ticket.reporterEmail}}, {{field.Root cause}} in any text or JSON string.",
+        ),
+      },
+      {
+        title: w("Chính sách chuyển, Mặc định & Kiểm tra trên Board", "Move policy, Default & test on Board"),
+        href: `/admin/settings/workflows/${DEMO_IDS.workflow}?tab=diagram`,
+        target: '[data-tour="wf-header-actions"]',
+        path: "^/admin/settings/workflows/[^/]+$",
+        side: "bottom",
+        body: w(
+          "• Chuyển nhanh giữa \"Only the drawn transitions\" (chặt chẽ) và \"Any status to any status\" (mở) mà không mất các mũi tên đã vẽ.\n• Make default đặt quy trình làm mặc định cho phiếu không khớp quy tắc riêng.\n• Open board mở ngay Bảng kéo thả theo quy trình này để kiểm chứng thứ tự cột, các cột bị làm mờ khi kéo, và hộp thoại Checks.",
+          "• Toggle between \"Only the drawn transitions\" (strict) and \"Any status to any status\" (open) without losing your drawn arrows.\n• Make default sets this workflow as the fallback for unmatched tickets.\n• Open board launches this workflow's Kanban board so you can verify column order, allowed targets, and check dialogs live.",
+        ),
+      },
+      {
+        title: w("Tự động hoá: Quy tắc sự kiện & Điều kiện", "Automation: event rules & conditions"),
+        href: `/admin/settings/workflows/${DEMO_IDS.workflow}?tab=automation`,
+        target: '[data-tour="wf-event-rules"]',
+        path: "^/admin/settings/workflows/[^/]+$",
+        side: "top",
+        body: w(
+          "Quy tắc sự kiện (Event rules) chạy chuỗi hành động có thứ tự mỗi khi một sự kiện xảy ra (ticket.requester_replied, ticket.idle, sla.breached, ticket.reopened, ticket.rated_low, runbook.finished…):\n• Phạm vi (Scope): giới hạn trong 1 trạng thái (như Waiting on requester) hoặc mọi trạng thái (Any status).\n• Điều kiện (Conditions): lọc theo ticket.priority, ticket.customer_tier, field.<tên trường>, data.occurrence… với các toán tử eq, in, gte, contains, not_empty.\n• Hành động mạnh: kết hợp Set field → Move status, hoặc dùng Change workflow để chuyển thẳng phiếu P1 trễ SLA sang quy trình High Priority Escalation!",
+          "Event rules run ordered actions whenever a domain event commits (ticket.requester_replied, ticket.idle, sla.breached, ticket.reopened, ticket.rated_low, runbook.finished…):\n• Scope: limit to one status (like Waiting on requester) or Any non-triage status.\n• Conditions: match ticket.priority, ticket.customer_tier, field.<name>, data.occurrence… using eq, in, gte, contains, not_empty.\n• Powerful actions: chain Set field → Move status, or use Change workflow to escalate breached P1 tickets into High Priority Escalation!",
+        ),
+      },
+      {
+        title: w("Mẫu nâng cao: Kết hợp Idle timer + Event rule", "Power pattern: Idle timer + Event rule"),
+        href: `/admin/settings/workflows/${DEMO_IDS.workflow}?tab=automation`,
+        target: '[data-tour="wf-idle-timers"]',
+        path: "^/admin/settings/workflows/[^/]+$",
+        side: "top",
+        body: w(
+          "Bí quyết xây luồng nhắc nhở & tự đóng phiếu nhiều tầng:\n1. Một Idle timer (⏱) tự nó CHỈ phát ra sự kiện ticket.idle sau N phút làm việc phiếu đứng yên (480m = 1 ngày làm việc; có thể bật Repeat).\n2. Ghép nó với các Event rule nghe ticket.idle và lọc theo data.occurrence:\n   • Lần 1 (data.occurrence eq 1): tự gửi bình luận nhắc người gửi.\n   • Lần 3 (data.occurrence gte 3): điền Resolution summary rồi tự chuyển sang Resolved!\n3. Xem cột Recent runs bên phải: các lần chạy lỗi (failed) luôn nổi lên đầu để bạn phát hiện và sửa cấu hình ngay.",
+          "How to build multi-stage reminders and auto-close flows:\n1. An Idle timer (⏱) by itself ONLY emits ticket.idle after N business minutes untouched (480m = 1 business day; supports Repeat).\n2. Pair it with Event rules listening to ticket.idle using data.occurrence:\n   • 1st fire (data.occurrence eq 1): post a polite reminder comment.\n   • 3rd fire (data.occurrence gte 3): fill Resolution summary and auto-move to Resolved!\n3. Watch Recent runs on the right: failed runs always surface first so misconfigured rules stand out immediately.",
+        ),
+      },
+      {
+        title: w("Trường tuỳ chỉnh: Checks & Sự kiện khi đổi giá trị", "Custom fields: types, checks & field events"),
+        href: `/admin/settings/workflows/${DEMO_IDS.workflow}?tab=fields`,
+        target: '[data-tour="wf-fields"]',
+        path: "^/admin/settings/workflows/[^/]+$",
+        side: "top",
+        body: w(
+          "Hỗ trợ 8 kiểu trường (text, textarea, number, date, select, user, checkbox, url — văn bản tự do luôn được che dữ liệu cá nhân trước khi lưu).\n\nMỗi trường có 2 lớp tự động hoá riêng trong hộp thoại Edit:\n• Checks: kiểm tra ngay khi lưu (ví dụ Resolution summary tối thiểu 10 ký tự; ngày phải before_sla; URL hợp lệ).\n• When it changes (Field events — on_change, on_set, on_clear, on_equals): ví dụ khi nhân viên tích \"Needs vendor escalation\" (= true), hệ thống tự nâng độ ưu tiên lên P2 và ghi chú nội bộ!\n\nMọi thay đổi quy trình có hiệu lực ngay khi lưu và ghi lý do vào nhật ký kiểm toán.",
+          "Supports 8 field types (text, textarea, number, date, select, user, checkbox, url — free text is automatically PII-masked before storage).\n\nEach field has two built-in layers inside Edit:\n• Checks: validated whenever saved (e.g. Resolution summary min 10 chars, date before_sla, valid URL).\n• When it changes (Field events — on_change, on_set, on_clear, on_equals): e.g. ticking \"Needs vendor escalation\" (= true) automatically raises priority to P2 and adds an internal note!\n\nEvery change goes live on save with a reason logged in the audit trail.",
         ),
       },
     ],
@@ -1018,18 +1214,18 @@ export const TOURS: Tour[] = [
         href: "/admin/settings/runbooks",
         target: HEADER,
         body: w(
-          "Runbook là thao tác tự động trên hệ thống thật (mở khoá tài khoản Keycloak, chạy luồng n8n…). Trên từng phiếu, runbook luôn cần người duyệt; không có cấu hình nào bỏ qua được.",
-          "A runbook is an automated action on a real system (unlock a Keycloak account, run an n8n flow…). On every ticket, it always needs a person; no setting can skip that.",
+          "Runbook là thao tác tự động trên hệ thống thật (ví dụ mở khoá tài khoản Keycloak hoặc gọi bộ thực thi nội bộ). Trên từng phiếu, runbook luôn cần người duyệt và xác nhận; không có cấu hình nào bỏ qua được.",
+          "A runbook is an automated action on a real system (such as unlocking a Keycloak account or invoking an internal executor). On every ticket, it always needs a person to approve and run it; no setting can skip that.",
         ),
       },
       {
         title: w("Thêm hoặc sửa", "Add or change"),
         target: "main button",
-        text: "Thêm runbook",
+        text: "Add runbook",
         when: has(P.runbooksManage),
         body: w(
-          "\"Thêm runbook\" (hoặc \"Sửa\" ở một dòng): mã, tiêu đề, bộ thực thi, cấu hình JSON, các trường bắt buộc, đối tượng (chỉ người gửi hay bất kỳ ai) và mức rủi ro.",
-          "\"Thêm runbook\" (add, or \"Sửa\" on a row to edit): code, title, executor, JSON config, required fields, target (the requester only, or anyone) and risk.",
+          "\"Add runbook\" (hoặc \"Edit\" ở một dòng): mã, tiêu đề, bộ thực thi, cấu hình JSON, các trường bắt buộc, đối tượng (chỉ người gửi hay bất kỳ ai) và mức rủi ro.",
+          "\"Add runbook\" (or \"Edit\" on a row): code, title, executor, JSON config, required fields, target (the requester only, or anyone) and risk.",
         ),
       },
       {
@@ -1104,8 +1300,162 @@ export const TOURS: Tour[] = [
         target: HEADER,
         when: has(P.notificationsWebhooksManage),
         body: w(
-          "Gửi sự kiện sang hệ thống khác dưới dạng JSON có chữ ký, chỉ tới các máy chủ được cho phép. \"New subscription\" để thêm.",
-          "Send events to other systems as signed JSON, to allow-listed hosts only. \"New subscription\" adds one.",
+          "Đăng ký nhận sự kiện từ danh mục (phiếu, SLA, sự cố, bảo mật) dưới dạng JSON có chữ ký phiên bản 1, chỉ gửi tới các máy chủ trong danh sách cho phép. Bấm \"New subscription\" để thêm.",
+          "Subscribe external systems to catalog events (tickets, SLA, incidents, security) as signed JSON v1 payloads, sent to allow-listed hosts only. Press \"New subscription\" to add one.",
+        ),
+      },
+    ],
+  },
+
+  {
+    id: "infra",
+    title: w("Tài nguyên Cloud", "Cloud resources"),
+    summary: w(
+      "Theo dõi máy chủ, ổ đĩa, mạng, cảnh báo đang kích hoạt, chỉ số Prometheus và thay đổi trợ lý đề xuất.",
+      "Inspect servers, volumes, networks, firing alerts, Prometheus metrics and assistant-proposed changes.",
+    ),
+    audience: has(P.infraRead),
+    steps: [
+      {
+        title: w("Tổng quan tài nguyên Cloud", "Cloud inventory"),
+        href: "/infra",
+        target: HEADER,
+        body: w(
+          "Trang này liệt kê những gì đang chạy trong các dự án Cloud bạn có quyền truy cập, kèm bộ lọc theo dự án ở góc trên bên phải. Chuyển giữa 4 thẻ: Servers, Volumes, Networks và Alerts.",
+          "This page lists what runs across the cloud projects you can reach, with a Project filter at the top right. Switch across Servers, Volumes, Networks and Alerts.",
+        ),
+      },
+      {
+        title: w("Mở một máy chủ", "Open a server"),
+        href: "/infra",
+        target: TABLE,
+        side: "top",
+        body: w(
+          "Mỗi dòng hiện trạng thái, dự án, cấu hình (flavor) và địa chỉ IP. Bấm vào tên máy chủ để mở trang chi tiết.",
+          "Each row shows status, project, flavor and IP addresses. Click any server name to inspect its full page.",
+        ),
+      },
+      {
+        title: w("Trạng thái, ổ đĩa và cảnh báo", "State, volumes & alerts"),
+        target: "#state",
+        path: "^/infra/servers/[^/]+$",
+        demoHref: `/infra/servers/${DEMO_IDS.server}`,
+        wait: w(
+          "Mở một máy chủ mẫu trong danh sách, hoặc bấm \"Mở mục mẫu\" để đi tiếp.",
+          "Open a sample server from the list, or press \"Open sample\" to go on.",
+        ),
+        side: "right",
+        body: w(
+          "Cột trái hiện trạng thái hiện tại, host, cấu hình, địa chỉ mạng, security group và metadata. Cột phải liệt kê các ổ đĩa đang gắn (bấm để nhảy thẳng sang trang ổ đĩa) và các cảnh báo đang kích hoạt trên máy chủ này.",
+          "The left panel shows live state, host, flavor, addresses, security groups and metadata. On the right are attached volumes (click any to open its page) and alerts currently firing on this server.",
+        ),
+      },
+      {
+        title: w("Chỉ số Prometheus, PromQL & thay đổi trợ lý", "Metrics, PromQL & assistant changes"),
+        target: "#promql",
+        path: "^/infra/servers/[^/]+$",
+        demoHref: `/infra/servers/${DEMO_IDS.server}`,
+        side: "top",
+        body: w(
+          "Panel Metrics tự chạy các chỉ số chuẩn (CPU, Memory, Root disk) theo khung giờ 1h / 6h / 24h và cho phép bạn chạy PromQL tự do giới hạn trong dự án của tài nguyên này.\n\nNếu Trợ lý AI đề xuất thay đổi trên tài nguyên này (ví dụ khởi động lại hoặc mở rộng ổ đĩa), thẻ xác nhận sẽ hiện ở trên cùng trang — chỉ thực thi khi người có quyền infra:operate bấm xác nhận.",
+          "Metrics runs preset queries (CPU, Memory, Root disk) over 1h / 6h / 24h windows and lets you run custom PromQL scoped to this resource's project.\n\nIf the Assistant proposes a change on this resource (like a reboot or volume resize), its confirmation card appears at the top of the page — nothing runs until someone with infra:operate confirms it.",
+        ),
+      },
+    ],
+  },
+
+  {
+    id: "access",
+    title: w("Nhân sự, phòng ban & phân quyền", "People, departments & access"),
+    summary: w(
+      "Mời nhân sự, quản lý cây phòng ban, xây vai trò tuỳ chỉnh, tổ chức rà soát quyền và xem quyền của chính bạn.",
+      "Invite people, manage the department tree, build custom roles, run access reviews and inspect your own access.",
+    ),
+    audience: (u) =>
+      can(u, P.peopleRead) ||
+      can(u, P.departmentsRead) ||
+      can(u, P.rolesManage) ||
+      can(u, P.reviewManage),
+    steps: [
+      {
+        title: w("Danh sách nhân sự", "People directory"),
+        href: "/admin/settings/people",
+        target: HEADER,
+        when: has(P.peopleRead),
+        body: w(
+          "Mọi tài khoản trong hệ thống: vai trò cơ sở (Employee, Technician, Manager, Security), phòng ban, nhóm và vai trò bổ sung. Người có quyền có thể mời nhân sự mới, đổi vai trò cơ sở hoặc mở hồ sơ để cấp / thu hồi quyền kèm lý do.",
+          "Every account in the system: base role (Employee, Technician, Manager, Security), department, teams and add-on roles. Authorised admins can invite new people, change base roles, or open a person's record to grant or revoke roles with a reason.",
+        ),
+      },
+      {
+        title: w("Cây phòng ban & nhập CSV", "Departments & CSV import"),
+        href: "/admin/settings/departments",
+        target: HEADER,
+        when: has(P.departmentsRead),
+        body: w(
+          "Cấu trúc phòng ban phân cấp, trưởng phòng (department head) và mã trung tâm chi phí (cost centre). Bạn có thể nhập hàng loạt phòng ban/nhân sự bằng CSV, xếp người vào phòng ban, và uỷ quyền các vai trò cho phép uỷ quyền trong phạm vi phòng ban.",
+          "The hierarchical org tree, each unit's department head and cost centre. Import units or people via CSV, place members into departments, and delegate delegable roles scoped to a department and its sub-units.",
+        ),
+      },
+      {
+        title: w("Vai trò hệ thống & vai trò tuỳ chỉnh", "System & custom roles"),
+        href: "/admin/settings/roles",
+        target: HEADER,
+        when: has(P.rolesManage),
+        body: w(
+          "Vai trò hệ thống do mã nguồn định nghĩa. Tại đây bạn tạo vai trò tuỳ chỉnh bằng cách chọn các quyền cụ thể theo từng phân hệ, đánh dấu có cho phép trưởng phòng uỷ quyền (delegable) hay không, và thu hồi vai trò khi không còn dùng (tự động chấm dứt mọi lượt cấp).",
+          "System roles are defined in code. Here you build custom roles from individual permissions grouped by area, choose whether department heads may delegate them, and retire roles when no longer needed (ending all active grants).",
+        ),
+      },
+      {
+        title: w("Chiến dịch rà soát quyền", "Access review campaigns"),
+        href: "/admin/settings/access-reviews",
+        target: HEADER,
+        when: has(P.reviewManage),
+        body: w(
+          "Mở đợt rà soát định kỳ theo vai trò hoặc phòng ban. Mỗi lượt cấp quyền tự gửi tới quản lý trực tiếp (hoặc trưởng phòng, rồi người dự phòng) — không ai tự duyệt quyền của mình. Khi đóng đợt rà soát, các mục chưa trả lời được gắn cờ hoặc tự thu hồi theo cấu hình.",
+          "Open periodic review campaigns filtered by role or department. Each grant goes to the person's line manager (else department head, else fallback reviewer) — nobody reviews their own access. On close, unanswered grants are flagged or automatically revoked.",
+        ),
+      },
+      {
+        title: w("Quyền của tôi & Hộp thư rà soát", "My access & review inbox"),
+        href: "/me/access",
+        target: HEADER,
+        body: w(
+          "Mọi nhân viên đều có thể mở \"My access\" ở cuối thanh bên để xem toàn bộ quyền hiện có, phạm vi áp dụng và vai trò nào cấp chúng. Nếu bạn được giao rà soát quyền cho người khác, hãy mở \"My access reviews\" để bấm Keep hoặc Revoke.",
+          "Every staff member can open \"My access\" at the bottom of the sidebar to see all effective permissions, scopes and sources. If you're assigned grants to review, open \"My access reviews\" to Keep or Revoke them.",
+        ),
+      },
+    ],
+  },
+
+  {
+    id: "catalog-settings",
+    title: w("Danh mục & khách hàng", "Categories & customers"),
+    summary: w(
+      "Chỉnh mô tả danh mục dùng cho bộ phân loại AI và ánh xạ hạng ưu tiên khách hàng Cloud.",
+      "Configure category definitions that guide the AI classifier and map cloud customer priority tiers.",
+    ),
+    audience: (u) => can(u, P.categoriesRead) || can(u, P.infraCustomersManage),
+    steps: [
+      {
+        title: w("Danh mục phiếu & mô tả cho AI", "Ticket categories & classifier guide"),
+        href: "/admin/settings/categories",
+        target: HEADER,
+        when: has(P.categoriesRead),
+        body: w(
+          "Mỗi danh mục hiện thứ tự sắp xếp, nhóm sở hữu và đoạn mô tả \"What it covers\". Đoạn mô tả này được gửi trực tiếp cho mô hình phân loại AI — khi quản lý sửa mô tả hoặc bật/tắt \"routed automatically\", thay đổi áp dụng ngay từ phiếu kế tiếp (có lưu phiên bản và lý do).",
+          "Each category shows its sort order, owning team, and \"What it covers\" description. That description is fed straight into the AI classifier — when a manager edits it or toggles automatic routing, it takes effect on the very next ticket (with version and audit reason).",
+        ),
+      },
+      {
+        title: w("Khách hàng & hạng ưu tiên Cloud", "Customers & cloud priority tiers"),
+        href: "/admin/settings/customers",
+        target: HEADER,
+        when: has(P.infraCustomersManage),
+        body: w(
+          "Mỗi khách hàng tương ứng một Keystone domain trong Cloud với hạng standard, business hoặc enterprise. Hạng khách hàng có thể nâng mức ưu tiên khởi điểm của phiếu mới (không bao giờ hạ thấp hơn quy tắc và không đổi phiếu đã mở). Các domain chưa gán nằm ở bảng bên dưới để thêm nhanh.",
+          "Each customer maps a cloud Keystone domain to a tier (standard, business or enterprise). A customer's tier can raise a new ticket's starting priority floor (it never lowers one, and existing tickets keep theirs). Unclaimed cloud domains appear below for quick setup.",
         ),
       },
     ],

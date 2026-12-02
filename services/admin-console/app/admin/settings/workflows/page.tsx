@@ -134,7 +134,11 @@ export default function WorkflowsPage() {
         </Card>
       )}
 
-      {workflows && <TriggerPreview workflows={workflows} />}
+      {workflows && (
+        <div data-tour="wf-trigger-preview">
+          <TriggerPreview workflows={workflows} />
+        </div>
+      )}
     </Page>
   );
 }

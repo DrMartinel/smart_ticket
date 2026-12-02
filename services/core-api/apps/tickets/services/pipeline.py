@@ -31,6 +31,7 @@ from infrastructure.dtos import (
     ClassificationSignals,
     PolicySignals,
     RetrievalSignals,
+    RunbookOption,
     TicketMasked,
     TrustSignals,
 )
@@ -53,6 +54,7 @@ from apps.categories.models import Category
 from apps.chat.services.conversations import conversations
 from apps.incidents.services.incidents import incidents
 from apps.infra.services.customers import customers
+from apps.itsm_mock.models import Runbook
 from apps.lifecycle.services.engine import lifecycle
 from apps.lifecycle.domain.vocabulary import PipelineStatus
 from apps.review.models import ReviewItem
@@ -102,6 +104,26 @@ def category_set() -> CategorySet:
             for c in Category.objects.for_triage()
         )
     )
+
+
+def runnable_runbooks() -> list[RunbookOption]:
+    """The active, approved catalog runbooks the triage LLM may propose (F12)."""
+    rows = Runbook.objects.filter(is_active=True, approved_at__isnull=False).order_by("code")
+    out: list[RunbookOption] = []
+    for r in rows:
+        cfg = r.config if isinstance(r.config, dict) else {}
+        groups = cfg.get("allowed_groups")
+        out.append(
+            RunbookOption(
+                code=r.code,
+                title=r.title,
+                required_fields=list(r.required_fields or []),
+                target_rule=r.target_rule,
+                risk=r.risk,
+                allowed_groups=[str(g) for g in groups] if isinstance(groups, list) else [],
+            )
+        )
+    return out
 
 
 def _degraded_signals(ticket: Ticket) -> TrustSignals:
@@ -352,7 +374,10 @@ def ticket_process(ticket_id: str) -> TaskResult:
 
     try:
         resp = ai_engine.analyze(
-            masked, request_id=idempotency_key, categories=categories.options()
+            masked,
+            request_id=idempotency_key,
+            categories=categories.options(),
+            runbooks=runnable_runbooks(),
         )
     except AIEngineUnavailable as e:
         logger.warning(

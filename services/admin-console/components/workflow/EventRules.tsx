@@ -553,7 +553,7 @@ export function AutomationWorkspace({
   return (
     <div className="flex flex-col gap-5">
       {/* Section 1: Event rules */}
-      <Card className="overflow-hidden">
+      <Card className="overflow-hidden" data-tour="wf-event-rules">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
           <div>
             <h2 className="text-sm font-semibold">Event rules ({rules.length})</h2>
@@ -656,7 +656,7 @@ export function AutomationWorkspace({
       </Card>
 
       {/* Section 2: Idle timers + Recent runs side-by-side */}
-      <div className="grid gap-5 xl:grid-cols-2">
+      <div className="grid gap-5 xl:grid-cols-2" data-tour="wf-idle-timers">
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div>

@@ -20,6 +20,12 @@ export interface TourStep {
   href?: string;
   /** The page the target lives on, as a regex over the pathname; elsewhere the step shows `wait`. */
   path?: string;
+  /** Mock detail page to open for this step when the user hasn't opened one yet (or navigates back). */
+  demoHref?: string | ((user: CurrentUser) => string);
+  /** Mock state phase for this step (e.g. "open" vs "resolved"). */
+  mockPhase?: string;
+  /** Keep the auto-collapsing sidebar expanded while this step is active. */
+  expandSidebar?: boolean;
   /** What to do to reach `path`, shown until the user gets there. */
   wait?: Words;
   side?: "top" | "right" | "bottom" | "left";

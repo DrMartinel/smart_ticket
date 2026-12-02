@@ -14,8 +14,13 @@ from apps.itsm_mock.request_schema import (
     RunbookChangeIn,
     RunbookIn,
 )
-from apps.itsm_mock.response_schema import RunbookExecutionOut, RunbookOut, RunbookPanelOut
-from apps.itsm_mock.services.runbooks import RunbookPanel, runbooks
+from apps.itsm_mock.response_schema import (
+    RunbookExecutionOut,
+    RunbookOut,
+    RunbookPanelOut,
+    TicketRunbooksOut,
+)
+from apps.itsm_mock.services.runbooks import RunbookPanel, TicketRunbooks, runbooks
 
 router = Router(tags=["itsm"])
 
@@ -47,6 +52,28 @@ def activate_runbook(request: AuthedRequest, code: str) -> Runbook:
 
 
 # ── executions ──
+
+
+@router.get("/tickets/{public_id}/runbooks", auth=SessionAuth(), response=TicketRunbooksOut)
+@require(Permission.RUNBOOKS_EXECUTE, agent=AgentTier.NONE)
+def ticket_runbooks(request: AuthedRequest, public_id: str) -> TicketRunbooks:
+    return runbooks.ticket_panel(public_id)
+
+
+@router.post(
+    "/tickets/{public_id}/runbooks/{code}/execute",
+    auth=SessionAuth(),
+    response=RunbookExecutionOut,
+)
+@require(
+    Permission.RUNBOOKS_EXECUTE,
+    agent=AgentTier.HUMAN_ONLY,
+    target=AgentTargetKind.TICKET,
+)
+def execute_on_ticket(
+    request: AuthedRequest, public_id: str, code: str, payload: ExecuteIn
+) -> RunbookExecution:
+    return runbooks.execute_on_ticket(public_id, code, request.auth.user, payload.payload)
 
 
 @router.get("/review-items/{item_id}/runbook", auth=SessionAuth(), response=RunbookPanelOut)

@@ -274,7 +274,7 @@ agent:
   # the agent cases: about 6,500 to 8,000 tokens a call.
   max_steps: 16
   max_tool_calls_per_turn: 6
-  max_model_tokens_per_turn: 160000
+  max_model_tokens_per_turn: 500000
   # Read calls one turn may make; with it set, max_tool_calls_per_turn counts
   # writes only, and core-api refuses a turn's reads beyond it too. null keeps
   # F15's rule: every call counts against max_tool_calls_per_turn (F17
@@ -291,7 +291,7 @@ agent:
   # console's tool list (about 8,000 tokens) and a few results, as above.
   # 🔧 assumptions, revisited after the first traces.
   console_max_steps: 20
-  console_max_model_tokens_per_turn: 200000
+  console_max_model_tokens_per_turn: 500000
   # Seconds an agent turn's token lives (F15, BR-F15-02); it also dies with
   # the turn and with the sign-in it was minted from. 🔧 assumption, not measured.
   token_ttl_seconds: 300

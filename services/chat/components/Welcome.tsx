@@ -3,15 +3,21 @@
 import type { CSSProperties } from "react";
 import { ArrowRight } from "lucide-react";
 
-// Each one is answered by a page approved for auto-reply in
-// demo_kb/curation.json, worded after the golden set's auto-reply tickets
-// (g001, g016, g026, g042). A suggestion whose page is not approved can only
-// ever end in "Create a ticket"; change this list together with curation.json.
+// Three kinds of common question:
+// - an introduction to the assistant itself,
+// - questions about the signed-in user's own resources (answered by the chat
+//   agent's infra and ticket tools: list_servers, list_alerts, list_my_tickets),
+// - KB questions. Each KB one is answered by a page approved for auto-reply in
+//   demo_kb/curation.json, worded after the golden set's auto-reply tickets
+//   (g001, g016, g026). A KB suggestion whose page is not approved can only
+//   ever end in "Create a ticket"; change those together with curation.json.
 const SUGGESTIONS = [
+  "What is this assistant and what can it help me with?",
+  "Which servers and services do I have right now, and are any of them alerting?",
+  "Show me the status of my open tickets.",
   "I forgot my AWS access portal password and I'm locked out. How do I reset it?",
   "The AWS VPN Client on my Windows laptop won't connect to the company VPN.",
   "When I ssh to my Linux EC2 instance I get Connection timed out.",
-  "Our service gets an error saying it is not authorized to perform lambda:InvokeFunction.",
 ];
 
 function WelcomeEmblem() {

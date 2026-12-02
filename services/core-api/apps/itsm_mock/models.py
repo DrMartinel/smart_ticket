@@ -106,6 +106,14 @@ class RunbookExecutionQuerySet(models.QuerySet["RunbookExecution"]):
             state__in=[s.value for s in RETRYABLE_STATES]
         )
 
+    def blocking_a_new_manual_attempt(
+        self, ticket: Ticket, runbook: Runbook
+    ) -> RunbookExecutionQuerySet:
+        """Manual runs of `runbook` on `ticket` that rule out another attempt: any not failed."""
+        return self.filter(ticket=ticket, review_item__isnull=True, runbook=runbook).exclude(
+            state__in=[s.value for s in RETRYABLE_STATES]
+        )
+
     def past_their_wait(self, now: datetime) -> RunbookExecutionQuerySet:
         """Running executions whose callback or worker should have answered by `now`."""
         return self.filter(state=ExecutionState.RUNNING.value, awaiting_until__lt=now)
@@ -114,7 +122,11 @@ class RunbookExecutionQuerySet(models.QuerySet["RunbookExecution"]):
 class RunbookExecution(BaseModel):
     ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="runbook_executions")
     review_item = models.ForeignKey(
-        ReviewItem, on_delete=models.PROTECT, related_name="runbook_executions"
+        ReviewItem,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="runbook_executions",
     )
     runbook = models.ForeignKey(
         Runbook,

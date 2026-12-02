@@ -35,9 +35,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <Suspense>
             <Toaster>
               <AssistantProvider>
-                <AppShell>
-                  <TourProvider>{children}</TourProvider>
-                </AppShell>
+                <TourProvider>
+                  <AppShell>{children}</AppShell>
+                </TourProvider>
               </AssistantProvider>
             </Toaster>
           </Suspense>

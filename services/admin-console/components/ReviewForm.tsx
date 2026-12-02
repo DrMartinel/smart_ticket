@@ -19,13 +19,26 @@ export interface ReviewDecisionPayload {
   time_spent_sec: number;
 }
 
-const ACTIONS: { value: ReviewDecisionPayload["action_taken"]; label: string; hint: string }[] = [
-  { value: "approve", label: "Approve", hint: "Carry out what the AI proposed." },
-  { value: "reroute", label: "Reroute", hint: "It belongs to a different team." },
-  { value: "escalate", label: "Escalate", hint: "Needs a more senior person." },
-  { value: "reject", label: "Reject", hint: "The proposal is wrong; handle it manually." },
-];
+function actionsFor(hasProposal: boolean): { value: ReviewDecisionPayload["action_taken"]; label: string; hint: string }[] {
+  return [
+    {
+      value: "approve",
+      label: hasProposal ? "Approve proposal" : "Accept & send to team",
+      hint: hasProposal
+        ? "Carry out what the AI proposed."
+        : "Confirm triage and move this ticket into the support queue.",
+    },
+    { value: "reroute", label: "Send to another team", hint: "Wrong category or team — pick the right one above." },
+    { value: "escalate", label: "Escalate", hint: "Needs a senior engineer or manager." },
+    {
+      value: "reject",
+      label: hasProposal ? "Reject proposal" : "Handle manually",
+      hint: hasProposal ? "The proposal is wrong; handle it manually." : "Mark AI triage wrong and handle manually.",
+    },
+  ];
+}
 
+const ACTION_VALUES = new Set<ReviewDecisionPayload["action_taken"]>(["approve", "reroute", "escalate", "reject"]);
 const CATEGORY_VERDICTS = ["correct", "wrong"];
 
 /**
@@ -37,17 +50,20 @@ const CATEGORY_VERDICTS = ["correct", "wrong"];
  */
 export default function ReviewForm({
   aiCategory,
+  hasProposal = false,
   submitting,
   onSubmit,
   initial = {},
 }: {
   aiCategory: string | null;
+  hasProposal?: boolean;
   submitting: boolean;
   onSubmit: (payload: ReviewDecisionPayload) => void;
   // A draft's answers to start from (F15); the person may change any of them.
   initial?: Partial<ReviewDecisionPayload>;
 }) {
   const startedAt = useRef(Date.now());
+  const actions = actionsFor(hasProposal);
   const [categoryVerdict, setCategoryVerdict] = useState<ReviewDecisionPayload["category_verdict"]>(
     CATEGORY_VERDICTS.includes(initial.category_verdict ?? "") ? initial.category_verdict! : null,
   );
@@ -55,7 +71,7 @@ export default function ReviewForm({
     initial.corrected_category ?? "",
   );
   const [action, setAction] = useState<ReviewDecisionPayload["action_taken"]>(
-    ACTIONS.some((a) => a.value === initial.action_taken) ? initial.action_taken! : "approve",
+    initial.action_taken && ACTION_VALUES.has(initial.action_taken) ? initial.action_taken : "approve",
   );
   const [overrideReason, setOverrideReason] = useState(initial.override_reason ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +86,7 @@ export default function ReviewForm({
     e.preventDefault();
     setError(null);
     if (requiresReason && !overrideReason.trim()) {
-      setError("Say why: anything but Approve needs a reason, and it becomes a training example.");
+      setError("Say why: anything other than Accept/Approve needs a brief reason.");
       return;
     }
     if (categoryVerdict === "wrong" && !correctedCategory) {
@@ -89,8 +105,11 @@ export default function ReviewForm({
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-5">
-      <Question legend={aiCategory ? `Is "${aiCategory}" the right category?` : "Is the category right?"}>
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-sm font-medium">
+          {aiCategory ? `Is "${aiCategory}" the right category?` : "Is the category right?"}
+        </span>
         <Segmented
           options={[
             { value: "correct", label: "Yes" },
@@ -101,22 +120,26 @@ export default function ReviewForm({
         />
         {categoryVerdict === "wrong" && (
           <CategorySelect
-            wrapperClassName="mt-2 w-56"
+            wrapperClassName="w-56"
             value={correctedCategory}
             blank="Choose the right category…"
             onChange={(e) => setCorrectedCategory(e.target.value)}
             aria-label="Correct category"
           />
         )}
-      </Question>
+      </div>
 
-      <Question legend="What should happen?">
-        <RadioGroup value={action} onValueChange={(next) => setAction(next as ReviewDecisionPayload["action_taken"])} className="gap-1.5">
-          {ACTIONS.map((a) => (
+      <Question legend="Decision">
+        <RadioGroup
+          value={action}
+          onValueChange={(next) => setAction(next as ReviewDecisionPayload["action_taken"])}
+          className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+        >
+          {actions.map((a) => (
             <label
               key={a.value}
-              className={`flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 text-sm ${
-                action === a.value ? "border-primary bg-primary-soft" : "border-border"
+              className={`flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2.5 text-sm transition-colors ${
+                action === a.value ? "border-primary bg-primary-soft" : "border-border hover:bg-muted/40"
               }`}
             >
               <RadioGroupItem value={a.value} className="mt-0.5" />
@@ -131,22 +154,24 @@ export default function ReviewForm({
 
       {requiresReason && (
         <label className="flex flex-col gap-1.5 text-sm font-medium">
-          Why?
+          Reason
           <Textarea
             className="font-normal"
-            rows={3}
+            rows={2}
             value={overrideReason}
             onChange={(e) => setOverrideReason(e.target.value)}
-            placeholder="What is wrong or missing in the AI's proposal? This becomes a training example."
+            placeholder="Briefly explain why (used to improve future triage)."
           />
         </label>
       )}
 
       {error && <ErrorState compact title={error} />}
 
-      <Button type="submit" disabled={submitting} className="self-start">
-        {submitting ? "Saving…" : "Submit review"}
-      </Button>
+      <div className="flex items-center gap-3">
+        <Button type="submit" disabled={submitting}>
+          {submitting ? "Saving…" : hasProposal && action === "approve" ? "Approve proposal" : "Submit decision"}
+        </Button>
+      </div>
     </form>
   );
 }

@@ -6,7 +6,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { BookOpen, Building2, History, LogOut, Menu, Pin, PinOff, Plus, Ticket, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AGENT_USE, DEPARTMENT_READ } from "@/lib/session";
@@ -14,6 +14,7 @@ import { useAssistant } from "./AssistantProvider";
 import ConversationHistory from "./ConversationHistory";
 import NotificationBell from "./NotificationBell";
 import SignOutDialog from "./SignOutDialog";
+import { useTours } from "./tour/TourProvider";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -202,6 +203,7 @@ function SidebarBody({
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
+  const { expandSidebar, phaseKey } = useTours();
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
@@ -226,7 +228,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   if (!user || BARE.some((p) => path.startsWith(p))) return <>{children}</>;
 
-  const expanded = pinned || hovered || focused || bellOpen || dialogOpen;
+  const expanded = pinned || hovered || focused || bellOpen || dialogOpen || expandSidebar;
 
   const onEnter = () => {
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
@@ -302,7 +304,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </Button>
           <span className="text-sm font-semibold">IT Help</span>
         </div>
-        {children}
+        <Fragment key={phaseKey}>{children}</Fragment>
       </div>
     </div>
   );

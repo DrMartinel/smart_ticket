@@ -478,6 +478,59 @@
   animation: welcomeSparkle 2.8s ease-in-out infinite;
 }
 
+@keyframes tourStepNext {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes tourStepPrev {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes tourFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes tourRingPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.6), 0 0 0 0 color-mix(in oklab, var(--primary) 38%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.6), 0 0 0 6px color-mix(in oklab, var(--primary) 0%, transparent);
+  }
+}
+
+.tour-step-next {
+  animation: tourStepNext 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tour-step-prev {
+  animation: tourStepPrev 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tour-spotlight {
+  animation: tourFadeIn 220ms ease-out, tourRingPulse 2.4s ease-in-out 220ms infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .progress::after {
     animation: none;
@@ -496,7 +549,10 @@
   .motion-star-pop,
   .motion-status-pulse,
   .motion-welcome-float,
-  .motion-welcome-sparkle {
+  .motion-welcome-sparkle,
+  .tour-step-next,
+  .tour-step-prev,
+  .tour-spotlight {
     animation: none !important;
   }
 }

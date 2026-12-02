@@ -182,7 +182,7 @@ export default function RunbooksPage() {
             <p className="font-medium md:col-span-2">{isNew ? "New runbook" : `Edit ${form.code}`}</p>
             {isNew && (
               <label className="flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground">Mã (RB-…)</span>
+                <span className="text-xs text-muted-foreground">Code (RB-…)</span>
                 <Input className="font-mono" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required />
               </label>
             )}
@@ -217,7 +217,7 @@ export default function RunbooksPage() {
               <span className="text-xs text-muted-foreground">Risk</span>
               <NativeSelect value={form.risk} onChange={(e) => setForm({ ...form, risk: e.target.value })}>
                 <option value="low">Low</option>
-                <option value="high">Cao</option>
+                <option value="high">High</option>
               </NativeSelect>
             </label>
             <label className="flex items-center gap-2">

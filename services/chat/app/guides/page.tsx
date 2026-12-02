@@ -31,8 +31,8 @@ export default function GuidesPage() {
             title="Guides"
             description={
               language === "vi"
-                ? "Mỗi hướng dẫn đi từng bước qua một phần của IT Help, ngay trên màn hình thật."
-                : "Each guide walks through one part of IT Help, step by step, on the real screens."
+                ? "Mỗi hướng dẫn đi từng bước qua một phần của IT Help trên màn hình thật với dữ liệu mẫu an toàn — luôn dùng được kể cả khi bạn chưa có yêu cầu nào."
+                : "Each guide walks through one part of IT Help, step by step, on the real screens using safe sample data — even before you have any requests."
             }
           />
           <ul className="flex flex-col gap-3">

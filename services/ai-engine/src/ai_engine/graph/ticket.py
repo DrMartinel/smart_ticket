@@ -27,6 +27,19 @@ class CategoryOption(BaseModel):
     description: str = Field(min_length=1)
 
 
+class RunbookOption(BaseModel):
+    """An active, approved catalog runbook the triage LLM may propose (F12)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    code: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=200)
+    required_fields: list[str] = Field(default_factory=list)
+    target_rule: str = "any"
+    risk: str = "low"
+    allowed_groups: list[str] = Field(default_factory=list)
+
+
 class PriorTurn(BaseModel):
     """An earlier turn of the same chat conversation, masked as stored (ADR-0034)."""
 

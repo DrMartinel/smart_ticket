@@ -9,6 +9,7 @@
  */
 
 import { accessTokenForRequest, refreshSession } from "./session";
+import { matchTourMock, mockDownloadBlob } from "./tour-mock";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000";
 
@@ -57,6 +58,8 @@ async function authedFetch(path: string, options: RequestInit = {}, retried = fa
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const mocked = matchTourMock((options.method ?? "GET").toUpperCase(), path, options.body);
+  if (mocked.handled) return mocked.data as T;
   const resp = await authedFetch(path, options);
   if (resp.status === 204) return undefined as T;
   return (await resp.json()) as T;
@@ -64,6 +67,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 /** A signed-in GET whose body is a file, e.g. a CSV export. */
 export async function download(path: string): Promise<Blob> {
+  const mocked = mockDownloadBlob(path);
+  if (mocked) return mocked;
   return (await authedFetch(path, { method: "GET", cache: "no-store" })).blob();
 }
 

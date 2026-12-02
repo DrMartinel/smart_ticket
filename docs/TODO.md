@@ -909,3 +909,77 @@ The event catalog and webhook payload v1 from item 1 remain; `apps/automation`, 
 ### Done when
 
 AC-F19-01..07 pass, and both an in-place rule (3-day reminder comment) and a status-moving rule (reply resuming work) are exercised end to end on the live stack.
+
+## 35. Service status page & "Me Too" incident linking
+
+**Priority:** Medium · **Builds on:** F7 (mass incidents), F17 (infrastructure health)
+
+### Problem
+
+Requesters currently see an incident banner only after opening a ticket that matches an incident. There is no proactive status page in `services/chat` showing active cloud service health or confirmed mass incidents, so affected users still submit duplicate tickets through triage instead of linking straight to an ongoing incident.
+
+### Work
+
+1. Expose a scoped status read endpoint in `core-api` combining confirmed F7 mass incidents (with latest broadcast and ETA), scheduled maintenance windows, and F17 component health summaries (never leaking raw internal alerts or other customers' projects).
+2. Add a **"Me Too" / "I'm affected"** endpoint that creates a linked incident ticket through `ticket_intake` (masked inline, linked under the incident advisory lock, immediately receiving the latest broadcast without flooding triage).
+3. Add a System Status view in `services/chat` (and maintenance-window management in `admin-console` if included).
+
+### Done when
+
+A requester can view live service status and confirmed incidents in `services/chat`, click "I'm affected" to link directly to an active incident, and receive subsequent broadcasts and close-all resolution without duplicate triage runs.
+
+## 36. Proactive alert-to-investigation loop (F17 + F19 AIOps)
+
+**Priority:** Medium · **Builds on:** F7, F17 (`apps/infra`), F19 (`apps/events`)
+
+### Problem
+
+The F17 cloud tools and `Cues` enrichment only run reactively after a person opens a chat or ticket. Firing Alertmanager alerts in `cloud-sim` / production observability do not automatically trigger pre-investigation or incident correlation.
+
+### Work
+
+1. **Write an ADR first** covering the system-initiated read-only investigation boundary (no signed-in user session, strict read-only tool subset, ADR-0006 HITL preserved for all runbooks and cloud mutations).
+2. Add a verified Alertmanager webhook intake route in `core-api` that emits a domain event on `apps/events` (`infra.alert_fired` / `infra.alert_resolved`).
+3. Wire an F19 subscriber/task that correlates firing alerts with open F7 incidents (or proposes a new incident / diagnostic ticket), runs deterministic `Cues` enrichment, and triggers a bounded **read-only** agent investigation attaching a masked root-cause brief and proposed runbook for staff review.
+4. Put alert-dedup windows, severity filters, and step caps in `thresholds.yaml`; any investigation failure degrades cleanly to a standard ticket/incident with its own `ReasonCode`.
+
+### Done when
+
+A firing Alertmanager alert from `cloud-sim` emits an F19 domain event, correlates or opens a proposed incident with `Cues` and a read-only masked diagnostic summary, and never executes a write or runbook without human approval.
+
+## 37. Safe multimodal attachments (screenshots & log files with PII redaction)
+
+**Priority:** Medium · **Builds on:** inline two-tier PII masking, F5 (`PiiReveal`), `ticket_intake`
+
+### Problem
+
+Cloud support tickets frequently depend on error screenshots, `.log` files, stack traces, or config snippets, but tickets and comments currently accept plain text only. Passing raw uploads to an LLM would violate the masking and quarantine boundary.
+
+### Work
+
+1. **Write an ADR first** covering object storage (e.g., MinIO in `docker-compose.yml`), MIME/size limits (`thresholds.yaml`), retention/TTL, and how raw attachments are quarantined vs. redacted.
+2. Add an attachment upload pipeline in `core-api` with MIME/magic-byte and size validation, extracting text from log/config files and screenshots (OCR or VLM behind `ai-engine`, ADR-0012).
+3. Pass all extracted text through the two-tier PII/secret masking engine before storage or LLM exposure; a masking failure or detected credential triggers the existing `mask_failed` / `critical` PII path and F8 security alert, and raw unredacted files remain gated behind F5-style audited access.
+4. Add upload, preview, and masked-transcript UI in `services/chat` and `services/admin-console`.
+
+### Done when
+
+A requester can attach a screenshot or `.log` file to a chat/ticket, extracted text is masked before reaching `ai-engine`, a leaked secret inside an upload triggers a security alert and blocks LLM exposure, and unit tests cover every failure path degrading to HITL.
+
+## 38. Real-time streaming via SSE (replacing 1.5s polling)
+
+**Priority:** Medium · **Builds on:** Redis (already in stack), F19 (`apps/events`), F15 agent trace
+
+### Problem
+
+Agent step traces currently poll every 1.5 s, and ticket threads, notifications, and the Kanban board rely on manual refresh or polling, adding unnecessary latency and API load.
+
+### Work
+
+1. Add a Redis pub/sub bridge fed from committed F19 `apps/events` notifications and live `agent_steps` updates.
+2. Expose authenticated SSE endpoints in `core-api` (respecting `SessionAuth`, `Access.of(user)` scoping, and session revocation on sign-out/access changes) for active agent turns, ticket threads, notifications, and board/queue updates.
+3. Update `services/chat` and `services/admin-console` to consume SSE streams with automatic reconnect and graceful fallback to polling on disconnect.
+
+### Done when
+
+Agent steps, new comments, notification bell badges, and board status moves appear live in both frontends over SSE without 1.5 s polling, and revoking a user's session immediately terminates their open stream.

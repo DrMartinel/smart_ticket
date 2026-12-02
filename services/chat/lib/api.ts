@@ -28,6 +28,7 @@ import type {
   UserOut,
 } from "@/lib/types/generated";
 import { accessTokenForRequest, refreshSession, type SessionUser } from "./session";
+import { matchTourMock } from "./tour-mock";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000";
 
@@ -43,6 +44,8 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, options: RequestInit = {}, retried = false): Promise<T> {
+  const mocked = matchTourMock((options.method ?? "GET").toUpperCase(), path, options.body);
+  if (mocked.handled) return mocked.data as T;
   const token = await accessTokenForRequest();
   const headers = new Headers(options.headers);
   headers.set("Content-Type", "application/json");

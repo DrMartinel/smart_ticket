@@ -81,6 +81,7 @@ def analyze(req: AIRunRequest) -> AIRunResponse:
         request_id=req.request_id,
         retrieval_floor=req.retrieval_floor,
         categories=req.categories,
+        runbooks=req.runbooks,
     )
 
     final_state = TriageState.model_validate(triage_graph.invoke(initial_state))

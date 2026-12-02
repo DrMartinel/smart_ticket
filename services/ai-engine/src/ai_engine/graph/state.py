@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict
 
 from ai_engine.graph.nodes.emit_signals.signals import EngineSignals
 from ai_engine.graph.nodes.infer.proposals import LLMProposalEnvelope
-from ai_engine.graph.ticket import CategoryOption, TicketMasked
+from ai_engine.graph.ticket import CategoryOption, RunbookOption, TicketMasked
 
 
 class Candidate(BaseModel):
@@ -71,6 +71,7 @@ class TriageState(BaseModel):
     request_id: str
     retrieval_floor: float
     categories: list[CategoryOption]
+    runbooks: list[RunbookOption] = []
 
     # InjectionNode
     injection_detected: bool = False

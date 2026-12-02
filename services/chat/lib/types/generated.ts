@@ -200,11 +200,21 @@ export interface CategoryOption {
   description: string;
 }
 
+export interface RunbookOption {
+  code: string;
+  title: string;
+  required_fields?: string[];
+  target_rule?: string;
+  risk?: string;
+  allowed_groups?: string[];
+}
+
 export interface AIRunRequest {
   request_id: string;
   ticket: TicketMasked;
   retrieval_floor: number;
   categories: CategoryOption[];
+  runbooks?: RunbookOption[];
   prompt_version?: string;
 }
 
@@ -1952,6 +1962,13 @@ export interface RunbookPanelOut {
   draft_payload: Record<string, unknown>;
   runbook: RunbookOut | null;
   approved: boolean;
+  review_state: string;
+  review_decision: string | null;
+  executions: RunbookExecutionOut[];
+}
+
+export interface TicketRunbooksOut {
+  catalog: RunbookOut[];
   executions: RunbookExecutionOut[];
 }
 

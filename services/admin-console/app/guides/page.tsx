@@ -21,8 +21,8 @@ export default function GuidesPage() {
         vi="Hướng dẫn"
         title="Guides"
         description={<>{language === "vi"
-            ? "Mỗi hướng dẫn đi từng bước qua một tính năng, ngay trên màn hình thật. Bạn chỉ thấy hướng dẫn cho những gì vai trò của bạn dùng được."
-            : "Each guide walks through one feature, step by step, on the real screens. You only see guides for what your role can use."}</>}
+            ? "Mỗi hướng dẫn đi từng bước qua một tính năng trên màn hình thật với dữ liệu mẫu an toàn — luôn dùng được kể cả khi chưa có dữ liệu. Bạn chỉ thấy hướng dẫn cho những gì vai trò của bạn dùng được."
+            : "Each guide walks through one feature, step by step, on the real screens using safe sample data — so every step works even before live data exists. You only see guides for what your role can use."}</>}
       />
 
       <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">

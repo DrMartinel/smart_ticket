@@ -5,7 +5,7 @@ import { ErrorState, LoadingState } from "@/components/ui/states";
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useRequireAuth } from "@/lib/auth";
 import { api, ApiError } from "@/lib/api";
 import { humanize } from "@/lib/format";
@@ -46,16 +46,38 @@ type Open =
 export default function WorkflowEditorPage() {
   const user = useRequireAuth();
   const { id } = useParams<{ id: string }>();
+  const search = useSearchParams();
+  const tabParam = search.get("tab");
+  const selectParam = search.get("select");
   const [wf, setWf] = useState<WorkflowDetail | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [conditionCatalog, setConditionCatalog] = useState<ConditionCatalogOut | null>(null);
   const [runs, setRuns] = useState<EventRuleRunOut[]>([]);
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"diagram" | "automation" | "fields">("diagram");
+  const [tab, setTab] = useState<"diagram" | "automation" | "fields">(
+    tabParam === "automation" || tabParam === "fields" ? tabParam : "diagram",
+  );
   const [showAllTriage, setShowAllTriage] = useState(false);
   const [selected, setSelected] = useState<Selection>(null);
   const [open, setOpen] = useState<Open>(null);
+
+  useEffect(() => {
+    if (tabParam === "diagram" || tabParam === "automation" || tabParam === "fields") {
+      setTab(tabParam);
+    }
+  }, [tabParam]);
+
+  useEffect(() => {
+    if (!selectParam) {
+      if (tabParam === "diagram") setSelected(null);
+      return;
+    }
+    const [kind, targetId] = selectParam.split(":");
+    if ((kind === "status" || kind === "transition") && targetId) {
+      setSelected({ kind, id: targetId });
+    }
+  }, [selectParam, tabParam]);
 
   const load = useCallback(async () => {
     try {
@@ -144,7 +166,7 @@ export default function WorkflowEditorPage() {
           </>
         }
         actions={
-        <div className="flex flex-wrap items-center gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-sm" data-tour="wf-header-actions">
           <Button asChild variant="outline">
             <Link href={`/board?workflow=${wf.id}`}>
               Open board
@@ -174,21 +196,23 @@ export default function WorkflowEditorPage() {
       {error && <ErrorState className="mt-3" title={error} />}
 
       <div className="mt-4 flex flex-wrap items-end justify-between gap-x-4">
-        <Tabs
-          value={tab}
-          onChange={setTab}
-          tabs={[
-            { key: "diagram", label: "Diagram" },
-            {
-              key: "automation",
-              label: "Automation",
-              count: (wf.event_rules ?? []).length + (wf.idle_timers ?? []).length,
-            },
-            { key: "fields", label: "Fields", count: wf.fields.length },
-          ]}
-        />
+        <div data-tour="wf-tabs">
+          <Tabs
+            value={tab}
+            onChange={setTab}
+            tabs={[
+              { key: "diagram", label: "Diagram" },
+              {
+                key: "automation",
+                label: "Automation",
+                count: (wf.event_rules ?? []).length + (wf.idle_timers ?? []).length,
+              },
+              { key: "fields", label: "Fields", count: wf.fields.length },
+            ]}
+          />
+        </div>
         {tab === "diagram" && (
-          <div className="mb-3 flex flex-wrap gap-2">
+          <div className="mb-3 flex flex-wrap gap-2" data-tour="wf-toolbar">
             {(hiddenTriageCount > 0 || showAllTriage) && (
               <Button variant="outline" onClick={() => setShowAllTriage((v) => !v)}>
                 {showAllTriage ? "Hide unused triage" : `Show all triage (${hiddenTriageCount} hidden)`}
@@ -221,7 +245,7 @@ export default function WorkflowEditorPage() {
 
       {tab === "diagram" ? (
         <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_320px]">
-          <Card className="relative min-h-[420px] overflow-hidden">
+          <Card className="relative min-h-[420px] overflow-hidden" data-tour="wf-canvas">
             <WorkflowCanvas
               statuses={wf.statuses}
               transitions={wf.transitions}
@@ -252,7 +276,7 @@ export default function WorkflowEditorPage() {
             )}
           </Card>
           <Card asChild>
-            <aside className="min-h-0 overflow-y-auto">
+            <aside className="min-h-0 overflow-y-auto" data-tour="wf-inspector">
               {selectedStatus ? (
                 <StatusPanel
                   status={selectedStatus}
@@ -298,32 +322,36 @@ export default function WorkflowEditorPage() {
           </Card>
         </div>
       ) : tab === "automation" ? (
-        <AutomationWorkspace
-          statuses={wf.statuses}
-          rules={wf.event_rules ?? []}
-          timers={wf.idle_timers ?? []}
-          runs={runs}
-          canEdit={canEdit}
-          onAddRule={(preset) => setOpen({ kind: "eventRule", existing: null, preset })}
-          onEditRule={(existing) => setOpen({ kind: "eventRule", existing })}
-          onAddTimer={(statusKey) => setOpen({ kind: "idleTimer", statusKey })}
-          onReload={() => void load()}
-        />
+        <div data-tour="wf-automation">
+          <AutomationWorkspace
+            statuses={wf.statuses}
+            rules={wf.event_rules ?? []}
+            timers={wf.idle_timers ?? []}
+            runs={runs}
+            canEdit={canEdit}
+            onAddRule={(preset) => setOpen({ kind: "eventRule", existing: null, preset })}
+            onEditRule={(existing) => setOpen({ kind: "eventRule", existing })}
+            onAddTimer={(statusKey) => setOpen({ kind: "idleTimer", statusKey })}
+            onReload={() => void load()}
+          />
+        </div>
       ) : (
-        <FieldsTable
-          wf={wf}
-          canEdit={canEdit}
-          onEdit={(f) => setOpen({ kind: "field", field: f })}
-          onDelete={async (f) => {
-            if (!confirm(`Delete field "${f.name}"? Values on tickets are deleted too.`)) return;
-            try {
-              await api.delete(`/api/lifecycle/fields/${f.id}`);
-              await load();
-            } catch (err) {
-              setError(err instanceof ApiError ? err.message : "That didn't work.");
-            }
-          }}
-        />
+        <div data-tour="wf-fields">
+          <FieldsTable
+            wf={wf}
+            canEdit={canEdit}
+            onEdit={(f) => setOpen({ kind: "field", field: f })}
+            onDelete={async (f) => {
+              if (!confirm(`Delete field "${f.name}"? Values on tickets are deleted too.`)) return;
+              try {
+                await api.delete(`/api/lifecycle/fields/${f.id}`);
+                await load();
+              } catch (err) {
+                setError(err instanceof ApiError ? err.message : "That didn't work.");
+              }
+            }}
+          />
+        </div>
       )}
 
       <StatusDialog

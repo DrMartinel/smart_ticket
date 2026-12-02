@@ -91,4 +91,11 @@ class RunbookPanelOut(Schema):
     draft_payload: dict[str, Any]
     runbook: RunbookOut | None
     approved: bool
+    review_state: str
+    review_decision: str | None
+    executions: list[RunbookExecutionOut]
+
+
+class TicketRunbooksOut(Schema):
+    catalog: list[RunbookOut]
     executions: list[RunbookExecutionOut]

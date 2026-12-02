@@ -32,6 +32,7 @@ from infrastructure.dtos import (
     KbSearchResponse,
     PiiDetectRequest,
     PiiDetectResponse,
+    RunbookOption,
     TicketMasked,
 )
 
@@ -57,7 +58,11 @@ class AIEngineClient:
     """
 
     def analyze(
-        self, ticket: TicketMasked, request_id: str, categories: list[CategoryOption]
+        self,
+        ticket: TicketMasked,
+        request_id: str,
+        categories: list[CategoryOption],
+        runbooks: list[RunbookOption] | None = None,
     ) -> AIRunResponse:
         """Raises `AIEngineUnavailable` on any failure."""
         th = settings.THRESHOLDS
@@ -70,6 +75,7 @@ class AIEngineClient:
                 ticket=ticket,
                 retrieval_floor=th.retrieval_floor,
                 categories=categories,
+                runbooks=runbooks or [],
             )
             return AIRunResponse(**self._post("/v1/analyze", req, read_timeout=read))
         except (httpx.HTTPError, ValueError) as e:
