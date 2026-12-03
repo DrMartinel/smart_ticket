@@ -59,8 +59,8 @@ export const TOURS: Tour[] = [
         target: '[data-tour="nav-tickets"]',
         side: "right",
         body: w(
-          "Danh sách phiếu duy nhất bạn cần: My work là phiếu của bạn và phiếu của nhóm chưa ai nhận, Review là phiếu chờ duyệt, All là mọi phiếu đang mở. Phiếu gấp nhất nằm trên cùng.\n\nNhững phần còn lại nằm trong More: phiếu sắp trễ hạn, sự cố, trang trợ giúp, Cloud và bảo mật.",
-          "The one list you need: My work is your tickets and your teams' tickets nobody has taken, Review is those waiting for review, All is every open ticket. The most urgent come first.\n\nEverything else is under More: late tickets, incidents, help pages, cloud and security.",
+          "Danh sách phiếu duy nhất bạn cần: My work là phiếu của bạn và phiếu của nhóm chưa ai nhận, Review là phiếu chờ duyệt, All là mọi phiếu đang mở. Phiếu gấp nhất nằm trên cùng.\n\nNhững phần còn lại nằm ngay bên dưới: phiếu sắp trễ hạn, sự cố, trang trợ giúp, Cloud và bảo mật.",
+          "The one list you need: My work is your tickets and your teams' tickets nobody has taken, Review is those waiting for review, All is every open ticket. The most urgent come first.\n\nEverything else is right below: late tickets, incidents, help pages, cloud and security.",
         ),
       },
       {
@@ -158,8 +158,8 @@ export const TOURS: Tour[] = [
         target: '[data-tour="account"]',
         side: "right",
         body: w(
-          "• My notifications: chọn ngôn ngữ và kênh nhận thông báo.\n• My availability: báo nghỉ để tạm dừng giao phiếu mới.\n• My access: xem toàn bộ quyền hiện tại của bạn và nguồn cấp.\n• My access reviews: giữ lại hoặc thu hồi quyền đang chờ bạn rà soát.",
-          "• My notifications: choose your language and channels.\n• My availability: mark yourself away so new tickets skip you.\n• My access: inspect every permission you hold and where it comes from.\n• My access reviews: keep or revoke grants awaiting your review.",
+          "Bấm bánh răng cạnh tên bạn:\n• My notifications: chọn ngôn ngữ và kênh nhận thông báo.\n• My availability: báo nghỉ để tạm dừng giao phiếu mới.\n• My access: xem toàn bộ quyền hiện tại của bạn và nguồn cấp.\n• My access reviews: giữ lại hoặc thu hồi quyền đang chờ bạn rà soát.",
+          "Press the gear beside your name:\n• My notifications: choose your language and channels.\n• My availability: mark yourself away so new tickets skip you.\n• My access: inspect every permission you hold and where it comes from.\n• My access reviews: keep or revoke grants awaiting your review.",
         ),
       },
       {
@@ -167,8 +167,8 @@ export const TOURS: Tour[] = [
         target: '[data-tour="guides-link"]',
         side: "right",
         body: w(
-          "Mỗi tính năng có một hướng dẫn từng bước như thế này. Mở Hướng dẫn bất cứ lúc nào để xem lại hoặc học tính năng mới. Nên bắt đầu với \"Duyệt phiếu\".",
-          "Every feature has a step-by-step guide like this one. Open Guides any time to replay one or learn a new feature. \"Review a ticket\" is a good next one.",
+          "Mỗi tính năng có một hướng dẫn từng bước như thế này. Bấm bánh răng này rồi mở Guides bất cứ lúc nào để xem lại hoặc học tính năng mới. Nên bắt đầu với \"Duyệt phiếu\".",
+          "Every feature has a step-by-step guide like this one. Press this gear and open Guides any time to replay one or learn a new feature. \"Review a ticket\" is a good next one.",
         ),
       },
     ],
@@ -1386,8 +1386,8 @@ export const TOURS: Tour[] = [
         href: "/me/access",
         target: HEADER,
         body: w(
-          "Mọi nhân viên đều có thể mở \"My access\" ở cuối thanh bên để xem toàn bộ quyền hiện có, phạm vi áp dụng và vai trò nào cấp chúng. Nếu bạn được giao rà soát quyền cho người khác, hãy mở \"My access reviews\" để bấm Keep hoặc Revoke.",
-          "Every staff member can open \"My access\" at the bottom of the sidebar to see all effective permissions, scopes and sources. If you're assigned grants to review, open \"My access reviews\" to Keep or Revoke them.",
+          "Mọi nhân viên đều có thể mở \"My access\" trong nút bánh răng cạnh tên bạn để xem toàn bộ quyền hiện có, phạm vi áp dụng và vai trò nào cấp chúng. Nếu bạn được giao rà soát quyền cho người khác, hãy mở \"My access reviews\" để bấm Keep hoặc Revoke.",
+          "Every staff member can open \"My access\" from the gear beside your name to see all effective permissions, scopes and sources. If you're assigned grants to review, open \"My access reviews\" to Keep or Revoke them.",
         ),
       },
     ],
