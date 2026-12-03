@@ -18,6 +18,7 @@ from apps.tickets.models import (
     StaffView,
     Ticket,
     TicketBoard,
+    TicketSummary,
     TicketPage,
     WorkStep,
 )
@@ -29,6 +30,7 @@ from apps.tickets.response_schema import (
     StaffTicketDetail,
     StaffTicketPage,
     StaffTicketBoard,
+    TicketSummaryOut,
     TicketOut,
 )
 from apps.accounts.domain.catalog import Permission
@@ -86,6 +88,21 @@ def ticket_board(
     return Ticket.objects.board(
         workflow, request.auth.user, view=view, narrow=narrow, per_column=per_column
     )
+
+
+@router.get("/summary", auth=SessionAuth(), response=TicketSummaryOut)
+@require(Permission.TICKETS_READ, agent=AgentTier.NONE)
+def ticket_summary(
+    request: AuthedRequest,
+    view: StaffView = StaffView.ALL,
+    q: str = "",
+    team: str = "",
+    priority: str = "",
+    step: WorkStep | None = None,
+    due_soon: bool = False,
+) -> TicketSummary:
+    narrow = StaffFilter(query=q, team=team, priority=priority, step=step, due_soon=due_soon)
+    return Ticket.objects.summary(view, request.auth.user, narrow)
 
 
 @router.get("/{public_id}/detail", auth=SessionAuth(), response=StaffTicketDetail)

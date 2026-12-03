@@ -135,6 +135,24 @@ class StaffTicketBoard(Schema):
     counts: dict[str, int]
 
 
+class ShareOut(Schema):
+    key: str
+    name: str
+    count: int
+
+
+class TicketSummaryOut(Schema):
+    total: int
+    due_soon: int
+    late: int
+    by_step: dict[str, int]
+    by_status: list[ShareOut]
+    by_priority: list[ShareOut]
+    by_team: list[ShareOut]
+    by_owner: list[ShareOut]
+    by_category: list[ShareOut]
+
+
 class RoutingOut(Schema):
     branch: str
     reason_code: str

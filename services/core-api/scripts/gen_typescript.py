@@ -61,6 +61,8 @@ MODELS = [
     "StaffTicketRow",
     "StaffTicketPage",
     "StaffTicketBoard",
+    "ShareOut",
+    "TicketSummaryOut",
     "RoutingOut",
     "AiSummaryOut",
     "PlaceholderOut",

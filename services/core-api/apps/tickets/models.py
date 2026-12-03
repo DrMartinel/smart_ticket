@@ -177,6 +177,30 @@ class TicketBoard:
     counts: dict[str, int]
 
 
+@dataclass(frozen=True)
+class Share:
+    """How many of some tickets have one value."""
+
+    key: str
+    name: str
+    count: int
+
+
+@dataclass(frozen=True)
+class TicketSummary:
+    """The figures of a staff view's tickets."""
+
+    total: int
+    due_soon: int
+    late: int
+    by_step: dict[str, int]
+    by_status: list[Share]
+    by_priority: list[Share]
+    by_team: list[Share]
+    by_owner: list[Share]
+    by_category: list[Share]
+
+
 class StaffView(StrEnum):
     """The saved ticket lists staff work from."""
 
@@ -457,6 +481,34 @@ class TicketManager(models.Manager["Ticket"]):
             items=list(tickets[start : start + size]),
             total=tickets.count(),
             counts=self.view_counts(user),
+        )
+
+    def summary(self, view: StaffView, user: User, narrow: StaffFilter) -> TicketSummary:
+        """The figures of the tickets `view` shows `user`, narrowed."""
+        from apps.sla.models import Clock
+
+        tickets = self.filter(pk__in=self.in_view(view, user, narrow).order_by().values("pk"))
+        breached = Clock.objects.open().filter(
+            breached_at__isnull=False, ticket=models.OuterRef("pk")
+        )
+
+        def shares(key: str, name: str) -> list[Share]:
+            rows = tickets.values_list(key, name).annotate(n=models.Count("pk", distinct=True))
+            return [Share(k or "", label or "", n) for k, label, n in rows.order_by("-n", key)]
+
+        return TicketSummary(
+            total=tickets.count(),
+            due_soon=self.narrowed(tickets, StaffFilter(due_soon=True)).count(),
+            late=tickets.filter(models.Exists(breached)).count(),
+            by_step={
+                step.value: self.narrowed(tickets, StaffFilter(step=step)).count()
+                for step in WorkStep
+            },
+            by_status=shares("status", "workflow_status__name"),
+            by_priority=shares("priority", "priority"),
+            by_team=shares("team__slug", "team__name"),
+            by_owner=shares("assigned_to__username", "assigned_to__username"),
+            by_category=shares("category", "category"),
         )
 
     def view_counts(self, user: User) -> dict[str, int]:

@@ -184,6 +184,40 @@ def test_the_board_s_work_view_hides_a_security_held_ticket_from_others(
     assert board.json()["items"] == []
 
 
+def test_the_summary_counts_exactly_what_the_list_shows(api_as, employee_user, technician_user):
+    mine, late = make_ticket(employee_user), make_ticket(employee_user)
+    Ticket.objects.filter(pk=mine.pk).update(assigned_to=technician_user, priority="P3")
+    Ticket.objects.filter(pk=late.pk).update(priority="P1")
+    ReviewItem.objects.create(ticket=late, queue="low_confidence", priority=2)
+    client = api_as(technician_user)
+
+    for narrow in ("view=all", "view=mine", "view=all&priority=P1", "view=all&step=review"):
+        figures = client.get(f"/api/tickets/summary?{narrow}").json()
+        assert figures["total"] == client.get(f"/api/tickets?{narrow}").json()["total"]
+        for rows in ("by_status", "by_priority", "by_team", "by_owner", "by_category"):
+            assert sum(r["count"] for r in figures[rows]) == figures["total"]
+        assert sum(figures["by_step"].values()) == figures["total"]
+
+    steps = client.get("/api/tickets/summary?view=all").json()["by_step"]
+    assert steps == {"review": 1, "take": 0, "work": 1, "waiting": 0}
+
+
+def test_a_requester_cannot_read_the_summary(api_as, employee_user):
+    assert api_as(employee_user).get("/api/tickets/summary").status_code == 403
+
+
+def test_the_summary_hides_a_security_held_ticket_from_others(
+    api_as, employee_user, technician_user
+):
+    held = make_ticket(employee_user)
+    Ticket.objects.filter(pk=held.pk).update(assigned_to=technician_user)
+    ReviewItem.objects.create(ticket=held, queue="injection", priority=1)
+
+    figures = api_as(technician_user).get("/api/tickets/summary?view=work").json()
+
+    assert figures["total"] == 0
+
+
 def test_the_detail_loads_its_lists_in_a_fixed_number_of_queries(
     api_as, employee_user, technician_user, django_assert_max_num_queries
 ):

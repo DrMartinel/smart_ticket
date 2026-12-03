@@ -442,6 +442,24 @@ export interface StaffTicketBoard {
   counts: Record<string, number>;
 }
 
+export interface ShareOut {
+  key: string;
+  name: string;
+  count: number;
+}
+
+export interface TicketSummaryOut {
+  total: number;
+  due_soon: number;
+  late: number;
+  by_step: Record<string, number>;
+  by_status: ShareOut[];
+  by_priority: ShareOut[];
+  by_team: ShareOut[];
+  by_owner: ShareOut[];
+  by_category: ShareOut[];
+}
+
 export interface RoutingOut {
   branch: string;
   reason_code: string;
