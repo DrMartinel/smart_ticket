@@ -34,16 +34,18 @@ const TABS = [
   { key: "work", label: "My work" },
   { key: "review", label: "Review" },
   { key: "open", label: "All" },
+  { key: "resolved", label: "Finished" },
 ];
 const LAYOUTS = [
   { key: "summary", label: "Summary", icon: ChartNoAxesColumn },
   { key: "list", label: "List", icon: List },
   { key: "board", label: "Board", icon: Columns3 },
 ];
-const TITLE: Record<string, string> = { resolved: "Finished tickets", all: "Every ticket" };
+const TITLE: Record<string, string> = { all: "Every ticket" };
 const EMPTY: Record<string, string> = {
   review: "Nothing is waiting for review.",
   open: "No open tickets.",
+  resolved: "No finished tickets.",
 };
 // Addresses of the lists this page replaced.
 const OLD_VIEW: Record<string, string> = { mine: "work", team: "work" };
@@ -94,7 +96,8 @@ function Work() {
   const [boardMoves, setBoardMoves] = useState(0);
 
   const finished = view === "resolved" || view === "all";
-  const layout = finished ? "list" : (LAYOUTS.find((l) => l.key === search.get("layout"))?.key ?? "list");
+  const chosen = LAYOUTS.find((l) => l.key === search.get("layout"))?.key ?? "list";
+  const layout = finished ? "list" : chosen;
   const board = layout === "board";
   const filters = new URLSearchParams(FILTERS.flatMap((key) => (search.get(key) ? [[key, search.get(key)!]] : [])));
   const narrowed = finished ? "" : filters.toString();
@@ -134,8 +137,8 @@ function Work() {
 
   const rows = data?.items ?? [];
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
-  const show = (next: string, ticket?: string | null, as = layout, flow = workflow) => {
-    const params = new URLSearchParams(finished ? "" : filters);
+  const show = (next: string, ticket?: string | null, as = chosen, flow = workflow) => {
+    const params = new URLSearchParams(filters);
     params.set("view", next);
     if (as !== "list") params.set("layout", as);
     if (flow) params.set("workflow", flow);

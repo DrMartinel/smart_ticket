@@ -5,14 +5,12 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import {
-  AlarmClock,
   BarChart3,
   Bell,
   BookOpen,
   Briefcase,
   Building2,
   CalendarClock,
-  CheckCheck,
   CircleHelp,
   ClipboardCheck,
   Clock,
@@ -367,26 +365,16 @@ function Navigation({
           ))
         ) : (
           <>
-            <ul className={collapsed ? "mb-3" : "mb-5"} data-tour="nav-tickets">
+            <ul className={cn("flex flex-col gap-0.5", collapsed ? "mb-3" : "mb-5")} data-tour="nav-tickets">
               <NavItem href="/tickets" icon={Inbox} label="Work" collapsed={collapsed} active={pathname.startsWith("/tickets")}>
                 Work
               </NavItem>
-            </ul>
-            <Group label="Lists" collapsed={collapsed}>
-              <NavItem href="/tickets?view=resolved" icon={CheckCheck} label="Finished tickets" collapsed={collapsed} active={false}>
-                Finished tickets
-              </NavItem>
-              {can(user, P.slaRead) && (
-                <NavItem href="/tickets?view=open&due_soon=true" icon={AlarmClock} label="Late or due soon" collapsed={collapsed} active={false}>
-                  Late or due soon
-                </NavItem>
-              )}
               {can(user, P.incidentsRead) && (
                 <NavItem href="/incidents" icon={Siren} label="Incidents" collapsed={collapsed} active={pathname.startsWith("/incidents")}>
                   Incidents
                 </NavItem>
               )}
-            </Group>
+            </ul>
             {can(user, P.teamsRead) && ((user.teams ?? []).length > 0 || allTeams) && (
               <Group label="Teams" collapsed={collapsed}>
                 {(user.teams ?? []).map((t) => (

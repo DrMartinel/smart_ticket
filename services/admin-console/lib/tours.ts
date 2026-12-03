@@ -59,8 +59,8 @@ export const TOURS: Tour[] = [
         target: '[data-tour="nav-tickets"]',
         side: "right",
         body: w(
-          "Danh sách phiếu duy nhất bạn cần: My work là phiếu của bạn và phiếu của nhóm chưa ai nhận, Review là phiếu chờ duyệt, All là mọi phiếu đang mở. Phiếu gấp nhất nằm trên cùng.\n\nNhững phần còn lại nằm ngay bên dưới: phiếu sắp trễ hạn, sự cố, trang trợ giúp, Cloud và bảo mật.",
-          "The one list you need: My work is your tickets and your teams' tickets nobody has taken, Review is those waiting for review, All is every open ticket. The most urgent come first.\n\nEverything else is right below: late tickets, incidents, help pages, cloud and security.",
+          "Danh sách phiếu duy nhất bạn cần: My work là phiếu của bạn và phiếu của nhóm chưa ai nhận, Review là phiếu chờ duyệt, All là mọi phiếu đang mở, Finished là phiếu đã xong. Phiếu gấp nhất nằm trên cùng.\n\nNhững phần còn lại nằm ngay bên dưới: sự cố, trang trợ giúp, Cloud và bảo mật.",
+          "The one list you need: My work is your tickets and your teams' tickets nobody has taken, Review is those waiting for review, All is every open ticket, Finished is those done. The most urgent come first.\n\nEverything else is right below: incidents, help pages, cloud and security.",
         ),
       },
       {
