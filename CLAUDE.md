@@ -46,8 +46,8 @@ simplifying:** they record what breaks without it. Code comments don't (see
    constant, not a default argument. Timeouts, connect budgets and other
    operational settings go in the root `.env.example` (below), never as a
    default in settings code or docker-compose.yml.
-3. **Degrade toward humans.** Every new failure path routes to HITL with a
-   specific `ReasonCode` (add it to the enum — the dashboard is built on the
+3. **Degrade toward humans.** Every new failure path reaches a person (HITL, a
+   team, or security's hold, ADR-0066) with a specific `ReasonCode` (add it to the enum — the dashboard is built on the
    enum, free text is invisible to it). Never toward "assume it's fine."
    `mask_failed` resolving toward "no PII found" is the single worst regression
    possible here.
@@ -339,18 +339,19 @@ copies that directory — a new SQL file that isn't copied fails at container st
   the cross-encoder's `rerank_top1`: another reason P3 waits. Every ticket's
   *masked* text goes to Jev's API.
 - **Jev also chooses the category** (ADR-0017): `classify_category`
-  asks it one choice question after reranking; the router routes auto-route
-  on that choice and sends it to a human below
-  `classification.min_confidence` (0.65 🔧) as `category_low_confidence`.
+  asks it one choice question after reranking; the router routes to that
+  choice's team whatever its confidence, recording a doubt as the reason
+  (`classification.min_confidence` and `t_route` only label, ADR-0066).
   The LLM no longer proposes a category (`propose.v8`). A Jev failure, reranking or
-  category, is a 500 → HITL `ai_engine_unavailable`, never a fallback.
+  category, is a 500 → the fallback team, `ai_engine_unavailable`, never another classifier.
 - **Triage routes; the agent answers** (ADR-0060): the router has four
   branches (`block`, `escalate`, `hitl`, `auto_route`) and the LLM proposes
   `route_to_team`, `runbook` or `insufficient_context` (`propose.v11`). Every
   ticket comes from the chat agent (ADR-0059) or a late reopen; there is no
   submit route. A hand-off the person confirmed (`agent_needs_staff`,
   `agent_unresolved`) is routed like any ticket; every other `agent_*` reason
-  goes to HITL with that reason. Chat tickets are never held for the requester.
+  routes with that reason recorded, except the attack and personal-data ones,
+  which security holds, as it does a mask-failed ticket (ADR-0066). Chat tickets are never held for the requester.
 - **Chat memory** (phase 2 F3, ADR-0034, accepted 2026-10-26): a chat question
   carries up to 6 earlier *decided* turns of the same conversation and
   requester, masked, to the draft and proposal prompts only
@@ -445,6 +446,6 @@ that it is a visible decision, not a quiet one.
 this early, the codebase is dense with it) · [development.md](docs/development.md) ·
 [testing.md](docs/testing.md) · [status.md](docs/status.md) (what is *verified
 working* vs. merely has code) · [TODO.md](docs/TODO.md) ·
-[runbooks/on-call.md](docs/runbooks/on-call.md) · [adr/](docs/adr/) (sixty-three
+[runbooks/on-call.md](docs/runbooks/on-call.md) · [adr/](docs/adr/) (sixty-six
 decisions, each written to survive being re-litigated — 0001 and 0003 at minimum;
 0030–0038 come from the phase 2 pack, all accepted).

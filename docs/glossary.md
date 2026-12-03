@@ -54,7 +54,7 @@ The chat agent answers from the KB and asks its own questions; triage only route
 | `routine` | Names, internal emails, employee IDs | Continue |
 | `sensitive` | National ID, bank account, health info | Continue, flagged |
 | `critical` | Password, token, API key | **BLOCK** + alert security |
-| `mask_failed` | The masker errored or timed out, or NER masked more than `masking.ner_max_share` of the text | **HITL** — never treated as clean |
+| `mask_failed` | The masker errored or timed out, or NER masked more than `masking.ner_max_share` of the text | **Security holds it** (ADR-0066) — never treated as clean |
 
 **`mask_failed` is not an error state** — it is the correct answer to "I could not verify." Uncertainty must cost a human's time, never risk a leak. Any change that makes a masking failure resolve toward "no PII found" is a serious regression.
 
@@ -82,7 +82,7 @@ The chat agent answers from the KB and asks its own questions; triage only route
 - **the reranker**: one choice over the shortlisted chunks plus `none`, "which passage tells the user how to fix the problem?" (ADR-0026). Each chunk's probability is its `rerank_score`, the score `retrieval.floor` and the trust signals read. Its order is final; its top 5 go on, one page per slot (`RERANK_TOP_N_PER_PAGE`).
 - **the category**: one choice among the active categories core-api sends, each with its description (ADR-0049), given the ticket and the title of the page that answers it (ADR-0017). The router routes on it; the LLM proposes no category (`propose.v8`).
 
-**Category confidence** — Jev's confidence in its category choice, low when its probability is spread over several categories. Below `classification.min_confidence` (0.65) a route goes to a human as `category_low_confidence`.
+**Category confidence** — Jev's confidence in its category choice, low when its probability is spread over several categories. Below `classification.min_confidence` (0.65) the ticket still goes to that category's team, with `category_low_confidence` recorded as the reason (ADR-0066).
 
 **Retrieval floor** — if Jev chose no passage, or the probability it gives the shortlisted passages together is below `retrieval.floor` (0.6, on Jev's scale), the LLM is **never called**. Never compared with the cross-encoder's score, which only orders the pool. This is both the largest cost saving and a safety property: a model with no source material has nothing to do but fabricate one.
 

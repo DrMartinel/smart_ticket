@@ -65,10 +65,10 @@ guard and that comment is later trimmed, the entry is the record.
   `test_router.py::test_runbook_always_hitl_even_with_perfect_signals`.*
 - **Hard-gate order in `router.py`.** `mass_incident` comes before the duplicate and
   mask checks. *`test_router.py::test_mass_incident_escalates_before_mask_failed_check`.*
-  The agent hand-off gate (F15, FR-F15-017) sits right after the mask check and before
+  A failed agent hand-off is the first doubt (`Router.evidence_doubt`, ADR-0066), before
   the retrieval floor, so a hand-off keeps its reason whatever triage proposed.
   *`test_each_earlier_gate_still_wins_over_an_agent_handoff`,
-  `test_an_agent_handoff_wins_over_every_later_check`.* The category-set gate
+  `test_an_agent_handoff_wins_over_every_later_check`.* The category-set check
   (`category_set_invalid`, ADR-0049) sits after the hand-off and before the floor, so an
   unusable set never hides a block, an escalation, a failed mask or the agent's reason.
   The pipeline's pre-check for an unusable set calls the router too, for the same reason.
@@ -88,16 +88,22 @@ guard and that comment is later trimmed, the entry is the record.
   category set, ai-engine unavailable, all LLMs down) meets the router's hard gates
   (`Router.degraded`, or `route` for the mass-incident and category-set paths) before its own
   reason code. With `PIILevel.ROUTINE` hard-coded there, a critical-PII ticket escalated with
-  no security alert, a mask-failed one sat in `low_confidence` as an outage, a hand-off lost
+  no security alert, a mask-failed one was recorded as an outage, a hand-off lost
   its reason, and `ai_runs.trust_signals` recorded `routine`.
   *`test_process_ticket.py::TestShortCircuitsMeetTheHardGates`,
   `test_router.py::test_a_degraded_run_does_not_hide_a_hard_gate`.*
 - **`AGENT_ROUTABLE_HANDOFFS` names only `agent_needs_staff` and `agent_unresolved`.**
   They are the hand-offs a person confirmed with nothing gone wrong, routed like any ticket
-  (ADR-0060). Any other `agent_*` reason added to it would route a ticket whose turn hit a
-  step limit, a failed tool or an injection with no person in between.
-  *`test_router.py::test_every_failure_handoff_is_held_for_a_person`,
-  `test_agent_handoff.py::test_a_failure_handoff_reaches_a_person_whatever_ai_engine_proposed`.*
+  (ADR-0060). Any other `agent_*` reason added to it would lose the reason its team reads on the ticket.
+  *`test_router.py::test_only_the_confirmed_handoffs_count_as_nothing_gone_wrong`.*
+- **`AGENT_SECURITY_HANDOFFS` and the mask-failed gate block with an alert (ADR-0066).** Every
+  other doubt routes to a team, so dropping one would show unmasked text or an attack to a team;
+  with no alert kind for a reason, security could not release the ticket.
+  *`test_router.py::test_security_holds_every_unsafe_handoff`,
+  `test_agent_handoff.py::test_security_holds_an_unsafe_handoff_and_can_release_it`.*
+- **`Assignment.check_reassigner` refusing an owner who moves a held ticket.** Otherwise a security
+  owner could hand a blocked ticket's text to another team without releasing it.
+  *`test_assignment.py::test_the_owner_cannot_move_a_ticket_security_holds`.*
 - **A chunk's titles go into its embedding input, never into `content`**
   (`ArticleIndexer.ingest`). A chunk from the middle of a page means nothing
   to the embedder without them, while `content` must stay the exact text the

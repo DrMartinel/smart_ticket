@@ -995,3 +995,13 @@ A review decided with `reject` or `escalate` is not in `review_decisions._HANDOF
 ### Done when
 
 Every review decision leaves the ticket with a team, or with a stated reason it has none, and a test covers each.
+
+## 40. Finish ADR-0066 (straight to the AI's category)
+
+**Priority:** High · **Builds on:** [ADR-0066](adr/0066-route-straight-to-the-ais-category.md)
+
+### Done when
+
+1. Golden cases that expect `hitl` for a doubt are relabelled by a reviewer other than the author, and a full eval run is recorded.
+2. `route_waiting_reviews --dry-run` has been read by the owner, and the command run on the dev database.
+3. The ticket page's "Wrong team?" button and its "The AI was unsure" notice have been checked in a browser.
