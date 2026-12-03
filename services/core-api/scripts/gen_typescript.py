@@ -117,6 +117,8 @@ MODELS = [
     "WorkloadRowOut",
     "ReassignmentOut",
     "AssignedTicketOut",
+    "ReassignTeamOut",
+    "ReassignOptionsOut",
     "MembershipOut",
     "LeaveOut",
     "MyAvailabilityOut",

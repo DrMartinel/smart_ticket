@@ -72,6 +72,7 @@ export const P = {
   ticketsRead: perm("tickets:read"),
   ticketsComment: perm("tickets:comment"),
   ticketsFieldsWrite: perm("tickets:fields:write"),
+  ticketsReassign: perm("tickets:reassign"),
   ticketsTake: perm("tickets:take"),
   ticketsPriority: perm("tickets:priority"),
   ticketsAllCategories: perm("tickets:all-categories"),

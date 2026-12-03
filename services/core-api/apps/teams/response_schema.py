@@ -98,6 +98,19 @@ class AssignedTicketOut(Schema):
         return ticket.reassignments.select_related("actor").first()
 
 
+class ReassignTeamOut(Schema):
+    slug: str
+    name: str
+    # The categories to choose from when the ticket can't keep its own.
+    categories: list[str]
+    members: list[str]
+
+
+class ReassignOptionsOut(Schema):
+    note_min_chars: int
+    teams: list[ReassignTeamOut]
+
+
 class MembershipOut(Schema):
     team: str
     team_name: str

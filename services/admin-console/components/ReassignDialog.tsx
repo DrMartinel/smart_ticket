@@ -2,11 +2,11 @@
 
 // Reassign a ticket with a reason (F2 · Reassign dialog 9-442).
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Modal from "@/components/Modal";
 import { ApiError, api } from "@/lib/api";
 import { useCategories } from "@/lib/categories";
-import type { AssignedTicketOut, ReassignIn, ReassignReason, TeamDetailOut, TeamOut } from "@/lib/types/generated";
+import type { AssignedTicketOut, ReassignIn, ReassignOptionsOut, ReassignReason } from "@/lib/types/generated";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
@@ -22,15 +22,13 @@ const REASONS: { code: ReassignReason; label: string }[] = [
   { code: "other", label: "Other" },
 ];
 
-const NOTE_MIN = 10;
-
-function refusal(err: unknown): string {
+function refusal(err: unknown, noteMin: number): string {
   if (!(err instanceof ApiError)) return "Couldn't reassign.";
   switch (err.code) {
     case "lead_required":
       return "Only the team lead or a manager moves a ticket to another team.";
     case "reason_required":
-      return `Write a note of at least ${NOTE_MIN} characters.`;
+      return `Write a note of at least ${noteMin} characters.`;
     case "version_conflict":
       return "The ticket changed meanwhile. Close this and try again.";
     case "user_not_in_team":
@@ -47,8 +45,11 @@ export default function ReassignDialog({
   onClose,
   onDone,
   ticket,
+  options,
 }: {
   open: boolean;
+  // The teams this person may give the ticket to.
+  options: ReassignOptionsOut;
   onClose: () => void;
   onDone: (result: AssignedTicketOut) => void;
   ticket: {
@@ -60,9 +61,7 @@ export default function ReassignDialog({
     version: number;
   };
 }) {
-  const [teams, setTeams] = useState<TeamOut[]>([]);
   const [toTeam, setToTeam] = useState(ticket.team ?? "");
-  const [members, setMembers] = useState<string[]>([]);
   const [toUser, setToUser] = useState("");
   const [toCategory, setToCategory] = useState("");
   const [reason, setReason] = useState<ReassignReason>("workload");
@@ -70,34 +69,29 @@ export default function ReassignDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const { teams, note_min_chars: noteMin } = options;
+
   useEffect(() => {
     if (!open) return;
-    setToTeam(ticket.team ?? "");
+    setToTeam(teams.some((t) => t.slug === ticket.team) ? (ticket.team ?? "") : "");
     setToUser("");
     setNote("");
     setError(null);
-    api.get<TeamOut[]>("/api/teams").then(setTeams).catch(() => setError("Couldn't load the teams."));
-  }, [open, ticket.team]);
+    // Only opening starts over; the ticket being read again does not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
-  useEffect(() => {
-    if (!open || !toTeam) return;
-    setToUser("");
-    api
-      .get<TeamDetailOut>(`/api/teams/${encodeURIComponent(toTeam)}`)
-      .then((t) => setMembers(t.members.map((m) => m.username)))
-      .catch(() => setMembers([]));
-  }, [open, toTeam]);
-
+  const { categories } = useCategories();
+  const categoryName = (slug: string | null) => categories.find((c) => c.slug === slug)?.name ?? slug ?? "none";
   const target = teams.find((t) => t.slug === toTeam);
   const moving = !!target && toTeam !== ticket.team;
-  const { categories: active } = useCategories();
-  const categoryChoices = useMemo(() => {
-    if (!target || !moving || (ticket.category && target.categories.includes(ticket.category))) return [];
-    return active.length ? target.categories.filter((c) => active.some((a) => a.slug === c)) : target.categories;
-  }, [target, moving, ticket.category, active]);
+  const categoryChoices = target?.categories ?? [];
   const newCategory = categoryChoices.length === 1 ? categoryChoices[0] : toCategory;
 
-  useEffect(() => setToCategory(""), [toTeam]);
+  useEffect(() => {
+    setToCategory("");
+    setToUser("");
+  }, [toTeam]);
 
   const submit = async () => {
     setBusy(true);
@@ -113,7 +107,7 @@ export default function ReassignDialog({
     try {
       onDone(await api.post<AssignedTicketOut>(`/api/tickets/${encodeURIComponent(ticket.public_id)}/reassign`, body));
     } catch (err) {
-      setError(refusal(err));
+      setError(refusal(err, noteMin));
     } finally {
       setBusy(false);
     }
@@ -123,15 +117,15 @@ export default function ReassignDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title={`Reassign ${ticket.public_id}`}
-      subtitle={`${ticket.subject} · now: ${ticket.team ?? "no team"} / ${ticket.assignee ?? "unassigned"}`}
+      title="Give to someone else"
+      subtitle={`${ticket.subject} · now: ${ticket.team ?? "no team"} / ${ticket.assignee ?? "nobody yet"}`}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={busy || note.trim().length < NOTE_MIN || (categoryChoices.length > 1 && !toCategory)} onClick={() => void submit()}>
-            Reassign
+          <Button disabled={busy || !target || note.trim().length < noteMin || (categoryChoices.length > 1 && !toCategory)} onClick={() => void submit()}>
+            Give
           </Button>
         </>
       }
@@ -141,10 +135,10 @@ export default function ReassignDialog({
           <label className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">To team</span>
             <NativeSelect value={toTeam} onChange={(e) => setToTeam(e.target.value)}>
-              {!ticket.team && <option value="">Choose a team…</option>}
+              {!teams.some((t) => t.slug === ticket.team) && <option value="">Choose a team…</option>}
               {teams.map((t) => (
                 <option key={t.slug} value={t.slug}>
-                  {t.name} ({t.categories.join(", ")})
+                  {t.name}
                 </option>
               ))}
             </NativeSelect>
@@ -152,8 +146,8 @@ export default function ReassignDialog({
           <label className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">To person</span>
             <NativeSelect value={toUser} onChange={(e) => setToUser(e.target.value)}>
-              <option value="">Team strategy picks</option>
-              {members.map((m) => (
+              <option value="">Next free person in the team</option>
+              {(target?.members ?? []).map((m) => (
                 <option key={m} value={m}>
                   {m}
                 </option>
@@ -164,12 +158,12 @@ export default function ReassignDialog({
 
         {categoryChoices.length > 1 && (
           <label className="flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">New category</span>
+            <span className="text-xs text-muted-foreground">New type</span>
             <NativeSelect value={toCategory} onChange={(e) => setToCategory(e.target.value)}>
               <option value="">Choose…</option>
               {categoryChoices.map((c) => (
                 <option key={c} value={c}>
-                  {c}
+                  {categoryName(c)}
                 </option>
               ))}
             </NativeSelect>
@@ -177,28 +171,25 @@ export default function ReassignDialog({
         )}
 
         <fieldset>
-          <legend className="pb-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Reason code</legend>
+          <legend className="pb-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Why</legend>
           <RadioGroup value={reason} onValueChange={(next) => setReason(next as typeof reason)} className="gap-2">
             {REASONS.map((r) => (
               <label key={r.code} className="flex items-center gap-2">
                 <RadioGroupItem value={r.code} />
-                <span>
-                  <span className="font-mono text-xs">{r.code}</span> — {r.label}
-                </span>
+                <span>{r.label}</span>
               </label>
             ))}
           </RadioGroup>
         </fieldset>
 
         <label className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground">Note (at least {NOTE_MIN} characters; personal data is masked before saving)</span>
+          <span className="text-xs text-muted-foreground">Note (at least {noteMin} characters; personal data is masked before saving)</span>
           <Textarea className="min-h-[72px]" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
         </label>
 
         {moving && newCategory && newCategory !== ticket.category && (
           <p className="rounded-md bg-warn-soft px-3 py-2 text-warn">
-            Category changes {ticket.category ?? "none"} → {newCategory}. This is recorded as a reroute and becomes an
-            evaluation case. The routing decision itself doesn&apos;t change.
+            The type changes from {categoryName(ticket.category)} to {categoryName(newCategory)}.
           </p>
         )}
         {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-danger">{error}</p>}

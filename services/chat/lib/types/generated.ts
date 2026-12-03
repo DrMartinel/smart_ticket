@@ -407,6 +407,7 @@ export interface OpenReviewOut {
   queue: string;
   priority: number;
   state: string;
+  may_decide?: boolean;
 }
 
 export interface StaffTicketRow {
@@ -925,6 +926,18 @@ export interface AssignedTicketOut {
   category: string | null;
   version: number;
   last_reassignment: ReassignmentOut | null;
+}
+
+export interface ReassignTeamOut {
+  slug: string;
+  name: string;
+  categories: string[];
+  members: string[];
+}
+
+export interface ReassignOptionsOut {
+  note_min_chars: number;
+  teams: ReassignTeamOut[];
 }
 
 export interface MembershipOut {

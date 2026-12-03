@@ -660,6 +660,7 @@ function buildTickets(user: CurrentUser, teamSlug: string, runbooks: RunbookOut[
       id: DEMO_IDS.reviewItem,
       queue: "low_confidence",
       priority: 2,
+      may_decide: true,
       state: reviewClaimed ? "claimed" : "pending",
     },
     reviews: [
@@ -667,6 +668,7 @@ function buildTickets(user: CurrentUser, teamSlug: string, runbooks: RunbookOut[
         id: DEMO_IDS.reviewItem,
         queue: "low_confidence",
         priority: 2,
+        may_decide: true,
         state: reviewClaimed ? "claimed" : "pending",
       },
     ],
@@ -778,6 +780,7 @@ function buildTickets(user: CurrentUser, teamSlug: string, runbooks: RunbookOut[
         id: DEMO_IDS.workRunbookItem,
         queue: "runbook_approval",
         priority: 2,
+        may_decide: true,
         state: "approved",
       },
     ],
@@ -2256,6 +2259,8 @@ export function matchTourMock(
       const entry = s.tickets.get(id) ?? s.tickets.get(DEMO_IDS.workTicket)!;
       return ok(clone(entry.comments));
     }
+
+    if (/^\/api\/tickets\/[^/]+\/reassign-options$/.test(path)) return ok({ note_min_chars: 10, teams: [] });
 
     const ticketCuesMatch = path.match(/^\/api\/tickets\/([^/]+)\/cues$/);
     if (ticketCuesMatch) {

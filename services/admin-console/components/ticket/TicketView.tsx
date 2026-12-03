@@ -53,7 +53,7 @@ import {
 } from "@/lib/lifecycle";
 import { ownerText, statusText, teamText } from "@/lib/next-step";
 import { P, can, supervises } from "@/lib/permissions";
-import type { AgentActionOut, RunbookExecutionOut, RunbookPanelOut, Stage, StaffTicketDetail, TicketRunbooksOut } from "@/lib/types/generated";
+import type { AgentActionOut, ReassignOptionsOut, RunbookExecutionOut, RunbookPanelOut, Stage, StaffTicketDetail, TicketRunbooksOut } from "@/lib/types/generated";
 
 // Refusals after which a decision draft can no longer be applied.
 const DRAFT_GONE = new Set(["agent_action_expired", "agent_action_not_pending", "not_pending"]);
@@ -61,6 +61,7 @@ const DRAFT_GONE = new Set(["agent_action_expired", "agent_action_not_pending", 
 const MOVE_POLL_MS = 4000;
 // Reviews whose decision is more than whether the type is right.
 const FULL_FORM_QUEUES = new Set(["injection", "pii_verify", "runbook_approval"]);
+const SECURITY_QUEUES = new Set(["injection", "pii_verify"]);
 const FULL_FORM_ACTIONS = new Set(["reject", "escalate"]);
 
 export default function TicketView({ id, back = false, onChanged }: { id: string; back?: boolean; onChanged?: () => void }) {
@@ -86,6 +87,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
   const [busy, setBusy] = useState(false);
   const [priorityOpen, setPriorityOpen] = useState(false);
   const [reassignOpen, setReassignOpen] = useState(false);
+  const [reassign, setReassign] = useState<ReassignOptionsOut | null>(null);
   // The status a move popup or the last stage is open for.
   const [popupTo, setPopupTo] = useState<string | null>(null);
   const [resolvingTo, setResolvingTo] = useState<string | null>(null);
@@ -97,6 +99,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
   const usesAgent = can(user, P.agentUse);
   const reviews = can(user, P.reviewQueue);
   const runsRunbooks = can(user, P.runbooksExecute);
+  const reassigns = can(user, P.ticketsReassign);
 
   const load = useCallback(async () => {
     try {
@@ -105,7 +108,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
         toast.info(`${d.public_id} now belongs to ${d.assignee}.`);
       ownerSeen.current = d.assignee;
       setDetail(d);
-      if (d.review && reviews) {
+      if (d.review?.may_decide) {
         try {
           setClaimedBy((await api.get<{ claimed_by: string | null }>(`/api/review/items/${d.review.id}`)).claimed_by);
         } catch (err) {
@@ -127,6 +130,12 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
           setDraftsFailed(true);
         }
       }
+      if (reassigns)
+        try {
+          setReassign(await api.get<ReassignOptionsOut>(`/api/tickets/${id}/reassign-options`));
+        } catch {
+          setReassign(null);
+        }
       if (runsRunbooks) {
         try {
           const proposal = d.reviews.find((r) => r.queue === "runbook_approval");
@@ -161,7 +170,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
     }
     // The toasts are not a reason to read the ticket again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, usesAgent, reviews, runsRunbooks, user?.username]);
+  }, [id, usesAgent, reviews, reassigns, runsRunbooks, user?.username]);
 
   useEffect(() => {
     if (user) void load();
@@ -255,6 +264,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
   const canReply = can(user, P.ticketsComment);
   const canFill = can(user, P.ticketsFieldsWrite);
   const owned = Boolean(detail.assignee);
+  const givesAway = !!lifecycle && !!reassign && reassign.teams.length > 0;
   const canTake =
     !owned &&
     !!detail.assigned_team &&
@@ -268,6 +278,13 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
   const events = ticketEvents(detail, transfers);
 
   // The review, when this person decides it.
+  const decides = review?.may_decide ?? false;
+  const otherDecider =
+    review && SECURITY_QUEUES.has(review.queue)
+      ? "Security decides this one."
+      : reviews
+        ? "Someone who may run this fix decides it."
+        : "A reviewer decides this one.";
   const heldByOther = review?.state === "claimed" && claimedBy !== null && claimedBy !== user.id;
   const fullForm =
     review !== null &&
@@ -403,8 +420,8 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
 
   const decisionPanel = review && (
     <Panel title="Your decision" className="border-primary/40" data-tour="ticket-review">
-      {!reviews ? (
-        <p className="text-sm text-muted-foreground">A reviewer decides this one. Your account can&apos;t.</p>
+      {!decides ? (
+        <p className="text-sm text-muted-foreground">{otherDecider}</p>
       ) : heldByOther && !decideAnyway ? (
         <div className="flex flex-col items-start gap-2 text-sm">
           <p>Someone else is reviewing this ticket.</p>
@@ -452,7 +469,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
     if (resolving) return <NextStepBar title="Last step" detail="Fill in the form below to resolve this ticket" />;
     if (stage === "review") {
       if (!review) return <NextStepBar title="Being sorted" detail="Nothing to do yet" />;
-      if (!reviews) return <NextStepBar title="Waiting for a reviewer" detail="Your account can't review tickets" />;
+      if (!decides) return <NextStepBar title="Waiting for a decision" detail={otherDecider} />;
       if (heldByOther && !decideAnyway) return <NextStepBar title="Being reviewed" detail="Someone else is reviewing this ticket" />;
       return (
         <NextStepBar title="Review this ticket" detail={QUEUE_LABEL[review.queue] ?? humanize(review.queue)} />
@@ -474,7 +491,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
               Take this ticket
             </Button>
           ) : (
-            lifecycle && <Button onClick={() => setReassignOpen(true)}>Give it to someone</Button>
+            givesAway && <Button onClick={() => setReassignOpen(true)}>Give it to someone</Button>
           )}
         </NextStepBar>
       );
@@ -526,7 +543,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
             drafts={drafts}
             busy={busy}
             version={detail.version}
-            canDecide={(d) => reviews && d.target_ref === review?.id && !heldByOther}
+            canDecide={(d) => decides && d.target_ref === review?.id && !heldByOther}
             openReview={(d) => d.target_ref === review?.id}
             onUse={(d) => {
               setFormDraft(d);
@@ -554,7 +571,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
               {mayReveal && (detail.pii_placeholders ?? []).length > 0 && (
                 <p className="mt-2 text-xs text-muted-foreground">
                   Personal data is hidden. Click a label to see it; each look is logged.
-                  {review?.state === "pending" && reviews && (
+                  {review?.state === "pending" && decides && (
                     <>
                       {" "}
                       You need to{" "}
@@ -685,7 +702,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
                 <dd data-tour="ticket-owner">
                   {ownerText(detail, user.username)}
                   {detail.assigned_team && <span className="text-muted-foreground"> · team {teamName}</span>}
-                  {lifecycle && !resolved && (
+                  {givesAway && (
                     <Button variant="link" size="inline" className="ml-2" onClick={() => setReassignOpen(true)}>
                       Give to someone else
                     </Button>
@@ -758,8 +775,10 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
           onOutdated={() => void reload()}
         />
       )}
+      {reassign && (
       <ReassignDialog
         open={reassignOpen}
+        options={reassign}
         onClose={() => setReassignOpen(false)}
         onDone={() => {
           setReassignOpen(false);
@@ -774,6 +793,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
           version: detail.version,
         }}
       />
+      )}
       <PriorityDialog
         open={priorityOpen}
         onClose={() => setPriorityOpen(false)}

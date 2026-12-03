@@ -50,6 +50,22 @@ class Pick:
 
 
 @dataclass(frozen=True)
+class ReassignTeam:
+    """A team a person may give a ticket to, and what giving it there asks for."""
+
+    slug: str
+    name: str
+    categories: list[str]
+    members: list[str]
+
+
+@dataclass(frozen=True)
+class ReassignOptions:
+    note_min_chars: int
+    teams: list[ReassignTeam]
+
+
+@dataclass(frozen=True)
 class ReassignRequest:
     """A person's reassignment: a target person or team, a reason code and a note."""
 
@@ -418,6 +434,32 @@ class Assignment:
             )
         return ticket
 
+    def reassign_options(self, ticket: Ticket, actor: User) -> ReassignOptions:
+        """The teams `actor` may give `ticket` to; none once it is completed."""
+        note_min = settings.THRESHOLDS.assignment.reassign_note_min_chars
+        status = ticket.workflow_status
+        if ticket.resolved_at is not None or (status is not None and status.is_completed):
+            return ReassignOptions(note_min, [])
+        teams = []
+        for team in Team.objects.filter(is_active=True).order_by("name"):
+            try:
+                self.check_reassigner(actor, ticket, ticket.team, team)
+            except TeamError:
+                continue
+            choices = self.category_choices(ticket, ticket.team, team)
+            if choices == []:
+                continue
+            members = team.memberships.filter(user__is_active=True).order_by("user__username")
+            teams.append(
+                ReassignTeam(
+                    slug=team.slug,
+                    name=team.name,
+                    categories=choices or [],
+                    members=list(members.values_list("user__username", flat=True)),
+                )
+            )
+        return ReassignOptions(note_min, teams)
+
     def check_reassigner(
         self, actor: User, ticket: Ticket, current: Team | None, target: Team
     ) -> None:
@@ -453,22 +495,29 @@ class Assignment:
         names."""
         if target == current:
             return ticket.category
-        owned = list(target.categories.values_list("category", flat=True))
-        if ticket.category in owned and asked in (None, ticket.category):
+        choices = self.category_choices(ticket, current, target)
+        if choices is None and asked in (None, ticket.category):
             return ticket.category
-        if asked is not None and asked in owned:
+        if asked is not None and target.categories.filter(category=asked).exists():
             return Category.objects.require(asked).slug
-        choices = list(
-            Category.objects.active().filter(slug__in=owned).values_list("slug", flat=True)
-        )
-        if asked is None and len(choices) == 1:
+        if asked is None and choices is not None and len(choices) == 1:
             return choices[0]
         raise TeamError(
             422,
             TeamRefusal.CATEGORY_REQUIRED,
             f"say which of {target.slug}'s categories the ticket moves to",
-            {"categories": choices},
+            {"categories": choices or []},
         )
+
+    def category_choices(
+        self, ticket: Ticket, current: Team | None, target: Team
+    ) -> list[str] | None:
+        """The active categories a move to `target` may choose from; None when the ticket keeps
+        its own."""
+        owned = list(target.categories.values_list("category", flat=True))
+        if target == current or ticket.category in owned:
+            return None
+        return list(Category.objects.active().filter(slug__in=owned).values_list("slug", flat=True))
 
     def team(self, slug: str) -> Team:
         found = Team.objects.filter(slug=slug, is_active=True).first()

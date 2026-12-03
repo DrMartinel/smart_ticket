@@ -15,7 +15,6 @@ from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import AgentTier, AuthedRequest, SessionAuth, require
 from apps.agent.models import AgentTargetKind
 from apps.tickets.services.comments import CommentReviewChoice, comments
-from apps.tickets.domain.router import ReviewQueue
 
 router = Router(tags=["review"])
 
@@ -57,8 +56,8 @@ def decide_item(request: AuthedRequest, item_id: uuid.UUID, payload: DecisionIn)
     item = _visible(request, _get_or_404(item_id))
     if item.comment_id is not None:
         raise HttpError(422, "a held comment is decided at /comment-decision")
-    if item.queue == ReviewQueue.RUNBOOK_APPROVAL:
-        request.auth.require(Permission.RUNBOOKS_EXECUTE)
+    for permission in item.permissions_to_decide():
+        request.auth.require(permission)
     try:
         return review_decisions.decide(item, request.auth.user, payload)
     except ReviewError as e:

@@ -28,6 +28,7 @@ WITHDRAWN_SINCE_SNAPSHOT = {
 }
 
 ADDED_SINCE_SNAPSHOT: dict[str, Permission] = {
+    "GET /api/tickets/{public_id}/reassign-options": Permission.TICKETS_REASSIGN,
     "GET /api/itsm/tickets/{public_id}/runbooks": Permission.RUNBOOKS_EXECUTE,
     "POST /api/itsm/tickets/{public_id}/runbooks/{code}/execute": Permission.RUNBOOKS_EXECUTE,
     "GET /api/lifecycle/event-rules/conditions": Permission.WORKFLOWS_READ,

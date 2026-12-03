@@ -177,3 +177,27 @@ def test_the_detail_says_which_agent_reason_handed_the_ticket_over(
 
     assert handed["agent_handoff_reason"] == "agent_tool_failed"
     assert not_handed["agent_handoff_reason"] is None
+
+
+@pytest.mark.parametrize("queue", ["injection", "pii_verify"])
+def test_only_security_is_told_it_may_decide_a_security_review(
+    api_as, employee_user, technician_user, security_user, queue
+):
+    ticket = make_ticket(employee_user)
+    ReviewItem.objects.create(ticket=ticket, queue=queue, priority=1)
+
+    def may_decide(user) -> bool:
+        body = api_as(user).get(f"/api/tickets/{ticket.public_id}/detail").json()
+        return body["review"]["may_decide"]
+
+    assert may_decide(technician_user) is False
+    assert may_decide(security_user) is True
+
+
+def test_security_is_not_told_it_may_decide_a_runbook(api_as, employee_user, security_user):
+    ticket = make_ticket(employee_user)
+    ReviewItem.objects.create(ticket=ticket, queue="runbook_approval", priority=2)
+
+    [row] = api_as(security_user).get("/api/tickets").json()["items"]
+
+    assert row["review"]["may_decide"] is False

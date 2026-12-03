@@ -12,6 +12,8 @@ from django.utils import timezone
 
 from apps.core.models import BaseModel
 from apps.tickets.domain.router import ReviewQueue
+from apps.accounts.domain.access import Access
+from apps.accounts.domain.catalog import Permission
 from apps.accounts.models import User
 from apps.kb.models import KbArticle
 from apps.tickets.models import AiRun, Ticket
@@ -92,6 +94,20 @@ class ReviewItem(BaseModel):
     def is_open(self) -> bool:
         """Whether the item still waits for a person."""
         return self.state in self.OPEN_STATES
+
+    def permissions_to_decide(self) -> list[Permission]:
+        """Every permission its decider needs: the blocked tickets' queues are security's, and a
+        runbook is decided by someone who may run it."""
+        needed = [Permission.REVIEW_QUEUE_WORK]
+        if self.queue in SECURITY_QUEUES:
+            needed.append(Permission.SECURITY_QUEUE_WORK)
+        if self.queue == ReviewQueue.RUNBOOK_APPROVAL.value:
+            needed.append(Permission.RUNBOOKS_EXECUTE)
+        return needed
+
+    def may_be_decided_by(self, user: User) -> bool:
+        access = Access.of(user)
+        return all(access.holds(p) for p in self.permissions_to_decide())
 
     @transaction.atomic
     def claim(self, actor: User) -> ReviewItem:

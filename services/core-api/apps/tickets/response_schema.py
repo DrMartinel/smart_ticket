@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from ninja import Schema
 
@@ -47,6 +48,12 @@ class OpenReviewOut(Schema):
     queue: str
     priority: int
     state: str
+    # Whether the reader may decide it.
+    may_decide: bool = False
+
+    @staticmethod
+    def resolve_may_decide(item: ReviewItem, context: dict[str, Any]) -> bool:
+        return item.may_be_decided_by(context["request"].auth.user)
 
 
 def status_of(ticket: Ticket) -> StatusOut:
@@ -251,11 +258,8 @@ class StaffTicketDetail(StaffTicketRow):
         ]
 
     @staticmethod
-    def resolve_reviews(ticket: Ticket) -> list[OpenReviewOut]:
-        return [
-            OpenReviewOut(id=r.id, queue=r.queue, priority=r.priority, state=r.state)
-            for r in ticket.review_items.all()
-        ]
+    def resolve_reviews(ticket: Ticket) -> list[ReviewItem]:
+        return list(ticket.review_items.all())
 
     @staticmethod
     def resolve_ai(ticket: Ticket) -> AiSummaryOut | None:

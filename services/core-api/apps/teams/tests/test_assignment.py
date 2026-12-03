@@ -581,3 +581,36 @@ def test_assign_team_keeps_the_assignee_otherwise(network):
 
     ticket.refresh_from_db()
     assert (ticket.team, ticket.assigned_to) == (network.team, network.people["vy"])
+
+
+# ── who a ticket may be given to ──
+
+
+def offered(client, ticket: Ticket) -> dict:
+    body = client.get(f"/api/tickets/{ticket.public_id}/reassign-options").json()
+    return {t["slug"]: t for t in body["teams"]}
+
+
+def test_reassign_offers_only_what_the_server_accepts(network, api_as):
+    ticket = assigned(network)
+
+    assert set(offered(api_as(network.people["khoa"]), ticket)) == {"network"}
+    assert offered(api_as(network.people["ha"]), ticket) == {}
+    lead = offered(api_as(network.people["duc"]), ticket)
+    assert lead["network"]["categories"] == []
+    assert lead["access"]["categories"] == ["access"]
+    assert "khoa.lv" in lead["network"]["members"]
+
+
+def test_a_team_with_no_active_category_is_not_offered(network, api_as):
+    ticket = assigned(network)
+    Category.objects.filter(slug="access").update(is_active=False)
+
+    assert "access" not in offered(api_as(network.people["duc"]), ticket)
+
+
+def test_a_resolved_ticket_is_offered_to_nobody(network, api_as):
+    ticket = assigned(network)
+    lifecycle.automatic_move(ticket, "resolved")
+
+    assert offered(api_as(network.people["huy"]), ticket) == {}

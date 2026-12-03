@@ -41,8 +41,8 @@ from apps.sla.request_schema import PriorityIn
 from apps.sla.response_schema import TicketSlaOut
 from apps.sla.services.clocks import sla_clocks
 from apps.teams.request_schema import ReassignIn, TakeIn
-from apps.teams.response_schema import AssignedTicketOut
-from apps.teams.services.assignment import ReassignRequest, assignment
+from apps.teams.response_schema import AssignedTicketOut, ReassignOptionsOut
+from apps.teams.services.assignment import ReassignOptions, ReassignRequest, assignment
 from apps.tickets.services.comments import comments
 from apps.tickets.services.pii_reveal import PiiReveal, Revealed
 
@@ -98,6 +98,13 @@ def get_ticket(request: AuthedRequest, public_id: str) -> Ticket:
 def take(request: AuthedRequest, public_id: str, payload: TakeIn) -> Ticket:
     _staff_ticket(request, public_id, Permission.TICKETS_TAKE)
     return assignment.take(public_id, request.auth.user, payload.expected_version)
+
+
+@router.get("/{public_id}/reassign-options", auth=SessionAuth(), response=ReassignOptionsOut)
+@require(Permission.TICKETS_REASSIGN, agent=AgentTier.NONE)
+def reassign_options(request: AuthedRequest, public_id: str) -> ReassignOptions:
+    ticket = _staff_ticket(request, public_id, Permission.TICKETS_REASSIGN)
+    return assignment.reassign_options(ticket, request.auth.user)
 
 
 @router.post("/{public_id}/reassign", auth=SessionAuth(), response=AssignedTicketOut)

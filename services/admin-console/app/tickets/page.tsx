@@ -14,7 +14,6 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useRequireAuth, type CurrentUser } from "@/lib/auth";
 import { byUrgency, nextStep, ownerText } from "@/lib/next-step";
-import { P, can } from "@/lib/permissions";
 import type { StaffTicketPage, StaffTicketRow } from "@/lib/types/generated";
 import { cn } from "@/lib/utils";
 
@@ -52,7 +51,7 @@ async function readAll(view: string, query: string): Promise<StaffTicketPage> {
 /** Whether a ticket is the person's, their team's, or a review they can decide. */
 function concerns(ticket: StaffTicketRow, user: CurrentUser): boolean {
   if (ticket.assignee === user.username) return true;
-  if (ticket.review && can(user, P.reviewQueue)) return true;
+  if (ticket.review?.may_decide) return true;
   return (user.teams ?? []).some((t) => t.team === ticket.assigned_team);
 }
 
@@ -175,7 +174,7 @@ function Work() {
       ) : (
         <ul data-tour="work-list" className="divide-y divide-border border-y border-border">
           {rows.map((t) => {
-            const step = nextStep(t, user.username, can(user, P.reviewQueue)).label;
+            const step = nextStep(t, user.username).label;
             return (
               <li key={t.public_id}>
                 <Link
