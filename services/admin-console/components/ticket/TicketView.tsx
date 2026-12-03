@@ -100,6 +100,7 @@ export default function TicketView({
   const [priorityOpen, setPriorityOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [reassignOpen, setReassignOpen] = useState(false);
+  const [wrongTeam, setWrongTeam] = useState(false);
   const [reassign, setReassign] = useState<ReassignOptionsOut | null>(null);
   // The status a move popup or the last stage is open for.
   const [popupTo, setPopupTo] = useState<string | null>(null);
@@ -469,6 +470,9 @@ export default function TicketView({
   const teamName = detail.assigned_team ? teamText(detail.assigned_team, teams) : null;
   const usual = moves.find((m) => m.is_usual);
   const mine = detail.assignee === user.username;
+  // Routed by the AI while one of its checks had a doubt.
+  const unsure = decision?.branch === "auto_route" && decision.reason_code !== "all_checks_passed" && detail.stage === "work" ? decision : null;
+  const sendsAway = mine && !resolved && reassign?.teams.some((t) => t.slug !== detail.assigned_team);
   const waitingForReply = detail.status.key === WAITING_ON_REQUESTER;
   const usualOnTop = stage === "work" && mine && !lifecycle?.waiting_transform ? usual : undefined;
 
@@ -531,6 +535,18 @@ export default function TicketView({
         detail={waitingForReply ? "You can continue when they answer" : !mine && !detail.may_take ? "You can still reply or add a note" : undefined}
       >
         {detail.may_take && takeOrPutBack}
+        {sendsAway && (
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              setWrongTeam(true);
+              setReassignOpen(true);
+            }}
+          >
+            Wrong team?
+          </Button>
+        )}
         {usualOnTop && (
           <Button disabled={busy} title={`Moves to ${usualOnTop.status.name}`} onClick={() => startMove(usualOnTop)}>
             {moveName(usualOnTop)}
@@ -567,6 +583,16 @@ export default function TicketView({
       </header>
 
       {nextStepBar()}
+
+      {unsure && (
+        <Alert variant="warn">
+          <AlertDescription>
+            <p>
+              <strong>The AI was unsure.</strong> {reasonText(unsure.reason_code)} If this is not your team&apos;s, send it to the right one.
+            </p>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {detail.incident && !resolved && (
         <Alert>
@@ -857,10 +883,15 @@ export default function TicketView({
       <ReassignDialog
         open={reassignOpen}
         options={reassign}
+        wrongTeam={wrongTeam}
         takesOver={heldByOther && reassign.may_take_over ? user.username : null}
-        onClose={() => setReassignOpen(false)}
+        onClose={() => {
+          setReassignOpen(false);
+          setWrongTeam(false);
+        }}
         onDone={() => {
           setReassignOpen(false);
+          setWrongTeam(false);
           void reload();
         }}
         ticket={{

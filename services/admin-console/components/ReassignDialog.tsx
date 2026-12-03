@@ -26,7 +26,7 @@ function refusal(err: unknown, noteMin: number): string {
   if (!(err instanceof ApiError)) return "Couldn't reassign.";
   switch (err.code) {
     case "lead_required":
-      return "Only the team lead or a manager moves a ticket to another team.";
+      return "Only the owner, the team lead or a manager can give this ticket away.";
     case "reason_required":
       return `Write a note of at least ${noteMin} characters.`;
     case "version_conflict":
@@ -47,12 +47,15 @@ export default function ReassignDialog({
   ticket,
   options,
   takesOver = null,
+  wrongTeam = false,
 }: {
   open: boolean;
   // The teams this person may give the ticket to.
   options: ReassignOptionsOut;
   // The person taking over the ticket's review from its owner, if that is what this is.
   takesOver?: string | null;
+  // Opened to send the ticket to the team it belongs to.
+  wrongTeam?: boolean;
   onClose: () => void;
   onDone: (result: AssignedTicketOut) => void;
   ticket: {
@@ -76,7 +79,8 @@ export default function ReassignDialog({
 
   useEffect(() => {
     if (!open) return;
-    setToTeam(teams.some((t) => t.slug === ticket.team) ? (ticket.team ?? "") : "");
+    setToTeam(!wrongTeam && teams.some((t) => t.slug === ticket.team) ? (ticket.team ?? "") : "");
+    setReason(wrongTeam ? "wrong_team" : "workload");
     setToUser("");
     setNote("");
     setError(null);
@@ -120,14 +124,14 @@ export default function ReassignDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title={takesOver ? "Take over this ticket" : "Give to someone else"}
+      title={takesOver ? "Take over this ticket" : wrongTeam ? "Send to the right team" : "Give to someone else"}
       subtitle={`${ticket.subject} · now: ${ticket.team ?? "no team"} / ${ticket.assignee ?? "nobody yet"}`}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={busy || note.trim().length < noteMin || (!takesOver && (!target || (categoryChoices.length > 1 && !toCategory)))} onClick={() => void submit()}>
+          <Button disabled={busy || note.trim().length < noteMin || (wrongTeam && !moving) || (!takesOver && (!target || (categoryChoices.length > 1 && !toCategory)))} onClick={() => void submit()}>
             {takesOver ? "Take over" : "Give"}
           </Button>
         </>
@@ -139,7 +143,7 @@ export default function ReassignDialog({
           <label className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">To team</span>
             <NativeSelect value={toTeam} onChange={(e) => setToTeam(e.target.value)}>
-              {!teams.some((t) => t.slug === ticket.team) && <option value="">Choose a team…</option>}
+              {(wrongTeam || !teams.some((t) => t.slug === ticket.team)) && <option value="">Choose a team…</option>}
               {teams.map((t) => (
                 <option key={t.slug} value={t.slug}>
                   {t.name}
