@@ -86,13 +86,15 @@ function Work() {
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<StaffTicketPage | null>(null);
+  // The pages read so far, by what was asked for, and the newest totals.
+  const [pagesRead, setPagesRead] = useState<Record<string, StaffTicketPage>>({});
+  const [counts, setCounts] = useState<Record<string, number>>({});
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [wide, setWide] = useState<boolean | null>(null);
   const [taking, setTaking] = useState(false);
   // The move a dropped card asks for, and how many the board has made.
-  const [asking, setAsking] = useState<{ ticket: string; status: string } | null>(null);
+  const [moveAsked, setMoveAsked] = useState<{ ticket: string; status: string } | null>(null);
   const [boardMoves, setBoardMoves] = useState(0);
 
   const finished = view === "resolved" || view === "all";
@@ -111,25 +113,31 @@ function Work() {
   }, []);
 
   useEffect(() => setPage(1), [view, narrowed, submitted]);
-  useEffect(() => setData(null), [layout, view, narrowed, page, submitted]);
+
+  const params = new URLSearchParams(narrowed);
+  params.set("view", view);
+  params.set("page", String(page));
+  params.set("limit", layout !== "list" ? "1" : String(PAGE_SIZE));
+  if (submitted) params.set("q", submitted);
+  const asking = params.toString();
+  const data = pagesRead[asking] ?? null;
 
   useEffect(() => {
     if (!user) return;
     let current = true;
     setError(false);
-    const params = new URLSearchParams(narrowed);
-    params.set("view", view);
-    params.set("page", String(page));
-    params.set("limit", layout !== "list" ? "1" : String(PAGE_SIZE));
-    if (submitted) params.set("q", submitted);
     api
-      .get<StaffTicketPage>(`/api/tickets?${params}`)
-      .then((result) => current && setData(result))
+      .get<StaffTicketPage>(`/api/tickets?${asking}`)
+      .then((result) => {
+        if (!current) return;
+        setPagesRead((all) => ({ ...all, [asking]: result }));
+        setCounts(result.counts);
+      })
       .catch(() => current && setError(true));
     return () => {
       current = false;
     };
-  }, [user, layout, view, narrowed, page, submitted, attempt]);
+  }, [user, asking, attempt]);
 
   const refresh = useCallback(() => setAttempt((n) => n + 1), []);
 
@@ -153,7 +161,7 @@ function Work() {
     router.replace(`/tickets?${params}`, { scroll: false });
   };
   const openTicket = (id: string, moveTo?: string) => {
-    setAsking(moveTo ? { ticket: id, status: moveTo } : null);
+    setMoveAsked(moveTo ? { ticket: id, status: moveTo } : null);
     router.push(show(view, id), { scroll: false });
   };
 
@@ -260,7 +268,7 @@ function Work() {
                 )}
               >
                 {t.label}
-                {data?.counts[t.key] !== undefined && <span className="num ml-1.5 text-xs text-muted-foreground">{data.counts[t.key]}</span>}
+                {counts[t.key] !== undefined && <span className="num ml-1.5 text-xs text-muted-foreground">{counts[t.key]}</span>}
               </Link>
             ))}
           </nav>
@@ -337,10 +345,10 @@ function Work() {
           filters={narrowed}
           query={submitted}
           attempt={attempt}
-          listOf={(filter, value) => {
+          listOf={(more) => {
             const params = new URLSearchParams(filters);
             params.set("view", view);
-            params.set(filter, value);
+            for (const [filter, value] of Object.entries(more)) params.set(filter, value);
             return `/tickets?${params}`;
           }}
         />
@@ -398,9 +406,9 @@ function Work() {
 
       <TicketPanel
         id={open}
-        moveTo={asking && asking.ticket === open ? asking.status : null}
+        moveTo={moveAsked && moveAsked.ticket === open ? moveAsked.status : null}
         changes={boardMoves}
-        onMoveShown={() => setAsking(null)}
+        onMoveShown={() => setMoveAsked(null)}
         onClose={() => router.push(show(view), { scroll: false })}
         onChanged={refresh}
         onOpen={openTicket}

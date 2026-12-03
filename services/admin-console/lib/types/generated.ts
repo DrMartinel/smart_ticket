@@ -65,6 +65,10 @@ export type Position = "before" | "after" | "both";
 
 export type Stage = "review" | "work" | "resolve";
 
+export type FindingCode = "at_risk_unowned" | "late" | "backlog_growing" | "backlog_shrinking" | "late_team" | "late_type" | "owner_overloaded" | "aging";
+
+export type FindingTone = "danger" | "warn" | "ok";
+
 export type AgentSurface = "chat" | "console";
 
 export type AgentTurnState = "queued" | "running" | "replied" | "awaiting_confirmation" | "handed_off";
@@ -446,18 +450,47 @@ export interface ShareOut {
   key: string;
   name: string;
   count: number;
+  late: number;
+  due_soon: number;
+}
+
+export interface FlowDayOut {
+  day: string;
+  opened: number;
+  finished: number;
+  open_at_end: number;
+}
+
+export interface AgeRowOut {
+  step: string;
+  counts: number[];
+}
+
+export interface FindingOut {
+  code: FindingCode;
+  tone: FindingTone;
+  count: number;
+  of: number;
+  key: string;
+  name: string;
+  filters: Record<string, string>;
 }
 
 export interface TicketSummaryOut {
   total: number;
   due_soon: number;
   late: number;
+  at_risk_unowned: number;
   by_step: Record<string, number>;
   by_status: ShareOut[];
   by_priority: ShareOut[];
   by_team: ShareOut[];
   by_owner: ShareOut[];
   by_category: ShareOut[];
+  age_bounds: number[];
+  ages: AgeRowOut[];
+  flow: FlowDayOut[];
+  findings: FindingOut[];
 }
 
 export interface RoutingOut {

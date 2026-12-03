@@ -147,6 +147,10 @@ def make_thresholds(**overrides) -> Thresholds:
             window_days=30,
             kb_weeks=8,
             rollout_days=14,
+            insight_flow_days=14,
+            insight_age_days=[1, 3, 7],
+            insight_min_tickets=5,
+            insight_factor=1.5,
         ),
         access=AccessThresholds(
             department_max_depth=6,

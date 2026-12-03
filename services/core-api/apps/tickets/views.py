@@ -11,6 +11,7 @@ from ninja import Query, Router
 from ninja.errors import HttpError
 from ninja.pagination import LimitOffsetPagination, paginate
 
+from apps.tickets.domain.insights import TicketSummary
 from apps.tickets.models import (
     CommentVisibility,
     PiiAccessLog,
@@ -18,7 +19,6 @@ from apps.tickets.models import (
     StaffView,
     Ticket,
     TicketBoard,
-    TicketSummary,
     TicketPage,
     WorkStep,
 )

@@ -5,7 +5,7 @@ Response shapes for the ticket endpoints.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from ninja import Schema
@@ -18,6 +18,7 @@ from apps.sla.response_schema import SlaBadgeOut
 from apps.sla.services.clocks import Badge, sla_clocks
 from apps.teams.services.assignment import assignment
 from apps.tickets.models import PiiAccessLog, RoutingDecision, Ticket, TicketComment
+from apps.tickets.domain.insights import FindingCode, FindingTone
 from apps.tickets.domain.patterns import PIILevel, placeholder_level
 
 
@@ -139,18 +140,47 @@ class ShareOut(Schema):
     key: str
     name: str
     count: int
+    late: int
+    due_soon: int
+
+
+class FlowDayOut(Schema):
+    day: date
+    opened: int
+    finished: int
+    open_at_end: int
+
+
+class AgeRowOut(Schema):
+    step: str
+    counts: list[int]
+
+
+class FindingOut(Schema):
+    code: FindingCode
+    tone: FindingTone
+    count: int
+    of: int
+    key: str
+    name: str
+    filters: dict[str, str]
 
 
 class TicketSummaryOut(Schema):
     total: int
     due_soon: int
     late: int
+    at_risk_unowned: int
     by_step: dict[str, int]
     by_status: list[ShareOut]
     by_priority: list[ShareOut]
     by_team: list[ShareOut]
     by_owner: list[ShareOut]
     by_category: list[ShareOut]
+    age_bounds: list[int]
+    ages: list[AgeRowOut]
+    flow: list[FlowDayOut]
+    findings: list[FindingOut]
 
 
 class RoutingOut(Schema):

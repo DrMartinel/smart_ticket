@@ -218,6 +218,90 @@ def test_the_summary_hides_a_security_held_ticket_from_others(
     assert figures["total"] == 0
 
 
+def test_flow_is_empty_when_the_filters_hold_only_open_tickets(
+    api_as, employee_user, technician_user
+):
+    make_ticket(employee_user)
+    client = api_as(technician_user)
+
+    for asked in ("view=review", "view=open&step=take", "view=open&due_soon=true"):
+        assert client.get(f"/api/tickets/summary?{asked}").json()["flow"] == []
+
+
+def test_flow_ends_at_the_number_of_open_tickets(api_as, employee_user, technician_user):
+    old, done = make_ticket(employee_user), make_ticket(employee_user)
+    make_ticket(employee_user)
+    Ticket.objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(days=60))
+    lifecycle.automatic_move(done, "resolved")
+
+    figures = api_as(technician_user).get("/api/tickets/summary?view=open").json()
+
+    last = figures["flow"][-1]
+    assert (last["opened"], last["finished"]) == (2, 1)
+    assert last["open_at_end"] == figures["total"] == 2
+    assert figures["flow"][0]["open_at_end"] == 1
+
+
+def test_flow_of_a_persons_work_ends_at_their_work(api_as, employee_user, technician_user):
+    mine = make_ticket(employee_user)
+    Ticket.objects.filter(pk=mine.pk).update(assigned_to=technician_user)
+    make_ticket(employee_user)
+
+    figures = api_as(technician_user).get("/api/tickets/summary?view=work").json()
+
+    assert figures["flow"][-1]["open_at_end"] == figures["total"] == 1
+
+
+def test_flow_hides_tickets_outside_the_readers_reach(api_as, employee_user, technician_user):
+    held = make_ticket(employee_user)
+    Ticket.objects.filter(pk=held.pk).update(assigned_to=technician_user)
+    ReviewItem.objects.create(ticket=held, queue="injection", priority=1)
+
+    figures = api_as(technician_user).get("/api/tickets/summary?view=work").json()
+
+    assert all(d["opened"] == 0 and d["open_at_end"] == 0 for d in figures["flow"])
+
+
+def test_every_open_ticket_falls_in_one_age_bucket(api_as, employee_user, technician_user):
+    now = timezone.now()
+    for days in (0, 2, 5, 30):
+        ticket = make_ticket(employee_user)
+        Ticket.objects.filter(pk=ticket.pk).update(created_at=now - timedelta(days=days))
+
+    figures = api_as(technician_user).get("/api/tickets/summary?view=open").json()
+
+    counts = [sum(column) for column in zip(*(r["counts"] for r in figures["ages"]), strict=True)]
+    assert counts == [1, 1, 1, 1]
+    assert [f["code"] for f in figures["findings"]] == ["aging"]
+
+
+def test_a_findings_filters_list_the_tickets_it_counts(api_as, employee_user, technician_user):
+    unowned, owned = make_ticket(employee_user), make_ticket(employee_user)
+    Ticket.objects.filter(pk=owned.pk).update(assigned_to=technician_user)
+    now = timezone.now()
+    for ticket in (unowned, owned):
+        Clock.objects.filter(ticket=ticket, kind="resolution").delete()
+        clock_on(
+            ticket, "resolution", "breached", timedelta(hours=-1), warned_at=now, breached_at=now
+        )
+
+    figures = api_as(technician_user).get("/api/tickets/summary?view=open").json()
+
+    found = {f["code"]: f for f in figures["findings"]}
+    for code in ("at_risk_unowned", "late"):
+        narrow = StaffFilter(
+            step=found[code]["filters"].get("step"),
+            due_soon="due_soon" in found[code]["filters"],
+        )
+        listed = Ticket.objects.in_view(StaffView.OPEN, technician_user, narrow)
+        assert listed.count() == found[code]["count"]
+    assert found["at_risk_unowned"]["count"] == 1
+    assert {r["key"]: r["late"] for r in figures["by_owner"]} == {
+        "": 1,
+        technician_user.username: 1,
+    }
+
+
 def test_the_detail_loads_its_lists_in_a_fixed_number_of_queries(
     api_as, employee_user, technician_user, django_assert_max_num_queries
 ):

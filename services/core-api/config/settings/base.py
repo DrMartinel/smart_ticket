@@ -514,6 +514,20 @@ class ReportsThresholds(BaseModel):
     window_days: int = Field(ge=1)
     kb_weeks: int = Field(ge=1)
     rollout_days: int = Field(ge=1)
+    # The Work summary: days of its flow chart, the ages (days) that split its age chart, the
+    # tickets a finding needs, and how many times the usual figure stands out.
+    insight_flow_days: int = Field(ge=2)
+    insight_age_days: list[int] = Field(min_length=1)
+    insight_min_tickets: int = Field(ge=1)
+    insight_factor: float = Field(gt=1)
+
+    @field_validator("insight_age_days")
+    @classmethod
+    def rising_ages(cls, value: list[int]) -> list[int]:
+        """Positive ages, each above the one before."""
+        if min(value) < 1 or value != sorted(set(value)):
+            raise ValueError("needs positive ages in rising order")
+        return value
 
 
 class KbGapsThresholds(BaseModel):

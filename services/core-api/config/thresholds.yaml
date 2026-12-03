@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-027"
+version: "CR-2026-028"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 routing:
@@ -251,6 +251,13 @@ reports:
   window_days: 30
   kb_weeks: 8
   rollout_days: 14
+  # The Work summary: days of its opened-against-finished chart, the ages in
+  # days that split its age chart, how many tickets a finding needs, and how
+  # many times the usual figure stands out. 🔧 assumptions, not measured.
+  insight_flow_days: 14
+  insight_age_days: [1, 3, 7]
+  insight_min_tickets: 5
+  insight_factor: 1.5
 
 access:
   # Levels a department tree may have below the root, the root counted as 1
