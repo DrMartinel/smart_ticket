@@ -1210,3 +1210,12 @@ guard and that comment is later trimmed, the entry is the record.
 - **Catalog changes held in `pending_change`.** Writing them to the live
   fields would let a workflow admin change what an approved runbook does
   without a manager. *`test_a_catalog_change_needs_a_manager`.*
+
+## Ticket ownership (ADR-0064, ADR-0065)
+
+- **The security exclusion in `TicketManager.work_of`.** A blocked ticket has a team, so without it
+  the team's members would be offered a ticket security holds.
+  *`test_work_hides_a_security_ticket_from_everyone_else`.*
+- **`by_urgency` sorting on the open clock, not `sla_due_at`.** That column mirrors the resolution
+  clock only, so a late first reply would sort below tickets that look less late.
+  *`test_open_work_is_ordered_by_deadline_then_priority_then_age`.*

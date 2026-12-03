@@ -984,7 +984,7 @@ Agent step traces currently poll every 1.5 s, and ticket threads, notifications,
 
 Agent steps, new comments, notification bell badges, and board status moves appear live in both frontends over SSE without 1.5 s polling, and revoking a user's session immediately terminates their open stream.
 
-## 39. Rejected and escalated reviews leave a ticket with no owner
+## 39. ~~Rejected and escalated reviews leave a ticket with no owner~~ (done 2026-12-03, ADR-0064)
 
 **Priority:** Medium · **Builds on:** ADR-0061, the three-stage ticket page
 
