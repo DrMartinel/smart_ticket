@@ -97,6 +97,7 @@ class StaffTicketRow(Schema):
     version: int
     # The agent's summary of what an `agent_needs_staff` ticket asks for (F15 BR-F15-25).
     proposed_handoff_summary: str | None = None
+    reopened_count: int
 
     @staticmethod
     def resolve_sla(ticket: Ticket) -> Badge | None:
@@ -193,7 +194,6 @@ class StaffTicketDetail(StaffTicketRow):
     pii_placeholders: list[PlaceholderOut] = []
     reporter_person: PersonOut
     resolved_at: datetime | None
-    reopened_count: int
     routing: list[RoutingOut]
     ai: AiSummaryOut | None
     reviews: list[OpenReviewOut]

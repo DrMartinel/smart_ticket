@@ -1,11 +1,16 @@
 """The staff ticket list and detail: who may see them, what each view holds, and what a row carries."""
 
+from datetime import timedelta
+
 import pytest
+from django.utils import timezone
 
 from apps.lifecycle.services.engine import lifecycle
 from apps.lifecycle.tests.conftest import make_ticket
 from apps.review.models import ReviewItem
-from apps.tickets.models import Ticket
+from apps.sla.models import Clock, Policy
+from apps.teams.models import Team, TeamMembership
+from apps.tickets.models import StaffFilter, StaffView, Ticket
 
 pytestmark = pytest.mark.django_db
 
@@ -35,7 +40,7 @@ def test_each_view_holds_its_tickets_and_reports_every_count(
     assert done.public_id not in ids["open"] and done.public_id in ids["resolved"]
     assert set(ids["all"]) == {waiting.public_id, mine.public_id, done.public_id}
     counts = client.get("/api/tickets").json()["counts"]
-    assert counts == {"review": 1, "mine": 1, "open": 2, "resolved": 1, "all": 3}
+    assert counts == {"work": 1, "review": 1, "mine": 1, "open": 2, "resolved": 1, "all": 3}
 
 
 def test_a_row_carries_status_review_and_people(api_as, employee_user, technician_user):
@@ -201,3 +206,131 @@ def test_security_is_not_told_it_may_decide_a_runbook(api_as, employee_user, sec
     [row] = api_as(security_user).get("/api/tickets").json()["items"]
 
     assert row["review"]["may_decide"] is False
+
+
+def listed(client, query: str) -> list[str]:
+    return [r["public_id"] for r in client.get(f"/api/tickets?{query}").json()["items"]]
+
+
+@pytest.fixture
+def desk(technician_user):
+    team = Team.objects.create(slug="desk", name="Desk")
+    TeamMembership.objects.create(team=team, user=technician_user)
+    return team
+
+
+def ticket_of(reporter, **fields) -> Ticket:
+    ticket = make_ticket(reporter)
+    Ticket.objects.filter(pk=ticket.pk).update(**fields)
+    ticket.refresh_from_db()
+    return ticket
+
+
+def test_work_hides_a_security_ticket_from_everyone_else(
+    api_as, employee_user, technician_user, security_user, desk
+):
+    blocked = ticket_of(employee_user, team=desk, status="blocked")
+    flagged = ticket_of(employee_user, team=desk)
+    ReviewItem.objects.create(ticket=flagged, queue="injection", priority=1)
+    TeamMembership.objects.create(team=desk, user=security_user)
+
+    assert listed(api_as(technician_user), "view=work") == []
+    assert set(listed(api_as(security_user), "view=work")) == {
+        blocked.public_id,
+        flagged.public_id,
+    }
+
+
+def test_work_is_empty_for_someone_in_no_team(api_as, employee_user, manager_user, desk):
+    ticket_of(employee_user, team=desk)
+
+    assert listed(api_as(manager_user), "view=work") == []
+
+
+def test_work_holds_mine_then_my_teams_unowned_ones(
+    api_as, employee_user, technician_user, manager_user, desk
+):
+    unowned = ticket_of(employee_user, team=desk, priority="P1")
+    mine = ticket_of(employee_user, assigned_to=technician_user)
+    waiting = ticket_of(employee_user, assigned_to=technician_user, status="waiting_on_requester")
+    ticket_of(employee_user, team=desk, assigned_to=manager_user)
+    ticket_of(employee_user)
+
+    assert listed(api_as(technician_user), "view=work") == [
+        mine.public_id,
+        waiting.public_id,
+        unowned.public_id,
+    ]
+
+
+def clock_on(ticket: Ticket, kind: str, state: str, due_in: timedelta, **fields) -> None:
+    now = timezone.now()
+    policy, _ = Policy.objects.get_or_create(
+        name="t", defaults={"order": 900, "response_minutes": 1, "resolution_minutes": 1}
+    )
+    Clock.objects.create(
+        ticket=ticket,
+        kind=kind,
+        policy=policy,
+        policy_snapshot={},
+        state=state,
+        started_at=now,
+        elapsed_as_of=now,
+        due_at=now + due_in,
+        **fields,
+    )
+
+
+def test_open_work_is_ordered_by_deadline_then_priority_then_age(
+    api_as, employee_user, technician_user
+):
+    low = ticket_of(employee_user, priority="P4")
+    high = ticket_of(employee_user, priority="P1")
+    late, paused, soon = (ticket_of(employee_user, priority="P4") for _ in range(3))
+    Clock.objects.all().delete()
+    clock_on(late, "response", "breached", timedelta(hours=-2))
+    clock_on(late, "resolution", "running", timedelta(hours=9))
+    clock_on(soon, "response", "met", timedelta(hours=-5))
+    clock_on(soon, "resolution", "running", timedelta(hours=1))
+    clock_on(paused, "resolution", "paused", timedelta(hours=-9))
+
+    ids = list(Ticket.objects.in_view(StaffView.OPEN, technician_user).values_list("pk", flat=True))
+
+    assert ids == [late.pk, soon.pk, high.pk, low.pk, paused.pk]
+
+
+@pytest.mark.parametrize(
+    ("step", "index"), [("review", 0), ("take", 1), ("work", 2), ("waiting", 3)]
+)
+def test_a_step_filter_keeps_only_that_step(api_as, employee_user, technician_user, step, index):
+    review = ticket_of(employee_user)
+    ReviewItem.objects.create(ticket=review, queue="low_confidence")
+    made = [
+        review,
+        ticket_of(employee_user, status="assigned"),
+        ticket_of(employee_user, status="assigned", assigned_to=technician_user),
+        ticket_of(employee_user, status="waiting_on_requester"),
+    ]
+
+    assert listed(api_as(technician_user), f"view=open&step={step}") == [made[index].public_id]
+
+
+def test_team_and_priority_filters_narrow_a_view(api_as, employee_user, technician_user, desk):
+    wanted = ticket_of(employee_user, team=desk, priority="P1")
+    ticket_of(employee_user, team=desk, priority="P3")
+    ticket_of(employee_user, priority="P1")
+
+    assert listed(api_as(technician_user), "view=open&team=desk&priority=P1") == [wanted.public_id]
+
+
+def test_due_soon_keeps_only_tickets_with_a_warned_open_clock(employee_user, technician_user):
+    warned, met, quiet = (ticket_of(employee_user) for _ in range(3))
+    Clock.objects.all().delete()
+    now = timezone.now()
+    clock_on(warned, "resolution", "running", timedelta(hours=1), warned_at=now)
+    clock_on(met, "resolution", "met", timedelta(hours=1), warned_at=now)
+    clock_on(quiet, "resolution", "running", timedelta(hours=1))
+
+    found = Ticket.objects.in_view(StaffView.OPEN, technician_user, StaffFilter(due_soon=True))
+
+    assert [t.pk for t in found] == [warned.pk]

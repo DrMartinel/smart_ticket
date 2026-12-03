@@ -78,7 +78,7 @@ function adminIconFor(link: AdminLink): LucideIcon {
   return Layers;
 }
 
-const MORE_PREFIXES = ["/board", "/sla", "/incidents", "/teams", "/kb", "/infra", "/security", "/guides", "/me"];
+const MORE_PREFIXES = ["/board", "/incidents", "/teams", "/kb", "/infra", "/security", "/guides", "/me"];
 
 const HOVER_OPEN_MS = 80;
 const HOVER_CLOSE_MS = 180;
@@ -392,7 +392,7 @@ function Navigation({
                     </NavItem>
                   )}
                   {can(user, P.slaRead) && (
-                    <NavItem href="/sla" icon={AlarmClock} label="Late or due soon" collapsed={collapsed} active={pathname === "/sla"}>
+                    <NavItem href="/tickets?view=open&due_soon=true" icon={AlarmClock} label="Late or due soon" collapsed={collapsed} active={false}>
                       Late or due soon
                     </NavItem>
                   )}
@@ -407,11 +407,11 @@ function Navigation({
                 {(user.teams ?? []).map((t) => (
                   <NavItem
                     key={t.team}
-                    href={`/teams/${t.team}`}
+                    href={`/teams/${t.team}/workload`}
                     icon={Users}
                     label={t.team}
                     collapsed={collapsed}
-                    active={pathname === `/teams/${t.team}` || pathname.startsWith(`/teams/${t.team}/`)}
+                    active={pathname.startsWith(`/teams/${t.team}/`)}
                   >
                     {t.team}
                     {t.role === "lead" && <span className="ml-1.5 text-xs font-normal text-muted-foreground">lead</span>}

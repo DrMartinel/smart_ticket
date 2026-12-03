@@ -59,8 +59,8 @@ export const TOURS: Tour[] = [
         target: '[data-tour="nav-tickets"]',
         side: "right",
         body: w(
-          "Danh sách phiếu duy nhất bạn cần: Mine là phiếu của bạn, Team là phiếu của nhóm và phiếu chờ duyệt, All là mọi phiếu đang mở. Phiếu gấp nhất nằm trên cùng.\n\nNhững phần còn lại nằm trong More: bảng kéo thả, phiếu sắp trễ hạn, sự cố, trang trợ giúp, Cloud và bảo mật.",
-          "The one list you need: Mine is your tickets, Team is your team's plus those waiting for review, All is every open ticket. The most urgent come first.\n\nEverything else is under More: the board, late tickets, incidents, help pages, cloud and security.",
+          "Danh sách phiếu duy nhất bạn cần: My work là phiếu của bạn và phiếu của nhóm chưa ai nhận, Review là phiếu chờ duyệt, All là mọi phiếu đang mở. Phiếu gấp nhất nằm trên cùng.\n\nNhững phần còn lại nằm trong More: bảng kéo thả, phiếu sắp trễ hạn, sự cố, trang trợ giúp, Cloud và bảo mật.",
+          "The one list you need: My work is your tickets and your teams' tickets nobody has taken, Review is those waiting for review, All is every open ticket. The most urgent come first.\n\nEverything else is under More: the board, late tickets, incidents, help pages, cloud and security.",
         ),
       },
       {
@@ -260,7 +260,7 @@ export const TOURS: Tour[] = [
     steps: [
       {
         title: w("Phiếu của bạn", "Your tickets"),
-        href: "/tickets?view=mine",
+        href: "/tickets?view=work",
         target: H1,
         body: w(
           "Sau khi duyệt hoặc chuyển nhóm, phiếu được giao cho một người trong nhóm phụ trách. Phiếu đang giao cho bạn nằm ở đây.",
@@ -432,20 +432,20 @@ export const TOURS: Tour[] = [
       },
       {
         title: w("Phiếu có nguy cơ trễ", "At risk and breached"),
-        href: "/sla",
-        target: HEADER,
+        href: "/tickets?view=open&due_soon=true",
+        target: '[data-tour="work-filters"]',
         body: w(
-          "Phiếu có đồng hồ đã dùng từ 75 % thời hạn trở lên, sớm hạn nhất trước, cập nhật mỗi phút. Lọc theo nhóm, hoặc theo mức At risk / Breached.",
-          "Tickets whose clock has used 75 % of its target or more, earliest due first, updated every minute. Filter by team, or by At risk / Breached.",
+          "Chọn \"Late or due soon\" để chỉ xem phiếu có đồng hồ đã dùng từ 75 % thời hạn trở lên, sớm hạn nhất trước. Lọc thêm theo nhóm, độ ưu tiên hoặc bước tiếp theo.",
+          "Choose \"Late or due soon\" to see tickets whose clock has used 75 % of its target or more, earliest due first. You can also filter by team, priority or next step.",
         ),
       },
       {
         title: w("Mở phiếu", "Open the ticket"),
-        target: TABLE,
+        target: WORK_LIST,
         side: "top",
         body: w(
-          "Bấm mã phiếu để mở và xử lý. Trên trang phiếu, ô SLA trong Details cho biết còn bao lâu. Người phụ trách và trưởng nhóm được báo khi phiếu sắp trễ và khi đã trễ.",
-          "Click a ticket id to open and work it. On the ticket, the SLA badge under Details shows the time left. The owner and team lead are notified when it's close and when it's late.",
+          "Bấm phiếu để mở và xử lý. Đầu trang phiếu cho biết còn bao lâu và hạn lúc nào. Người phụ trách và trưởng nhóm được báo khi phiếu sắp trễ và khi đã trễ.",
+          "Click a ticket to open and work it. The top of the ticket shows the time left and when it is due. The owner and team lead are notified when it's close and when it's late.",
         ),
       },
     ],
@@ -885,24 +885,24 @@ export const TOURS: Tour[] = [
       },
       {
         title: w("Hàng chờ", "The queue"),
-        path: "^/teams/[^/]+$",
-        demoHref: (u) => `/teams/${u.teams?.[0]?.team ?? DEMO_IDS.teamFallback}`,
-        wait: w(
-          "Mở nhóm của bạn trong mục Teams ở thanh bên, hoặc bấm \"Mở mục mẫu\" để đi tiếp.",
-          "Open your team under Teams in the sidebar, or press \"Open sample\" to go on.",
-        ),
-        target: TABLE,
+        href: "/tickets?view=work",
+        target: WORK_LIST,
         side: "top",
         body: w(
-          "Tích \"Nobody yet only\" để chỉ xem phiếu chưa ai nhận, rồi bấm \"Take\" để nhận. Nếu ai đó nhận trước bạn, trang báo cho bạn.",
-          "Tick \"Nobody yet only\" to see tickets nobody has, then press \"Take\". If someone takes it first, you're told.",
+          "Phiếu của nhóm chưa ai nhận nằm ở \"My teams, nobody yet\". Bấm \"Take\" để nhận. Nếu ai đó nhận trước bạn, trang báo cho bạn.",
+          "Your teams' tickets nobody has taken are under \"My teams, nobody yet\". Press \"Take\". If someone takes it first, you're told.",
         ),
       },
       {
         title: w("Khối lượng việc", "Workload"),
-        target: 'main a[href$="/workload"]',
-        path: "^/teams/[^/]+$",
-        demoHref: (u) => `/teams/${u.teams?.[0]?.team ?? DEMO_IDS.teamFallback}`,
+        target: TABLE,
+        side: "top",
+        path: "^/teams/[^/]+/workload$",
+        demoHref: (u) => `/teams/${u.teams?.[0]?.team ?? DEMO_IDS.teamFallback}/workload`,
+        wait: w(
+          "Mở nhóm của bạn trong mục Teams ở thanh bên, hoặc bấm \"Mở mục mẫu\" để đi tiếp.",
+          "Open your team under Teams in the sidebar, or press \"Open sample\" to go on.",
+        ),
         body: w(
           "Mỗi người trong nhóm đang giữ bao nhiêu phiếu, có đang nghỉ không, và giới hạn phiếu mở mỗi người.",
           "How many tickets each member holds, who's away, and the per-member open limit.",

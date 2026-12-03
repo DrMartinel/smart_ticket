@@ -78,7 +78,7 @@ export default function WorkloadPage() {
       <TabNav
         className="mb-1"
         tabs={[
-          { href: `/teams/${slug}`, label: "Queue", active: false },
+          { href: `/tickets?view=open&team=${slug}`, label: "Open tickets", active: false },
           { href: `/teams/${slug}/workload`, label: "Workload", active: true },
         ]}
       />
@@ -145,7 +145,7 @@ export default function WorkloadPage() {
         </Table>
       </Card>
       <p className="text-xs text-muted-foreground">
-        Reassign a flagged person&apos;s tickets one by one from the team queue or the ticket page.
+        Reassign a flagged person&apos;s tickets one by one from the ticket page.
       </p>
     </Page>
   );

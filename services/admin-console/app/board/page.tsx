@@ -6,12 +6,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRequireAuth } from "@/lib/auth";
 import { api, ApiError } from "@/lib/api";
+import Deadline from "@/components/Deadline";
 import { PriorityChip } from "@/components/SlaBadge";
 import { useVisibleTeams } from "@/components/TeamPicker";
 import { useCategories } from "@/lib/categories";
 import { ownerText, statusText, teamText } from "@/lib/next-step";
 import { QUEUE_LABEL } from "@/lib/explain";
-import { dateTime, humanize, relativeTime } from "@/lib/format";
+import { humanize } from "@/lib/format";
 import { KIND_LABEL, type Status, type Workflow, type WorkflowDetail } from "@/lib/lifecycle";
 import type { StaffTicketRow } from "@/lib/types/generated";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -294,7 +295,7 @@ export default function BoardPage() {
                         <span className="truncate text-muted-foreground">
                           {ownerText(c, user.username)}
                           {c.assigned_team && ` · ${teamText(c.assigned_team, teams)}`}</span>
-                        <Sla due={c.sla_due_at} done={c.status.is_completed} />
+                        <Deadline badge={c.sla} />
                       </div>
                     </li>
                   ))}
@@ -313,15 +314,5 @@ export default function BoardPage() {
         </div>
       )}
     </div>
-  );
-}
-
-function Sla({ due, done }: { due: string | null; done: boolean }) {
-  if (!due || done) return null;
-  const overdue = new Date(due).getTime() < Date.now();
-  return (
-    <span className={`shrink-0 ${overdue ? "font-medium text-danger" : "text-muted-foreground"}`} title={dateTime(due)}>
-      {overdue ? `Late by ${relativeTime(due).replace(" ago", "")}` : `Due ${relativeTime(due)}`}
-    </span>
   );
 }

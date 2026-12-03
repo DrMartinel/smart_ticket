@@ -35,6 +35,9 @@ from apps.tickets.request_schema import RevealReason
 from apps.accounts.models import User
 from apps.tickets.utils.crypto import QuarantineEntry
 
+# The status key of a ticket waiting for its requester.
+WAITING_ON_REQUESTER = "waiting_on_requester"
+
 _WITHHELD_PII = frozenset({PIILevel.MASK_FAILED.value, PIILevel.CRITICAL.value})
 
 if TYPE_CHECKING:
@@ -177,11 +180,32 @@ class TicketBoard:
 class StaffView(StrEnum):
     """The saved ticket lists staff work from."""
 
+    WORK = "work"
     REVIEW = "review"
     MINE = "mine"
     OPEN = "open"
     RESOLVED = "resolved"
     ALL = "all"
+
+
+class WorkStep(StrEnum):
+    """What an open ticket needs next."""
+
+    REVIEW = "review"
+    TAKE = "take"
+    WORK = "work"
+    WAITING = "waiting"
+
+
+@dataclass(frozen=True)
+class StaffFilter:
+    """What narrows a staff ticket list."""
+
+    query: str = ""
+    team: str = ""
+    priority: str = ""
+    step: WorkStep | None = None
+    due_soon: bool = False
 
 
 # Review item states that still wait for a person.
@@ -234,8 +258,11 @@ class TicketManager(models.Manager["Ticket"]):
             )
         )
 
-    def in_view(self, view: StaffView, user: User, query: str = "") -> QuerySet[Ticket]:
-        """The tickets `view` shows `user`, newest first, matching `query` on id or subject."""
+    def in_view(
+        self, view: StaffView, user: User, narrow: StaffFilter | None = None
+    ) -> QuerySet[Ticket]:
+        """The tickets `view` shows `user`, narrowed: lists of open work in urgency order, the rest
+        newest first."""
         tickets = self.select_related(
             "reporter", "assigned_to", "workflow_status"
         ).prefetch_related("review_items", "sla_clocks")
@@ -243,30 +270,128 @@ class TicketManager(models.Manager["Ticket"]):
         if reach is not None:
             tickets = tickets.filter(reach)
         match view:
+            case StaffView.WORK:
+                tickets = self.work_of(tickets, user)
             case StaffView.REVIEW:
-                from apps.review.models import SECURITY_QUEUES, ReviewItem
-
-                waiting = ReviewItem.objects.filter(
-                    ticket=models.OuterRef("pk"), state__in=ReviewItem.OPEN_STATES
-                )
-                from apps.accounts.domain.access import Access
-                from apps.accounts.domain.catalog import Permission
-
-                if not Access.of(user).holds(Permission.SECURITY_QUEUE_WORK):
-                    waiting = waiting.exclude(queue__in=SECURITY_QUEUES)
-                tickets = tickets.filter(models.Exists(waiting))
+                tickets = tickets.filter(models.Exists(self.waiting_reviews(user)))
             case StaffView.MINE:
                 tickets = tickets.filter(assigned_to=user, resolved_at__isnull=True)
             case StaffView.OPEN:
                 tickets = tickets.filter(resolved_at__isnull=True)
             case StaffView.RESOLVED:
                 tickets = tickets.filter(resolved_at__isnull=False)
-        query = query.strip()
+        if narrow is not None:
+            tickets = self.narrowed(tickets, narrow)
+        if view in (StaffView.RESOLVED, StaffView.ALL):
+            return tickets.order_by("-created_at")
+        return self.by_urgency(tickets, unowned_last=view == StaffView.WORK)
+
+    def waiting_reviews(self, user: User) -> QuerySet[ReviewItem]:
+        """The open review items of an outer ticket, security's only for its members."""
+        from apps.accounts.domain.access import Access
+        from apps.accounts.domain.catalog import Permission
+        from apps.review.models import SECURITY_QUEUES, ReviewItem
+
+        waiting = ReviewItem.objects.filter(
+            ticket=models.OuterRef("pk"), state__in=ReviewItem.OPEN_STATES
+        )
+        if not Access.of(user).holds(Permission.SECURITY_QUEUE_WORK):
+            waiting = waiting.exclude(queue__in=SECURITY_QUEUES)
+        return waiting
+
+    def work_of(self, tickets: QuerySet[Ticket], user: User) -> QuerySet[Ticket]:
+        """Open tickets `user` owns, and those of their teams nobody owns; security's only for its
+        members."""
+        from apps.accounts.domain.access import Access
+        from apps.accounts.domain.catalog import Permission
+        from apps.review.models import ReviewItem
+        from apps.teams.models import TeamMembership
+
+        teams = TeamMembership.objects.filter(user=user).values("team")
+        tickets = tickets.filter(resolved_at__isnull=True).filter(
+            models.Q(assigned_to=user) | models.Q(assigned_to__isnull=True, team__in=teams)
+        )
+        if not Access.of(user).holds(Permission.SECURITY_QUEUE_WORK):
+            held = ReviewItem.objects.open_security().filter(ticket=models.OuterRef("pk"))
+            tickets = tickets.exclude(status=PipelineStatus.BLOCKED.value).exclude(
+                models.Exists(held)
+            )
+        return tickets
+
+    def narrowed(self, tickets: QuerySet[Ticket], narrow: StaffFilter) -> QuerySet[Ticket]:
+        from apps.review.models import ReviewItem
+        from apps.sla.models import Clock
+
+        query = narrow.query.strip()
         if query:
             tickets = tickets.filter(
                 models.Q(public_id__icontains=query) | models.Q(subject_masked__icontains=query)
             )
-        return tickets.order_by("-created_at")
+        if narrow.team:
+            tickets = tickets.filter(team__slug=narrow.team)
+        if narrow.priority:
+            tickets = tickets.filter(priority=narrow.priority)
+        if narrow.due_soon:
+            warned = Clock.objects.open().filter(
+                models.Q(breached_at__isnull=False) | models.Q(warned_at__isnull=False),
+                ticket=models.OuterRef("pk"),
+            )
+            tickets = tickets.filter(models.Exists(warned))
+        if narrow.step is None:
+            return tickets
+        in_review = models.Exists(
+            ReviewItem.objects.filter(
+                ticket=models.OuterRef("pk"), state__in=ReviewItem.OPEN_STATES
+            )
+        )
+        tickets = tickets.filter(resolved_at__isnull=True)
+        match narrow.step:
+            case WorkStep.REVIEW:
+                return tickets.filter(in_review)
+            case WorkStep.WAITING:
+                return tickets.exclude(in_review).filter(status=WAITING_ON_REQUESTER)
+            case WorkStep.TAKE:
+                return (
+                    tickets.exclude(in_review)
+                    .exclude(status=WAITING_ON_REQUESTER)
+                    .filter(assigned_to__isnull=True)
+                )
+            case WorkStep.WORK:
+                return (
+                    tickets.exclude(in_review)
+                    .exclude(status=WAITING_ON_REQUESTER)
+                    .filter(assigned_to__isnull=False)
+                )
+
+    def by_urgency(self, tickets: QuerySet[Ticket], *, unowned_last: bool) -> QuerySet[Ticket]:
+        """Earliest running deadline first, then priority, then oldest; tickets waiting for the
+        requester last, those with an owner before those without when `unowned_last`."""
+        from apps.sla.models import Clock, ClockState
+
+        counting = (
+            Clock.objects.open()
+            .filter(ticket=models.OuterRef("pk"))
+            .order_by("-kind")
+            .annotate(
+                counts_to=models.Case(
+                    models.When(state=ClockState.PAUSED.value, then=None),
+                    default=F("due_at"),
+                    output_field=models.DateTimeField(),
+                )
+            )
+            .values("counts_to")[:1]
+        )
+        return tickets.annotate(
+            unowned=models.Q(assigned_to__isnull=True),
+            waits=models.Q(status=WAITING_ON_REQUESTER),
+            counts_to=models.Subquery(counting),
+        ).order_by(
+            *(["unowned"] if unowned_last else []),
+            "waits",
+            F("counts_to").asc(nulls_last=True),
+            F("priority").asc(nulls_last=True),
+            "created_at",
+        )
 
     def for_detail(self) -> QuerySet[Ticket]:
         """Tickets with what the staff detail shows loaded, each list in display order."""
@@ -321,10 +446,10 @@ class TicketManager(models.Manager["Ticket"]):
         return TicketBoard(items=list(newest), counts=counts)
 
     def page(
-        self, view: StaffView, user: User, *, query: str, number: int, size: int
+        self, view: StaffView, user: User, *, narrow: StaffFilter, number: int, size: int
     ) -> TicketPage:
         """One page of `view`, with the size of every view for the sidebar."""
-        tickets = self.in_view(view, user, query)
+        tickets = self.in_view(view, user, narrow)
         start = (number - 1) * size
         return TicketPage(
             items=list(tickets[start : start + size]),

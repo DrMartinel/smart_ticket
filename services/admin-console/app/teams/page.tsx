@@ -20,13 +20,13 @@ export default function TeamsIndexPage() {
   const { teams, loaded } = useVisibleTeamsState(user);
 
   useEffect(() => {
-    if (teams.length > 0) router.replace(`/teams/${teams[0].slug}`);
+    if (teams.length > 0) router.replace(`/teams/${teams[0].slug}/workload`);
   }, [teams, router]);
 
   if (!user) return null;
   return (
     <Page>
-      <PageHeader eyebrow="Workspace / Teams" title="Team queues" description="Each team's open tickets, unassigned first." />
+      <PageHeader eyebrow="Workspace / Teams" title="Teams" description="Who is in each team and how much they have." />
       <Card>
         {!loaded || teams.length > 0 ? (
           <div className="p-4">

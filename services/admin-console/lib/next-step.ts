@@ -1,30 +1,24 @@
 // What a person does next with a ticket, and the words used for its status and owner.
 
 import { WAITING_ON_REQUESTER } from "@/lib/lifecycle";
-import type { Tone } from "@/components/ui/badge";
 import type { StaffTicketRow } from "@/lib/types/generated";
 
 type Ticket = Pick<StaffTicketRow, "stage" | "status" | "review" | "assignee" | "assigned_team">;
 
-export interface NextStep {
-  label: string;
-  tone: Tone;
-}
-
 /** What happens next with a ticket, in a few words. */
-export function nextStep(ticket: Ticket, me: string): NextStep {
-  if (ticket.stage === "resolve") return { label: "Done", tone: "neutral" };
+export function nextStep(ticket: Ticket, me: string): string {
+  if (ticket.stage === "resolve") return "Done";
   if (ticket.stage === "review") {
-    if (!ticket.review) return { label: "Sorting", tone: "neutral" };
-    if (!ticket.review.may_decide) return { label: "Waiting", tone: "neutral" };
+    if (!ticket.review) return "Sorting";
+    if (!ticket.review.may_decide) return "Waiting";
     return ticket.assignee && ticket.assignee !== me
-      ? { label: "In review", tone: "neutral" }
-      : { label: "Review", tone: "warn" };
+      ? "In review"
+      : "Review";
   }
-  if (ticket.status.key === WAITING_ON_REQUESTER) return { label: "Waiting", tone: "neutral" };
-  if (!ticket.assignee) return { label: "Take", tone: "warn" };
-  if (ticket.assignee === me) return { label: "Work on it", tone: "info" };
-  return { label: "In progress", tone: "neutral" };
+  if (ticket.status.key === WAITING_ON_REQUESTER) return "Waiting";
+  if (!ticket.assignee) return "Take";
+  if (ticket.assignee === me) return "Work on it";
+  return "In progress";
 }
 
 /** Who has a ticket. */
@@ -52,23 +46,4 @@ export function statusText(name: string): string {
 export function teamText(slug: string, teams: { slug: string; name: string }[]): string {
   const known = teams.find((t) => t.slug === slug)?.name;
   return known ?? slug.charAt(0).toUpperCase() + slug.slice(1).replaceAll(/[-_]/g, " ");
-}
-
-/** The deadline that counts now; none while its clock is paused or stopped. */
-function deadline(ticket: StaffTicketRow): number {
-  if (ticket.sla && ["paused", "met"].includes(ticket.sla.level)) return Infinity;
-  const due = ticket.sla?.due_at ?? ticket.sla_due_at;
-  return due ? new Date(due).getTime() : Infinity;
-}
-
-/** Orders tickets: waiting for a reply last, then earliest deadline, priority, oldest. */
-export function byUrgency(a: StaffTicketRow, b: StaffTicketRow): number {
-  const waits = (t: StaffTicketRow) => Number(t.stage === "work" && t.status.key === WAITING_ON_REQUESTER);
-  const [dueA, dueB] = [deadline(a), deadline(b)];
-  return (
-    waits(a) - waits(b) ||
-    (dueA === dueB ? 0 : dueA - dueB) ||
-    (a.priority ?? "P9").localeCompare(b.priority ?? "P9") ||
-    new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-  );
 }

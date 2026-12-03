@@ -2152,12 +2152,14 @@ function toRow(d: StaffTicketDetail): StaffTicketRow {
     stage: d.stage,
     version: d.version,
     proposed_handoff_summary: d.proposed_handoff_summary,
+    reopened_count: d.reopened_count,
   };
 }
 
 function ticketCounts(s: MockSession): Record<string, number> {
   const rows = [...s.tickets.values()].map((e) => e.detail);
   return {
+    work: rows.filter((t) => !t.status.is_completed && (!t.assignee || t.assignee === s.username)).length,
     review: rows.filter((t) => t.review !== null).length,
     mine: rows.filter((t) => t.assignee === s.username && !t.status.is_completed).length,
     open: rows.filter((t) => !t.status.is_completed).length,
@@ -2221,9 +2223,14 @@ export function matchTourMock(
       const search = (q.get("q") ?? "").trim().toLowerCase();
       let rows = [...s.tickets.values()].map((e) => toRow(e.detail));
       if (view === "review") rows = rows.filter((t) => t.review !== null);
+      else if (view === "work")
+        rows = rows
+          .filter((t) => !t.status.is_completed && (!t.assignee || t.assignee === s.username))
+          .sort((a, b) => Number(!a.assignee) - Number(!b.assignee));
       else if (view === "mine") rows = rows.filter((t) => t.assignee === s.username && !t.status.is_completed);
       else if (view === "open") rows = rows.filter((t) => !t.status.is_completed);
       else if (view === "resolved") rows = rows.filter((t) => t.status.is_completed);
+      if (q.get("due_soon")) rows = rows.filter((t) => ["breached", "at_risk"].includes(t.sla?.level ?? ""));
       if (search) {
         rows = rows.filter(
           (t) => t.public_id.toLowerCase().includes(search) || t.subject_masked.toLowerCase().includes(search),

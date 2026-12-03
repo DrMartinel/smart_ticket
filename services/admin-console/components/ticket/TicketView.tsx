@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import AgentDrafts from "@/components/AgentDrafts";
 import CuesPanel from "@/components/CuesPanel";
@@ -22,6 +23,7 @@ import AgentChat from "@/components/ticket/AgentChat";
 import Activity from "@/components/ticket/Activity";
 import Fold from "@/components/ticket/Fold";
 import MoveDialog from "@/components/ticket/MoveDialog";
+import Reopened from "@/components/ticket/Reopened";
 import ResolvePanel from "@/components/ticket/ResolvePanel";
 import ReviewDecision from "@/components/ticket/ReviewDecision";
 import NextStepBar from "@/components/ticket/NextStepBar";
@@ -53,7 +55,7 @@ import {
 } from "@/lib/lifecycle";
 import { ownerText, statusText, teamText } from "@/lib/next-step";
 import { P, can } from "@/lib/permissions";
-import type { AgentActionOut, ReassignOptionsOut, RunbookExecutionOut, RunbookPanelOut, Stage, StaffTicketDetail, TicketRunbooksOut } from "@/lib/types/generated";
+import type { AgentActionOut, ReassignOptionsOut, RunbookExecutionOut, RunbookPanelOut, Stage, StaffTicketDetail, StaffTicketPage, TicketRunbooksOut } from "@/lib/types/generated";
 
 // Refusals after which a decision draft can no longer be applied.
 const DRAFT_GONE = new Set(["agent_action_expired", "agent_action_not_pending", "not_pending"]);
@@ -64,7 +66,19 @@ const FULL_FORM_QUEUES = new Set(["injection", "pii_verify", "runbook_approval"]
 const SECURITY_QUEUES = new Set(["injection", "pii_verify"]);
 const FULL_FORM_ACTIONS = new Set(["reject", "escalate"]);
 
-export default function TicketView({ id, back = false, onChanged }: { id: string; back?: boolean; onChanged?: () => void }) {
+export default function TicketView({
+  id,
+  back = false,
+  onChanged,
+  onOpen,
+}: {
+  id: string;
+  back?: boolean;
+  onChanged?: () => void;
+  // Opens another ticket in place of this one.
+  onOpen?: (id: string) => void;
+}) {
+  const router = useRouter();
   const user = useRequireAuth();
   const toast = useToast();
   const { active: touring } = useTours();
@@ -330,6 +344,24 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
   const takeIt = () => void act(() => post("take"), "This ticket is yours.");
   const putBack = () => void act(() => post("put-back"), "Put back. Nobody has it now.");
 
+  const openNext = async (view: "work" | "review") => {
+    try {
+      const { items } = await api.get<StaffTicketPage>(`/api/tickets?view=${view}`);
+      const next = items.find(
+        (t) =>
+          t.public_id !== id &&
+          t.status.key !== WAITING_ON_REQUESTER &&
+          (!t.assignee || t.assignee === user.username) &&
+          (t.stage !== "review" || t.review?.may_decide),
+      );
+      if (!next) toast.info(view === "review" ? "No more reviews for you." : "No more work for you right now.");
+      else if (onOpen) onOpen(next.public_id);
+      else router.push(`/tickets/${next.public_id}`);
+    } catch {
+      toast.error("Couldn't find the next ticket. Try again.");
+    }
+  };
+
   const decide = (payload: ReviewDecisionPayload) =>
     act(async () => {
       if (!review) return;
@@ -352,7 +384,10 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
       setFormDraft(null);
       const after = await api.get<StaffTicketDetail>(`/api/tickets/${id}/detail`);
       const team = after.assigned_team ? ` · team ${teamText(after.assigned_team, teams)}` : "";
-      toast.success(`Review done. ${after.assignee ? `${ownerText(after, user.username)} now has it` : "Nobody has it yet"}${team}.`);
+      toast.success(`Review done. ${after.assignee ? `${ownerText(after, user.username)} now has it` : "Nobody has it yet"}${team}.`, {
+        label: "Next review",
+        onClick: () => void openNext("review"),
+      });
     });
 
   const moved = (move: TicketMove, waiting: boolean) => {
@@ -449,7 +484,13 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
   );
 
   const nextStepBar = () => {
-    if (resolved) return <NextStepBar title="Finished" detail="Nothing left to do" />;
+    if (resolved) return (
+        <NextStepBar title="Finished" detail="Nothing left to do">
+          <Button variant="outline" onClick={() => void openNext("work")}>
+            Next ticket
+          </Button>
+        </NextStepBar>
+      );
     if (resolving) return <NextStepBar title="Last step" detail="Fill in the form below to resolve this ticket" />;
     if (stage === "review") {
       if (!review) return <NextStepBar title="Being sorted" detail="Nothing to do yet" />;
@@ -524,6 +565,10 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
       </header>
 
       {nextStepBar()}
+
+      {detail.reopened_count > 0 && !resolved && (
+        <Reopened publicId={detail.public_id} times={detail.reopened_count} version={detail.version} />
+      )}
 
           {draftsFailed && <p className="text-sm text-muted-foreground">Couldn&apos;t load the assistant&apos;s drafts.</p>}
           <AgentDrafts
@@ -717,12 +762,6 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
                   <>
                     <dt className="text-muted-foreground">Workflow</dt>
                     <dd>{lifecycle.workflow_name}</dd>
-                  </>
-                )}
-                {detail.reopened_count > 0 && (
-                  <>
-                    <dt className="text-muted-foreground">Reopened</dt>
-                    <dd className="num">{detail.reopened_count}×</dd>
                   </>
                 )}
               </Facts>

@@ -14,10 +14,12 @@ from ninja.pagination import LimitOffsetPagination, paginate
 from apps.tickets.models import (
     CommentVisibility,
     PiiAccessLog,
+    StaffFilter,
     StaffView,
     Ticket,
     TicketBoard,
     TicketPage,
+    WorkStep,
 )
 from apps.tickets.request_schema import AccessLogFilter, CommentIn, RevealIn
 from apps.tickets.response_schema import (
@@ -56,10 +58,15 @@ def list_tickets(
     request: AuthedRequest,
     view: StaffView = StaffView.ALL,
     q: str = "",
+    team: str = "",
+    priority: str = "",
+    step: WorkStep | None = None,
+    due_soon: bool = False,
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=200),
 ) -> TicketPage:
-    return Ticket.objects.page(view, request.auth.user, query=q, number=page, size=limit)
+    narrow = StaffFilter(query=q, team=team, priority=priority, step=step, due_soon=due_soon)
+    return Ticket.objects.page(view, request.auth.user, narrow=narrow, number=page, size=limit)
 
 
 @router.get("/board", auth=SessionAuth(), response=StaffTicketBoard)

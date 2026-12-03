@@ -89,22 +89,6 @@ export function ticketPriorityTone(priority: string | null | undefined): Tone {
   }
 }
 
-/** An SLA badge level: on_track, at_risk, breached, paused, met. */
-export function slaLevelTone(level: string): Tone {
-  switch (level) {
-    case "on_track":
-      return "info";
-    case "at_risk":
-      return "warn";
-    case "breached":
-      return "danger";
-    case "met":
-      return "ok";
-    default:
-      return "neutral";
-  }
-}
-
 /** A customer's tier: standard, business, enterprise. */
 export function customerTierTone(tier: CustomerTier): Tone {
   switch (tier) {

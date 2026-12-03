@@ -10,7 +10,7 @@ import TicketView from "@/components/ticket/TicketView";
 
 const ICON = "inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground";
 
-export default function TicketPanel({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged: () => void }) {
+export default function TicketPanel({ id, onClose, onChanged, onOpen }: { id: string | null; onClose: () => void; onChanged: () => void; onOpen: (id: string) => void }) {
   const panel = useRef<HTMLDivElement>(null);
   const shown = useRef<string | null>(null);
 
@@ -50,7 +50,7 @@ export default function TicketPanel({ id, onClose, onChanged }: { id: string | n
             </DialogPrimitive.Close>
           </div>
           <div className="flex-1 overflow-y-auto px-5 pb-8 sm:px-6">
-            {id && <TicketView key={id} id={id} onChanged={onChanged} />}
+            {id && <TicketView key={id} id={id} onChanged={onChanged} onOpen={onOpen} />}
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

@@ -21,6 +21,7 @@ from apps.notifications.services.notifier import Notice, notifier
 from apps.notifications.domain.vocabulary import NotificationEvent
 from apps.notifications.services.ticket_events import ticket_events
 from apps.tickets.models import (
+    WAITING_ON_REQUESTER,
     CommentAuthorKind,
     CommentVisibility,
     PiiQuarantine,
@@ -40,7 +41,6 @@ _MASK_ATTEMPTS = 3
 
 
 # The status a person moves a ticket into to wait for its requester (F1, BR-F1-07).
-WAITING_ON_REQUESTER = "waiting_on_requester"
 
 
 class CommentRefusal(StrEnum):

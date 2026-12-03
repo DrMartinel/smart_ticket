@@ -428,6 +428,7 @@ export interface StaffTicketRow {
   stage: Stage;
   version: number;
   proposed_handoff_summary?: string | null;
+  reopened_count: number;
 }
 
 export interface StaffTicketPage {
@@ -493,11 +494,11 @@ export interface StaffTicketDetail {
   stage: Stage;
   version: number;
   proposed_handoff_summary?: string | null;
+  reopened_count: number;
   body_masked: string;
   pii_placeholders?: PlaceholderOut[];
   reporter_person: PersonOut;
   resolved_at: string | null;
-  reopened_count: number;
   routing: RoutingOut[];
   ai: AiSummaryOut | null;
   reviews: OpenReviewOut[];
