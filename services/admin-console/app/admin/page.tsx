@@ -11,7 +11,7 @@ export default function AdminIndex() {
   const user = useRequireAuth();
   const router = useRouter();
   useEffect(() => {
-    if (user) router.replace(firstAdminPage(user) ?? "/tickets?view=review");
+    if (user) router.replace(firstAdminPage(user) ?? "/tickets");
   }, [user, router]);
   return null;
 }

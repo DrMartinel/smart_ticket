@@ -16,7 +16,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Labeled } from "@/components/Modal";
 import "./login.css";
 
-const LANDING = "/tickets?view=review";
+const LANDING = "/tickets";
 
 const CAPABILITIES = [
   {

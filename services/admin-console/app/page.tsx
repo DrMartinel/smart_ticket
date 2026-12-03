@@ -10,7 +10,7 @@ export default function RootPage() {
 
   useEffect(() => {
     if (loading) return;
-    router.replace(user ? "/tickets?view=review" : "/login");
+    router.replace(user ? "/tickets" : "/login");
   }, [user, loading, router]);
 
   return null;

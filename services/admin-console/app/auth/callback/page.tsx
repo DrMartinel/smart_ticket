@@ -24,7 +24,7 @@ function Callback() {
       return;
     }
     finishSignIn(code, params.get("state"))
-      .then((next) => router.replace(next || "/tickets?view=review"))
+      .then((next) => router.replace(next || "/tickets"))
       .catch((err) => router.replace(`/login?error=${err instanceof AuthError && err.code ? err.code : "oidc_token_invalid"}`));
   }, [params, router, finishSignIn]);
 

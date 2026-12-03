@@ -10,11 +10,12 @@ const w = (vi: string, en: string): Words => ({ vi, en });
 
 const HEADER = "main header";
 const H1 = "main h1";
+const WORK_LIST = 'main [data-tour="work-list"]';
 const TABLE = 'main [data-slot="table-container"]';
 const TICKET_PAGE = "^/tickets/[^/]+$";
 const OPEN_A_TICKET = w(
-  "Mở một phiếu mẫu trong bảng (bấm vào tiêu đề), hoặc bấm \"Mở mục mẫu\" để đi tiếp.",
-  "Open a sample ticket in the table (click its subject), or press \"Open sample\" to go on.",
+  "Mở một phiếu mẫu trong danh sách, hoặc bấm \"Mở mục mẫu\" để đi tiếp.",
+  "Open a sample ticket in the list, or press \"Open sample\" to go on.",
 );
 
 const has = (urn: string) => (u: CurrentUser) => can(u, urn);
@@ -54,12 +55,12 @@ export const TOURS: Tour[] = [
         ),
       },
       {
-        title: w("Phiếu", "Tickets"),
+        title: w("Công việc", "Work"),
         target: '[data-tour="nav-tickets"]',
         side: "right",
         body: w(
-          "Các danh sách phiếu bạn làm hằng ngày:\n• Needs review: phiếu đang chờ người duyệt. Con số màu vàng là số phiếu đang chờ.\n• My tickets: phiếu đang giao cho bạn.\n• Open / Resolved / All tickets: mọi phiếu theo trạng thái.\nBên dưới là Board (bảng kéo thả), Late or due soon (phiếu sắp trễ hạn) và Sự cố (sự cố diện rộng).",
-          "The ticket lists you work from every day:\n• Needs review: tickets waiting for a reviewer. The amber number is how many.\n• My tickets: tickets you own.\n• Open / Resolved / All tickets: every ticket by state.\nBelow are Board (drag and drop), Late or due soon (tickets close to their deadline) and Incidents (mass outages).",
+          "Danh sách phiếu duy nhất bạn cần: Mine là phiếu của bạn, Team là phiếu của nhóm và phiếu chờ duyệt, All là mọi phiếu đang mở. Phiếu gấp nhất nằm trên cùng.\n\nNhững phần còn lại nằm trong More: bảng kéo thả, phiếu sắp trễ hạn, sự cố, trang trợ giúp, Cloud và bảo mật.",
+          "The one list you need: Mine is your tickets, Team is your team's plus those waiting for review, All is every open ticket. The most urgent come first.\n\nEverything else is under More: the board, late tickets, incidents, help pages, cloud and security.",
         ),
       },
       {
@@ -195,17 +196,17 @@ export const TOURS: Tour[] = [
         title: w("Tìm phiếu", "Find a ticket"),
         target: '[aria-label^="Search tickets"]',
         body: w(
-          "Gõ mã phiếu (TKT-…) hoặc vài chữ trong tiêu đề rồi bấm Search.",
-          "Type a ticket id (TKT-…) or words from the subject and press Search.",
+          "Gõ mã phiếu (TKT-…) hoặc vài chữ trong tiêu đề rồi nhấn Enter.",
+          "Type a ticket id (TKT-…) or words from the subject and press Enter.",
         ),
       },
       {
         title: w("Danh sách", "The list"),
-        target: TABLE,
+        target: WORK_LIST,
         side: "top",
         body: w(
-          "Mỗi dòng cho biết độ ưu tiên, hàng chờ (lý do phiếu cần người), trạng thái, SLA và thời gian. Bấm tiêu đề để mở phiếu.",
-          "Each row shows the priority, the queue (why it needs a person), the status, its SLA and age. Click the subject to open it.",
+          "Mỗi dòng cho biết bước tiếp theo, tiêu đề, thời gian còn lại và người giữ. Bấm vào dòng để mở phiếu.",
+          "Each line shows the next step, the subject, the time left and who has it. Click a line to open the ticket.",
         ),
       },
       {
@@ -267,14 +268,14 @@ export const TOURS: Tour[] = [
         ),
       },
       {
-        title: w("Ba giai đoạn", "Three stages"),
+        title: w("Việc cần làm", "What to do now"),
         target: '[data-tour="ticket-stages"]',
         path: TICKET_PAGE,
         demoHref: `/tickets/${DEMO_IDS.workTicket}`,
         wait: OPEN_A_TICKET,
         body: w(
-          "Duyệt, xử lý, giải quyết. Mỗi giai đoạn chỉ hiện những gì bạn cần. Phiếu chưa có người giữ có nút \"Take this ticket\".",
-          "Review, work on it, resolve. Each stage shows only what you need. A ticket nobody has shows \"Take this ticket\".",
+          "Dòng này cho biết việc cần làm tiếp theo. Phiếu chưa có người giữ có nút \"Take this ticket\".",
+          "This line says what to do next. A ticket nobody has shows \"Take this ticket\".",
         ),
       },
       {
@@ -284,8 +285,8 @@ export const TOURS: Tour[] = [
         demoHref: `/tickets/${DEMO_IDS.workTicket}`,
         side: "left",
         body: w(
-          "Nút chính là bước thường dùng. Nút trạng thái mở mọi bước được phép. Nếu bước đó cần điền thêm, một hộp thoại sẽ hỏi; trạng thái hoàn tất mở giai đoạn cuối, nơi bạn điền kết quả và nhắn người gửi.",
-          "The main button is the usual next move. The status button lists every allowed one. If a move needs fields, a popup asks for them; a finishing status opens the last stage, where you fill in the result and message the requester.",
+          "Nút chính là bước thường dùng. \"More moves\" mở mọi bước được phép. Nếu bước đó cần điền thêm, một hộp thoại sẽ hỏi; trạng thái hoàn tất mở giai đoạn cuối, nơi bạn điền kết quả và nhắn người gửi.",
+          "The main button is the usual next move. \"More moves\" lists every allowed one. If a move needs fields, a popup asks for them; a finishing status opens the last stage, where you fill in the result and message the requester.",
         ),
       },
       {

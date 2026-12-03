@@ -13,17 +13,18 @@ import {
   Building2,
   CalendarClock,
   CheckCheck,
+  ChevronDown,
   CircleHelp,
   ClipboardCheck,
   Clock,
   Columns3,
+  Ellipsis,
   FileLock2,
   GitBranch,
   Inbox,
   KeyRound,
   Layers,
   LayoutDashboard,
-  ListChecks,
   LogOut,
   Menu,
   Pin,
@@ -35,7 +36,6 @@ import {
   SlidersHorizontal,
   Tags,
   Terminal,
-  UserRound,
   Users,
   X,
   type LucideIcon,
@@ -43,20 +43,11 @@ import {
 import { useAuth, type CurrentUser } from "@/lib/auth";
 import { adminGroups, areaOf, isActive, type AdminLink } from "@/lib/areas";
 import { P, can } from "@/lib/permissions";
-import { VIEWS, useViewCounts } from "@/lib/views";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import AgentPanel from "./AgentPanel";
 import NotificationBell from "./NotificationBell";
 import { useTours } from "./tour/TourProvider";
-
-const VIEW_ICON: Record<string, LucideIcon> = {
-  review: ListChecks,
-  mine: UserRound,
-  open: Inbox,
-  resolved: CheckCheck,
-  all: Layers,
-};
 
 function adminIconFor(link: AdminLink): LucideIcon {
   if (link.href.startsWith("/admin/dashboard")) return LayoutDashboard;
@@ -87,6 +78,8 @@ function adminIconFor(link: AdminLink): LucideIcon {
   return Layers;
 }
 
+const MORE_PREFIXES = ["/board", "/sla", "/incidents", "/teams", "/kb", "/infra", "/security", "/guides", "/me"];
+
 const HOVER_OPEN_MS = 80;
 const HOVER_CLOSE_MS = 180;
 
@@ -95,7 +88,6 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const search = useSearchParams();
   const { user } = useAuth();
   const { expandSidebar, phaseKey } = useTours();
-  const counts = useViewCounts(!!user);
   const [drawer, setDrawer] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -114,8 +106,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   if (pathname === "/login" || !user) return <>{children}</>;
 
   const area = areaOf(pathname);
-  const home = area === "admin" ? "/admin" : "/tickets?view=review";
-  const view = search.get("view") ?? "review";
+  const home = area === "admin" ? "/admin" : "/tickets";
   const expanded = pinned || hovered || focused || bellOpen || dialogOpen || expandSidebar;
   const collapsed = !expanded;
 
@@ -133,9 +124,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
     <Navigation
       user={user}
       pathname={pathname}
-      view={view}
-      counts={counts}
       collapsed={false}
+      tourRunning={expandSidebar}
     />
   );
 
@@ -230,9 +220,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <Navigation
           user={user}
           pathname={pathname}
-          view={view}
-          counts={counts}
           collapsed={collapsed}
+          tourRunning={expandSidebar}
           onBellOpenChange={setBellOpen}
           onDialogOpenChange={setDialogOpen}
         />
@@ -265,17 +254,15 @@ function Brand({ collapsed }: { collapsed: boolean }) {
 function Navigation({
   user,
   pathname,
-  view,
-  counts,
   collapsed,
+  tourRunning,
   onBellOpenChange,
   onDialogOpenChange,
 }: {
   user: CurrentUser;
   pathname: string;
-  view: string;
-  counts: Record<string, number> | null;
   collapsed: boolean;
+  tourRunning: boolean;
   onBellOpenChange?: (open: boolean) => void;
   onDialogOpenChange?: (open: boolean) => void;
 }) {
@@ -283,8 +270,34 @@ function Navigation({
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
   const area = areaOf(pathname);
   const admin = adminGroups(user);
-  const onTickets = pathname.startsWith("/tickets");
+  const [moreOpen, setMoreOpen] = useState<boolean | null>(null);
+  const inMore = MORE_PREFIXES.some((p) => pathname.startsWith(p));
+  const moreIsOpen = tourRunning || (moreOpen ?? inMore);
   const allTeams = can(user, P.teamsManage);
+
+  const youItems = (
+    <>
+      <NavItem href="/guides" icon={CircleHelp} label="Guides" collapsed={collapsed} active={pathname === "/guides"} quiet tour="guides-link">
+        Guides
+      </NavItem>
+      <NavItem href="/me/notifications" icon={Bell} label="My notifications" collapsed={collapsed} active={pathname === "/me/notifications"} quiet>
+        My notifications
+      </NavItem>
+      {can(user, P.availabilityOwn) && (
+        <NavItem href="/me/availability" icon={CalendarClock} label="My availability" collapsed={collapsed} active={pathname === "/me/availability"} quiet>
+          My availability
+        </NavItem>
+      )}
+      <NavItem href="/me/access" icon={KeyRound} label="My access" collapsed={collapsed} active={pathname === "/me/access"} quiet>
+        My access
+      </NavItem>
+      {can(user, P.reviewRespond) && (
+        <NavItem href="/me/access-reviews" icon={ClipboardCheck} label="Access reviews" collapsed={collapsed} active={pathname === "/me/access-reviews"} quiet>
+          Access reviews
+        </NavItem>
+      )}
+    </>
+  );
 
   const setConfirm = (open: boolean) => {
     setConfirmingSignOut(open);
@@ -297,7 +310,7 @@ function Navigation({
         (collapsed ? (
           <div className="mb-3 flex justify-center px-2" data-tour="area-switch">
             <Link
-              href={area === "admin" ? "/tickets?view=review" : "/admin"}
+              href={area === "admin" ? "/tickets" : "/admin"}
               title={area === "admin" ? "Admin area — switch to Workspace" : "Workspace — switch to Admin"}
               aria-label={area === "admin" ? "Switch to Workspace" : "Switch to Admin"}
               className="flex size-9 items-center justify-center rounded-md bg-muted text-foreground hover:bg-primary-soft hover:text-primary"
@@ -307,7 +320,7 @@ function Navigation({
           </div>
         ) : (
           <div className="mx-3 mt-3 mb-4 grid grid-cols-2 rounded-md bg-muted p-0.5 text-xs lg:mt-0" data-tour="area-switch">
-            <AreaTab href="/tickets?view=review" active={area === "workspace"}>
+            <AreaTab href="/tickets" active={area === "workspace"}>
               Workspace
             </AreaTab>
             <AreaTab href="/admin" active={area === "admin"}>
@@ -339,37 +352,56 @@ function Navigation({
           ))
         ) : (
           <>
-            <Group label="Tickets" collapsed={collapsed}>
-              {VIEWS.map((v) => (
-                <NavItem
-                  key={v.key}
-                  href={`/tickets?view=${v.key}`}
-                  icon={VIEW_ICON[v.key]}
-                  label={v.label}
-                  collapsed={collapsed}
-                  active={onTickets && !pathname.startsWith("/tickets/") && view === v.key}
-                  count={counts?.[v.key]}
-                  emphasise={v.key === "review"}
-                >
-                  {v.label}
-                </NavItem>
-              ))}
-              {can(user, P.ticketsAllCategories) && (
-                <NavItem href="/board" icon={Columns3} label="Board" collapsed={collapsed} active={pathname.startsWith("/board")}>
-                  Board
-                </NavItem>
-              )}
-              {can(user, P.slaRead) && (
-                <NavItem href="/sla" icon={AlarmClock} label="Late or due soon" collapsed={collapsed} active={pathname === "/sla"}>
-                  Late or due soon
-                </NavItem>
-              )}
-              {can(user, P.incidentsRead) && (
-                <NavItem href="/incidents" icon={Siren} label="Incidents" collapsed={collapsed} active={pathname.startsWith("/incidents")}>
-                  Incidents
-                </NavItem>
-              )}
-            </Group>
+            <ul className="mb-1" data-tour="nav-tickets">
+              <NavItem href="/tickets" icon={Inbox} label="Work" collapsed={collapsed} active={pathname.startsWith("/tickets")}>
+                Work
+              </NavItem>
+            </ul>
+            <div className={collapsed ? "mb-3" : "mb-5"}>
+              <button
+                type="button"
+                data-slot="nav-item"
+                aria-expanded={moreIsOpen}
+                title={collapsed ? "More" : undefined}
+                aria-label={collapsed ? "More" : undefined}
+                onClick={() => setMoreOpen(!moreIsOpen)}
+                className={cn(
+                  "flex items-center rounded-md transition-colors duration-150 hover:bg-muted",
+                  collapsed ? "mx-auto size-9 justify-center" : "w-full gap-2.5 px-2 py-1.5",
+                )}
+              >
+                <Ellipsis className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                {!collapsed && <span className="min-w-0 flex-1 truncate text-left">More</span>}
+                {!collapsed && (
+                  <ChevronDown
+                    className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-150", moreIsOpen && "rotate-180")}
+                    aria-hidden
+                  />
+                )}
+              </button>
+            </div>
+            {moreIsOpen && (
+              <>
+                <Group label="Lists" collapsed={collapsed}>
+                  <NavItem href="/tickets?view=resolved" icon={CheckCheck} label="Finished tickets" collapsed={collapsed} active={false}>
+                    Finished tickets
+                  </NavItem>
+                  {can(user, P.ticketsAllCategories) && (
+                    <NavItem href="/board" icon={Columns3} label="Board" collapsed={collapsed} active={pathname.startsWith("/board")}>
+                      Board
+                    </NavItem>
+                  )}
+                  {can(user, P.slaRead) && (
+                    <NavItem href="/sla" icon={AlarmClock} label="Late or due soon" collapsed={collapsed} active={pathname === "/sla"}>
+                      Late or due soon
+                    </NavItem>
+                  )}
+                  {can(user, P.incidentsRead) && (
+                    <NavItem href="/incidents" icon={Siren} label="Incidents" collapsed={collapsed} active={pathname.startsWith("/incidents")}>
+                      Incidents
+                    </NavItem>
+                  )}
+                </Group>
             {can(user, P.teamsRead) && ((user.teams ?? []).length > 0 || allTeams) && (
               <Group label="Teams" collapsed={collapsed}>
                 {(user.teams ?? []).map((t) => (
@@ -418,6 +450,11 @@ function Navigation({
                 )}
               </Group>
             )}
+                <Group label="You" collapsed={collapsed}>
+                  {youItems}
+                </Group>
+              </>
+            )}
           </>
         )}
       </nav>
@@ -458,25 +495,7 @@ function Navigation({
               </span>
             </div>
             <ul className="flex flex-col gap-0.5 text-[13px]">
-              <NavItem href="/guides" icon={CircleHelp} label="Guides" collapsed={false} active={pathname === "/guides"} quiet tour="guides-link">
-                Guides
-              </NavItem>
-              <NavItem href="/me/notifications" icon={Bell} label="My notifications" collapsed={false} active={pathname === "/me/notifications"} quiet>
-                My notifications
-              </NavItem>
-              {can(user, P.availabilityOwn) && (
-                <NavItem href="/me/availability" icon={CalendarClock} label="My availability" collapsed={false} active={pathname === "/me/availability"} quiet>
-                  My availability
-                </NavItem>
-              )}
-              <NavItem href="/me/access" icon={KeyRound} label="My access" collapsed={false} active={pathname === "/me/access"} quiet>
-                My access
-              </NavItem>
-              {can(user, P.reviewRespond) && (
-                <NavItem href="/me/access-reviews" icon={ClipboardCheck} label="Access reviews" collapsed={false} active={pathname === "/me/access-reviews"} quiet>
-                  Access reviews
-                </NavItem>
-              )}
+              {area === "admin" && youItems}
               <li>
                 <button
                   data-slot="nav-item"

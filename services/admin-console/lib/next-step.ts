@@ -13,18 +13,18 @@ export interface NextStep {
 
 /** What happens next with a ticket, in a few words. */
 export function nextStep(ticket: Ticket, me: string, reviews: boolean): NextStep {
-  if (ticket.stage === "resolve") return { label: "Finished", tone: "neutral" };
+  if (ticket.stage === "resolve") return { label: "Done", tone: "neutral" };
   if (ticket.stage === "review") {
-    if (!ticket.review) return { label: "Being sorted", tone: "neutral" };
-    if (!reviews) return { label: "Waiting for a reviewer", tone: "neutral" };
+    if (!ticket.review) return { label: "Sorting", tone: "neutral" };
+    if (!reviews) return { label: "Waiting", tone: "neutral" };
     return ticket.review.state === "claimed"
-      ? { label: "Being reviewed", tone: "neutral" }
-      : { label: "Review it", tone: "warn" };
+      ? { label: "In review", tone: "neutral" }
+      : { label: "Review", tone: "warn" };
   }
-  if (ticket.status.key === WAITING_ON_REQUESTER) return { label: "Waiting for their reply", tone: "neutral" };
-  if (!ticket.assignee) return { label: "Needs an owner", tone: "warn" };
+  if (ticket.status.key === WAITING_ON_REQUESTER) return { label: "Waiting", tone: "neutral" };
+  if (!ticket.assignee) return { label: "Take", tone: "warn" };
   if (ticket.assignee === me) return { label: "Work on it", tone: "info" };
-  return { label: "Someone is on it", tone: "neutral" };
+  return { label: "In progress", tone: "neutral" };
 }
 
 /** Who has a ticket. */

@@ -35,7 +35,6 @@ export default function WorkBar({
 }) {
   const [open, setOpen] = useState(false);
   const usual = moves.find((m) => m.is_usual);
-  const here = lifecycle.workflow_status;
 
   if (lifecycle.waiting_transform)
     return (
@@ -55,7 +54,7 @@ export default function WorkBar({
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>
             <Button variant="outline" disabled={busy}>
-              {!here || here.is_pipeline ? "Not started" : statusText(here.name)}
+              More moves
               <ChevronDown aria-hidden />
             </Button>
           </PopoverTrigger>
