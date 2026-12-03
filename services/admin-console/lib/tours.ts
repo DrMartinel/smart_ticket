@@ -205,8 +205,8 @@ export const TOURS: Tour[] = [
         target: WORK_LIST,
         side: "top",
         body: w(
-          "Mỗi dòng cho biết bước tiếp theo, tiêu đề, thời gian còn lại và người giữ. Bấm vào dòng để mở phiếu.",
-          "Each line shows the next step, the subject, the time left and who has it. Click a line to open the ticket.",
+          "Mỗi dòng cho biết phiếu, bước tiếp theo, trạng thái, độ ưu tiên, người giữ và thời gian còn lại. Đổi trạng thái, độ ưu tiên hoặc người giữ ngay trên dòng; bấm tiêu đề để mở phiếu.",
+          "Each row shows a ticket, its next step, status, priority, owner and time left. Change the status, priority or owner right in the row; click the subject to open the ticket.",
         ),
       },
       {

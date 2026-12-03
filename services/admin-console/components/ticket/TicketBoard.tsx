@@ -9,12 +9,12 @@ import type { CurrentUser } from "@/lib/auth";
 import { api, ApiError } from "@/lib/api";
 import Deadline from "@/components/Deadline";
 import { PriorityChip } from "@/components/SlaBadge";
-import { moveRefusal } from "@/components/ticket/useMoveForm";
+import { type OpenTicket, useQuickMove } from "@/components/ticket/useQuickMove";
 import { useCategories } from "@/lib/categories";
 import { ownerText, statusText, teamText } from "@/lib/next-step";
 import { QUEUE_LABEL } from "@/lib/explain";
 import { humanize } from "@/lib/format";
-import { KIND_LABEL, type Status, type TicketMove, type Workflow, type WorkflowDetail, needsForm } from "@/lib/lifecycle";
+import { KIND_LABEL, type Status, type TicketMove, type Workflow, type WorkflowDetail } from "@/lib/lifecycle";
 import type { StaffTicketBoard, StaffTicketRow } from "@/lib/types/generated";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,6 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card } from "@/components/ui/card";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/states";
-import { useToast } from "@/components/ui/toast";
 import { P, can } from "@/lib/permissions";
 
 type Card = StaffTicketRow;
@@ -57,11 +56,10 @@ export default function TicketBoard({
   // Changes when the board should be read again.
   attempt: number;
   onWorkflow: (id: string) => void;
-  /** Opens a ticket, on the form of a move when one is named. */
-  onOpen: (id: string, moveTo?: string) => void;
+  onOpen: OpenTicket;
   onMoved: () => void;
 }) {
-  const toast = useToast();
+  const quickMove = useQuickMove(user, onOpen);
   const { categories } = useCategories();
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [wf, setWf] = useState<WorkflowDetail | null>(null);
@@ -138,27 +136,11 @@ export default function TicketBoard({
     const move = d?.allowed?.get(target.id);
     if (!d || target.id === d.from || !move) return;
     const id = d.card.public_id;
-    if (d.card.stage === "work" && !d.card.assignee) {
-      toast.info("Take this ticket first, then move it.");
-      return onOpen(id);
-    }
-    if (needsForm(move, can(user, P.ticketsComment))) return onOpen(id, target.id);
     const previous = cards;
     setCards((cs) => cs && cs.map((c) => (c.public_id === id ? { ...c, status: { ...c.status, key: target.key, name: target.name, color: target.color } } : c)));
-    try {
-      const res = await api.post<{ waiting_transform: boolean }>(`/api/lifecycle/tickets/${id}/move`, {
-        status_id: target.id,
-        expected_version: d.card.version,
-      });
-      toast.success(
-        res.waiting_transform
-          ? `${id} moves to ${statusText(target.name)} when its checks are done.`
-          : `${id} moved to ${statusText(target.name)}.`,
-      );
-    } catch (err) {
-      setCards(previous);
-      toast.error(moveRefusal(err));
-    }
+    const outcome = await quickMove(d.card, move);
+    if (outcome !== "moved") setCards(previous);
+    if (outcome === "opened") return;
     onMoved();
   };
 

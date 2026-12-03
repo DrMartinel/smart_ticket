@@ -1006,12 +1006,10 @@ Every review decision leaves the ticket with a team, or with a stated reason it 
 2. `route_waiting_reviews --dry-run` has been read by the owner, and the command run on the dev database.
 3. The ticket page's "Wrong team?" button and its "The AI was unsure" notice have been checked in a browser.
 
-## 41. The rest of the one Work screen
+## 41. Check the one Work screen on the running stack
 
 **Priority:** Medium · **Builds on:** ADR-0065, TODO 14
 
 ### Done when
 
-1. The list shows its columns as a table, and status, priority and owner can be changed from a row, with only the moves core-api allows.
-2. A Summary tab shows the figures for the tickets in the current view.
-3. The List and Board tabs have been checked against the running stack.
+The Summary, List and Board tabs, a move made from a row, a card dragged without a form, and a sent move form have been checked against the running stack.
