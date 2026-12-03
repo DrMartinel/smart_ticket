@@ -362,8 +362,8 @@ export const TOURS: Tour[] = [
     id: "board",
     title: w("Bảng kéo thả", "The board"),
     summary: w(
-      "Xem phiếu theo cột trạng thái và kéo thả để chuyển trạng thái.",
-      "See tickets as columns by status and drag them to move.",
+      "Xem phiếu theo bốn cột và kéo thả để chuyển.",
+      "See tickets in four columns and drag them to move.",
     ),
     audience: has(P.ticketsAllCategories),
     steps: [
@@ -372,16 +372,8 @@ export const TOURS: Tour[] = [
         href: "/tickets?view=open&layout=board",
         target: HEADER,
         body: w(
-          "Mỗi cột là một trạng thái của quy trình, mỗi thẻ là một phiếu. Kéo thẻ sang cột khác để chuyển trạng thái; cột không chuyển được sẽ mờ đi khi bạn kéo.",
-          "Each column is a workflow status and each card a ticket. Drag a card to another column to move it; columns it can't move to fade while you drag.",
-        ),
-      },
-      {
-        title: w("Chọn quy trình", "Pick a workflow"),
-        target: '[aria-label="Workflow"]',
-        body: w(
-          "Mỗi danh mục có thể dùng một quy trình riêng. Chọn quy trình để xem các cột của nó.",
-          "Each category can use its own workflow. Pick one to see its columns.",
+          "Bốn cột: chờ duyệt, đang xử lý, đã giải quyết và đã đóng, gồm phiếu của mọi quy trình. Nhãn trên thẻ cho biết trạng thái chính xác. Kéo thẻ sang cột khác để chuyển; cột không chuyển được sẽ mờ đi khi bạn kéo.",
+          "Four columns: Review, In progress, Resolved and Closed, with the tickets of every workflow. A label on the card gives its exact status. Drag a card to another column to move it; columns it can't move to fade while you drag.",
         ),
       },
       {
@@ -397,18 +389,8 @@ export const TOURS: Tour[] = [
         target: "main section",
         side: "right",
         body: w(
-          "Kéo một thẻ sang cột sáng. Nếu bước chuyển cần thêm thông tin (như ghi chú giải quyết), phiếu mở ra ở bên phải với biểu mẫu cần điền. Bấm tiêu đề thẻ để mở phiếu.",
-          "Drag a card onto a lit column. If the move needs more (a resolution note, say), the ticket opens on the right with the form to fill in. Click a card's subject to open the ticket.",
-        ),
-      },
-      {
-        title: w("Sửa quy trình", "Edit the workflow"),
-        target: "main a, main button",
-        text: "Edit workflow",
-        when: has(P.workflowsManage),
-        body: w(
-          "Quản lý có thể mở trình sửa quy trình ngay từ đây. Xem hướng dẫn \"Quy trình\".",
-          "Managers can open the workflow editor from here. See the \"Workflows\" guide.",
+          "Kéo một thẻ sang cột sáng. Nếu cột có nhiều trạng thái, bạn chọn một. Thẻ ở cột chờ duyệt không kéo được: cần có người duyệt. Nếu bước chuyển cần thêm thông tin (như ghi chú giải quyết), phiếu mở ra ở bên phải với biểu mẫu cần điền. Bấm tiêu đề thẻ để mở phiếu.",
+          "Drag a card onto a lit column; if several statuses fit, you choose one. Cards in Review stay until someone reviews them. If the move needs more (a resolution note, say), the ticket opens on the right with the form to fill in. Click a card's subject to open the ticket.",
         ),
       },
     ],
@@ -1091,8 +1073,8 @@ export const TOURS: Tour[] = [
         path: "^/admin/settings/workflows/[^/]+$",
         side: "bottom",
         body: w(
-          "• Add entry rule: tạo quy tắc đưa phiếu vào quy trình này (có thể tắt Active để giữ dạng nháp; luôn yêu cầu ghi lý do).\n• Add status: thêm trạng thái mới, chọn màu, Counts as và hành động On enter.\n• Add transition: tạo bước chuyển 1 chiều hoặc 2 chiều (↔) bằng biểu mẫu.\n• Reorder: sắp xếp thứ tự cột sẽ hiển thị trên Bảng kéo thả (Board).\n• Show/Hide unused triage: ẩn bớt các trạng thái phân loại chưa dùng cho sơ đồ gọn.",
-          "• Add entry rule: define which tickets enter this workflow (toggle Active off to draft; always requires a reason).\n• Add status: create a status with color, Counts as, and On-enter actions.\n• Add transition: create one-way or bidirectional (↔) moves via form.\n• Reorder: sets left-to-right column order on the Kanban Board.\n• Show/Hide unused triage: keep unused triage statuses out of the way.",
+          "• Add entry rule: tạo quy tắc đưa phiếu vào quy trình này (có thể tắt Active để giữ dạng nháp; luôn yêu cầu ghi lý do).\n• Add status: thêm trạng thái mới, chọn màu, Counts as và hành động On enter.\n• Add transition: tạo bước chuyển 1 chiều hoặc 2 chiều (↔) bằng biểu mẫu.\n• Reorder: sắp xếp thứ tự các trạng thái.\n• Show/Hide unused triage: ẩn bớt các trạng thái phân loại chưa dùng cho sơ đồ gọn.",
+          "• Add entry rule: define which tickets enter this workflow (toggle Active off to draft; always requires a reason).\n• Add status: create a status with color, Counts as, and On-enter actions.\n• Add transition: create one-way or bidirectional (↔) moves via form.\n• Reorder: sets the order of the statuses.\n• Show/Hide unused triage: keep unused triage statuses out of the way.",
         ),
       },
       {
@@ -1118,14 +1100,14 @@ export const TOURS: Tour[] = [
         ),
       },
       {
-        title: w("Chính sách chuyển, Mặc định & Kiểm tra trên Board", "Move policy, Default & test on Board"),
+        title: w("Chính sách chuyển & Mặc định", "Move policy & default"),
         href: `/admin/settings/workflows/${DEMO_IDS.workflow}?tab=diagram`,
         target: '[data-tour="wf-header-actions"]',
         path: "^/admin/settings/workflows/[^/]+$",
         side: "bottom",
         body: w(
-          "• Chuyển nhanh giữa \"Only the drawn transitions\" (chặt chẽ) và \"Any status to any status\" (mở) mà không mất các mũi tên đã vẽ.\n• Make default đặt quy trình làm mặc định cho phiếu không khớp quy tắc riêng.\n• Open board mở ngay Bảng kéo thả theo quy trình này để kiểm chứng thứ tự cột, các cột bị làm mờ khi kéo, và hộp thoại Checks.",
-          "• Toggle between \"Only the drawn transitions\" (strict) and \"Any status to any status\" (open) without losing your drawn arrows.\n• Make default sets this workflow as the fallback for unmatched tickets.\n• Open board launches this workflow's Kanban board so you can verify column order, allowed targets, and check dialogs live.",
+          "• Chuyển nhanh giữa \"Only the drawn transitions\" (chặt chẽ) và \"Any status to any status\" (mở) mà không mất các mũi tên đã vẽ.\n• Make default đặt quy trình làm mặc định cho phiếu không khớp quy tắc riêng.",
+          "• Toggle between \"Only the drawn transitions\" (strict) and \"Any status to any status\" (open) without losing your drawn arrows.\n• Make default sets this workflow as the fallback for unmatched tickets.",
         ),
       },
       {

@@ -1,7 +1,6 @@
 """Staff ticket endpoints: lists, the board, one ticket's detail, its comments, priority,
 assignment and PII reveals."""
 
-import uuid
 from typing import Any
 
 from django.conf import settings
@@ -75,7 +74,6 @@ def list_tickets(
 @require(Permission.TICKETS_READ, agent=AgentTier.READ)
 def ticket_board(
     request: AuthedRequest,
-    workflow: uuid.UUID,
     view: StaffView = StaffView.ALL,
     q: str = "",
     team: str = "",
@@ -85,9 +83,7 @@ def ticket_board(
     per_column: int = Query(50, ge=1, le=200),
 ) -> TicketBoard:
     narrow = StaffFilter(query=q, team=team, priority=priority, step=step, due_soon=due_soon)
-    return Ticket.objects.board(
-        workflow, request.auth.user, view=view, narrow=narrow, per_column=per_column
-    )
+    return Ticket.objects.board(request.auth.user, view=view, narrow=narrow, per_column=per_column)
 
 
 @router.get("/summary", auth=SessionAuth(), response=TicketSummaryOut)

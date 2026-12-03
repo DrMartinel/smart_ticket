@@ -136,30 +136,24 @@ def test_a_requester_cannot_read_the_detail_or_assign(api_as, employee_user):
 
 def test_security_can_list_open_and_board_tickets(api_as, employee_user, security_user):
     """Security works review queues (injection, pii_verify), so the staff ticket views admit it."""
-    from apps.lifecycle.models import Workflow
-
     ticket = make_ticket(employee_user)
     client = api_as(security_user)
-    workflow = Workflow.objects.get(is_default=True)
 
     assert client.get("/api/tickets").status_code == 200
     assert client.get(f"/api/tickets/{ticket.public_id}/detail").status_code == 200
-    assert client.get(f"/api/tickets/board?workflow={workflow.id}").status_code == 200
+    assert client.get("/api/tickets/board").status_code == 200
 
 
 def test_the_board_shows_only_what_the_list_s_view_and_filters_show(
     api_as, employee_user, technician_user
 ):
-    from apps.lifecycle.models import Workflow
-
     mine, urgent = make_ticket(employee_user), make_ticket(employee_user)
     Ticket.objects.filter(pk=mine.pk).update(assigned_to=technician_user, priority="P3")
     Ticket.objects.filter(pk=urgent.pk).update(priority="P1")
-    workflow = Workflow.objects.get(is_default=True)
     client = api_as(technician_user)
 
     def board(narrow: str) -> tuple[list[str], int]:
-        body = client.get(f"/api/tickets/board?workflow={workflow.id}&{narrow}").json()
+        body = client.get(f"/api/tickets/board?{narrow}").json()
         return [r["public_id"] for r in body["items"]], sum(body["counts"].values())
 
     assert board("view=all")[1] == 2
@@ -172,14 +166,11 @@ def test_the_board_shows_only_what_the_list_s_view_and_filters_show(
 def test_the_board_s_work_view_hides_a_security_held_ticket_from_others(
     api_as, employee_user, technician_user
 ):
-    from apps.lifecycle.models import Workflow
-
     held = make_ticket(employee_user)
     Ticket.objects.filter(pk=held.pk).update(assigned_to=technician_user)
     ReviewItem.objects.create(ticket=held, queue="injection", priority=1)
-    workflow = Workflow.objects.get(is_default=True)
 
-    board = api_as(technician_user).get(f"/api/tickets/board?workflow={workflow.id}&view=work")
+    board = api_as(technician_user).get("/api/tickets/board?view=work")
 
     assert board.json()["items"] == []
 

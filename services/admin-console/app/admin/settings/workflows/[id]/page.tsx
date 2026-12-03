@@ -167,11 +167,6 @@ export default function WorkflowEditorPage() {
         }
         actions={
         <div className="flex flex-wrap items-center gap-2 text-sm" data-tour="wf-header-actions">
-          <Button asChild variant="outline">
-            <Link href={`/tickets?view=open&layout=board&workflow=${wf.id}`}>
-              Open board
-            </Link>
-          </Button>
           {canEdit && (
             <>
               <NativeSelect wrapperClassName="w-full sm:w-60"

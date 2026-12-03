@@ -82,7 +82,6 @@ function Work() {
   const asked = search.get("view") ?? "work";
   const view = OLD_VIEW[asked] ?? asked;
   const open = search.get("ticket");
-  const workflow = search.get("workflow");
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [page, setPage] = useState(1);
@@ -145,11 +144,10 @@ function Work() {
 
   const rows = data?.items ?? [];
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
-  const show = (next: string, ticket?: string | null, as = chosen, flow = workflow) => {
+  const show = (next: string, ticket?: string | null, as = chosen) => {
     const params = new URLSearchParams(filters);
     params.set("view", next);
     if (as !== "list") params.set("layout", as);
-    if (flow) params.set("workflow", flow);
     if (ticket) params.set("ticket", ticket);
     return `/tickets?${params}`;
   };
@@ -329,10 +327,8 @@ function Work() {
           filters={narrowed}
           query={submitted}
           teams={teams}
-          workflow={workflow}
           open={open}
           attempt={attempt}
-          onWorkflow={(id) => router.replace(show(view, open, "board", id), { scroll: false })}
           onOpen={openTicket}
           onMoved={() => {
             setBoardMoves((n) => n + 1);

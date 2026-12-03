@@ -134,12 +134,8 @@ def test_a_route_with_no_agent_tier_refuses_an_agent(employee_user):
 
 
 def test_an_agent_token_is_refused_where_its_user_is_refused(employee_user):
-    own = api_client_for(employee_user, AuthClient.CHAT).get(
-        f"/api/tickets/board?workflow={uuid.uuid4()}"
-    )
-    agent = api_client_with(agent_token_for(employee_user)).get(
-        f"/api/tickets/board?workflow={uuid.uuid4()}"
-    )
+    own = api_client_for(employee_user, AuthClient.CHAT).get("/api/tickets/board")
+    agent = api_client_with(agent_token_for(employee_user)).get("/api/tickets/board")
 
     assert own.status_code == agent.status_code == 403
     assert agent.json() == own.json()
@@ -165,9 +161,7 @@ def test_the_person_gets_in_and_their_agent_is_refused_and_audited(technician_us
 def test_a_refused_permission_is_audited_as_via_the_agent(employee_user):
     turn = uuid.uuid4()
 
-    api_client_with(agent_token_for(employee_user, turn=turn)).get(
-        f"/api/tickets/board?workflow={uuid.uuid4()}"
-    )
+    api_client_with(agent_token_for(employee_user, turn=turn)).get("/api/tickets/board")
 
     row = AuditLog.objects.get(event="access_denied")
     assert row.payload["via"] == "agent"

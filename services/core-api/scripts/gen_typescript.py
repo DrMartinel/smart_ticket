@@ -60,6 +60,7 @@ MODELS = [
     "OpenReviewOut",
     "StaffTicketRow",
     "StaffTicketPage",
+    "BoardCard",
     "StaffTicketBoard",
     "ShareOut",
     "FlowDayOut",
@@ -577,12 +578,14 @@ def main() -> None:
     from apps.agent import models as agent_models
     from apps.lifecycle.domain.vocabulary import ActionCode, Position, Stage
     from apps.tickets.domain.insights import FindingCode, FindingTone
+    from apps.tickets.models import BoardColumn
 
     for enum in (
         Language,
         ActionCode,
         Position,
         Stage,
+        BoardColumn,
         FindingCode,
         FindingTone,
         agent_models.AgentSurface,

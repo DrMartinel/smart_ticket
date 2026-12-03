@@ -1,10 +1,10 @@
 "use client";
 
-// The tickets of a workflow as columns by status, dragged between columns to move them.
+// The tickets as four columns over every workflow, dragged between columns to move them.
 
 import Link from "next/link";
-import { Columns3 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { UserRoundX } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { CurrentUser } from "@/lib/auth";
 import { api, ApiError } from "@/lib/api";
 import Deadline from "@/components/Deadline";
@@ -14,22 +14,33 @@ import { useCategories } from "@/lib/categories";
 import { ownerText, statusText, teamText } from "@/lib/next-step";
 import { QUEUE_LABEL } from "@/lib/explain";
 import { humanize } from "@/lib/format";
-import { KIND_LABEL, type Status, type TicketMove, type Workflow, type WorkflowDetail } from "@/lib/lifecycle";
-import type { StaffTicketBoard, StaffTicketRow } from "@/lib/types/generated";
-import { NativeSelect } from "@/components/ui/native-select";
+import type { TicketMove } from "@/lib/lifecycle";
+import type { BoardCard, BoardColumn, StaffTicketBoard } from "@/lib/types/generated";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Card } from "@/components/ui/card";
-import { EmptyState, ErrorState, Skeleton } from "@/components/ui/states";
-import { P, can } from "@/lib/permissions";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ErrorState, Skeleton } from "@/components/ui/states";
 
-type Card = StaffTicketRow;
+const COLUMNS: { key: BoardColumn; label: string; color: string; empty: string }[] = [
+  { key: "review", label: "Review", color: "var(--warn)", empty: "Nothing to review." },
+  { key: "in_progress", label: "In progress", color: "var(--info)", empty: "Nothing in progress." },
+  { key: "resolved", label: "Resolved", color: "var(--ok)", empty: "Nothing resolved." },
+  { key: "closed", label: "Closed", color: "var(--border-strong)", empty: "Nothing closed." },
+];
 
 interface Drag {
-  card: Card;
-  from: string;
-  allowed: Map<string, TicketMove> | null;
+  card: BoardCard;
+  // The moves its workflow allows, once they are read.
+  moves: TicketMove[] | null;
+}
+
+/** Whether a ticket in progress has nobody working on it. */
+const isUnowned = (card: BoardCard) => card.column === "in_progress" && !card.assignee;
+
+/** The column a move takes a ticket to. */
+function columnOf({ status }: TicketMove): BoardColumn {
+  if (status.kind !== "completed") return "in_progress";
+  return status.key === "closed" ? "closed" : "resolved";
 }
 
 export default function TicketBoard({
@@ -38,10 +49,8 @@ export default function TicketBoard({
   filters,
   query,
   teams,
-  workflow,
   open,
   attempt,
-  onWorkflow,
   onOpen,
   onMoved,
 }: {
@@ -50,133 +59,86 @@ export default function TicketBoard({
   filters: string;
   query: string;
   teams: { slug: string; name: string }[];
-  workflow: string | null;
   // The ticket open in the panel.
   open: string | null;
   // Changes when the board should be read again.
   attempt: number;
-  onWorkflow: (id: string) => void;
   onOpen: OpenTicket;
   onMoved: () => void;
 }) {
   const quickMove = useQuickMove(user, onOpen);
   const { categories } = useCategories();
-  const [workflows, setWorkflows] = useState<Workflow[]>([]);
-  const [wf, setWf] = useState<WorkflowDetail | null>(null);
-  const [cards, setCards] = useState<Card[] | null>(null);
+  const [cards, setCards] = useState<BoardCard[] | null>(null);
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const [hideTriage, setHideTriage] = useState(true);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const [over, setOver] = useState<string | null>(null);
+  const [over, setOver] = useState<BoardColumn | null>(null);
+  const [choice, setChoice] = useState<{ card: BoardCard; to: BoardColumn; moves: TicketMove[] } | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(null);
-
-  const workflowId = workflow ?? workflows.find((w) => w.is_default)?.id ?? null;
-
-  useEffect(() => {
-    api
-      .get<Workflow[]>("/api/lifecycle/workflows")
-      .then((all) => {
-        setWorkflows(all);
-        if (!all.some((w) => w.is_default)) setUnavailable("There is no default workflow yet. Create one in Settings → Workflows.");
-      })
-      .catch((err) =>
-        setUnavailable(err instanceof ApiError && err.status === 403 ? "The board isn't available to your role." : "Couldn't load workflows."),
-      );
-  }, []);
 
   const latest = useRef(0);
 
   const load = useCallback(async () => {
-    if (!workflowId) return;
     const request = ++latest.current;
     const params = new URLSearchParams(filters);
-    params.set("workflow", workflowId);
     params.set("view", view === "open" ? "all" : view);
     if (query) params.set("q", query);
     try {
-      const [w, b] = await Promise.all([
-        api.get<WorkflowDetail>(`/api/lifecycle/workflows/${workflowId}`),
-        api.get<StaffTicketBoard>(`/api/tickets/board?${params}`),
-      ]);
+      const board = await api.get<StaffTicketBoard>(`/api/tickets/board?${params}`);
       if (request !== latest.current) return;
-      setWf(w);
-      setCards(b.items);
-      setCounts(b.counts);
+      setCards(board.items);
+      setCounts(board.counts);
       setUnavailable(null);
     } catch (err) {
       if (request !== latest.current) return;
       setUnavailable(err instanceof ApiError && err.status === 403 ? "The board isn't available to your role." : "Couldn't load the board.");
     }
-  }, [workflowId, view, filters, query]);
+  }, [view, filters, query]);
 
   useEffect(() => {
     void load();
   }, [load, attempt]);
 
-  const columns = useMemo(() => {
-    if (!wf) return [];
-    return [...wf.statuses].sort((a, b) => a.order - b.order).filter((s) => !hideTriage || !s.is_pipeline || counts[s.key]);
-  }, [wf, hideTriage, counts]);
+  const columns = view === "review" ? COLUMNS.filter((c) => c.key === "review") : COLUMNS;
 
-  const byKey = new Map<string, Card[]>();
-  for (const c of cards ?? []) byKey.set(c.status.key, [...(byKey.get(c.status.key) ?? []), c]);
-
-  const startDrag = (card: Card, status: Status) => {
-    setDrag({ card, from: status.id, allowed: null });
+  const startDrag = (card: BoardCard) => {
+    setDrag({ card, moves: null });
+    const read = (moves: TicketMove[]) => setDrag((d) => (d?.card.public_id === card.public_id ? { ...d, moves } : d));
     api
       .get<TicketMove[]>(`/api/lifecycle/tickets/${card.public_id}/transitions`)
-      .then((opts) => setDrag((d) => d && d.card.public_id === card.public_id ? { ...d, allowed: new Map(opts.map((o) => [o.status.id, o])) } : d))
-      .catch(() => setDrag((d) => d && { ...d, allowed: new Map() }));
+      .then(read)
+      .catch(() => read([]));
   };
 
-  const drop = async (target: Status) => {
-    const d = drag;
+  const movesTo = (column: BoardColumn) =>
+    drag?.moves && drag.card.column !== column ? drag.moves.filter((m) => columnOf(m) === column) : [];
+
+  const make = async (card: BoardCard, to: BoardColumn, move: TicketMove) => {
+    setChoice(null);
+    const previous = cards;
+    setCards((all) => all && all.map((c) => (c.public_id === card.public_id ? { ...c, column: to } : c)));
+    const outcome = await quickMove(card, move);
+    if (outcome !== "moved") setCards(previous);
+    if (outcome !== "opened") onMoved();
+  };
+
+  const drop = (to: BoardColumn) => {
+    const card = drag?.card;
+    const moves = movesTo(to);
     setDrag(null);
     setOver(null);
-    const move = d?.allowed?.get(target.id);
-    if (!d || target.id === d.from || !move) return;
-    const id = d.card.public_id;
-    const previous = cards;
-    setCards((cs) => cs && cs.map((c) => (c.public_id === id ? { ...c, status: { ...c.status, key: target.key, name: target.name, color: target.color } } : c)));
-    const outcome = await quickMove(d.card, move);
-    if (outcome !== "moved") setCards(previous);
-    if (outcome === "opened") return;
-    onMoved();
+    if (!card || moves.length === 0) return;
+    if (moves.length === 1) void make(card, to, moves[0]);
+    else setChoice({ card, to, moves: [...moves].sort((a, b) => Number(b.is_usual) - Number(a.is_usual)) });
   };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <NativeSelect size="sm" wrapperClassName="w-auto" value={workflowId ?? ""} onChange={(e) => onWorkflow(e.target.value)} aria-label="Workflow">
-          {workflows.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.name}
-            </option>
-          ))}
-        </NativeSelect>
-        <label className="flex min-h-8 items-center gap-1.5 text-sm text-muted-foreground">
-          <Checkbox checked={hideTriage} onCheckedChange={(checked) => setHideTriage(checked === true)} />
-          Hide empty sorting columns
-        </label>
-        {wf && can(user, P.workflowsManage) && (
-          <Button asChild variant="outline" size="sm" className="ml-auto">
-            <Link href={`/admin/settings/workflows/${wf.id}`}>Edit workflow</Link>
-          </Button>
-        )}
-      </div>
-
       {unavailable ? (
-        unavailable.startsWith("Couldn't") ? (
-          <ErrorState title={unavailable} onRetry={() => (workflows.length > 0 ? void load() : window.location.reload())} />
-        ) : (
-          <Card>
-            <EmptyState icon={Columns3} title={unavailable} />
-          </Card>
-        )
-      ) : !cards || !wf ? (
+        <ErrorState title={unavailable} onRetry={unavailable.startsWith("Couldn't") ? () => void load() : undefined} />
+      ) : !cards ? (
         <div className="flex gap-3 overflow-hidden" role="status" aria-label="Loading the board">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="flex w-[272px] shrink-0 flex-col gap-2 rounded-md border border-border bg-muted/60 p-3">
+          {columns.map((c) => (
+            <div key={c.key} className="flex min-w-64 flex-1 flex-col gap-2 rounded-md border border-border bg-muted/60 p-3">
               <Skeleton className="h-4 w-24" />
               <Skeleton className="h-16" />
               <Skeleton className="h-16" />
@@ -184,60 +146,55 @@ export default function TicketBoard({
           ))}
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-2">
-          {columns.map((status) => {
-            const items = byKey.get(status.key) ?? [];
-            const total = counts[status.key] ?? 0;
-            const isSource = drag?.from === status.id;
-            const option = drag?.allowed?.get(status.id);
-            const allowed = !!option;
-            const pending = drag && drag.allowed === null;
-            const faded = drag && !isSource && !allowed && !pending;
+        <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-2" data-tour="board">
+          {columns.map((column) => {
+            const items = cards
+              .filter((c) => c.column === column.key)
+              .sort((a, b) => Number(isUnowned(b)) - Number(isUnowned(a)));
+            const total = counts[column.key] ?? 0;
+            const isSource = drag?.card.column === column.key;
+            const allowed = movesTo(column.key).length > 0;
+            const faded = drag?.moves && !isSource && !allowed;
             return (
               <section
-                key={status.id}
+                key={column.key}
+                aria-label={column.label}
                 onDragOver={(e) => {
                   if (allowed) {
                     e.preventDefault();
-                    setOver(status.id);
+                    setOver(column.key);
                   }
                 }}
-                onDragLeave={() => setOver((o) => (o === status.id ? null : o))}
+                onDragLeave={() => setOver((o) => (o === column.key ? null : o))}
                 onDrop={(e) => {
                   e.preventDefault();
-                  void drop(status);
+                  drop(column.key);
                 }}
-                className={`flex w-[272px] shrink-0 flex-col rounded-md border transition-opacity duration-150 ${
-                  over === status.id ? "border-foreground bg-muted" : "border-border bg-muted/60"
+                className={`flex min-w-64 flex-1 flex-col rounded-md border transition-opacity duration-150 ${
+                  over === column.key ? "border-foreground bg-muted" : "border-border bg-muted/60"
                 } ${faded ? "opacity-40" : ""}`}
               >
                 <div className="flex items-center gap-2 px-3 pb-2 pt-3">
-                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: status.color || "var(--border-strong)" }} />
-                  <h2 className="truncate text-sm font-semibold">{statusText(status.name)}</h2>
+                  <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: column.color }} />
+                  <h2 className="truncate text-sm font-semibold">{column.label}</h2>
                   <span className="num text-xs text-muted-foreground">{total}</span>
-                  <span className="eyebrow ml-auto truncate">{status.is_pipeline ? "Sorting" : KIND_LABEL[status.kind]}</span>
                 </div>
-                {drag && allowed && option && (
-                  <p className="mx-3 mb-2 truncate text-[11px] text-muted-foreground">
-                    {option.transition_name ?? "Allowed"}
-                    {option.rule_count > 0 && ` · ${option.rule_count} check${option.rule_count === 1 ? "" : "s"}`}
-                  </p>
-                )}
                 <ul className="flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">
+                  {items.length === 0 && <li className="px-1 py-1 text-xs text-muted-foreground">{column.empty}</li>}
                   {items.map((c) => (
                     <li
                       key={c.public_id}
-                      draggable
+                      draggable={c.column !== "review"}
                       onDragStart={(e) => {
                         e.dataTransfer.effectAllowed = "move";
                         e.dataTransfer.setData("text/plain", c.public_id);
-                        startDrag(c, status);
+                        startDrag(c);
                       }}
                       onDragEnd={() => {
                         setDrag(null);
                         setOver(null);
                       }}
-                      className={`cursor-grab rounded-md border ${c.public_id === open ? "border-primary" : "border-border"} bg-card p-2.5 text-sm transition-colors duration-150 hover:border-border-strong active:cursor-grabbing ${
+                      className={`${c.column === "review" ? "" : "cursor-grab active:cursor-grabbing"} rounded-md border ${c.public_id === open ? "border-primary" : "border-border"} bg-card p-2.5 text-sm transition-colors duration-150 hover:border-border-strong ${
                         drag?.card.public_id === c.public_id ? "opacity-50" : ""
                       }`}
                     >
@@ -257,9 +214,15 @@ export default function TicketBoard({
                       </Link>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                         <span className="num">{c.public_id}</span>
-                        {c.review && (
-                          <Badge variant="info" title={QUEUE_LABEL[c.review.queue] ?? humanize(c.review.queue)}>
-                            In review
+                        {isUnowned(c) && (
+                          <Badge variant="warn">
+                            <UserRoundX aria-hidden />
+                            Nobody has it
+                          </Badge>
+                        )}
+                        {statusText(c.status.name).toLowerCase() !== column.label.toLowerCase() && (
+                          <Badge variant="neutral" title={c.review ? (QUEUE_LABEL[c.review.queue] ?? humanize(c.review.queue)) : undefined}>
+                            {statusText(c.status.name)}
                           </Badge>
                         )}
                         {c.priority && <PriorityChip priority={c.priority} />}
@@ -284,6 +247,27 @@ export default function TicketBoard({
           })}
         </div>
       )}
+      <Dialog open={choice !== null} onOpenChange={(shown) => !shown && setChoice(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Move {choice?.card.public_id}</DialogTitle>
+            <DialogDescription>
+              {COLUMNS.find((c) => c.key === choice?.to)?.label} has more than one status. Choose one.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2">
+            {choice?.moves.map((m) => (
+              <Button
+                key={m.status.id}
+                variant={m.is_usual ? "default" : "outline"}
+                onClick={() => void make(choice.card, choice.to, m)}
+              >
+                {statusText(m.status.name)}
+              </Button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

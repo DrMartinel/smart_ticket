@@ -38,6 +38,8 @@ from apps.tickets.utils.crypto import QuarantineEntry
 
 # The status key of a ticket waiting for its requester.
 WAITING_ON_REQUESTER = "waiting_on_requester"
+# The status key of a ticket finished for good.
+CLOSED = "closed"
 
 _WITHHELD_PII = frozenset({PIILevel.MASK_FAILED.value, PIILevel.CRITICAL.value})
 
@@ -172,10 +174,19 @@ class TicketPage:
 
 @dataclass(frozen=True)
 class TicketBoard:
-    """A workflow's tickets by status: the newest of each, and how many each holds."""
+    """Tickets by board column: the newest of each, and how many each holds."""
 
     items: list[Ticket]
     counts: dict[str, int]
+
+
+class BoardColumn(StrEnum):
+    """The columns of the staff board, over every workflow."""
+
+    REVIEW = "review"
+    IN_PROGRESS = "in_progress"
+    RESOLVED = "resolved"
+    CLOSED = "closed"
 
 
 class StaffView(StrEnum):
@@ -422,28 +433,40 @@ class TicketManager(models.Manager["Ticket"]):
         )
 
     def board(
-        self,
-        workflow_id: uuid.UUID,
-        user: User,
-        *,
-        view: StaffView,
-        narrow: StaffFilter,
-        per_column: int,
+        self, user: User, *, view: StaffView, narrow: StaffFilter, per_column: int
     ) -> TicketBoard:
-        """The newest `per_column` tickets of each status in `workflow_id` that `view` shows `user`,
-        narrowed, and every status's count."""
-        tickets = self.filter(
-            workflow_status__workflow_id=workflow_id,
-            pk__in=self.in_view(view, user, narrow).order_by().values("pk"),
+        """The newest `per_column` tickets of each column that `view` shows `user`, narrowed, with
+        finished ones beside a person's work, and every column's count."""
+        from apps.review.models import ReviewItem
+
+        if view == StaffView.WORK:
+            reach = self.reach(user)
+            desk = self.all() if reach is None else self.filter(reach)
+            shown = self.narrowed(self.desk_of(desk, user), narrow)
+        else:
+            shown = self.in_view(view, user, narrow)
+        waiting = ReviewItem.objects.filter(
+            ticket=models.OuterRef("pk"),
+            state__in=ReviewItem.OPEN_STATES,
+            comment__isnull=True,
         )
-        counts = dict(tickets.values_list("status").annotate(n=models.Count("id")).order_by())
+        unscreened = (PipelineStatus.NEW.value, PipelineStatus.BLOCKED.value)
+        tickets = self.filter(pk__in=shown.order_by().values("pk")).annotate(
+            column=models.Case(
+                models.When(
+                    resolved_at__isnull=False, status=CLOSED, then=models.Value(BoardColumn.CLOSED)
+                ),
+                models.When(resolved_at__isnull=False, then=models.Value(BoardColumn.RESOLVED)),
+                models.When(status__in=unscreened, then=models.Value(BoardColumn.REVIEW)),
+                models.When(models.Exists(waiting), then=models.Value(BoardColumn.REVIEW)),
+                default=models.Value(BoardColumn.IN_PROGRESS),
+                output_field=models.CharField(),
+            )
+        )
+        counts = dict(tickets.values_list("column").annotate(n=models.Count("id")).order_by())
         newest = (
             tickets.annotate(
-                rank=Window(
-                    RowNumber(),
-                    partition_by=F("workflow_status_id"),
-                    order_by=F("created_at").desc(),
-                )
+                rank=Window(RowNumber(), partition_by=F("column"), order_by=F("created_at").desc())
             )
             .filter(rank__lte=per_column)
             .select_related("reporter", "assigned_to", "workflow_status")

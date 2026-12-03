@@ -65,6 +65,8 @@ export type Position = "before" | "after" | "both";
 
 export type Stage = "review" | "work" | "resolve";
 
+export type BoardColumn = "review" | "in_progress" | "resolved" | "closed";
+
 export type FindingCode = "at_risk_unowned" | "late" | "backlog_growing" | "backlog_shrinking" | "late_team" | "late_type" | "owner_overloaded" | "aging";
 
 export type FindingTone = "danger" | "warn" | "ok";
@@ -441,8 +443,30 @@ export interface StaffTicketPage {
   counts: Record<string, number>;
 }
 
+export interface BoardCard {
+  public_id: string;
+  subject_masked: string;
+  status: StatusOut;
+  category: string | null;
+  assigned_team: string | null;
+  assignee: string | null;
+  reporter: string;
+  source: string;
+  pii_level: string;
+  created_at: string;
+  sla_due_at: string | null;
+  priority?: string | null;
+  sla?: SlaBadgeOut | null;
+  review: OpenReviewOut | null;
+  stage: Stage;
+  version: number;
+  proposed_handoff_summary?: string | null;
+  reopened_count: number;
+  column: BoardColumn;
+}
+
 export interface StaffTicketBoard {
-  items: StaffTicketRow[];
+  items: BoardCard[];
   counts: Record<string, number>;
 }
 

@@ -2248,9 +2248,15 @@ export function matchTourMock(
           (t) => t.public_id.toLowerCase().includes(search) || t.subject_masked.toLowerCase().includes(search),
         );
       }
+      const cards = items.map((t) => ({
+        ...t,
+        column: t.status.is_completed
+          ? t.status.key === "closed" ? ("closed" as const) : ("resolved" as const)
+          : t.stage === "review" ? ("review" as const) : ("in_progress" as const),
+      }));
       const counts: Record<string, number> = {};
-      for (const item of items) counts[item.status.key] = (counts[item.status.key] ?? 0) + 1;
-      const board: StaffTicketBoard = { items, counts };
+      for (const card of cards) counts[card.column] = (counts[card.column] ?? 0) + 1;
+      const board: StaffTicketBoard = { items: cards, counts };
       return ok(clone(board));
     }
 

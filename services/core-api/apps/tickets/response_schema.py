@@ -17,7 +17,7 @@ from apps.review.models import ReviewItem
 from apps.sla.response_schema import SlaBadgeOut
 from apps.sla.services.clocks import Badge, sla_clocks
 from apps.teams.services.assignment import assignment
-from apps.tickets.models import PiiAccessLog, RoutingDecision, Ticket, TicketComment
+from apps.tickets.models import BoardColumn, PiiAccessLog, RoutingDecision, Ticket, TicketComment
 from apps.tickets.domain.insights import FindingCode, FindingTone
 from apps.tickets.domain.patterns import PIILevel, placeholder_level
 
@@ -131,8 +131,12 @@ class StaffTicketPage(Schema):
     counts: dict[str, int]
 
 
+class BoardCard(StaffTicketRow):
+    column: BoardColumn
+
+
 class StaffTicketBoard(Schema):
-    items: list[StaffTicketRow]
+    items: list[BoardCard]
     counts: dict[str, int]
 
 
