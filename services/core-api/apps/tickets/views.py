@@ -100,6 +100,13 @@ def take(request: AuthedRequest, public_id: str, payload: TakeIn) -> Ticket:
     return assignment.take(public_id, request.auth.user, payload.expected_version)
 
 
+@router.post("/{public_id}/put-back", auth=SessionAuth(), response=AssignedTicketOut)
+@require(Permission.TICKETS_TAKE, agent=AgentTier.NONE)
+def put_back(request: AuthedRequest, public_id: str, payload: TakeIn) -> Ticket:
+    _staff_ticket(request, public_id, Permission.TICKETS_TAKE)
+    return assignment.put_back(public_id, request.auth.user, payload.expected_version)
+
+
 @router.get("/{public_id}/reassign-options", auth=SessionAuth(), response=ReassignOptionsOut)
 @require(Permission.TICKETS_REASSIGN, agent=AgentTier.NONE)
 def reassign_options(request: AuthedRequest, public_id: str) -> ReassignOptions:

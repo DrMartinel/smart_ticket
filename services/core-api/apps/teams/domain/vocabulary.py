@@ -44,6 +44,7 @@ class TeamRefusal(StrEnum):
     NOT_A_MEMBER = "not_a_member"
     NOT_SUPPORT_STAFF = "not_support_staff"
     ALREADY_ASSIGNED = "already_assigned"
+    OWNED_BY_ANOTHER = "owned_by_another"
     LEAD_REQUIRED = "lead_required"
     REASON_REQUIRED = "reason_required"
     VERSION_CONFLICT = "version_conflict"

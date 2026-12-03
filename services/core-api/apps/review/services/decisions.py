@@ -37,6 +37,12 @@ class ReviewDecisions:
     """Records review decisions."""
 
     @transaction.atomic
+    def decide_held(self, item: ReviewItem, reviewer: User, choice: DecisionIn) -> ReviewDecision:
+        """Decides a review for its ticket's owner, or for any reviewer while nobody holds it."""
+        assignment.check_decider(item, reviewer)
+        return self.decide(item, reviewer, choice)
+
+    @transaction.atomic
     def decide(
         self, item: ReviewItem, reviewer: User, choice: DecisionIn, *, handoff: bool = True
     ) -> ReviewDecision:

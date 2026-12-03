@@ -52,7 +52,7 @@ import {
   moveName,
 } from "@/lib/lifecycle";
 import { ownerText, statusText, teamText } from "@/lib/next-step";
-import { P, can, supervises } from "@/lib/permissions";
+import { P, can } from "@/lib/permissions";
 import type { AgentActionOut, ReassignOptionsOut, RunbookExecutionOut, RunbookPanelOut, Stage, StaffTicketDetail, TicketRunbooksOut } from "@/lib/types/generated";
 
 // Refusals after which a decision draft can no longer be applied.
@@ -75,9 +75,6 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
   const [moves, setMoves] = useState<TicketMove[]>([]);
   const [transfers, setTransfers] = useState<TicketTransfer[]>([]);
   const [lifecycleRefused, setLifecycleRefused] = useState(false);
-  // Who claimed the open review, if anyone.
-  const [claimedBy, setClaimedBy] = useState<string | null>(null);
-  const [decideAnyway, setDecideAnyway] = useState(false);
   const [error, setError] = useState<"missing" | "failed" | null>(null);
   const [executions, setExecutions] = useState<RunbookExecutionOut[]>([]);
   const [proposedExecutions, setProposedExecutions] = useState<RunbookExecutionOut[]>([]);
@@ -108,14 +105,6 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
         toast.info(`${d.public_id} now belongs to ${d.assignee}.`);
       ownerSeen.current = d.assignee;
       setDetail(d);
-      if (d.review?.may_decide) {
-        try {
-          setClaimedBy((await api.get<{ claimed_by: string | null }>(`/api/review/items/${d.review.id}`)).claimed_by);
-        } catch (err) {
-          if (!(err instanceof ApiError && err.status === 403)) throw err;
-          setClaimedBy(null);
-        }
-      } else setClaimedBy(null);
       if (usesAgent) {
         const items = new Set(d.reviews.map((r) => r.id));
         try {
@@ -228,11 +217,11 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
     onChanged?.();
   };
 
-  const act = async (fn: () => Promise<unknown>, done: string) => {
+  const act = async (fn: () => Promise<unknown>, done?: string) => {
     setBusy(true);
     try {
       await fn();
-      toast.success(done);
+      if (done) toast.success(done);
       await reload();
     } catch (err) {
       toast.error(err instanceof ApiError ? `Not done: ${err.message}` : "Not done: something went wrong. Try again.");
@@ -265,12 +254,6 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
   const canFill = can(user, P.ticketsFieldsWrite);
   const owned = Boolean(detail.assignee);
   const givesAway = !!lifecycle && !!reassign && reassign.teams.length > 0;
-  const canTake =
-    !owned &&
-    !!detail.assigned_team &&
-    can(user, P.ticketsTake) &&
-    (supervises(user, detail.assigned_team) || (user.teams ?? []).some((t) => t.team === detail.assigned_team));
-
   const resolving = detail.stage === "work" ? moves.find((m) => m.status.id === resolvingTo) : undefined;
   const popup = moves.find((m) => m.status.id === popupTo);
   const stage: Stage = resolving ? "resolve" : detail.stage;
@@ -285,7 +268,8 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
       : reviews
         ? "Someone who may run this fix decides it."
         : "A reviewer decides this one.";
-  const heldByOther = review?.state === "claimed" && claimedBy !== null && claimedBy !== user.id;
+  const holder = detail.review_holder ?? null;
+  const heldByOther = holder !== null && holder !== user.username;
   const fullForm =
     review !== null &&
     (FULL_FORM_QUEUES.has(review.queue) || FULL_FORM_ACTIONS.has(String((formDraft?.arguments.payload as { action_taken?: string } | undefined)?.action_taken)));
@@ -342,23 +326,13 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
     />
   );
 
-  const claim = async () => {
-    if (!review || review.state !== "pending") return;
-    try {
-      await api.post(`/api/review/items/${review.id}/claim`);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 409)
-        throw new ApiError(409, "someone else took this review just now", err.code);
-      throw err;
-    }
-  };
+  const post = (path: string) => api.post(`/api/tickets/${id}/${path}`, { expected_version: detail.version });
+  const takeIt = () => void act(() => post("take"), "This ticket is yours.");
+  const putBack = () => void act(() => post("put-back"), "Put back. Nobody has it now.");
 
   const decide = (payload: ReviewDecisionPayload) =>
     act(async () => {
       if (!review) return;
-      const now = await api.get<{ claimed_by: string | null }>(`/api/review/items/${review.id}`);
-      if (now.claimed_by !== null && now.claimed_by !== user.id && !decideAnyway)
-        throw new ApiError(409, "someone else took this review just now");
       const path = `/api/review/items/${review.id}/decide`;
       if (usingDraft && usingDraft.path === path) {
         try {
@@ -376,8 +350,10 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
       clearDrafts(reviewDraft);
       setUsingDraft(null);
       setFormDraft(null);
-      setDecideAnyway(false);
-    }, "Review done.");
+      const after = await api.get<StaffTicketDetail>(`/api/tickets/${id}/detail`);
+      const team = after.assigned_team ? ` · team ${teamText(after.assigned_team, teams)}` : "";
+      toast.success(`Review done. ${after.assignee ? `${ownerText(after, user.username)} now has it` : "Nobody has it yet"}${team}.`);
+    });
 
   const moved = (move: TicketMove, waiting: boolean) => {
     setPopupTo(null);
@@ -422,13 +398,8 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
     <Panel title="Your decision" className="border-primary/40" data-tour="ticket-review">
       {!decides ? (
         <p className="text-sm text-muted-foreground">{otherDecider}</p>
-      ) : heldByOther && !decideAnyway ? (
-        <div className="flex flex-col items-start gap-2 text-sm">
-          <p>Someone else is reviewing this ticket.</p>
-          <Button variant="link" size="inline" onClick={() => setDecideAnyway(true)}>
-            Decide it anyway
-          </Button>
-        </div>
+      ) : heldByOther ? (
+        <p className="text-sm">{holder} has this ticket and decides it.</p>
       ) : (
         <div className="flex flex-col gap-4">
           {fullForm ? (
@@ -464,43 +435,59 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
   const waitingForReply = detail.status.key === WAITING_ON_REQUESTER;
   const usualOnTop = stage === "work" && mine && !lifecycle?.waiting_transform ? usual : undefined;
 
+  const putBackButton = mine && can(user, P.ticketsTake) && !resolved && (
+    <Button variant="ghost" disabled={busy} title="Nobody has it then, and others can take it" onClick={putBack}>
+      Put back
+    </Button>
+  );
+  const takeOrPutBack = detail.may_take ? (
+    <Button disabled={busy} onClick={takeIt}>
+      Take this ticket
+    </Button>
+  ) : (
+    putBackButton
+  );
+
   const nextStepBar = () => {
     if (resolved) return <NextStepBar title="Finished" detail="Nothing left to do" />;
     if (resolving) return <NextStepBar title="Last step" detail="Fill in the form below to resolve this ticket" />;
     if (stage === "review") {
       if (!review) return <NextStepBar title="Being sorted" detail="Nothing to do yet" />;
       if (!decides) return <NextStepBar title="Waiting for a decision" detail={otherDecider} />;
-      if (heldByOther && !decideAnyway) return <NextStepBar title="Being reviewed" detail="Someone else is reviewing this ticket" />;
+      if (heldByOther)
+        return (
+          <NextStepBar title={`${holder} is reviewing this ticket`}>
+            {reassign?.may_take_over && (
+              <Button variant="outline" onClick={() => setReassignOpen(true)}>
+                Take over
+              </Button>
+            )}
+          </NextStepBar>
+        );
       return (
-        <NextStepBar title="Review this ticket" detail={QUEUE_LABEL[review.queue] ?? humanize(review.queue)} />
+        <NextStepBar title="Review this ticket" detail={QUEUE_LABEL[review.queue] ?? humanize(review.queue)}>
+          {takeOrPutBack}
+        </NextStepBar>
       );
     }
     if (!owned)
       return (
         <NextStepBar
           title="Nobody has this ticket yet"
-          detail={canTake ? undefined : teamName ? `Someone in team ${teamName} can take it` : "It has no team"}
+          detail={detail.may_take ? undefined : teamName ? `Someone in team ${teamName} can take it` : "It has no team"}
         >
-          {canTake ? (
-            <Button
-              disabled={busy}
-              onClick={() =>
-                void act(() => api.post(`/api/tickets/${id}/take`, { expected_version: detail.version }), "This ticket is yours.")
-              }
-            >
-              Take this ticket
-            </Button>
-          ) : (
-            givesAway && <Button onClick={() => setReassignOpen(true)}>Give it to someone</Button>
-          )}
+          {detail.may_take
+            ? takeOrPutBack
+            : givesAway && <Button onClick={() => setReassignOpen(true)}>Give it to someone</Button>}
         </NextStepBar>
       );
     if (lifecycle?.waiting_transform) return <NextStepBar title="A move is running" detail="You can continue when it finishes" />;
     return (
       <NextStepBar
         title={waitingForReply ? "Waiting for their reply" : mine ? "Work on this ticket" : `${detail.assignee} is working on it`}
-        detail={waitingForReply ? "You can continue when they answer" : undefined}
+        detail={waitingForReply ? "You can continue when they answer" : !mine && !detail.may_take ? "You can still reply or add a note" : undefined}
       >
+        {detail.may_take && takeOrPutBack}
         {usualOnTop && (
           <Button disabled={busy} title={`Moves to ${usualOnTop.status.name}`} onClick={() => startMove(usualOnTop)}>
             {moveName(usualOnTop)}
@@ -571,12 +558,12 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
               {mayReveal && (detail.pii_placeholders ?? []).length > 0 && (
                 <p className="mt-2 text-xs text-muted-foreground">
                   Personal data is hidden. Click a label to see it; each look is logged.
-                  {review?.state === "pending" && decides && (
+                  {!mine && detail.may_take && (
                     <>
                       {" "}
                       You need to{" "}
-                      <Button variant="link" size="inline" className="text-xs" disabled={busy} onClick={() => void act(claim, "This review is yours.")}>
-                        take this review
+                      <Button variant="link" size="inline" className="text-xs" disabled={busy} onClick={takeIt}>
+                        take this ticket
                       </Button>{" "}
                       first.
                     </>
@@ -702,6 +689,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
                 <dd data-tour="ticket-owner">
                   {ownerText(detail, user.username)}
                   {detail.assigned_team && <span className="text-muted-foreground"> · team {teamName}</span>}
+                  {mine && <span className="ml-2">{putBackButton}</span>}
                   {givesAway && (
                     <Button variant="link" size="inline" className="ml-2" onClick={() => setReassignOpen(true)}>
                       Give to someone else
@@ -779,6 +767,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
       <ReassignDialog
         open={reassignOpen}
         options={reassign}
+        takesOver={heldByOther && reassign.may_take_over ? user.username : null}
         onClose={() => setReassignOpen(false)}
         onDone={() => {
           setReassignOpen(false);

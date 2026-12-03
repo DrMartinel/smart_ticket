@@ -121,6 +121,7 @@ class ReassignTeamOut(Schema):
 class ReassignOptionsOut(Schema):
     note_min_chars: int
     teams: list[ReassignTeamOut]
+    may_take_over: bool = False
 
 
 class MembershipOut(Schema):

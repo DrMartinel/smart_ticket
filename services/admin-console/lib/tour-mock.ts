@@ -673,6 +673,7 @@ function buildTickets(user: CurrentUser, teamSlug: string, runbooks: RunbookOut[
       },
     ],
     stage: "review",
+    may_take: true,
     version: 2,
     proposed_handoff_summary:
       "Requester cannot connect to AWS Client VPN after rotating password; error is TLS handshake failed. Likely requires re-exporting client config or checking mutual auth certificate.",
@@ -2260,7 +2261,7 @@ export function matchTourMock(
       return ok(clone(entry.comments));
     }
 
-    if (/^\/api\/tickets\/[^/]+\/reassign-options$/.test(path)) return ok({ note_min_chars: 10, teams: [] });
+    if (/^\/api\/tickets\/[^/]+\/reassign-options$/.test(path)) return ok({ note_min_chars: 10, teams: [], may_take_over: false });
 
     const ticketCuesMatch = path.match(/^\/api\/tickets\/([^/]+)\/cues$/);
     if (ticketCuesMatch) {
@@ -3128,6 +3129,18 @@ export function matchTourMock(
     const entry = s.tickets.get(id);
     if (entry) {
       entry.detail.assignee = s.username;
+      entry.detail.may_take = false;
+      entry.detail.version += 1;
+    }
+    return ok({ ok: true });
+  }
+
+  const putBackMatch = path.match(/^\/api\/tickets\/([^/]+)\/put-back$/);
+  if (method === "POST" && putBackMatch) {
+    const entry = s.tickets.get(decodeURIComponent(putBackMatch[1]));
+    if (entry) {
+      entry.detail.assignee = null;
+      entry.detail.may_take = true;
       entry.detail.version += 1;
     }
     return ok({ ok: true });

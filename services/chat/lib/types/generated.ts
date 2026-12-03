@@ -501,6 +501,8 @@ export interface StaffTicketDetail {
   routing: RoutingOut[];
   ai: AiSummaryOut | null;
   reviews: OpenReviewOut[];
+  may_take?: boolean;
+  review_holder?: string | null;
   agent_handoff_reason?: string | null;
   agent_steps?: AgentStepOut[];
   agent_conversation?: AgentConversationTurnOut[];
@@ -940,6 +942,7 @@ export interface ReassignTeamOut {
 export interface ReassignOptionsOut {
   note_min_chars: number;
   teams: ReassignTeamOut[];
+  may_take_over?: boolean;
 }
 
 export interface MembershipOut {

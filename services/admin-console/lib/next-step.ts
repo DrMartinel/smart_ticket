@@ -17,7 +17,7 @@ export function nextStep(ticket: Ticket, me: string): NextStep {
   if (ticket.stage === "review") {
     if (!ticket.review) return { label: "Sorting", tone: "neutral" };
     if (!ticket.review.may_decide) return { label: "Waiting", tone: "neutral" };
-    return ticket.review.state === "claimed"
+    return ticket.assignee && ticket.assignee !== me
       ? { label: "In review", tone: "neutral" }
       : { label: "Review", tone: "warn" };
   }

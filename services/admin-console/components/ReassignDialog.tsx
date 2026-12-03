@@ -46,10 +46,13 @@ export default function ReassignDialog({
   onDone,
   ticket,
   options,
+  takesOver = null,
 }: {
   open: boolean;
   // The teams this person may give the ticket to.
   options: ReassignOptionsOut;
+  // The person taking over the ticket's review from its owner, if that is what this is.
+  takesOver?: string | null;
   onClose: () => void;
   onDone: (result: AssignedTicketOut) => void;
   ticket: {
@@ -97,9 +100,9 @@ export default function ReassignDialog({
     setBusy(true);
     setError(null);
     const body: ReassignIn = {
-      to_team: moving ? toTeam : null,
-      to_user: toUser || null,
-      to_category: categoryChoices.length > 1 && toCategory ? toCategory : null,
+      to_team: !takesOver && moving ? toTeam : null,
+      to_user: takesOver ?? (toUser || null),
+      to_category: !takesOver && categoryChoices.length > 1 && toCategory ? toCategory : null,
       reason_code: reason,
       note,
       expected_version: ticket.version,
@@ -117,21 +120,22 @@ export default function ReassignDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title="Give to someone else"
+      title={takesOver ? "Take over this ticket" : "Give to someone else"}
       subtitle={`${ticket.subject} · now: ${ticket.team ?? "no team"} / ${ticket.assignee ?? "nobody yet"}`}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={busy || !target || note.trim().length < noteMin || (categoryChoices.length > 1 && !toCategory)} onClick={() => void submit()}>
-            Give
+          <Button disabled={busy || note.trim().length < noteMin || (!takesOver && (!target || (categoryChoices.length > 1 && !toCategory)))} onClick={() => void submit()}>
+            {takesOver ? "Take over" : "Give"}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-4 text-sm">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {takesOver && <p>{ticket.assignee} has this ticket. They are told that you took it and why.</p>}
+        {!takesOver && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">To team</span>
             <NativeSelect value={toTeam} onChange={(e) => setToTeam(e.target.value)}>
@@ -154,9 +158,9 @@ export default function ReassignDialog({
               ))}
             </NativeSelect>
           </label>
-        </div>
+        </div>}
 
-        {categoryChoices.length > 1 && (
+        {!takesOver && categoryChoices.length > 1 && (
           <label className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">New type</span>
             <NativeSelect value={toCategory} onChange={(e) => setToCategory(e.target.value)}>
@@ -187,7 +191,7 @@ export default function ReassignDialog({
           <Textarea className="min-h-[72px]" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
         </label>
 
-        {moving && newCategory && newCategory !== ticket.category && (
+        {!takesOver && moving && newCategory && newCategory !== ticket.category && (
           <p className="rounded-md bg-warn-soft px-3 py-2 text-warn">
             The type changes from {categoryName(ticket.category)} to {categoryName(newCategory)}.
           </p>

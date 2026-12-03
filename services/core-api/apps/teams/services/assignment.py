@@ -32,6 +32,7 @@ from apps.teams.domain.vocabulary import (
 )
 
 if TYPE_CHECKING:
+    from apps.review.models import ReviewItem
     from apps.tickets.models import Ticket
 
 logger = logging.getLogger(__name__)
@@ -63,6 +64,8 @@ class ReassignTeam:
 class ReassignOptions:
     note_min_chars: int
     teams: list[ReassignTeam]
+    # Whether the person may take it over from its owner.
+    may_take_over: bool = False
 
 
 @dataclass(frozen=True)
@@ -127,7 +130,7 @@ class Assignment:
         team: Team | None = None,
         actor: User | None = None,
     ) -> None:
-        """Gives a ticket a team and nobody in it: `team`, else the one its state names when it has
+        """Gives a ticket a team and picks nobody in it: `team`, else the one its state names when it has
         none. A failure is audited and changes nothing else."""
         if team is None and ticket.team_id is not None:
             return
@@ -163,7 +166,8 @@ class Assignment:
         previous = ticket.team
         ticket.team = team
         ticket.assigned_team = team.slug
-        ticket.assigned_to = None
+        if trigger is AssignmentTrigger.RELEASE:
+            ticket.assigned_to = None
         ticket.version = F("version") + 1
         ticket.save(update_fields=["team", "assigned_team", "assigned_to", "version"])
         ticket.refresh_from_db(fields=["version"])
@@ -252,9 +256,10 @@ class Assignment:
         member = self.inherited(ticket, team, trigger)
         if member is not None:
             pick = Pick(member, 1)
-            strategy = (
-                "previous_assignee" if trigger is AssignmentTrigger.REOPEN else "duplicate_of"
-            )
+            strategy = {
+                AssignmentTrigger.REOPEN: "previous_assignee",
+                AssignmentTrigger.REVIEW: "kept_owner",
+            }.get(trigger, "duplicate_of")
         else:
             pick = self.pick(team)
             strategy = team.strategy
@@ -294,8 +299,13 @@ class Assignment:
     def inherited(
         self, ticket: Ticket, team: Team, trigger: AssignmentTrigger
     ) -> TeamMembership | None:
-        """A reopened ticket's last assignee, or a duplicate's original assignee, when they are
-        eligible in `team` now (UC-F3-04 step 4, UC-F2-01 3a)."""
+        """A reviewed ticket's owner when they belong to `team` (ADR-0065); else a reopened ticket's
+        last assignee or a duplicate's original one, when eligible in `team` now (UC-F3-04 step 4,
+        UC-F2-01 3a)."""
+        if trigger is AssignmentTrigger.REVIEW and ticket.assigned_to_id is not None:
+            owner = team.membership_of(ticket.assigned_to)
+            if owner is not None and owner.user.is_active:
+                return owner
         if trigger is AssignmentTrigger.REOPEN:
             holder_id = ticket.assigned_to_id
         else:
@@ -334,6 +344,7 @@ class Assignment:
         ticket.version = F("version") + 1
         ticket.save(update_fields=["team", "assigned_team", "assigned_to", "version"])
         ticket.refresh_from_db(fields=["version"])
+        self.reviews_follow_owner(ticket)
         if member is not None:
             TeamMembership.objects.filter(pk=member.pk).update(last_assigned_at=timezone.now())
         AuditLog.objects.record(
@@ -391,58 +402,180 @@ class Assignment:
     # ── people ──
 
     def take(self, public_id: str, actor: User, expected_version: int) -> Ticket:
-        """Gives an unowned ticket of the actor's team to the actor (UC-F2-02)."""
+        """Gives an unowned ticket to the actor, with its open review (UC-F2-02, ADR-0065)."""
         from apps.tickets.models import Ticket
 
         with transaction.atomic():
             ticket = self.locked(Ticket, public_id)
-            team = ticket.team
-            if team is None or not (
-                Access.of(actor).covers_team(Permission.TEAMS_SUPERVISE, team.id)
-                or team.membership_of(actor) is not None
-            ):
-                raise TeamError(403, TeamRefusal.NOT_A_MEMBER, "you're not in this ticket's team")
-            self.check_category_scope(actor, ticket)
-            if ticket.version != expected_version or self.is_owned(ticket):
+            self.check_taker(ticket, actor)
+            if ticket.version != expected_version:
                 raise TeamError(
                     409, TeamRefusal.ALREADY_ASSIGNED, "someone took this ticket a moment ago"
                 )
-            self.lock(team)
-            member = team.membership_of(actor)
-            if member is None:
-                self.place_person(ticket, team, actor)
-            else:
-                self.place(
-                    ticket,
-                    team,
-                    member,
-                    actor=actor,
-                    event="ticket_assigned",
-                    payload={"trigger": AssignmentTrigger.TAKE.value},
-                )
+            self.take_locked(ticket, actor)
         return ticket
 
-    def place_person(self, ticket: Ticket, team: Team, actor: User) -> None:
-        """A manager outside the team takes the ticket: no membership to stamp."""
+    def take_review(self, item: ReviewItem, actor: User) -> None:
+        """Takes the ticket of an open review, which claims the review (ADR-0065)."""
+        from apps.tickets.models import Ticket
+
+        with transaction.atomic():
+            ticket = self.locked(Ticket, item.ticket.public_id)
+            item.refresh_from_db()
+            if not item.may_be_decided_by(actor):
+                raise TeamError(403, TeamRefusal.NOT_ALLOWED, "you may not decide this review")
+            if item.state != "pending":
+                raise TeamError(
+                    409, TeamRefusal.ALREADY_ASSIGNED, "someone took this review a moment ago"
+                )
+            self.take_locked(ticket, actor)
+        item.refresh_from_db()
+
+    def take_locked(self, ticket: Ticket, actor: User) -> None:
+        if self.is_owned(ticket):
+            raise TeamError(
+                409, TeamRefusal.ALREADY_ASSIGNED, "someone took this ticket a moment ago"
+            )
+        team = ticket.team
+        member = team.membership_of(actor) if team is not None else None
+        if team is None or member is None:
+            self.place_person(ticket, actor)
+            return
+        self.lock(team)
+        self.place(
+            ticket,
+            team,
+            member,
+            actor=actor,
+            event="ticket_assigned",
+            payload={"trigger": AssignmentTrigger.TAKE.value},
+        )
+
+    def check_taker(self, ticket: Ticket, actor: User) -> None:
+        """A member or supervisor of the ticket's team, or whoever may decide its open review; a
+        ticket security holds is taken by security only (ADR-0065)."""
+        access = Access.of(actor)
+        if ticket.is_held_by_security() and not access.holds(Permission.SECURITY_QUEUE_WORK):
+            raise TeamError(403, TeamRefusal.NOT_ALLOWED, "security works this ticket")
+        review = ticket.open_review()
+        if review is not None and review.may_be_decided_by(actor):
+            return
+        team = ticket.team
+        if team is None or not (
+            access.covers_team(Permission.TEAMS_SUPERVISE, team.id)
+            or team.membership_of(actor) is not None
+        ):
+            raise TeamError(403, TeamRefusal.NOT_A_MEMBER, "you're not in this ticket's team")
+        if not ticket.is_held_by_security():
+            self.check_category_scope(actor, ticket)
+
+    def may_take(self, ticket: Ticket, actor: User) -> bool:
+        """Whether `actor` may take the ticket now."""
+        if (
+            ticket.resolved_at is not None
+            or not Access.of(actor).covers_ticket(Permission.TICKETS_TAKE, ticket)
+            or self.is_owned(ticket)
+        ):
+            return False
+        try:
+            self.check_taker(ticket, actor)
+        except TeamError:
+            return False
+        return True
+
+    def put_back(self, public_id: str, actor: User, expected_version: int) -> Ticket:
+        """Ends the actor's ownership: nobody holds the ticket and its review is open to others
+        (ADR-0065)."""
+        from apps.tickets.models import Ticket
+
+        with transaction.atomic():
+            ticket = self.locked(Ticket, public_id)
+            if ticket.assigned_to_id != actor.id:
+                raise TeamError(403, TeamRefusal.NOT_ALLOWED, "only its owner puts a ticket back")
+            if ticket.version != expected_version:
+                raise TeamError(
+                    409, TeamRefusal.VERSION_CONFLICT, "the ticket changed; reload and try again"
+                )
+            ticket.assigned_to = None
+            ticket.version = F("version") + 1
+            ticket.save(update_fields=["assigned_to", "version"])
+            ticket.refresh_from_db(fields=["version"])
+            self.reviews_follow_owner(ticket)
+            AuditLog.objects.record(
+                "ticket_put_back",
+                actor_type="human",
+                actor_id=actor.id,
+                ticket_id=ticket.id,
+                payload={"ticket_public_id": ticket.public_id, "team": ticket.assigned_team},
+            )
+            notifier.left_in_queue(ticket, actor, actor.username)
+        return ticket
+
+    def reviews_follow_owner(self, ticket: Ticket) -> None:
+        """Makes the ticket's open reviews its owner's, or open to anyone when the owner may not
+        decide them or there is none; a held comment's is not the owner's."""
+        from apps.review.models import ReviewItem
+
+        owner = ticket.assigned_to
+        for item in ReviewItem.objects.filter(
+            ticket=ticket, comment__isnull=True, state__in=ReviewItem.OPEN_STATES
+        ):
+            if owner is not None and item.may_be_decided_by(owner):
+                item.state, item.claimed_by, item.claimed_at = "claimed", owner, timezone.now()
+            else:
+                item.state, item.claimed_by, item.claimed_at = "pending", None, None
+            item.save(update_fields=["state", "claimed_by", "claimed_at"])
+
+    def review_holder(self, ticket: Ticket, item: ReviewItem) -> User | None:
+        """The owner who decides the review, when they can be reached and may decide it."""
+        owner = ticket.assigned_to
+        if owner is None or not self.is_owned(ticket) or not item.may_be_decided_by(owner):
+            return None
+        return owner
+
+    def check_decider(self, item: ReviewItem, actor: User) -> None:
+        """Refuses anyone but the review's holder while it has one (ADR-0065)."""
+        from apps.tickets.models import Ticket
+
+        ticket = (
+            Ticket.objects.select_for_update(of=("self",))
+            .select_related("team", "assigned_to")
+            .get(pk=item.ticket_id)
+        )
+        holder = self.review_holder(ticket, item)
+        if holder is not None and holder.id != actor.id:
+            raise TeamError(409, TeamRefusal.OWNED_BY_ANOTHER, f"{holder.username} has this ticket")
+
+    def place_person(
+        self,
+        ticket: Ticket,
+        actor: User,
+        *,
+        event: str = "ticket_assigned",
+        payload: dict[str, Any] | None = None,
+        notice: Notice | None = None,
+    ) -> None:
+        """Someone outside the team takes the ticket: no membership to stamp."""
         previous = ticket.assigned_to
         ticket.assigned_to = actor
         ticket.version = F("version") + 1
         ticket.save(update_fields=["assigned_to", "version"])
         ticket.refresh_from_db(fields=["version"])
+        self.reviews_follow_owner(ticket)
         AuditLog.objects.record(
-            "ticket_assigned",
+            event,
             actor_type="human",
             actor_id=actor.id,
             ticket_id=ticket.id,
             payload={
                 "ticket_public_id": ticket.public_id,
-                "team": team.slug,
+                "team": ticket.assigned_team,
                 "assignee": actor.username,
                 "previous": previous.username if previous else None,
-                "trigger": AssignmentTrigger.TAKE.value,
+                **(payload or {"trigger": AssignmentTrigger.TAKE.value}),
             },
         )
-        notifier.assignment_changed(ticket, previous, actor.username)
+        notifier.assignment_changed(ticket, previous, actor.username, notice)
 
     def is_owned(self, ticket: Ticket) -> bool:
         """Whether the ticket has an assignee who can work it now; else anyone in the team may take it."""
@@ -482,7 +615,13 @@ class Assignment:
             target = self.team(request.to_team) if request.to_team else current
             if target is None:
                 raise TeamError(404, TeamRefusal.TEAM_NOT_FOUND, "the ticket has no team yet")
-            self.check_reassigner(actor, ticket, current, target)
+            takes_over = (
+                request.to_user == actor.username
+                and target == current
+                and self.may_take_over(ticket, actor)
+            )
+            if not takes_over:
+                self.check_reassigner(actor, ticket, current, target)
             category = self.category_for(ticket, current, target, request.to_category)
             self.lock(target)
             if request.to_user:
@@ -491,7 +630,7 @@ class Assignment:
                     .filter(team=target, user__username=request.to_user, user__is_active=True)
                     .first()
                 )
-                if member is None:
+                if member is None and not takes_over:
                     raise TeamError(
                         422,
                         TeamRefusal.USER_NOT_IN_TEAM,
@@ -504,7 +643,7 @@ class Assignment:
             Reassignment.objects.create(
                 ticket=ticket,
                 from_user=ticket.assigned_to,
-                to_user=member.user if member else None,
+                to_user=actor if takes_over else (member.user if member else None),
                 from_team=current,
                 to_team=target,
                 from_category=before_category,
@@ -522,22 +661,38 @@ class Assignment:
                     ai_prediction={"category": before_category},
                     human_truth={"category": category, "reason_code": request.reason_code.value},
                 )
-            self.place(
-                ticket,
-                target,
-                member,
-                actor=actor,
-                event="ticket_reassigned",
-                payload={
-                    "from_team": current.slug if current else None,
-                    "from_category": before_category,
-                    "to_category": category,
-                    "reason_code": request.reason_code.value,
-                    "note_masked": masked,
-                },
-                notice=Notice(reason=request.reason_code.value, detail=masked),
-            )
+            payload = {
+                "from_team": current.slug if current else None,
+                "from_category": before_category,
+                "to_category": category,
+                "reason_code": request.reason_code.value,
+                "note_masked": masked,
+            }
+            notice = Notice(reason=request.reason_code.value, detail=masked)
+            event = "ticket_reassigned"
+            if takes_over and member is None:
+                self.place_person(ticket, actor, event=event, payload=payload, notice=notice)
+            else:
+                self.place(
+                    ticket,
+                    target,
+                    member,
+                    actor=actor,
+                    event=event,
+                    payload=payload,
+                    notice=notice,
+                )
         return ticket
+
+    def may_take_over(self, ticket: Ticket, actor: User) -> bool:
+        """Whether `actor` may take an owned ticket in review from its owner, with a reason
+        (ADR-0065)."""
+        review = ticket.open_review()
+        return (
+            review is not None
+            and ticket.assigned_to_id not in (None, actor.id)
+            and review.may_be_decided_by(actor)
+        )
 
     def reassign_options(self, ticket: Ticket, actor: User) -> ReassignOptions:
         """The teams `actor` may give `ticket` to; none once it is completed."""
@@ -563,7 +718,7 @@ class Assignment:
                     members=list(members.values_list("user__username", flat=True)),
                 )
             )
-        return ReassignOptions(note_min, teams)
+        return ReassignOptions(note_min, teams, self.may_take_over(ticket, actor))
 
     def check_reassigner(
         self, actor: User, ticket: Ticket, current: Team | None, target: Team

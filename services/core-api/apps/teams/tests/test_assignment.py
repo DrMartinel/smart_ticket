@@ -6,6 +6,7 @@ import json
 import threading
 
 import pytest
+from django.conf import settings
 from django.db import connection
 
 from apps.audit.models import AuditLog
@@ -737,3 +738,166 @@ def test_the_team_list_counts_who_is_on_duty(network, api_as):
 
     assert (teams["network"]["members_count"], teams["network"]["on_duty_count"]) == (4, 2)
     assert teams["platform"]["on_duty_count"] == 0
+
+
+# ── one owner, review included ──
+
+
+def in_review(network, **fields) -> ReviewItem:
+    fields = {"team": network.team, "assigned_team": "network", "category": "network"} | fields
+    return review_item(network, **fields)
+
+
+def take(client, ticket: Ticket):
+    ticket.refresh_from_db()
+    return post(
+        client, f"/api/tickets/{ticket.public_id}/take", {"expected_version": ticket.version}
+    )
+
+
+def test_taking_a_ticket_in_review_claims_its_review(network, api_as):
+    item = in_review(network)
+
+    assert take(api_as(network.people["ha"]), item.ticket).status_code == 200
+
+    item.refresh_from_db()
+    assert (item.state, item.claimed_by) == ("claimed", network.people["ha"])
+    assert item.ticket.assigned_to == network.people["ha"]
+
+
+def test_two_takes_of_a_review_have_one_winner(network, api_as):
+    item = in_review(network)
+    take(api_as(network.people["ha"]), item.ticket)
+
+    assert take(api_as(network.people["khoa"]), item.ticket).status_code == 409
+    claim = api_as(network.people["khoa"]).post(f"/api/review/items/{item.id}/claim")
+    assert claim.status_code == 409
+
+
+def test_claiming_a_review_takes_the_ticket(network, api_as):
+    item = in_review(network)
+
+    api_as(network.people["ha"]).post(f"/api/review/items/{item.id}/claim")
+
+    assert Ticket.objects.get(pk=item.ticket_id).assigned_to == network.people["ha"]
+
+
+def test_someone_elses_review_is_refused_with_their_name(network, api_as):
+    item = in_review(network)
+    take(api_as(network.people["ha"]), item.ticket)
+
+    refused = decide(api_as(network.people["khoa"]), item, "reject")
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "owned_by_another")
+    assert "ha.vt" in refused.json()["message"]
+    item.refresh_from_db()
+    assert item.state == "claimed"
+
+
+def test_a_review_whose_owner_may_not_decide_it_is_open_to_others(network, api_as):
+    item = in_review(network, assigned_to=network.people["lan"])
+
+    assert decide(api_as(network.people["khoa"]), item, "reject").status_code == 200
+
+
+def test_a_reviewer_takes_over_with_a_reason(network, api_as):
+    item = in_review(network)
+    take(api_as(network.people["khoa"]), item.ticket)
+    ticket = Ticket.objects.get(pk=item.ticket_id)
+    body = {"to_user": "ha.vt", "reason_code": "leave", "expected_version": ticket.version}
+    url = f"/api/tickets/{ticket.public_id}/reassign"
+
+    bare = post(api_as(network.people["ha"]), url, {**body, "note": ""})
+    done = post(api_as(network.people["ha"]), url, {**body, "note": "Khoa is away until Monday"})
+
+    assert (bare.status_code, bare.json()["code"]) == (422, "reason_required")
+    assert done.status_code == 200
+    item.refresh_from_db()
+    assert item.claimed_by == network.people["ha"]
+    assert Reassignment.objects.get(ticket=ticket).to_user == network.people["ha"]
+    assert decide(api_as(network.people["ha"]), item, "reject").status_code == 200
+
+
+def test_a_ticket_at_work_is_not_taken_over_by_a_reviewer(network, api_as):
+    ticket = assigned(network)
+
+    response = reassign(
+        api_as(network.people["ha"]),
+        ticket,
+        to_user="ha.vt",
+        reason_code="other",
+        note="I would like this one",
+    )
+
+    assert response.status_code == 403
+
+
+def test_put_back_ends_ownership_the_claim_and_the_right_to_reveal(network, api_as):
+    from apps.tickets.services.pii_reveal import PiiReveal, RevealError
+
+    item = in_review(network)
+    ha = network.people["ha"]
+    take(api_as(ha), item.ticket)
+    ticket = Ticket.objects.get(pk=item.ticket_id)
+    reveal = PiiReveal(settings.THRESHOLDS.pii_reveal)
+    assert reveal.check_access(ticket, ha, "[EMAIL_1]") == item
+
+    url = f"/api/tickets/{ticket.public_id}/put-back"
+    other = post(api_as(network.people["khoa"]), url, {"expected_version": ticket.version})
+    done = post(api_as(ha), url, {"expected_version": ticket.version})
+
+    assert (other.status_code, done.status_code) == (403, 200)
+    ticket.refresh_from_db()
+    item.refresh_from_db()
+    assert (ticket.assigned_to, item.state, item.claimed_by) == (None, "pending", None)
+    with pytest.raises(RevealError):
+        reveal.check_access(ticket, ha, "[EMAIL_1]")
+
+
+def test_only_security_takes_a_blocked_ticket(network, api_as):
+    ticket = blocked(network)
+    assert ticket.team is not None
+    TeamMembership.objects.create(team=ticket.team, user=network.people["khoa"])
+
+    assert take(api_as(network.people["khoa"]), ticket).status_code == 403
+    assert take(api_as(network.people["huy"]), ticket).status_code == 403
+    assert take(api_as(network.people["anh"]), ticket).status_code == 200
+
+
+@pytest.mark.parametrize("taker, owner", [("duc", "duc"), ("ha", "khoa")])
+def test_the_owner_keeps_the_ticket_only_in_their_own_team(network, api_as, taker, owner):
+    item = in_review(network)
+    take(api_as(network.people[taker]), item.ticket)
+
+    decide(api_as(network.people[taker]), item, "approve", override_reason=None)
+
+    ticket = Ticket.objects.get(pk=item.ticket_id)
+    assert (ticket.team, ticket.assigned_to) == (network.team, network.people[owner])
+
+
+def test_a_blocked_ticket_is_released_unowned(network, api_as):
+    ticket = blocked(network)
+    take(api_as(network.people["anh"]), ticket)
+    ticket.refresh_from_db()
+
+    assignment.give_team(ticket, AssignmentTrigger.RELEASE, team=Team.objects.fallback())
+
+    ticket.refresh_from_db()
+    assert (ticket.team, ticket.assigned_to) == (Team.objects.fallback(), None)
+
+
+def test_the_detail_names_who_holds_the_review_and_who_may_take_it(network, api_as):
+    item = in_review(network)
+    url = f"/api/tickets/{item.ticket.public_id}/detail"
+    before = api_as(network.people["khoa"]).get(url).json()
+    take(api_as(network.people["ha"]), item.ticket)
+
+    after = api_as(network.people["khoa"]).get(url).json()
+
+    assert (before["may_take"], before["review_holder"]) == (True, None)
+    assert (after["may_take"], after["review_holder"]) == (False, "ha.vt")
+    assert (
+        api_as(network.people["khoa"])
+        .get(f"/api/tickets/{item.ticket.public_id}/reassign-options")
+        .json()["may_take_over"]
+    )

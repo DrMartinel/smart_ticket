@@ -16,6 +16,7 @@ from apps.lifecycle.domain.vocabulary import Stage
 from apps.review.models import ReviewItem
 from apps.sla.response_schema import SlaBadgeOut
 from apps.sla.services.clocks import Badge, sla_clocks
+from apps.teams.services.assignment import assignment
 from apps.tickets.models import PiiAccessLog, RoutingDecision, Ticket, TicketComment
 from apps.tickets.domain.patterns import PIILevel, placeholder_level
 
@@ -196,6 +197,9 @@ class StaffTicketDetail(StaffTicketRow):
     routing: list[RoutingOut]
     ai: AiSummaryOut | None
     reviews: list[OpenReviewOut]
+    # Whether the reader may take the ticket now, and who holds its open review.
+    may_take: bool = False
+    review_holder: str | None = None
     # The agent's reason when an agent turn handed this ticket to a person (F15).
     agent_handoff_reason: str | None = None
     # What that turn called before it handed off, oldest first (F15 OQ-F15-13).
@@ -207,6 +211,16 @@ class StaffTicketDetail(StaffTicketRow):
     # The reporter's customer company and how its lookup went (F17 BR-F17-21).
     customer: TicketCustomerOut | None = None
     customer_lookup: CustomerLookup | None = None
+
+    @staticmethod
+    def resolve_may_take(ticket: Ticket, context: dict[str, Any]) -> bool:
+        return assignment.may_take(ticket, context["request"].auth.user)
+
+    @staticmethod
+    def resolve_review_holder(ticket: Ticket) -> str | None:
+        item = ticket.open_review()
+        holder = assignment.review_holder(ticket, item) if item is not None else None
+        return holder.username if holder is not None else None
 
     @staticmethod
     def resolve_reporter_person(ticket: Ticket) -> PersonOut:

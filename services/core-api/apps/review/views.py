@@ -14,6 +14,7 @@ from apps.review.services.decisions import review_decisions
 from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import AgentTier, AuthedRequest, SessionAuth, require
 from apps.agent.models import AgentTargetKind
+from apps.teams.services.assignment import assignment
 from apps.tickets.services.comments import CommentReviewChoice, comments
 
 router = Router(tags=["review"])
@@ -41,6 +42,9 @@ def get_item(request: AuthedRequest, item_id: uuid.UUID) -> ReviewItem:
 @require(Permission.REVIEW_QUEUE_WORK, agent=AgentTier.CONFIRM, target=AgentTargetKind.REVIEW_ITEM)
 def claim_item(request: AuthedRequest, item_id: uuid.UUID) -> ReviewItem:
     item = _visible(request, _get_or_404(item_id))
+    if item.comment_id is None:
+        assignment.take_review(item, request.auth.user)
+        return item
     try:
         item.claim(request.auth.user)
     except ReviewError as e:
@@ -59,7 +63,7 @@ def decide_item(request: AuthedRequest, item_id: uuid.UUID, payload: DecisionIn)
     for permission in item.permissions_to_decide():
         request.auth.require(permission)
     try:
-        return review_decisions.decide(item, request.auth.user, payload)
+        return review_decisions.decide_held(item, request.auth.user, payload)
     except ReviewError as e:
         raise HttpError(422, str(e)) from e
 
