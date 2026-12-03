@@ -65,6 +65,7 @@ MODELS = [
     "AiSummaryOut",
     "PlaceholderOut",
     "TicketCustomerOut",
+    "TicketIncidentOut",
     "AgentStepOut",
     "StaffTicketDetail",
     "RevealOut",

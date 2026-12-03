@@ -469,6 +469,12 @@ export interface TicketCustomerOut {
   tier: CustomerTier;
 }
 
+export interface TicketIncidentOut {
+  public_id: string;
+  title: string;
+  status: string;
+}
+
 export interface AgentStepOut {
   tool: string;
   method: string;
@@ -510,6 +516,7 @@ export interface StaffTicketDetail {
   agent_trace?: AgentTraceOut | null;
   customer?: TicketCustomerOut | null;
   customer_lookup?: CustomerLookup | null;
+  incident?: TicketIncidentOut | null;
 }
 
 export interface RevealOut {

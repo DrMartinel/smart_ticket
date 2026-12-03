@@ -22,6 +22,7 @@ import TicketFieldsPanel from "@/components/TicketFieldsPanel";
 import AgentChat from "@/components/ticket/AgentChat";
 import Activity from "@/components/ticket/Activity";
 import Fold from "@/components/ticket/Fold";
+import LinkIncidentDialog from "@/components/ticket/LinkIncidentDialog";
 import MoveDialog from "@/components/ticket/MoveDialog";
 import Reopened from "@/components/ticket/Reopened";
 import ResolvePanel from "@/components/ticket/ResolvePanel";
@@ -97,6 +98,7 @@ export default function TicketView({
   const ownerSeen = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [priorityOpen, setPriorityOpen] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
   const [reassignOpen, setReassignOpen] = useState(false);
   const [reassign, setReassign] = useState<ReassignOptionsOut | null>(null);
   // The status a move popup or the last stage is open for.
@@ -566,6 +568,24 @@ export default function TicketView({
 
       {nextStepBar()}
 
+      {detail.incident && !resolved && (
+        <Alert>
+          <AlertDescription>
+            <p>
+              Part of incident{" "}
+              {can(user, P.incidentsRead) ? (
+                <Link href={`/incidents/${detail.incident.public_id}`} className="font-medium underline">
+                  {detail.incident.title}
+                </Link>
+              ) : (
+                <strong>{detail.incident.title}</strong>
+              )}{" "}
+              ({detail.incident.status})
+            </p>
+          </AlertDescription>
+        </Alert>
+      )}
+
       {detail.reopened_count > 0 && !resolved && (
         <Reopened publicId={detail.public_id} times={detail.reopened_count} version={detail.version} />
       )}
@@ -754,6 +774,26 @@ export default function TicketView({
                     "None"
                   )}
                 </dd>
+                {(detail.incident || (can(user, P.incidentsManage) && !resolved)) && (
+                  <>
+                    <dt className="text-muted-foreground">Incident</dt>
+                    <dd>
+                      {detail.incident ? (
+                        can(user, P.incidentsRead) ? (
+                          <Link href={`/incidents/${detail.incident.public_id}`} className="text-primary hover:underline">
+                            {detail.incident.title}
+                          </Link>
+                        ) : (
+                          detail.incident.title
+                        )
+                      ) : (
+                        <Button variant="link" size="inline" onClick={() => setLinkOpen(true)}>
+                          Link to an incident
+                        </Button>
+                      )}
+                    </dd>
+                  </>
+                )}
                 <dt className="text-muted-foreground">Opened</dt>
                 <dd title={dateTime(detail.created_at)}>{relativeTime(detail.created_at)}</dd>
                 <dt className="text-muted-foreground">Requester</dt>
@@ -787,6 +827,17 @@ export default function TicketView({
           </Link>
         </div>
       </Fold>
+
+      <LinkIncidentDialog
+        publicId={detail.public_id}
+        open={linkOpen}
+        onClose={() => setLinkOpen(false)}
+        onLinked={(incident) => {
+          setLinkOpen(false);
+          toast.success(`Linked to ${incident.public_id}.`);
+          void reload();
+        }}
+      />
 
       {popup && lifecycle && (
         <MoveDialog

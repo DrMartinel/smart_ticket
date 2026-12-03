@@ -10,7 +10,7 @@ from apps.lifecycle.tests.conftest import make_ticket
 from apps.review.models import ReviewItem
 from apps.sla.models import Clock, Policy
 from apps.teams.models import Team, TeamMembership
-from apps.tickets.models import StaffFilter, StaffView, Ticket
+from apps.tickets.models import Incident, StaffFilter, StaffView, Ticket
 
 pytestmark = pytest.mark.django_db
 
@@ -334,3 +334,21 @@ def test_due_soon_keeps_only_tickets_with_a_warned_open_clock(employee_user, tec
     found = Ticket.objects.in_view(StaffView.OPEN, technician_user, StaffFilter(due_soon=True))
 
     assert [t.pk for t in found] == [warned.pk]
+
+
+def test_the_detail_names_the_incident_the_ticket_is_linked_to(
+    api_as, employee_user, technician_user
+):
+    incident = Incident.objects.create(
+        public_id="INC-T-1", title="VPN down", severity="high", detected_by="human"
+    )
+    linked = ticket_of(employee_user, incident=incident)
+    alone = ticket_of(employee_user)
+    client = api_as(technician_user)
+
+    assert client.get(f"/api/tickets/{linked.public_id}/detail").json()["incident"] == {
+        "public_id": "INC-T-1",
+        "title": "VPN down",
+        "status": "proposed",
+    }
+    assert client.get(f"/api/tickets/{alone.public_id}/detail").json()["incident"] is None

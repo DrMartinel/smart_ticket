@@ -403,6 +403,7 @@ class TicketManager(models.Manager["Ticket"]):
             "assigned_to",
             "workflow_status",
             "customer",
+            "incident",
             "agent_turn",
             "agent_turn__conversation",
         ).prefetch_related(

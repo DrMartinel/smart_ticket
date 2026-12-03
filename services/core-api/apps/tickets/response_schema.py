@@ -168,6 +168,12 @@ class TicketCustomerOut(Schema):
     tier: CustomerTier
 
 
+class TicketIncidentOut(Schema):
+    public_id: str
+    title: str
+    status: str
+
+
 class AgentConversationTurnOut(Schema):
     """One turn of the chat conversation that led to the ticket, as staff read it (ADR-0059)."""
 
@@ -211,6 +217,8 @@ class StaffTicketDetail(StaffTicketRow):
     # The reporter's customer company and how its lookup went (F17 BR-F17-21).
     customer: TicketCustomerOut | None = None
     customer_lookup: CustomerLookup | None = None
+    # The mass incident the ticket is linked to (F7).
+    incident: TicketIncidentOut | None = None
 
     @staticmethod
     def resolve_may_take(ticket: Ticket, context: dict[str, Any]) -> bool:
