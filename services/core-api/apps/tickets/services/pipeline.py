@@ -4,7 +4,7 @@ embed/incident-check → ai-engine → trust score → route →
 execute-or-enqueue-HITL. This is the one place all the pieces from §5–§9
 come together per ticket. `tasks.process_ticket` is its Celery entry point.
 
-Every failure here ends in a RoutingDecision and a ReviewItem — never an
+Every failure here ends in a RoutingDecision and a team or a ReviewItem — never an
 exception out of the task. A ticket that raises is left at status="new",
 invisible to every queue (spec §10.3).
 
@@ -22,6 +22,7 @@ from typing import cast
 import httpx
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from pydantic import ValidationError
 
 from infrastructure.dtos import (
     AgentHandoffReason,
@@ -39,6 +40,7 @@ from infrastructure.ai_engine import AIEngineUnavailable, ai_engine
 from apps.teams.services.assignment import assignment
 from apps.teams.domain.vocabulary import AssignmentTrigger
 from apps.tickets.domain.router import (
+    INJECTION_REASONS,
     Branch,
     CategoryMeta,
     CategorySet,
@@ -58,6 +60,7 @@ from apps.itsm_mock.models import Runbook
 from apps.lifecycle.services.engine import lifecycle
 from apps.lifecycle.domain.vocabulary import PipelineStatus
 from apps.review.models import ReviewItem
+from apps.rollout.domain.vocabulary import FlagBranch
 from apps.rollout.services.rollout import rollout
 from apps.security.services.alerts import security_alerts
 from apps.security.domain.vocabulary import AlertKind
@@ -67,6 +70,16 @@ from apps.tickets.domain.trust_scorer import score as compute_trust
 logger = logging.getLogger(__name__)
 
 type TaskResult = dict[str, str]
+
+# The degraded reasons of runs that skipped the router's proposal checks.
+_DEGRADED = frozenset(
+    {
+        ReasonCode.EMBEDDING_UNAVAILABLE.value,
+        ReasonCode.BUDGET_EXCEEDED.value,
+        ReasonCode.AI_ENGINE_UNAVAILABLE.value,
+        ReasonCode.ALL_LLM_DOWN.value,
+    }
+)
 
 
 def trust_signals(
@@ -246,7 +259,7 @@ def _execute_or_enqueue(
         lifecycle.enter_handoff_workflow(ticket, ticket.category, actor=None)
         queue = (
             ReviewQueue.INJECTION
-            if decision.reason_code is ReasonCode.INJECTION_DETECTED
+            if decision.reason_code in INJECTION_REASONS
             else ReviewQueue.PII_VERIFY
         )
         ReviewItem.objects.create(ticket=ticket, ai_run=ai_run, queue=queue.value, priority=1)
@@ -265,6 +278,9 @@ def _execute_or_enqueue(
         return
 
     if branch is Branch.HITL:
+        if decision.category is not None:
+            ticket.category = decision.category
+            ticket.save(update_fields=["category"])
         lifecycle.system_move(ticket, PipelineStatus.PENDING_REVIEW)
         ReviewItem.objects.create(
             ticket=ticket,
@@ -319,10 +335,12 @@ def ticket_process(ticket_id: str) -> TaskResult:
         # at status="new" forever — no RoutingDecision, no ReviewItem,
         # invisible to every queue and dashboard.
         logger.warning(
-            "embedding unavailable for ticket %s: %s — failing open to HITL", ticket.public_id, e
+            "embedding unavailable for ticket %s: %s — failing open to a person",
+            ticket.public_id,
+            e,
         )
         signals = _degraded_signals(ticket)
-        decision = router.degraded(signals, ReasonCode.EMBEDDING_UNAVAILABLE)
+        decision = router.degraded(signals, ReasonCode.EMBEDDING_UNAVAILABLE, categories)
         ai_run = _persist_ai_run(
             ticket, idempotency_key, signals, None, degraded_reason="embedding_unavailable"
         )
@@ -351,7 +369,7 @@ def ticket_process(ticket_id: str) -> TaskResult:
     ceiling = settings.THRESHOLDS.budget.daily_cost_ceiling_usd
     if AiRun.objects.cost_today_usd() >= ceiling:
         signals = _degraded_signals(ticket)
-        decision = router.degraded(signals, ReasonCode.BUDGET_EXCEEDED)
+        decision = router.degraded(signals, ReasonCode.BUDGET_EXCEEDED, categories)
         ai_run = _persist_ai_run(
             ticket, idempotency_key, signals, None, degraded_reason="budget_exceeded"
         )
@@ -385,10 +403,12 @@ def ticket_process(ticket_id: str) -> TaskResult:
         )
     except AIEngineUnavailable as e:
         logger.warning(
-            "ai-engine unavailable for ticket %s: %s — failing open to HITL", ticket.public_id, e
+            "ai-engine unavailable for ticket %s: %s — failing open to a person",
+            ticket.public_id,
+            e,
         )
         signals = _degraded_signals(ticket)
-        decision = router.degraded(signals, ReasonCode.AI_ENGINE_UNAVAILABLE)
+        decision = router.degraded(signals, ReasonCode.AI_ENGINE_UNAVAILABLE, categories)
         ai_run = _persist_ai_run(
             ticket, idempotency_key, signals, None, degraded_reason="ai_engine_unavailable"
         )
@@ -403,7 +423,7 @@ def ticket_process(ticket_id: str) -> TaskResult:
             masked.pii_level,
             agent_handoff_reason=cast("AgentHandoffReason | None", ticket.agent_handoff_reason),
         )
-        decision = router.degraded(signals, ReasonCode.ALL_LLM_DOWN)
+        decision = router.degraded(signals, ReasonCode.ALL_LLM_DOWN, categories)
         ai_run = _persist_ai_run(
             ticket,
             idempotency_key,
@@ -429,6 +449,49 @@ def ticket_process(ticket_id: str) -> TaskResult:
         degraded_reason=resp.degraded_reason,
     )
     return _finalize(ticket, ai_run, decision, trace_id, categories)
+
+
+def route_waiting(*, dry_run: bool) -> list[tuple[str, str]]:
+    """Routes the tickets that wait, unowned, in the `low_confidence` review from their stored
+    signals (ADR-0066), and returns each one's id and what happened; changes nothing on a dry
+    run."""
+    if not rollout.is_live(FlagBranch.AUTO_ROUTE):
+        return []
+    categories = category_set()
+    done: list[tuple[str, str]] = []
+    for item in ReviewItem.objects.waiting_to_route():
+        with transaction.atomic():
+            ticket = Ticket.objects.select_for_update().get(pk=item.ticket_id)
+            # The item may have been claimed or decided since it was listed.
+            fresh = ReviewItem.objects.waiting_to_route().filter(pk=item.pk).first()
+            if fresh is None or fresh.ai_run is None:
+                done.append((ticket.public_id, "skipped: no longer waiting"))
+                continue
+            run = fresh.ai_run
+            try:
+                signals = TrustSignals.model_validate(run.trust_signals)
+                proposal = (
+                    LLMProposalEnvelope.model_validate(run.proposed_draft)
+                    if run.proposed_draft
+                    else None
+                )
+            except ValidationError:
+                done.append((ticket.public_id, "skipped: its stored signals are of an older shape"))
+                continue
+            if run.degraded_reason in _DEGRADED:
+                decision = router.degraded(signals, ReasonCode(run.degraded_reason), categories)
+            else:
+                decision = router.route(signals, proposal, categories)
+            if decision.branch is not Branch.AUTO_ROUTE:
+                done.append((ticket.public_id, f"skipped: {decision.branch.value}"))
+                continue
+            done.append((ticket.public_id, decision.category or "fallback team"))
+            if dry_run:
+                continue
+            fresh.state = "resolved"
+            fresh.save(update_fields=["state"])
+            _finalize(ticket, run, decision, f"ticket-{ticket.public_id}", categories)
+    return done
 
 
 # --- the router, built from the thresholds loaded at startup ---

@@ -140,7 +140,7 @@ def test_an_assignment_error_keeps_the_status_and_is_audited(network, monkeypatc
 @pytest.mark.parametrize("category, team", [(None, "other"), ("network", "network")])
 @pytest.mark.parametrize(
     "branch, held_back",
-    [(Branch.AUTO_ROUTE, True), (Branch.HITL, False), (Branch.ESCALATE, False)],
+    [(Branch.AUTO_ROUTE, True), (Branch.ESCALATE, False)],
 )
 def test_triage_gives_a_team_and_nobody_in_it(network, branch, held_back, category, team):
     ticket = handed_off(network.people["lan"], category=category)
@@ -154,6 +154,21 @@ def test_triage_gives_a_team_and_nobody_in_it(network, branch, held_back, catego
     assert (ticket.assigned_team, ticket.assigned_to) == (team, None)
     assert ticket.team == Team.objects.get(slug=team)
     assert not notices(network.people["duc"], "ticket.unassigned")
+
+
+@pytest.mark.parametrize("category, team", [(None, "other"), ("access", "access")])
+def test_a_runbook_review_goes_to_the_team_of_the_ais_category(network, category, team):
+    """ADR-0066: the fix waits for approval, with the team that would work the ticket."""
+    ticket = handed_off(network.people["lan"], category=None)
+    decision = RoutingDecision.hitl(
+        ReasonCode.ALL_CHECKS_PASSED, queue=ReviewQueue.RUNBOOK_APPROVAL.value, category=category
+    )
+
+    _execute_or_enqueue(ticket, None, decision, False)
+
+    ticket.refresh_from_db()
+    assert (ticket.assigned_team, ticket.category) == (team, category)
+    assert ticket.review_items.get().queue == "runbook_approval"
 
 
 def blocked(network) -> Ticket:
@@ -503,8 +518,8 @@ def test_reassign_needs_a_reason(network, api_as):
     assert response.json()["code"] == "reason_required"
 
 
-def test_a_member_cannot_move_a_ticket_out_of_the_team(network, api_as):
-    """AC-F2-05."""
+def test_the_owner_moves_a_ticket_to_the_right_team(network, api_as):
+    """ADR-0066: whoever holds a misrouted ticket sends it on, and the correction is kept."""
     ticket = assigned(network)
 
     response = reassign(
@@ -515,8 +530,67 @@ def test_a_member_cannot_move_a_ticket_out_of_the_team(network, api_as):
         note="Màn hình không lên, phải là phần cứng",
     )
 
+    assert response.status_code == 200, response.json()
+    ticket.refresh_from_db()
+    assert (ticket.assigned_team, ticket.category) == ("compute", "compute")
+    assert EvalCandidate.objects.get(ticket=ticket).source == "reroute"
+
+
+def test_a_moved_ticket_enters_its_new_categorys_workflow(network, api_as, monkeypatch):
+    ticket = assigned(network)
+    entered: list[str | None] = []
+    monkeypatch.setattr(
+        type(lifecycle),
+        "enter_handoff_workflow",
+        lambda self, ticket, category, *, actor: entered.append(category),
+    )
+    client = api_as(network.people["khoa"])
+    note = "Màn hình không lên, phải là phần cứng"
+
+    reassign(client, ticket, to_team="network", reason_code="workload", note=note)
+    assert entered == []
+    ticket.refresh_from_db()
+    Ticket.objects.filter(pk=ticket.pk).update(assigned_to=network.people["khoa"])
+    reassign(client, ticket, to_team="compute", reason_code="wrong_team", note=note)
+    assert entered == ["compute"]
+
+
+def test_a_member_who_is_not_the_owner_cannot_move_a_ticket(network, api_as):
+    """AC-F2-05."""
+    ticket = assigned(network)
+    other = (
+        network.team.memberships.exclude(user=network.people["khoa"])
+        .exclude(role="lead")
+        .select_related("user")
+        .first()
+    )
+
+    response = reassign(
+        api_as(other.user),
+        ticket,
+        to_team="compute",
+        reason_code="wrong_team",
+        note="Màn hình không lên, phải là phần cứng",
+    )
+
     assert response.status_code == 403
     assert response.json()["code"] == "lead_required"
+
+
+def test_the_owner_cannot_move_a_ticket_security_holds(network, api_as):
+    ticket = assigned(network)
+    ReviewItem.objects.create(ticket=ticket, queue=ReviewQueue.PII_VERIFY.value, priority=1)
+
+    response = reassign(
+        api_as(network.people["khoa"]),
+        ticket,
+        to_team="compute",
+        reason_code="wrong_team",
+        note="Màn hình không lên, phải là phần cứng",
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "not_allowed"
 
 
 def test_the_lead_moves_a_ticket_to_another_team_and_category(network, api_as):
@@ -711,7 +785,8 @@ def offered(client, ticket: Ticket) -> dict:
 def test_reassign_offers_only_what_the_server_accepts(network, api_as):
     ticket = assigned(network)
 
-    assert set(offered(api_as(network.people["khoa"]), ticket)) == {"network"}
+    owner = offered(api_as(network.people["khoa"]), ticket)
+    assert owner["access"]["categories"] == ["access"]
     assert offered(api_as(network.people["ha"]), ticket) == {}
     lead = offered(api_as(network.people["duc"]), ticket)
     assert lead["network"]["categories"] == []

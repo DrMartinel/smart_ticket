@@ -1,7 +1,7 @@
 """
 A ticket the agent handed to a person (F15 BR-F15-14, FR-F15-017). One the person confirmed with
 nothing gone wrong (`agent_needs_staff`, `agent_unresolved`) is routed like any ticket; every other
-reason sends it to HITL with that reason, whatever ai-engine proposed (ADR-0060).
+reason is recorded on its route, or makes security hold it (ADR-0060, ADR-0066).
 """
 
 import json
@@ -11,10 +11,15 @@ from django.db import IntegrityError, transaction
 
 from apps.incidents.services.incidents import incidents
 from apps.rollout.domain.vocabulary import FlagBranch
+from apps.rollout.models import RolloutFlag
 from apps.rollout.testing import flags_off
+from apps.security.models import SecurityAlert
+from apps.security.services.alerts import security_alerts
+from apps.teams.models import Team
+from apps.tickets.domain.router import AGENT_SECURITY_HANDOFFS
 from apps.tickets.models import IncidentVerdict, Ticket, TicketSource
 from apps.tickets.domain.patterns import PIILevel
-from apps.tickets.services.pipeline import ticket_process
+from apps.tickets.services.pipeline import route_waiting, ticket_process
 from infrastructure.ai_engine import ai_engine
 from infrastructure.dtos import (
     AIRunResponse,
@@ -80,10 +85,29 @@ SUMMARY = "Customer asks to raise vol-db-01's IOPS quota; at 100 % of quota sinc
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(
-    "reason", ["agent_step_limit", "agent_tool_failed", "agent_mask_failed", "agent_guard_unmet"]
-)
-def test_a_failure_handoff_reaches_a_person_whatever_ai_engine_proposed(
+@pytest.mark.parametrize("reason", sorted(AGENT_SECURITY_HANDOFFS))
+def test_security_holds_an_unsafe_handoff_and_can_release_it(
+    employee_user, security_user, engine_proposes_a_route, reason
+):
+    ticket = _handed_off(employee_user, reason.value)
+
+    ticket_process(str(ticket.id))
+
+    ticket.refresh_from_db()
+    assert (ticket.status, ticket.is_held_by_security()) == ("blocked", True)
+    assert ticket.team == Team.objects.of_security()
+    alert = SecurityAlert.objects.get(ticket=ticket)
+    assert alert.kind == reason.value
+
+    security_alerts.release(alert.id, security_user, "Checked: harmless")
+
+    ticket.refresh_from_db()
+    assert (ticket.status, ticket.is_held_by_security()) == ("pending_review", False)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("reason", ["agent_step_limit", "agent_tool_failed", "agent_guard_unmet"])
+def test_a_failure_handoff_reaches_the_team_with_its_reason(
     employee_user, engine_proposes_a_route, reason
 ):
     ticket = _handed_off(employee_user, reason)
@@ -92,9 +116,72 @@ def test_a_failure_handoff_reaches_a_person_whatever_ai_engine_proposed(
 
     ticket.refresh_from_db()
     decision = ticket.routing_decisions.get()
-    assert (decision.branch, decision.reason_code) == ("hitl", reason)
-    assert ticket.status == "pending_review"
-    assert list(ticket.review_items.values_list("queue", flat=True)) == ["low_confidence"]
+    assert (decision.branch, decision.reason_code) == ("auto_route", reason)
+    assert (ticket.status, ticket.category) == ("auto_routed", "network")
+    assert not ticket.review_items.exists()
+
+
+# --- tickets already waiting (ADR-0066) ---------------------------------------
+
+
+@pytest.fixture
+def waiting(employee_user, engine_proposes_a_route) -> Ticket:
+    """A ticket that waits in review, as one triaged before ADR-0066 does."""
+    flags_off(FlagBranch.AUTO_ROUTE)
+    ticket = _handed_off(employee_user, "agent_step_limit")
+    ticket_process(str(ticket.id))
+    ticket.routing_decisions.update(branch="hitl")
+    return ticket
+
+
+def flag_on() -> None:
+    RolloutFlag.objects.filter(branch=FlagBranch.AUTO_ROUTE.value).update(state="on")
+
+
+@pytest.mark.django_db
+def test_a_waiting_ticket_is_routed_and_its_review_closed(waiting):
+    flag_on()
+
+    assert route_waiting(dry_run=False) == [(waiting.public_id, "network")]
+
+    waiting.refresh_from_db()
+    assert (waiting.status, waiting.category) == ("auto_routed", "network")
+    assert waiting.review_items.get().state == "resolved"
+    assert route_waiting(dry_run=False) == []
+
+
+@pytest.mark.django_db
+def test_a_dry_run_changes_nothing(waiting):
+    flag_on()
+
+    assert route_waiting(dry_run=True) == [(waiting.public_id, "network")]
+
+    waiting.refresh_from_db()
+    assert waiting.status == "pending_review"
+    assert waiting.review_items.get().state == "pending"
+
+
+@pytest.mark.django_db
+def test_nothing_waiting_is_routed_while_auto_route_is_off(waiting):
+    assert route_waiting(dry_run=False) == []
+
+
+@pytest.mark.django_db
+def test_a_claimed_owned_released_or_held_back_ticket_is_left_waiting(waiting, employee_user):
+    flag_on()
+    item = waiting.review_items.get()
+
+    item.claim(employee_user)
+    assert route_waiting(dry_run=False) == []
+    waiting.review_items.update(state="pending")
+
+    Ticket.objects.filter(pk=waiting.pk).update(assigned_to=employee_user)
+    assert route_waiting(dry_run=False) == []
+    Ticket.objects.filter(pk=waiting.pk).update(assigned_to=None)
+
+    for branch in ("block", "auto_route", "escalate"):
+        waiting.routing_decisions.update(branch=branch)
+        assert route_waiting(dry_run=False) == []
 
 
 @pytest.mark.django_db
@@ -110,7 +197,7 @@ def test_a_mask_failed_ticket_wins_over_its_agent_handoff_reason(
 
 
 @pytest.mark.django_db
-def test_a_confirmed_handoff_below_the_route_bar_goes_to_a_person(employee_user, monkeypatch):
+def test_a_confirmed_handoff_below_the_route_bar_routes_with_the_reason(employee_user, monkeypatch):
     monkeypatch.setattr(Ticket, "store_embedding", lambda *a: None)
     monkeypatch.setattr(incidents, "classify", lambda *a: IncidentVerdict(kind="unique"))
     monkeypatch.setattr(
@@ -125,7 +212,7 @@ def test_a_confirmed_handoff_below_the_route_bar_goes_to_a_person(employee_user,
     ticket_process(str(ticket.id))
 
     decision = ticket.routing_decisions.get()
-    assert (decision.branch, decision.reason_code) == ("hitl", "trust_below_route_threshold")
+    assert (decision.branch, decision.reason_code) == ("auto_route", "trust_below_route_threshold")
 
 
 @pytest.mark.django_db

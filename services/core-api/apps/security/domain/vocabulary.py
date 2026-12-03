@@ -14,6 +14,11 @@ class AlertKind(StrEnum):
     BREAK_GLASS_SIGN_IN = "break_glass_sign_in"
     BREAK_GLASS_IN_KEYCLOAK = "break_glass_in_keycloak"
     INJECTION_DETECTED = "injection_detected"
+    PII_MASK_FAILED = "pii_mask_failed"
+    AGENT_INJECTION_DETECTED = "agent_injection_detected"
+    AGENT_INJECTION_IN_RESULT = "agent_injection_in_result"
+    AGENT_MASK_FAILED = "agent_mask_failed"
+    AGENT_PII_CRITICAL = "agent_pii_critical"
     AMBIGUOUS_ROLE = "ambiguous_role"
     REVEAL_RATE_LIMITED = "reveal_rate_limited"
     DECRYPT_FAILED = "decrypt_failed"
@@ -35,6 +40,11 @@ SEVERITY = {
     AlertKind.BREAK_GLASS_SIGN_IN: Severity.CRITICAL,
     AlertKind.BREAK_GLASS_IN_KEYCLOAK: Severity.CRITICAL,
     AlertKind.INJECTION_DETECTED: Severity.HIGH,
+    AlertKind.PII_MASK_FAILED: Severity.MEDIUM,
+    AlertKind.AGENT_INJECTION_DETECTED: Severity.HIGH,
+    AlertKind.AGENT_INJECTION_IN_RESULT: Severity.HIGH,
+    AlertKind.AGENT_MASK_FAILED: Severity.MEDIUM,
+    AlertKind.AGENT_PII_CRITICAL: Severity.CRITICAL,
     AlertKind.AMBIGUOUS_ROLE: Severity.HIGH,
     AlertKind.REVEAL_RATE_LIMITED: Severity.HIGH,
     AlertKind.DECRYPT_FAILED: Severity.HIGH,
@@ -43,7 +53,9 @@ SEVERITY = {
 }
 
 # Kinds whose alert can tell the requester to change a credential (UC-F8-02).
-CREDENTIAL_KINDS = frozenset({AlertKind.PII_CRITICAL, AlertKind.CREDENTIAL_IN_REPLY})
+CREDENTIAL_KINDS = frozenset(
+    {AlertKind.PII_CRITICAL, AlertKind.AGENT_PII_CRITICAL, AlertKind.CREDENTIAL_IN_REPLY}
+)
 
 # Most urgent first, for sorting.
 SEVERITY_ORDER = {Severity.CRITICAL: 0, Severity.HIGH: 1, Severity.MEDIUM: 2}

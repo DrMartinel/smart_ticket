@@ -91,7 +91,7 @@ def test_a_submitted_ticket_enters_the_default_workflow(monkeypatch, employee_us
 
 
 @pytest.mark.django_db
-def test_a_degraded_run_reaches_pending_review_through_the_lifecycle(employee_user):
+def test_a_degraded_run_reaches_a_team_through_the_lifecycle(employee_user):
     from apps.lifecycle.services.engine import lifecycle
 
     ticket = Ticket.objects.create(
@@ -106,8 +106,8 @@ def test_a_degraded_run_reaches_pending_review_through_the_lifecycle(employee_us
     process_ticket.apply(args=(str(ticket.id),)).get()
 
     ticket = Ticket.objects.select_related("workflow_status").get(pk=ticket.pk)
-    assert ticket.status == "pending_review"
-    assert ticket.workflow_status is not None and ticket.workflow_status.key == "pending_review"
+    assert ticket.status == "auto_routed" and ticket.team is not None
+    assert ticket.workflow_status is not None and ticket.workflow_status.key == "auto_routed"
     assert ticket.transfers.latest("created_at").trigger == Trigger.SYSTEM.value
 
 

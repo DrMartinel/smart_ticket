@@ -412,7 +412,7 @@ def test_a_needs_staff_ticket_gets_cues_on_what_was_picked_in_the_chat(
 
     ticket = Ticket.objects.get(agent_turn=turn)
     assert ticket.agent_handoff_reason == ReasonCode.AGENT_NEEDS_STAFF
-    assert ticket.routing_decisions.get().branch == "hitl"
+    assert ticket.routing_decisions.get().branch == "auto_route"
     assert linked(run_of(ticket)) == [
         ("db-01", ResourceSource.PICKED, None),
         ("vol-db-01", ResourceSource.ATTACHED, None),

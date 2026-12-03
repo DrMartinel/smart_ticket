@@ -593,6 +593,7 @@ class Assignment:
 
     def reassign(self, public_id: str, actor: User, request: ReassignRequest) -> Ticket:
         """Moves a ticket to another person or team with a reason, audited (UC-F2-03)."""
+        from apps.lifecycle.services.engine import lifecycle
         from apps.review.models import EvalCandidate
         from apps.tickets.models import Ticket
         from apps.tickets.domain.masking import mask_regex_tier
@@ -682,6 +683,8 @@ class Assignment:
                     payload=payload,
                     notice=notice,
                 )
+            if category != before_category:
+                lifecycle.enter_handoff_workflow(ticket, category, actor=actor)
         return ticket
 
     def may_take_over(self, ticket: Ticket, actor: User) -> bool:
@@ -723,8 +726,8 @@ class Assignment:
     def check_reassigner(
         self, actor: User, ticket: Ticket, current: Team | None, target: Team
     ) -> None:
-        """BR-F2-04: the assignee within the team, the lead in and out of it, a supervisor of both
-        teams anywhere."""
+        """BR-F2-04, ADR-0066: the assignee or the lead to any team, a supervisor of both teams
+        anywhere; a ticket security holds leaves its team only by its lead or a supervisor."""
         access = Access.of(actor)
         if access.covers_team(Permission.TEAMS_SUPERVISE, target.id) and (
             current is None or access.covers_team(Permission.TEAMS_SUPERVISE, current.id)
@@ -736,9 +739,9 @@ class Assignment:
             raise TeamError(
                 403, TeamRefusal.LEAD_REQUIRED, "only the assignee, the team lead or a manager"
             )
-        if target != current and not is_lead:
+        if target != current and not is_lead and ticket.is_held_by_security():
             raise TeamError(
-                403, TeamRefusal.LEAD_REQUIRED, "only the team lead moves a ticket to another team"
+                403, TeamRefusal.NOT_ALLOWED, "security releases a ticket it holds first"
             )
 
     def check_category_scope(self, actor: User, ticket: Ticket) -> None:

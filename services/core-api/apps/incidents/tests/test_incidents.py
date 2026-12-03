@@ -130,7 +130,8 @@ class TestConfirmAndDismiss:
         """AC-F7-02 (BR-F7-03)."""
         incident, tickets = outage(desk, engine)
         items = ReviewItem.objects.filter(ticket__in=tickets)
-        assert items.count() == 5 and {i.state for i in items} == {"pending"}
+        waiting = items.count()
+        assert waiting and {i.state for i in items} == {"pending"}
         routed = list(RoutingDecision.objects.filter(ticket__in=tickets).values())
 
         incidents.confirm(incident.public_id, desk["duc"], "VPN công ty gián đoạn", "network", "")
@@ -140,7 +141,7 @@ class TestConfirmAndDismiss:
             for d in ReviewDecision.objects.filter(review_item__in=items)
         }
         assert decided == {("resolved", "approve", "duc.tm")}
-        assert len(ReviewDecision.objects.filter(review_item__in=items)) == 5
+        assert len(ReviewDecision.objects.filter(review_item__in=items)) == waiting
         assert not EvalCandidate.objects.exists()
         assert list(RoutingDecision.objects.filter(ticket__in=tickets).values()) == routed
         incident.refresh_from_db()
@@ -163,7 +164,7 @@ class TestConfirmAndDismiss:
         unmasked = arrive_with(desk["lan"], engine, PIILevel.MASK_FAILED)
         incident, _ = outage(desk, engine, count=4)
         (item,) = ReviewItem.objects.filter(ticket=unmasked)
-        assert item.queue == "mask_failed"
+        assert item.queue == "pii_verify"
         assert IncidentLink.objects.active().filter(incident=incident, ticket=unmasked).exists()
 
         incidents.confirm(incident.public_id, desk["duc"], "VPN công ty gián đoạn", "network", "")
