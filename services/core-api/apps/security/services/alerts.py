@@ -286,6 +286,9 @@ class SecurityAlerts:
         from apps.review.models import ReviewItem
         from apps.review.request_schema import DecisionIn
         from apps.review.services.decisions import review_decisions
+        from apps.teams.domain.vocabulary import AssignmentTrigger
+        from apps.teams.models import Team
+        from apps.teams.services.assignment import assignment
         from apps.tickets.models import Ticket
         from apps.tickets.domain.masking import mask_regex_tier
         from apps.tickets.domain.router import ReviewQueue
@@ -313,6 +316,9 @@ class SecurityAlerts:
                 ai_run=item.ai_run if item else None,
                 queue=ReviewQueue.LOW_CONFIDENCE.value,
                 priority=2,
+            )
+            assignment.give_team(
+                ticket, AssignmentTrigger.RELEASE, team=Team.objects.fallback(), actor=actor
             )
             now = timezone.now()
             self.event(alert, EventKind.RELEASE, now, actor=actor, note=masked)

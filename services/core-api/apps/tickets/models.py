@@ -198,6 +198,17 @@ class TicketManager(models.Manager["Ticket"]):
 
         return Access.of(user).ticket_filter(Permission.TICKETS_READ)
 
+    def without_a_team(self) -> QuerySet[Ticket]:
+        """Open tickets triage has decided that no team has."""
+        from apps.lifecycle.domain.vocabulary import StatusKind
+
+        return (
+            self.filter(team__isnull=True, resolved_at__isnull=True)
+            .exclude(status=PipelineStatus.NEW.value)
+            .exclude(workflow_status__kind=StatusKind.COMPLETED.value)
+            .order_by("created_at")
+        )
+
     def in_department_of(self, user: User) -> QuerySet[Ticket]:
         """Tickets raised by people in the departments `user` heads, subtrees included."""
         from apps.accounts.domain.access import Access

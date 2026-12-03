@@ -21,6 +21,7 @@ from apps.review.models import EvalCandidate, ReviewDecision, ReviewItem
 from apps.security.models import SecurityAlert
 from apps.security.services.alerts import security_alerts
 from apps.security.domain.vocabulary import AlertKind
+from apps.teams.models import Team
 from apps.tickets.models import AiRun, IncidentVerdict, Ticket
 from apps.tickets.request_schema import TicketIn
 from apps.tickets.services.intake import ticket_intake
@@ -224,6 +225,7 @@ class TestTicketActions:
         assert ticket.status == "pending_review"
         assert ticket.workflow_status is not None
         assert ticket.workflow_status.workflow.name == "Security"
+        assert ticket.team == Team.objects.fallback()
         assert ticket.review_items.filter(queue="low_confidence", state="pending").count() == 1
         decision = ReviewDecision.objects.get(review_item__ticket=ticket)
         assert decision.action_taken == "reject"
@@ -269,7 +271,7 @@ class TestTicketActions:
         assert response.json()["state"] == "closed"
         ticket.refresh_from_db()
         assert ticket.status == "blocked"
-        assert ticket.assigned_to is None and ticket.team is None
+        assert ticket.assigned_to is None and ticket.assigned_team == "security"
         assert ReviewDecision.objects.get(review_item__ticket=ticket).action_taken == "approve"
         assert not EvalCandidate.objects.filter(ticket=ticket).exists()
 

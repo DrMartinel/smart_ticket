@@ -149,12 +149,11 @@ class Notifier:
         self.emit(event, ticket, self.assignment_notice(ticket, previous, actor, notice))
 
     def left_in_queue(self, ticket: Ticket, previous: User | None, actor: str) -> None:
-        """Tells the team lead nobody holds the ticket now (FR-F2-008)."""
-        self.emit(
-            NotificationEvent.TICKET_UNASSIGNED,
-            ticket,
-            self.assignment_notice(ticket, previous, actor, None),
-        )
+        """Tells the team lead nobody holds the ticket now (FR-F2-008); with no lead, managers."""
+        notice = self.assignment_notice(ticket, previous, actor, None)
+        self.emit(NotificationEvent.TICKET_UNASSIGNED, ticket, notice)
+        if not self.recipients(RecipientKind.TEAM_LEAD, ticket, notice):
+            self.emit(NotificationEvent.TICKET_NO_LEAD, ticket, notice)
 
     def assignment_notice(
         self, ticket: Ticket, previous: User | None, actor: str, notice: Notice | None

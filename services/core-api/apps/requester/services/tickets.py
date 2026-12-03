@@ -275,7 +275,7 @@ class RequesterTickets:
                     "reopened_count": ticket.reopened_count,
                 },
             )
-        assignment.assign_after_handoff(ticket, AssignmentTrigger.REOPEN)
+        assignment.assign_after_handoff(ticket, AssignmentTrigger.REOPEN, keep_team=True)
         notifier.emit(
             NotificationEvent.TICKET_REOPENED,
             ticket,

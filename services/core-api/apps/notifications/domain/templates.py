@@ -122,6 +122,16 @@ DEFAULTS: dict[NotificationEvent, dict[Language, tuple[str, str]]] = {
             "Previous assignee: {{notice.previousAssignee}}.",
         ),
     },
+    E.TICKET_NO_LEAD: {
+        VI: (
+            "{{ticket.id}} chưa có người xử lý: {{ticket.subject}}",
+            "Nhóm {{ticket.assignedTeam}} chưa có trưởng nhóm để báo.",
+        ),
+        EN: (
+            "{{ticket.id}} has no assignee: {{ticket.subject}}",
+            "Team {{ticket.assignedTeam}} has no lead to tell.",
+        ),
+    },
     E.ASSIGNMENT_FAILED: {
         VI: (
             "Không giao được {{ticket.id}}: {{notice.reason}}",

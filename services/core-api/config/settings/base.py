@@ -531,6 +531,7 @@ class KbGapsThresholds(BaseModel):
 class AssignmentThresholds(BaseModel):
     # Shortest note a manual reassignment carries (F2, BR-F2-05).
     reassign_note_min_chars: int = Field(ge=1)
+    team_sweep_minutes: int = Field(ge=1)
 
 
 class AccessThresholds(BaseModel):
@@ -678,6 +679,10 @@ CELERY_BEAT_SCHEDULE["events-purge"] = {
 CELERY_BEAT_SCHEDULE["lifecycle-idle-sweep"] = {
     "task": "apps.lifecycle.tasks.idle_sweep",
     "schedule": THRESHOLDS.lifecycle.idle_sweep_minutes * 60.0,
+}
+CELERY_BEAT_SCHEDULE["team-sweep"] = {
+    "task": "apps.teams.tasks.team_sweep",
+    "schedule": THRESHOLDS.assignment.team_sweep_minutes * 60.0,
 }
 CELERY_BEAT_SCHEDULE["identity-sync"] = {
     "task": "apps.accounts.tasks.identity_sync",

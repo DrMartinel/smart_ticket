@@ -57,6 +57,7 @@ class NotificationEvent(StrEnum):
     SLA_BREACHED = "sla.breached"
     SLA_BREACHED_ESCALATED = "sla.breached_escalated"
     SLA_HOLIDAYS_MISSING = "sla.holidays_missing"
+    TICKET_NO_LEAD = "ticket.no_lead"
     ASSIGNMENT_FAILED = "assignment.failed"
     SECURITY_ALERT = "security.alert"
     IDENTITY_BREAK_GLASS_USED = "identity.break_glass_used"
@@ -171,6 +172,13 @@ CATALOG: dict[NotificationEvent, EventSpec] = {
     ),
     E.TICKET_UNASSIGNED: EventSpec(
         "F2", True, "Ticket unassigned", "Yêu cầu chưa có người xử lý", _cells((K.TEAM_LEAD,), BOTH)
+    ),
+    E.TICKET_NO_LEAD: EventSpec(
+        "F2",
+        True,
+        "Nobody has a ticket and its team has no lead",
+        "Yêu cầu chưa có người xử lý và nhóm chưa có trưởng nhóm",
+        _cells((K.MANAGER,), IN_APP),
     ),
     E.TICKET_PUBLIC_COMMENT: EventSpec(
         "F3",

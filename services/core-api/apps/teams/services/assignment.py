@@ -23,7 +23,7 @@ from apps.core.errors import CodedError
 from apps.notifications.services.notifier import Notice, notifier
 from apps.notifications.domain.vocabulary import NotificationEvent
 from apps.notifications.services.ticket_events import ticket_events
-from apps.teams.models import Reassignment, Team, TeamMembership
+from apps.teams.models import MembershipRole, Reassignment, Team, TeamMembership
 from apps.teams.domain.vocabulary import (
     AssignmentFailure,
     AssignmentTrigger,
@@ -103,18 +103,126 @@ class Assignment:
         *,
         category: str | None = None,
         actor: User | None = None,
+        keep_team: bool = False,
     ) -> None:
-        """Gives a handed-off ticket a team and, when someone is eligible, a person; a failure is
-        audited and leaves the ticket's status and decision as they are (BR-X-07)."""
+        """Gives a handed-off ticket a team (its own when asked to keep it) and, when someone is
+        eligible, a person; a failure is audited, leaves the ticket's status and decision as they
+        are (BR-X-07) and still gives it a team."""
         try:
             with transaction.atomic():
-                self.hand_to_team(ticket, trigger, category or ticket.category, actor)
+                self.hand_to_team(ticket, trigger, category or ticket.category, actor, keep_team)
         except Exception as e:  # noqa: BLE001 — assignment never undoes the decision it follows
             logger.exception("assignment of %s failed", ticket.public_id)
             ticket.refresh_from_db(fields=["team", "assigned_team", "assigned_to", "version"])
             self.record_failure(ticket, AssignmentFailure.ERROR, {"error": type(e).__name__})
+            self.give_team(ticket, trigger, actor=actor)
         else:
             ticket_events.handed_off(ticket.pk, trigger.value)
+
+    def give_team(
+        self,
+        ticket: Ticket,
+        trigger: AssignmentTrigger,
+        *,
+        team: Team | None = None,
+        actor: User | None = None,
+    ) -> None:
+        """Gives a ticket a team and nobody in it: `team`, else the one its state names when it has
+        none. A failure is audited and changes nothing else."""
+        if team is None and ticket.team_id is not None:
+            return
+        try:
+            with transaction.atomic():
+                team = team or self.team_for(ticket)
+                if team is not None:
+                    self.set_team(ticket, team, trigger, actor)
+        except Exception as e:  # noqa: BLE001 — a team never undoes the decision it follows
+            logger.exception("giving %s a team failed", ticket.public_id)
+            ticket.refresh_from_db(fields=["team", "assigned_team", "assigned_to", "version"])
+            self.record_failure(ticket, AssignmentFailure.ERROR, {"error": type(e).__name__})
+            return
+        if team is None:
+            failure = (
+                AssignmentFailure.NO_SECURITY_TEAM
+                if ticket.is_held_by_security()
+                else AssignmentFailure.NO_FALLBACK_TEAM
+            )
+            self.record_failure(ticket, failure, {})
+
+    def team_for(self, ticket: Ticket) -> Team | None:
+        """Security's team for a ticket security holds; else the team owning its confirmed category,
+        else the fallback team (BR-F2-06)."""
+        if ticket.is_held_by_security():
+            return Team.objects.of_security()
+        owner = Team.objects.owning(ticket.category) if ticket.category else None
+        return owner or Team.objects.fallback()
+
+    def set_team(
+        self, ticket: Ticket, team: Team, trigger: AssignmentTrigger, actor: User | None
+    ) -> None:
+        previous = ticket.team
+        ticket.team = team
+        ticket.assigned_team = team.slug
+        ticket.assigned_to = None
+        ticket.version = F("version") + 1
+        ticket.save(update_fields=["team", "assigned_team", "assigned_to", "version"])
+        ticket.refresh_from_db(fields=["version"])
+        AuditLog.objects.record(
+            "ticket_team_set",
+            actor_type="human" if actor else "system",
+            actor_id=actor.id if actor else None,
+            ticket_id=ticket.id,
+            payload={
+                "ticket_public_id": ticket.public_id,
+                "team": team.slug,
+                "previous": previous.slug if previous else None,
+                "trigger": trigger.value,
+            },
+        )
+
+    def give_missing_teams(self, *, dry_run: bool) -> list[tuple[str, str | None]]:
+        """Gives every open, triaged ticket without a team one, and returns each ticket's id and
+        team; changes nothing on a dry run."""
+        from apps.tickets.models import Ticket as TicketModel
+
+        given: list[tuple[str, str | None]] = []
+        for ticket in TicketModel.objects.without_a_team():
+            team = self.team_for(ticket)
+            if team is not None and not dry_run:
+                with transaction.atomic():
+                    locked = TicketModel.objects.select_for_update().get(pk=ticket.pk)
+                    if locked.team_id is None:
+                        self.set_team(locked, team, AssignmentTrigger.REPAIR, None)
+            given.append((ticket.public_id, team.slug if team else None))
+        return given
+
+    def give_to_lead(self, ticket: Ticket, actor: User) -> None:
+        """Gives an escalated ticket to the least busy lead on duty in its team; with none, nobody
+        holds it and the lead or the managers are told."""
+        self.give_team(ticket, AssignmentTrigger.ESCALATION, actor=actor)
+        team = ticket.team
+        if team is None:
+            return
+        try:
+            with transaction.atomic():
+                self.lock(team)
+                leads = TeamMembership.objects.on_duty(team, today(team)).filter(
+                    role=MembershipRole.LEAD.value
+                )
+                self.place(
+                    ticket,
+                    team,
+                    leads.order_by("open_count", "user__username").first(),
+                    actor=actor,
+                    event="ticket_assigned",
+                    payload={"trigger": AssignmentTrigger.ESCALATION.value},
+                )
+        except Exception as e:  # noqa: BLE001 — assignment never undoes the decision it follows
+            logger.exception("giving %s to its lead failed", ticket.public_id)
+            ticket.refresh_from_db(fields=["team", "assigned_team", "assigned_to", "version"])
+            self.record_failure(ticket, AssignmentFailure.ERROR, {"error": type(e).__name__})
+        else:
+            ticket_events.handed_off(ticket.pk, AssignmentTrigger.ESCALATION.value)
 
     def hand_to_team(
         self,
@@ -122,13 +230,10 @@ class Assignment:
         trigger: AssignmentTrigger,
         category: str | None,
         actor: User | None,
+        keep_team: bool,
     ) -> None:
         team = Team.objects.owning(category) if category else None
-        if (
-            trigger is AssignmentTrigger.REOPEN
-            and ticket.team is not None
-            and ticket.team.is_active
-        ):
+        if keep_team and ticket.team is not None and ticket.team.is_active:
             team = ticket.team
         failure = None
         if team is None:

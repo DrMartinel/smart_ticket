@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-025"
+version: "CR-2026-026"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 routing:
@@ -170,6 +170,9 @@ assignment:
   # A manual reassignment's note must be at least this long, so the reason is
   # teachable (F2, BR-F2-05).
   reassign_note_min_chars: 10
+  # How often open, triaged tickets with no team are looked for and given one
+  # (ADR-0064). 🔧 not measured.
+  team_sweep_minutes: 60
 
 sla:
   # A clock warns at this share of its target, and a breach is escalated to

@@ -128,6 +128,16 @@ export default function TeamsPage() {
                 <TableCell>{t.leads.join(", ") || <span className="text-muted-foreground">—</span>}</TableCell>
                 <TableCell>
                   <span className="flex flex-wrap justify-end gap-1">
+                    {t.is_active && t.categories.length > 0 && t.on_duty_count === 0 && (
+                      <Badge variant="warn" title="Its tickets still come here, and nobody can be given them.">
+                        nobody available
+                      </Badge>
+                    )}
+                    {t.is_active && t.leads.length === 0 && (
+                      <Badge variant="warn" title="Managers are told instead when nobody has a ticket here.">
+                        no lead
+                      </Badge>
+                    )}
                     {t.is_fallback && <Badge variant="info">fallback</Badge>}
                     {!t.is_active && <Badge variant="neutral">inactive</Badge>}
                   </span>

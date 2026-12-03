@@ -34,6 +34,13 @@ class TeamQuerySet(QuerySet["Team"]):
         """The active team that owns `category`, if any."""
         return self.filter(is_active=True, categories__category=category).first()
 
+    def of_security(self) -> Team | None:
+        """The active team that owns an active security category, if any."""
+        from apps.categories.models import Category
+
+        slugs = Category.objects.active().filter(is_security=True).values("slug")
+        return self.filter(is_active=True, categories__category__in=slugs).first()
+
     def fallback(self) -> Team | None:
         return self.filter(is_active=True, is_fallback=True).first()
 
@@ -117,11 +124,15 @@ class MembershipQuerySet(QuerySet["TeamMembership"]):
         )
         return cast("QuerySet[LoadedMembership]", loaded)
 
+    def on_duty(self, team: Team, today: date) -> QuerySet[LoadedMembership]:
+        """Members who are active, available and not on leave."""
+        rows = self.filter(team=team, is_available=True, user__is_active=True).with_load(today)
+        return rows.filter(Q(on_leave=False))
+
     def eligible(self, team: Team, today: date) -> QuerySet[LoadedMembership]:
         """Members who may get a new ticket now: active, available, not on leave, under the cap,
         ordered by the team's strategy (BR-F2-03)."""
-        rows = self.filter(team=team, is_available=True, user__is_active=True).with_load(today)
-        rows = rows.filter(Q(on_leave=False))
+        rows = self.on_duty(team, today)
         if team.max_open_per_member is not None:
             rows = rows.filter(Q(open_count__lt=team.max_open_per_member))
         last = models.F("last_assigned_at").asc(nulls_first=True)

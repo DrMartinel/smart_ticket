@@ -24,7 +24,7 @@ from apps.teams.response_schema import (
     TeamOut,
     WorkloadRowOut,
 )
-from apps.teams.services.assignment import TeamError, assignment
+from apps.teams.services.assignment import TeamError, assignment, today
 from apps.teams.services.config import team_config
 from apps.teams.services.people import WorkloadRow, people
 from apps.teams.domain.vocabulary import TeamRefusal
@@ -37,7 +37,7 @@ me_router = Router(tags=["teams"])
 
 def _teams() -> QuerySet[Team]:
     return Team.objects.prefetch_related(
-        "categories", Prefetch("memberships", TeamMembership.objects.select_related("user"))
+        "categories", Prefetch("memberships", TeamMembership.objects.with_load(today()))
     ).order_by("name")
 
 

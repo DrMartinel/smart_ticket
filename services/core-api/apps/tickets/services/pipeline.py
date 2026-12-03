@@ -250,11 +250,13 @@ def _execute_or_enqueue(
             else ReviewQueue.PII_VERIFY
         )
         ReviewItem.objects.create(ticket=ticket, ai_run=ai_run, queue=queue.value, priority=1)
+        assignment.give_team(ticket, AssignmentTrigger.TRIAGE)
         return
 
     if branch is Branch.ESCALATE:
         lifecycle.system_move(ticket, PipelineStatus.ESCALATED)
         lifecycle.enter_handoff_workflow(ticket, ticket.category, actor=None)
+        assignment.give_team(ticket, AssignmentTrigger.TRIAGE)
         if decision.reason_code is ReasonCode.MASS_INCIDENT and incidents.attach(ticket):
             return
         ReviewItem.objects.create(
@@ -270,6 +272,7 @@ def _execute_or_enqueue(
             queue=(decision.queue.value if decision.queue else ReviewQueue.LOW_CONFIDENCE.value),
             priority=decision.priority,
         )
+        assignment.give_team(ticket, AssignmentTrigger.TRIAGE)
         return
 
     # branch is AUTO_ROUTE
@@ -278,6 +281,7 @@ def _execute_or_enqueue(
         ReviewItem.objects.create(
             ticket=ticket, ai_run=ai_run, queue=ReviewQueue.LOW_CONFIDENCE.value, priority=3
         )
+        assignment.give_team(ticket, AssignmentTrigger.TRIAGE)
         return
 
     ticket.category = decision.category or ticket.category

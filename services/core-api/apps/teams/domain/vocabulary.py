@@ -8,6 +8,7 @@ from enum import StrEnum
 class AssignmentTrigger(StrEnum):
     """What handed a ticket to a team."""
 
+    TRIAGE = "triage"
     AUTO_ROUTE = "auto_route"
     REVIEW = "review"
     RELEASE = "release"
@@ -15,6 +16,8 @@ class AssignmentTrigger(StrEnum):
     TAKE = "take"
     REASSIGN = "reassign"
     REOPEN = "reopen"
+    ESCALATION = "escalation"
+    REPAIR = "repair"
 
 
 class ReassignReason(StrEnum):
@@ -32,6 +35,7 @@ class AssignmentFailure(StrEnum):
 
     NO_TEAM_FOR_CATEGORY = "no_team_for_category"
     NO_CATEGORY = "no_category"
+    NO_SECURITY_TEAM = "no_security_team"
     NO_FALLBACK_TEAM = "no_fallback_team"
     ERROR = "error"
 

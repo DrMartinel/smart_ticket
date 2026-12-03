@@ -708,6 +708,8 @@ class Incidents:
         """Not part of this outage: unlinked with a reason, back to a person's review, clocks
         resume (counted in detector precision, F10)."""
         from apps.review.models import ReviewItem
+        from apps.teams.domain.vocabulary import AssignmentTrigger
+        from apps.teams.services.assignment import assignment
         from apps.tickets.domain.router import ReviewQueue
 
         if not reason.strip():
@@ -735,6 +737,7 @@ class Incidents:
                 ReviewItem.objects.create(
                     ticket=ticket, queue=ReviewQueue.LOW_CONFIDENCE.value, priority=2
                 )
+            assignment.give_team(ticket, AssignmentTrigger.TRIAGE)
             self.update_centroid(incident)
             AuditLog.objects.record(
                 "incident_ticket_unlinked",

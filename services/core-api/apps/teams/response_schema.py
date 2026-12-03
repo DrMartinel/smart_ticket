@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import datetime
 import uuid
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, cast
 
 from ninja import Schema
 
 from apps.teams.models import Leave, Reassignment, Team, TeamMembership
 from apps.tickets.models import Ticket
+
+if TYPE_CHECKING:
+    from apps.teams.models import LoadedMembership
 
 
 class TeamOut(Schema):
@@ -20,6 +25,8 @@ class TeamOut(Schema):
     is_fallback: bool
     is_active: bool
     members_count: int
+    # How many members are active, available and not on leave today.
+    on_duty_count: int = 0
     leads: list[str]
 
     @staticmethod
@@ -29,6 +36,11 @@ class TeamOut(Schema):
     @staticmethod
     def resolve_members_count(team: Team) -> int:
         return len(team.memberships.all())
+
+    @staticmethod
+    def resolve_on_duty_count(team: Team) -> int:
+        members = cast("Iterable[LoadedMembership]", team.memberships.all())
+        return sum(m.is_available and m.user.is_active and not m.on_leave for m in members)
 
     @staticmethod
     def resolve_leads(team: Team) -> list[str]:

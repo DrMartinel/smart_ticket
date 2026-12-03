@@ -25,8 +25,12 @@ from apps.sla.services.clocks import sla_clocks
 from apps.teams.services.assignment import assignment
 from apps.teams.domain.vocabulary import AssignmentTrigger
 
-# Decisions that hand the ticket to support; the others answer, close or escalate it.
+# Decisions that send the ticket to its category's team; the others keep its team.
 _HANDOFF = (ReviewAction.APPROVE.value, ReviewAction.REROUTE.value)
+
+
+# `edit_and_send` stays in ReviewAction for the decisions made before ADR-0060.
+_ACTIONS = {*_HANDOFF, ReviewAction.REJECT.value, ReviewAction.ESCALATE.value}
 
 
 class ReviewDecisions:
@@ -41,8 +45,11 @@ class ReviewDecisions:
         changes the category is a `reroute` label (BR-F2-06). A handoff saves the category it
         assigns by on the ticket, unless the ticket has one the reviewer did not correct. Approving
         a blocked ticket's item agrees with the block and hands nothing off (F8); `handoff=False`
-        records agreement only, as an incident's confirmation does (F7)."""
+        records agreement only, as an incident's confirmation does (F7). A rejected ticket stays
+        with its team to be worked by hand, and an escalated one goes to its team's lead."""
         action = choice.action_taken
+        if action not in _ACTIONS:
+            raise ReviewError(f"unknown action {action!r}")
         locked = ReviewItem.objects.select_for_update().get(pk=item.pk)
         if not locked.is_open:
             raise ReviewError("this review is already decided")
@@ -87,7 +94,11 @@ class ReviewDecisions:
                 else ((ai_run.proposed_draft or {}) if ai_run is not None else {}),
                 human_truth=self.human_truth(choice),
             )
-        if handoff and action in _HANDOFF and item.queue not in SECURITY_QUEUES:
+        if not handoff or item.queue in SECURITY_QUEUES:
+            if handoff and action == ReviewAction.ESCALATE.value:
+                assignment.give_to_lead(ticket, reviewer)
+            return decision
+        if action in _HANDOFF:
             category = self.category_for(item, choice)
             if category != before:
                 ticket.category = category
@@ -95,6 +106,14 @@ class ReviewDecisions:
             lifecycle.enter_handoff_workflow(ticket, category, actor=reviewer)
             assignment.assign_after_handoff(
                 ticket, AssignmentTrigger.REVIEW, category=category, actor=reviewer
+            )
+            return decision
+        lifecycle.enter_handoff_workflow(ticket, ticket.category, actor=reviewer)
+        if action == ReviewAction.ESCALATE.value:
+            assignment.give_to_lead(ticket, reviewer)
+        else:
+            assignment.assign_after_handoff(
+                ticket, AssignmentTrigger.REVIEW, actor=reviewer, keep_team=True
             )
         return decision
 

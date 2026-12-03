@@ -11,7 +11,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CategorySelect } from "@/components/CategorySelect";
 
 export interface ReviewDecisionPayload {
-  action_taken: "approve" | "edit_and_send" | "reject" | "reroute" | "escalate";
+  action_taken: "approve" | "reject" | "reroute" | "escalate";
   kb_verdict: "correct" | "wrong" | "partial" | "not_applicable" | null;
   category_verdict: "correct" | "wrong" | null;
   corrected_category: string | null;
@@ -30,11 +30,11 @@ function actionsFor(hasProposal: boolean): { value: ReviewDecisionPayload["actio
         : "Confirm triage and move this ticket into the support queue.",
     },
     { value: "reroute", label: "Send to another team", hint: "Wrong category or team — pick the right one above." },
-    { value: "escalate", label: "Escalate", hint: "Needs a senior engineer or manager." },
+    { value: "escalate", label: "Escalate", hint: "Goes to the team's lead." },
     {
       value: "reject",
       label: hasProposal ? "Reject proposal" : "Handle manually",
-      hint: hasProposal ? "The proposal is wrong; handle it manually." : "Mark AI triage wrong and handle manually.",
+      hint: hasProposal ? "The proposal is wrong. The team works on it by hand." : "The AI was wrong. The team works on it by hand.",
     },
   ];
 }

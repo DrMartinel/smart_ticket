@@ -845,6 +845,7 @@ export interface TeamOut {
   is_fallback: boolean;
   is_active: boolean;
   members_count: number;
+  on_duty_count?: number;
   leads: string[];
 }
 
@@ -895,6 +896,7 @@ export interface TeamDetailOut {
   is_fallback: boolean;
   is_active: boolean;
   members_count: number;
+  on_duty_count?: number;
   leads: string[];
   members: MemberOut[];
 }

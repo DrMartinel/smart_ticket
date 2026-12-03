@@ -130,23 +130,55 @@ def test_an_assignment_error_keeps_the_status_and_is_audited(network, monkeypatc
     auto_route(ticket, "network")
 
     ticket.refresh_from_db()
-    assert (ticket.status, ticket.team, ticket.assigned_to) == ("auto_routed", None, None)
+    assert (ticket.status, ticket.assigned_to) == ("auto_routed", None)
+    assert ticket.team == network.team
     (failed,) = AuditLog.objects.filter(event="assignment_failed")
     assert failed.payload["reason"] == "error"
 
 
-def test_a_held_back_auto_route_assigns_nothing_until_a_review(network):
-    ticket = handed_off(network.people["lan"])
+@pytest.mark.parametrize("category, team", [(None, "other"), ("network", "network")])
+@pytest.mark.parametrize(
+    "branch, held_back",
+    [(Branch.AUTO_ROUTE, True), (Branch.HITL, False), (Branch.ESCALATE, False)],
+)
+def test_triage_gives_a_team_and_nobody_in_it(network, branch, held_back, category, team):
+    ticket = handed_off(network.people["lan"], category=category)
     decision = RoutingDecision(
-        branch=Branch.AUTO_ROUTE,
-        reason_code=ReasonCode.ALL_CHECKS_PASSED,
-        category="network",
+        branch=branch, reason_code=ReasonCode.CATEGORY_LOW_CONFIDENCE, category="access"
     )
 
-    _execute_or_enqueue(ticket, None, decision, True)
+    _execute_or_enqueue(ticket, None, decision, held_back)
 
     ticket.refresh_from_db()
-    assert (ticket.team, ticket.assigned_to) == (None, None)
+    assert (ticket.assigned_team, ticket.assigned_to) == (team, None)
+    assert ticket.team == Team.objects.get(slug=team)
+    assert not notices(network.people["duc"], "ticket.unassigned")
+
+
+def blocked(network) -> Ticket:
+    ticket = handed_off(network.people["lan"], category="network")
+    decision = RoutingDecision(
+        branch=Branch.BLOCK, reason_code=ReasonCode.INJECTION_DETECTED, category=None
+    )
+    _execute_or_enqueue(ticket, None, decision, False)
+    ticket.refresh_from_db()
+    return ticket
+
+
+def test_a_blocked_ticket_goes_to_security_whatever_its_category(network):
+    ticket = blocked(network)
+
+    assert ticket.team == Team.objects.of_security()
+    assert ticket.assigned_to is None
+
+
+def test_a_blocked_ticket_is_never_given_to_another_team(network):
+    Category.objects.filter(is_security=True).update(is_active=False)
+
+    ticket = blocked(network)
+
+    assert ticket.team is None
+    assert AuditLog.objects.get(event="assignment_failed").payload["reason"] == "no_security_team"
 
 
 def test_round_robin_picks_the_member_assigned_longest_ago(network):
@@ -253,16 +285,100 @@ def test_an_approval_with_no_category_goes_to_the_fallback_team(network, api_as)
     assert AuditLog.objects.get(event="assignment_failed").payload["reason"] == "no_category"
 
 
-def test_a_rejection_assigns_nobody(network, api_as):
+def decide(client, item, action: str, **extra):
+    body = {"action_taken": action, "override_reason": "because", "time_spent_sec": 5, **extra}
+    return post(client, f"/api/review/items/{item.id}/decide", body)
+
+
+def test_a_rejection_keeps_the_ticket_with_its_team_to_be_worked(network, api_as):
+    item = review_item(network, team=network.team, assigned_team="network", category="access")
+
+    assert decide(api_as(network.people["ha"]), item, "reject").status_code == 200
+
+    ticket = Ticket.objects.get(pk=item.ticket_id)
+    assert (ticket.team, ticket.assigned_to) == (network.team, network.people["khoa"])
+
+
+def test_an_escalation_goes_to_the_teams_lead(network, api_as):
+    item = review_item(network, team=network.team, assigned_team="network")
+
+    decide(api_as(network.people["ha"]), item, "escalate")
+
+    ticket = Ticket.objects.get(pk=item.ticket_id)
+    assert (ticket.team, ticket.assigned_to) == (network.team, network.people["duc"])
+
+
+def test_an_escalation_with_no_lead_tells_the_managers(network, api_as):
+    TeamMembership.objects.filter(team=network.team).update(role="member")
+    item = review_item(network, team=network.team, assigned_team="network")
+
+    decide(api_as(network.people["ha"]), item, "escalate")
+
+    ticket = Ticket.objects.get(pk=item.ticket_id)
+    assert (ticket.team, ticket.assigned_to) == (network.team, None)
+    assert notices(network.people["huy"], "ticket.no_lead")
+
+
+def test_an_escalation_that_fails_still_leaves_the_ticket_with_its_team(
+    network, api_as, monkeypatch
+):
+    def broken(self, *args, **kwargs):
+        raise RuntimeError("assignment is down")
+
+    monkeypatch.setattr(Assignment, "place", broken)
+    item = review_item(network, team=network.team, assigned_team="network")
+
+    assert decide(api_as(network.people["ha"]), item, "escalate").status_code == 200
+
+    assert Ticket.objects.get(pk=item.ticket_id).team == network.team
+    assert AuditLog.objects.get(event="assignment_failed").payload["reason"] == "error"
+
+
+def test_edit_and_send_is_refused_and_leaves_the_review_open(network, api_as):
     item = review_item(network, category="network")
 
-    post(
-        api_as(network.people["ha"]),
-        f"/api/review/items/{item.id}/decide",
-        {"action_taken": "reject", "override_reason": "spam", "time_spent_sec": 5},
-    )
+    assert decide(api_as(network.people["ha"]), item, "edit_and_send").status_code == 422
 
-    assert Ticket.objects.get(pk=item.ticket_id).team is None
+    item.refresh_from_db()
+    assert item.state == "pending"
+
+
+def test_agreeing_with_a_block_keeps_it_with_security(network, api_as):
+    ticket = blocked(network)
+    item = ReviewItem.objects.get(ticket=ticket)
+
+    assert decide(api_as(network.people["anh"]), item, "approve").status_code == 200
+
+    ticket.refresh_from_db()
+    assert (ticket.team, ticket.status) == (Team.objects.of_security(), "blocked")
+
+
+# ── tickets no team has ──
+
+
+def test_the_sweep_gives_a_teamless_ticket_one_and_tells_nobody(network):
+    ticket = handed_off(network.people["lan"], category="network")
+    new = Ticket.objects.create(
+        public_id="TKT-NEW",
+        reporter=network.people["lan"],
+        subject_masked="s",
+        body_masked="b",
+        pii_level="routine",
+    )
+    sent = Message.objects.count()
+
+    assert assignment.give_missing_teams(dry_run=True)[-1] == (ticket.public_id, "network")
+    ticket.refresh_from_db()
+    assert ticket.team is None
+
+    assignment.give_missing_teams(dry_run=False)
+
+    ticket.refresh_from_db()
+    new.refresh_from_db()
+    assert (ticket.team, new.team) == (network.team, None)
+    assert Message.objects.count() == sent
+    audit = AuditLog.objects.get(event="ticket_team_set", ticket_id=ticket.id)
+    assert audit.payload["trigger"] == "repair"
 
 
 # ── take ──
@@ -614,3 +730,10 @@ def test_a_resolved_ticket_is_offered_to_nobody(network, api_as):
     lifecycle.automatic_move(ticket, "resolved")
 
     assert offered(api_as(network.people["huy"]), ticket) == {}
+
+
+def test_the_team_list_counts_who_is_on_duty(network, api_as):
+    teams = {t["slug"]: t for t in api_as(network.people["huy"]).get("/api/teams").json()}
+
+    assert (teams["network"]["members_count"], teams["network"]["on_duty_count"]) == (4, 2)
+    assert teams["platform"]["on_duty_count"] == 0
