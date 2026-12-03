@@ -417,19 +417,20 @@ class TicketManager(models.Manager["Ticket"]):
         )
 
     def board(
-        self, workflow_id: uuid.UUID, user: User, *, query: str, per_column: int
+        self,
+        workflow_id: uuid.UUID,
+        user: User,
+        *,
+        view: StaffView,
+        narrow: StaffFilter,
+        per_column: int,
     ) -> TicketBoard:
-        """The newest `per_column` tickets of each status in `workflow_id` `user` may read, and
-        every status's count."""
-        tickets = self.filter(workflow_status__workflow_id=workflow_id)
-        reach = self.reach(user)
-        if reach is not None:
-            tickets = tickets.filter(reach)
-        query = query.strip()
-        if query:
-            tickets = tickets.filter(
-                models.Q(public_id__icontains=query) | models.Q(subject_masked__icontains=query)
-            )
+        """The newest `per_column` tickets of each status in `workflow_id` that `view` shows `user`,
+        narrowed, and every status's count."""
+        tickets = self.filter(
+            workflow_status__workflow_id=workflow_id,
+            pk__in=self.in_view(view, user, narrow).order_by().values("pk"),
+        )
         counts = dict(tickets.values_list("status").annotate(n=models.Count("id")).order_by())
         newest = (
             tickets.annotate(

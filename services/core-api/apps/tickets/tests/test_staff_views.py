@@ -147,6 +147,43 @@ def test_security_can_list_open_and_board_tickets(api_as, employee_user, securit
     assert client.get(f"/api/tickets/board?workflow={workflow.id}").status_code == 200
 
 
+def test_the_board_shows_only_what_the_list_s_view_and_filters_show(
+    api_as, employee_user, technician_user
+):
+    from apps.lifecycle.models import Workflow
+
+    mine, urgent = make_ticket(employee_user), make_ticket(employee_user)
+    Ticket.objects.filter(pk=mine.pk).update(assigned_to=technician_user, priority="P3")
+    Ticket.objects.filter(pk=urgent.pk).update(priority="P1")
+    workflow = Workflow.objects.get(is_default=True)
+    client = api_as(technician_user)
+
+    def board(narrow: str) -> tuple[list[str], int]:
+        body = client.get(f"/api/tickets/board?workflow={workflow.id}&{narrow}").json()
+        return [r["public_id"] for r in body["items"]], sum(body["counts"].values())
+
+    assert board("view=all")[1] == 2
+    assert board("view=mine") == ([mine.public_id], 1)
+    assert board("priority=P1") == ([urgent.public_id], 1)
+    assert board("step=take") == ([urgent.public_id], 1)
+    assert board("team=no-such-team") == ([], 0)
+
+
+def test_the_board_s_work_view_hides_a_security_held_ticket_from_others(
+    api_as, employee_user, technician_user
+):
+    from apps.lifecycle.models import Workflow
+
+    held = make_ticket(employee_user)
+    Ticket.objects.filter(pk=held.pk).update(assigned_to=technician_user)
+    ReviewItem.objects.create(ticket=held, queue="injection", priority=1)
+    workflow = Workflow.objects.get(is_default=True)
+
+    board = api_as(technician_user).get(f"/api/tickets/board?workflow={workflow.id}&view=work")
+
+    assert board.json()["items"] == []
+
+
 def test_the_detail_loads_its_lists_in_a_fixed_number_of_queries(
     api_as, employee_user, technician_user, django_assert_max_num_queries
 ):

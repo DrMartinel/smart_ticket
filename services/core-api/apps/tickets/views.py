@@ -74,10 +74,18 @@ def list_tickets(
 def ticket_board(
     request: AuthedRequest,
     workflow: uuid.UUID,
+    view: StaffView = StaffView.ALL,
     q: str = "",
+    team: str = "",
+    priority: str = "",
+    step: WorkStep | None = None,
+    due_soon: bool = False,
     per_column: int = Query(50, ge=1, le=200),
 ) -> TicketBoard:
-    return Ticket.objects.board(workflow, request.auth.user, query=q, per_column=per_column)
+    narrow = StaffFilter(query=q, team=team, priority=priority, step=step, due_soon=due_soon)
+    return Ticket.objects.board(
+        workflow, request.auth.user, view=view, narrow=narrow, per_column=per_column
+    )
 
 
 @router.get("/{public_id}/detail", auth=SessionAuth(), response=StaffTicketDetail)
