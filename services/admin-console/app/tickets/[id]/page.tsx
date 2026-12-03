@@ -1,125 +1,107 @@
 "use client";
 
-import CommentsPanel from "@/components/CommentsPanel";
-import CuesPanel from "@/components/CuesPanel";
-import PriorityDialog from "@/components/PriorityDialog";
-import SlaBadge, { PriorityChip } from "@/components/SlaBadge";
-import ReassignDialog from "@/components/ReassignDialog";
+// One ticket, shown by its stage: review it, work on it, or resolve it. The problem is read on the left
+// and acted on at the right.
+
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
-import {
-  Activity,
-  CheckCircle2,
-  ChevronRight,
-  Circle,
-  History as HistoryIcon,
-  Lock,
-  MessageSquare,
-  Sparkles,
-  Terminal,
-} from "lucide-react";
-import { useRequireAuth } from "@/lib/auth";
-import { api, ApiError } from "@/lib/api";
-import { BRANCH_LABEL, INTENT_LABEL, QUEUE_LABEL, reasonText } from "@/lib/explain";
-import { dateTime, humanize, percent, relativeTime } from "@/lib/format";
-import { customerTierTone, piiLevelTone, priorityTone } from "@/lib/badges";
+import { ArrowRight, Sparkles } from "lucide-react";
+import AgentDrafts from "@/components/AgentDrafts";
+import CuesPanel from "@/components/CuesPanel";
 import PiiText from "@/components/PiiText";
-import StatusChip from "@/components/StatusChip";
+import PriorityDialog from "@/components/PriorityDialog";
+import ReassignDialog from "@/components/ReassignDialog";
 import ReviewForm, { type ReviewDecisionPayload } from "@/components/ReviewForm";
 import RunbookPanel, { ManualRunbooks } from "@/components/RunbookPanel";
-import TicketFieldsPanel, {
-  countMissingRequiredFields,
-  type TicketFieldDef,
-  type TicketFieldValueItem,
-} from "@/components/TicketFieldsPanel";
-import TrustSignalsPanel, { type TrustSignalsPanelProps } from "@/components/TrustSignalsPanel";
-import AgentDrafts from "@/components/AgentDrafts";
-import AgentTrace from "@/components/AgentTrace";
-import { agentApi } from "@/lib/agent";
-import type { AgentActionOut, StaffTicketDetail } from "@/lib/types/generated";
+import SlaBadge, { PriorityChip } from "@/components/SlaBadge";
+import { useVisibleTeams } from "@/components/TeamPicker";
+import StatusChip from "@/components/StatusChip";
+import TicketFieldsPanel from "@/components/TicketFieldsPanel";
+import Activity from "@/components/ticket/Activity";
+import Fold from "@/components/ticket/Fold";
+import MoveDialog from "@/components/ticket/MoveDialog";
+import ResolvePanel from "@/components/ticket/ResolvePanel";
+import ReviewDecision from "@/components/ticket/ReviewDecision";
+import NextStepBar from "@/components/ticket/NextStepBar";
+import StageBar from "@/components/ticket/StageBar";
+import { ticketEvents } from "@/components/ticket/Timeline";
+import { moveRefusal } from "@/components/ticket/useMoveForm";
+import WorkBar from "@/components/ticket/WorkBar";
+import WorkflowMap from "@/components/ticket/WorkflowMap";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Page, PageHeader } from "@/components/ui/page-header";
-import { Decision, Panel, Proposal } from "@/components/ui/panel";
+import { Facts, Panel } from "@/components/ui/panel";
 import { ErrorState, LoadingState, Skeleton } from "@/components/ui/states";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
-import { KIND_LABEL, type StatusKind } from "@/lib/lifecycle";
+import { agentApi } from "@/lib/agent";
+import { ApiError, api } from "@/lib/api";
+import { useRequireAuth } from "@/lib/auth";
+import { customerTierTone } from "@/lib/badges";
+import { useCategories } from "@/lib/categories";
+import { QUEUE_LABEL, reasonText } from "@/lib/explain";
+import { dateTime, humanize, relativeTime } from "@/lib/format";
+import {
+  type TicketLifecycle,
+  type TicketMove,
+  type TicketTransfer,
+  WAITING_ON_REQUESTER,
+  fieldsOf,
+  moveName,
+} from "@/lib/lifecycle";
+import { ownerText, statusText, teamText } from "@/lib/next-step";
 import { P, can, supervises } from "@/lib/permissions";
+import type { AgentActionOut, Stage, StaffTicketDetail } from "@/lib/types/generated";
 
-type Detail = StaffTicketDetail;
-type WorkspaceTab = "conversation" | "diagnostics" | "runbooks" | "triage";
-
-interface Lifecycle {
-  status: string;
-  workflow_id: string | null;
-  workflow_name: string | null;
-  workflow_status: { id: string; key: string; name: string; is_pipeline: boolean } | null;
-  version: number;
-  waiting_transform: boolean;
-  fields: TicketFieldDef[];
-  field_values: TicketFieldValueItem[];
-}
-
-interface Move {
-  status: { id: string; key: string; name: string; color: string };
-  transition_id: string | null;
-  transition_name: string | null;
-  rule_count: number;
-}
-
-interface Transfer {
-  id: string;
-  trigger: string;
-  state: string;
-  failure_reason: string;
-  before_status_name: string | null;
-  after_status_name: string | null;
-  actor_username: string | null;
-  created_at: string;
-}
-
-interface ReviewItemDetail {
-  claimed_by: string | null;
-  trust_signals: TrustSignalsPanelProps["trustSignals"];
-  trust_score: number | null;
-  trust_contributions: Record<string, number> | null;
-  routing_decisions: TrustSignalsPanelProps["routingDecision"][];
-}
-
-const TRIAGE = new Set(["new", "awaiting_requester"]);
 // Refusals after which a decision draft can no longer be applied.
 const DRAFT_GONE = new Set(["agent_action_expired", "agent_action_not_pending", "not_pending"]);
+// Reviews whose decision is more than whether the type is right.
+const FULL_FORM_QUEUES = new Set(["injection", "pii_verify", "runbook_approval"]);
+const FULL_FORM_ACTIONS = new Set(["reject", "escalate"]);
 
 export default function TicketPage() {
   const user = useRequireAuth();
   const { id } = useParams<{ id: string }>();
-  const [detail, setDetail] = useState<Detail | null>(null);
-  const [lifecycle, setLifecycle] = useState<Lifecycle | null>(null);
-  const [moves, setMoves] = useState<Move[]>([]);
-  const [transfers, setTransfers] = useState<Transfer[]>([]);
-  const [lifecycleRefused, setLifecycleRefused] = useState(false);
-  const [reviewItem, setReviewItem] = useState<ReviewItemDetail | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const toast = useToast();
+  const { categories } = useCategories();
+  const teams = useVisibleTeams(user);
+  const [detail, setDetail] = useState<StaffTicketDetail | null>(null);
+  const [lifecycle, setLifecycle] = useState<TicketLifecycle | null>(null);
+  const [moves, setMoves] = useState<TicketMove[]>([]);
+  const [transfers, setTransfers] = useState<TicketTransfer[]>([]);
+  const [lifecycleRefused, setLifecycleRefused] = useState(false);
+  // Who claimed the open review, if anyone.
+  const [claimedBy, setClaimedBy] = useState<string | null>(null);
+  const [decideAnyway, setDecideAnyway] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [priorityOpen, setPriorityOpen] = useState(false);
   const [reassignOpen, setReassignOpen] = useState(false);
+  // The status a move popup or the last stage is open for.
+  const [popupTo, setPopupTo] = useState<string | null>(null);
+  const [resolvingTo, setResolvingTo] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<AgentActionOut[]>([]);
   const [draftsFailed, setDraftsFailed] = useState(false);
-  const [tab, setTab] = useState<WorkspaceTab | null>(null);
   // The decision draft open in the review form, and the one its answers apply (while pending).
   const [formDraft, setFormDraft] = useState<AgentActionOut | null>(null);
   const [usingDraft, setUsingDraft] = useState<AgentActionOut | null>(null);
   const usesAgent = can(user, P.agentUse);
+  const reviews = can(user, P.reviewQueue);
 
   const load = useCallback(async () => {
     try {
-      const d = await api.get<Detail>(`/api/tickets/${id}/detail`);
+      const d = await api.get<StaffTicketDetail>(`/api/tickets/${id}/detail`);
       setDetail(d);
-      setReviewItem(d.review ? await api.get<ReviewItemDetail>(`/api/review/items/${d.review.id}`) : null);
+      if (d.review && reviews) {
+        try {
+          setClaimedBy((await api.get<{ claimed_by: string | null }>(`/api/review/items/${d.review.id}`)).claimed_by);
+        } catch (err) {
+          if (!(err instanceof ApiError && err.status === 403)) throw err;
+          setClaimedBy(null);
+        }
+      } else setClaimedBy(null);
       if (usesAgent) {
         const items = new Set(d.reviews.map((r) => r.id));
         try {
@@ -140,9 +122,9 @@ export default function TicketPage() {
     }
     try {
       const [l, m, t] = await Promise.all([
-        api.get<Lifecycle>(`/api/lifecycle/tickets/${id}`),
-        api.get<Move[]>(`/api/lifecycle/tickets/${id}/transitions`),
-        api.get<Transfer[]>(`/api/lifecycle/tickets/${id}/transfers`),
+        api.get<TicketLifecycle>(`/api/lifecycle/tickets/${id}`),
+        api.get<TicketMove[]>(`/api/lifecycle/tickets/${id}/transitions`),
+        api.get<TicketTransfer[]>(`/api/lifecycle/tickets/${id}/transfers`),
       ]);
       setLifecycle(l);
       setMoves(m);
@@ -152,7 +134,7 @@ export default function TicketPage() {
       if (err instanceof ApiError && err.status === 403) setLifecycleRefused(true);
       else setError("Couldn't load this ticket.");
     }
-  }, [id, usesAgent]);
+  }, [id, usesAgent, reviews]);
 
   useEffect(() => {
     if (user) void load();
@@ -182,14 +164,9 @@ export default function TicketPage() {
           <Skeleton className="h-7 w-2/3" />
           <Skeleton className="mt-3 h-4 w-1/3" />
         </div>
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_310px]">
-          <Card className="p-5">
-            <LoadingState rows={5} label="Loading ticket" />
-          </Card>
-          <Card className="p-5">
-            <LoadingState rows={3} />
-          </Card>
-        </div>
+        <Card className="p-5">
+          <LoadingState rows={5} label="Loading ticket" />
+        </Card>
       </Page>
     );
 
@@ -201,6 +178,7 @@ export default function TicketPage() {
       await load();
     } catch (err) {
       toast.error(err instanceof ApiError ? `Not done: ${err.message}` : "Not done: something went wrong. Try again.");
+      await load();
     } finally {
       setBusy(false);
     }
@@ -218,48 +196,199 @@ export default function TicketPage() {
     }
   };
 
-  const latest = detail.routing[0];
+  const review = detail.review;
+  const categoryName = (slug: string | null | undefined) => categories.find((c) => c.slug === slug)?.name ?? slug ?? null;
+  // The AI's guess counts only while it is still a category.
+  const guess = categories.some((c) => c.slug === detail.ai?.category) ? (detail.ai?.category ?? null) : null;
+  const category = detail.category ?? guess;
   const runbookItem = detail.reviews.find((r) => r.queue === "runbook_approval") ?? null;
   const mayReveal = can(user, P.piiReveal);
-  const inTriage = TRIAGE.has(detail.status.key);
-  const isResolved = Boolean(detail.resolved_at);
+  const canReply = can(user, P.ticketsComment);
+  const canFill = can(user, P.ticketsFieldsWrite);
+  const owned = Boolean(detail.assignee);
   const canTake =
-    !detail.assignee &&
+    !owned &&
     !!detail.assigned_team &&
     can(user, P.ticketsTake) &&
     (supervises(user, detail.assigned_team) || (user.teams ?? []).some((t) => t.team === detail.assigned_team));
 
-  const hasAgentEvidence = Boolean(
-    detail.agent_trace || (detail.agent_steps ?? []).length > 0 || (detail.agent_conversation ?? []).length > 0,
-  );
-  const showDiagnostics = can(user, P.infraRead) || hasAgentEvidence;
-  const showRunbooks = can(user, P.runbooksExecute) && (Boolean(runbookItem) || !isResolved);
+  const resolving = detail.stage === "work" ? moves.find((m) => m.status.id === resolvingTo) : undefined;
+  const popup = moves.find((m) => m.status.id === popupTo);
+  const stage: Stage = resolving ? "resolve" : detail.stage;
+  const resolved = detail.stage === "resolve";
+  const events = ticketEvents(detail, transfers);
 
-  const defaultTab: WorkspaceTab = runbookItem
-    ? "runbooks"
-    : inTriage && showDiagnostics
-      ? "diagnostics"
-      : "conversation";
-  const activeTab: WorkspaceTab =
-    tab === "diagnostics" && !showDiagnostics
-      ? defaultTab
-      : tab === "runbooks" && !showRunbooks
-        ? defaultTab
-        : (tab ?? defaultTab);
+  // The review, when this person decides it.
+  const heldByOther = review?.state === "claimed" && claimedBy !== null && claimedBy !== user.id;
+  const fullForm =
+    review !== null &&
+    (FULL_FORM_QUEUES.has(review.queue) || FULL_FORM_ACTIONS.has(String((formDraft?.arguments.payload as { action_taken?: string } | undefined)?.action_taken)));
 
-  // Stage index: 1 = Triage, 2 = Work & reply, 3 = Resolved
-  const stage: 1 | 2 | 3 = isResolved ? 3 : detail.review || inTriage ? 1 : 2;
-  const missingRequiredFields = lifecycle ? countMissingRequiredFields(lifecycle.fields, lifecycle.field_values) : 0;
+  const claim = async () => {
+    if (!review || review.state !== "pending") return;
+    try {
+      await api.post(`/api/review/items/${review.id}/claim`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409)
+        throw new ApiError(409, "someone else took this review just now", err.code);
+      throw err;
+    }
+  };
 
-  const moveTicket = (m: Move) => {
+  const decide = (payload: ReviewDecisionPayload) =>
+    act(async () => {
+      if (!review) return;
+      const now = await api.get<{ claimed_by: string | null }>(`/api/review/items/${review.id}`);
+      if (now.claimed_by !== null && now.claimed_by !== user.id && !decideAnyway)
+        throw new ApiError(409, "someone else took this review just now");
+      const path = `/api/review/items/${review.id}/decide`;
+      if (usingDraft && usingDraft.path === path) {
+        try {
+          await agentApi.apply(usingDraft, payload);
+        } catch (err) {
+          if (err instanceof ApiError && DRAFT_GONE.has(err.code ?? "")) {
+            const gone = usingDraft.action_id;
+            setUsingDraft(null);
+            setDrafts((prev) => prev.filter((a) => a.action_id !== gone));
+            throw new ApiError(err.status, "this draft is gone. Check whether it was saved before you save again", err.code);
+          }
+          throw err;
+        }
+      } else await api.post(path, payload);
+      setUsingDraft(null);
+      setFormDraft(null);
+      setDecideAnyway(false);
+    }, "Review done.");
+
+  const moved = (move: TicketMove, waiting: boolean) => {
+    setPopupTo(null);
+    setResolvingTo(null);
+    toast.success(
+      waiting
+        ? `The move to ${move.status.name} has started. It finishes when its checks are done.`
+        : move.status.kind === "completed"
+          ? "Ticket resolved."
+          : `Moved to ${move.status.name}.`,
+    );
+    void load();
+  };
+
+  const startMove = (move: TicketMove) => {
     if (!lifecycle) return;
-    void act(
-      () =>
-        api.post(`/api/lifecycle/tickets/${id}/move`, {
-          status_id: m.status.id,
-          expected_version: lifecycle.version,
-        }),
-      `Moved to ${m.status.name}.`,
+    if (move.status.kind === "completed" && !resolved) return setResolvingTo(move.status.id);
+    const asks = canReply && !move.waits && move.status.key === WAITING_ON_REQUESTER;
+    if (asks || fieldsOf(move, lifecycle.fields, "unmet").length > 0) return setPopupTo(move.status.id);
+    setBusy(true);
+    void api
+      .post<{ waiting_transform: boolean }>(`/api/lifecycle/tickets/${id}/move`, {
+        status_id: move.status.id,
+        expected_version: lifecycle.version,
+      })
+      .then((res) => moved(move, res.waiting_transform))
+      .catch((err: unknown) => {
+        toast.error(moveRefusal(err));
+        void load();
+      })
+      .finally(() => setBusy(false));
+  };
+
+  const decisionPanel = review && (
+    <Panel id="decision" title="Your decision" className="border-primary/40" data-tour="ticket-review">
+      {!reviews ? (
+        <p className="text-sm text-muted-foreground">A reviewer decides this one. Your account can&apos;t.</p>
+      ) : heldByOther && !decideAnyway ? (
+        <div className="flex flex-col items-start gap-2 text-sm">
+          <p>Someone else is reviewing this ticket.</p>
+          <Button variant="link" size="inline" onClick={() => setDecideAnyway(true)}>
+            Decide it anyway
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <p className="text-xs text-muted-foreground">Why it needs a person: {QUEUE_LABEL[review.queue] ?? humanize(review.queue)}</p>
+          {fullForm ? (
+            <ReviewForm
+              key={formDraft?.action_id ?? "own"}
+              aiCategory={guess}
+              hasProposal={Boolean(detail.ai?.proposed_intent)}
+              submitting={busy}
+              initial={(formDraft?.arguments.payload ?? {}) as Partial<ReviewDecisionPayload>}
+              onSubmit={(payload) => void decide(payload)}
+            />
+          ) : (
+            <ReviewDecision
+              key={formDraft?.action_id ?? "own"}
+              category={category}
+              fromAi={category !== null && category === detail.ai?.category}
+              submitting={busy}
+              initial={(formDraft?.arguments.payload ?? {}) as Partial<ReviewDecisionPayload>}
+              onSubmit={(payload) => void decide(payload)}
+            />
+          )}
+        </div>
+      )}
+    </Panel>
+  );
+
+  const teamName = detail.assigned_team ? teamText(detail.assigned_team, teams) : null;
+  const usual = moves.find((m) => m.is_usual);
+  const mine = detail.assignee === user.username;
+  const waitingForReply = detail.status.key === WAITING_ON_REQUESTER;
+  const usualOnTop = stage === "work" && mine && !lifecycle?.waiting_transform ? usual : undefined;
+
+  const nextStepBar = () => {
+    if (resolved) return <NextStepBar title="Finished" detail="Nothing left to do" />;
+    if (resolving) return <NextStepBar title="Last step" detail="Fill in the form below to resolve this ticket" />;
+    if (stage === "review") {
+      if (!review) return <NextStepBar title="Being sorted" detail="Nothing to do yet" />;
+      if (!reviews) return <NextStepBar title="Waiting for a reviewer" detail="Your account can't review tickets" />;
+      if (heldByOther && !decideAnyway) return <NextStepBar title="Being reviewed" detail="Someone else is reviewing this ticket" />;
+      return (
+        <NextStepBar title="Review this ticket" detail={QUEUE_LABEL[review.queue] ?? humanize(review.queue)}>
+          <Button
+            onClick={() => {
+              const panel = document.getElementById("decision");
+              panel?.scrollIntoView({ behavior: "smooth", block: "center" });
+              panel?.querySelector<HTMLElement>("input, button, select, textarea")?.focus({ preventScroll: true });
+            }}
+          >
+            Go to your decision
+          </Button>
+        </NextStepBar>
+      );
+    }
+    if (!owned)
+      return (
+        <NextStepBar
+          title="Nobody has this ticket yet"
+          detail={canTake ? undefined : teamName ? `Someone in team ${teamName} can take it` : "It has no team"}
+        >
+          {canTake ? (
+            <Button
+              disabled={busy}
+              onClick={() =>
+                void act(() => api.post(`/api/tickets/${id}/take`, { expected_version: detail.version }), "This ticket is yours.")
+              }
+            >
+              Take this ticket
+            </Button>
+          ) : (
+            lifecycle && <Button onClick={() => setReassignOpen(true)}>Give it to someone</Button>
+          )}
+        </NextStepBar>
+      );
+    if (lifecycle?.waiting_transform) return <NextStepBar title="A move is running" detail="You can continue when it finishes" />;
+    return (
+      <NextStepBar
+        title={waitingForReply ? "Waiting for their reply" : mine ? "Work on this ticket" : `${detail.assignee} is working on it`}
+        detail={waitingForReply ? "You can continue when they answer" : undefined}
+      >
+        {usualOnTop && (
+          <Button disabled={busy} title={`Moves to ${usualOnTop.status.name}`} onClick={() => startMove(usualOnTop)}>
+            {moveName(usualOnTop)}
+          </Button>
+        )}
+      </NextStepBar>
     );
   };
 
@@ -272,146 +401,45 @@ export default function TicketPage() {
         meta={
           <>
             <span className="num rounded-sm bg-muted px-1.5 py-0.5 text-xs text-foreground">{detail.public_id}</span>
-            <StatusChip name={detail.status.name} color={detail.status.color} />
             <PriorityChip priority={detail.priority} />
             <SlaBadge badge={detail.sla} />
             <span>
-              from {detail.reporter_person.username} via {humanize(detail.source).toLowerCase()}
+              Owner: {ownerText(detail, user.username)}
+              {detail.assigned_team && ` · Team ${teamText(detail.assigned_team, teams)}`}
             </span>
             <span className="num text-xs" title={dateTime(detail.created_at)}>
-              {relativeTime(detail.created_at)}
+              Opened {relativeTime(detail.created_at)} by {detail.reporter_person.username}
             </span>
           </>
         }
       />
 
-      {/* ── Guided Next-Step Bar ── */}
-      <div
-        className={`mb-6 rounded-lg border px-4 py-3.5 ${
-          detail.review
-            ? "border-primary/40 bg-primary-soft/40"
-            : isResolved
-              ? "border-border bg-muted/40"
-              : "border-border bg-card"
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-col gap-2">
-            {/* 3-step progress strip */}
-            <ol className="flex flex-wrap items-center gap-2 text-xs">
-              <StagePill step={1} current={stage} label="Triage" />
-              <ChevronRight className="size-3 text-muted-foreground/60" aria-hidden />
-              <StagePill step={2} current={stage} label="Work & reply" />
-              <ChevronRight className="size-3 text-muted-foreground/60" aria-hidden />
-              <StagePill step={3} current={stage} label="Resolved" />
-            </ol>
+      {nextStepBar()}
 
-            {/* Clear human instruction for the current stage */}
-            <p className="text-sm text-foreground">
-              {detail.review ? (
-                detail.review.state === "pending" ? (
-                  <>
-                    <span className="font-medium">Triage needed:</span> Claim this review to confirm the category and
-                    send the ticket to the support queue.
-                  </>
-                ) : (
-                  <>
-                    <span className="font-medium">Review claimed:</span> Confirm the category and decision below to
-                    unlock team assignment and replies.
-                  </>
-                )
-              ) : isResolved ? (
-                <>
-                  <span className="font-medium">Resolved</span>{" "}
-                  <span className="text-muted-foreground">({dateTime(detail.resolved_at)})</span>
-                </>
-              ) : canTake ? (
-                <>
-                  <span className="font-medium">Unassigned in team {detail.assigned_team}:</span> Take ownership to
-                  start working and replying.
-                </>
-              ) : detail.assignee ? (
-                <>
-                  <span className="font-medium">Assigned to {detail.assignee}</span>
-                  {detail.assigned_team && <span className="text-muted-foreground"> · Team {detail.assigned_team}</span>}
-                </>
-              ) : (
-                <span className="text-muted-foreground">
-                  {inTriage ? "Waiting on triage to finish." : "Open and ready for staff action."}
-                </span>
-              )}
-            </p>
-          </div>
+      <StageBar
+        stage={stage}
+        done={resolved}
+        notes={{
+          review: detail.stage !== "review" ? "Done" : review ? reviews ? "You decide" : "A reviewer decides" : "The system is sorting it",
+          work: resolved || resolving ? "Done" : detail.stage === "work" ? (owned ? statusText(detail.status.name) : "Nobody yet") : "",
+          resolve: resolved ? statusText(detail.status.name) : resolving ? "Last step" : "",
+        }}
+      />
 
-          {/* Primary action button(s) right on the bar */}
-          <div className="flex flex-wrap items-center gap-2">
-            {detail.review && detail.review.state === "pending" && (
-              <>
-                <Badge variant={priorityTone(detail.review.priority)}>P{detail.review.priority}</Badge>
-                <Badge variant="neutral">{QUEUE_LABEL[detail.review.queue] ?? humanize(detail.review.queue)}</Badge>
-                <Button
-                  disabled={busy}
-                  onClick={() =>
-                    act(() => api.post(`/api/review/items/${detail.review!.id}/claim`), "You've claimed this review.")
-                  }
-                >
-                  Claim review
-                </Button>
-              </>
-            )}
-            {!detail.review && canTake && (
-              <Button
-                disabled={busy}
-                onClick={() =>
-                  act(
-                    () => api.post(`/api/tickets/${id}/take`, { expected_version: detail.version }),
-                    "You have the ticket.",
-                  )
-                }
-              >
-                Take ticket
-              </Button>
-            )}
-            {!detail.review && !inTriage && lifecycle && !lifecycle.waiting_transform && moves.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {missingRequiredFields > 0 && (
-                  <Badge variant="warn">
-                    {missingRequiredFields} required field{missingRequiredFields > 1 ? "s" : ""} missing
-                  </Badge>
-                )}
-                {moves.slice(0, 2).map((m) => (
-                  <Button
-                    key={m.status.id}
-                    variant={m.status.key === "resolved" ? "default" : "outline"}
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => moveTicket(m)}
-                    title={m.transition_name ?? undefined}
-                  >
-                    Move to {m.status.name}
-                  </Button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_310px]">
-        {/* ── Main Workspace Column ── */}
-        <div className="flex min-w-0 flex-col gap-5">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-6">
           {draftsFailed && <p className="text-sm text-muted-foreground">Couldn&apos;t load the assistant&apos;s drafts.</p>}
           <AgentDrafts
             drafts={drafts}
             busy={busy}
             version={detail.version}
-            canDecide={(d) => d.target_ref === detail.review?.id && detail.review?.state !== "pending"}
-            openReview={(d) => d.target_ref === detail.review?.id}
+            canDecide={(d) => reviews && d.target_ref === review?.id && !heldByOther}
+            openReview={(d) => d.target_ref === review?.id}
             onUse={(d) => {
               setFormDraft(d);
               setUsingDraft(d);
             }}
-            onApply={(d) => act(() => dropIfGone(d, () => agentApi.apply(d)), "Applied the assistant's draft.")}
+            onApply={(d) => void act(() => dropIfGone(d, () => agentApi.apply(d)), "Applied the assistant's draft.")}
             onDismiss={(d) => {
               if (usingDraft?.action_id === d.action_id) setUsingDraft(null);
               if (formDraft?.action_id === d.action_id) setFormDraft(null);
@@ -419,68 +447,57 @@ export default function TicketPage() {
             }}
           />
 
-          {/* Compact Review Form — only shown once claimed (Claim button is in the top bar) */}
-          {detail.review && detail.review.state !== "pending" && (
-            <Panel
-              title="Triage decision"
-              data-tour="ticket-review"
-              className="border-primary/40"
-              aside={
-                <span className="flex items-center gap-2 text-xs">
-                  <Badge variant={priorityTone(detail.review.priority)}>P{detail.review.priority}</Badge>
-                  <span className="text-muted-foreground">
-                    {QUEUE_LABEL[detail.review.queue] ?? humanize(detail.review.queue)}
-                  </span>
-                </span>
-              }
-            >
-              <ReviewForm
-                key={formDraft?.action_id ?? "own"}
-                aiCategory={detail.ai?.category ?? null}
-                hasProposal={Boolean(detail.ai?.proposed_intent)}
-                submitting={busy}
-                initial={(formDraft?.arguments.payload ?? {}) as Partial<ReviewDecisionPayload>}
-                onSubmit={(payload: ReviewDecisionPayload) =>
-                  act(async () => {
-                    const path = `/api/review/items/${detail.review!.id}/decide`;
-                    if (usingDraft && usingDraft.path === path) {
-                      try {
-                        await agentApi.apply(usingDraft, payload);
-                      } catch (err) {
-                        if (err instanceof ApiError && DRAFT_GONE.has(err.code ?? "")) {
-                          const gone = usingDraft.action_id;
-                          setUsingDraft(null);
-                          setDrafts((prev) => prev.filter((a) => a.action_id !== gone));
-                          throw new ApiError(
-                            err.status,
-                            "the draft is no longer pending; reload to check whether it was saved before saving again",
-                            err.code,
-                          );
-                        }
-                        throw err;
-                      }
-                    } else await api.post(path, payload);
-                    setUsingDraft(null);
-                    setFormDraft(null);
-                  }, "Triage decision saved.")
-                }
-              />
+          {resolving && lifecycle && (
+            <ResolvePanel
+              key={resolving.status.id}
+              publicId={detail.public_id}
+              lifecycle={lifecycle}
+              move={resolving}
+              canFill={canFill}
+              canReply={canReply}
+              onBack={() => setResolvingTo(null)}
+              onResolved={(waiting) => moved(resolving, waiting)}
+              onOutdated={() => void load()}
+            />
+          )}
+
+          {resolved && (
+            <Panel title={statusText(detail.status.name)}>
+              <div className="flex flex-col gap-4">
+                <Facts termWidth="140px">
+                  <dt className="text-muted-foreground">Finished</dt>
+                  <dd>{dateTime(detail.resolved_at)}</dd>
+                  <dt className="text-muted-foreground">Type</dt>
+                  <dd>{categoryName(detail.category) ?? "Not set"}</dd>
+                  <dt className="text-muted-foreground">Handled by</dt>
+                  <dd>{ownerText(detail, user.username)}</dd>
+                  {lifecycle?.field_values
+                    .filter((v) => v.value !== null && v.value !== "" && v.value !== false)
+                    .map((v) => (
+                      <div key={v.field_id} className="contents">
+                        <dt className="text-muted-foreground">{v.field_name}</dt>
+                        <dd className="break-words whitespace-pre-wrap">{v.value === true ? "Yes" : String(v.value)}</dd>
+                      </div>
+                    ))}
+                </Facts>
+                {moves.length > 0 && !lifecycle?.waiting_transform && (
+                  <div className="flex flex-wrap gap-2">
+                    {moves.map((m) => (
+                      <Button key={m.status.id} variant="outline" disabled={busy} onClick={() => startMove(m)}>
+                        {moveName(m)}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </Panel>
           )}
 
-          {/* ── Unified Ticket Brief (Request + Chat Assistant's findings together) ── */}
-          <Card className="overflow-hidden" data-tour="ticket-request">
-            <div className="px-5 py-4">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <h2 className="eyebrow text-foreground/80">Requester&apos;s message</h2>
-                {detail.ai?.category && (
-                  <Badge variant="neutral">
-                    Suggested: {detail.ai.category}
-                    {detail.ai.category_confidence !== null && ` · ${percent(detail.ai.category_confidence, 0)}`}
-                  </Badge>
-                )}
-              </div>
-              <div className="whitespace-pre-wrap text-[15px] leading-7">
+          <section className="flex flex-col gap-3" data-tour="ticket-request">
+            <h2 className="text-base font-semibold">What&apos;s wrong</h2>
+            <div className="rounded-md border border-border bg-card px-4 py-3">
+              <p className="mb-1 text-xs text-muted-foreground">Requester, in their own words</p>
+              <div className="text-[15px] leading-7 break-words whitespace-pre-wrap">
                 <PiiText
                   publicId={detail.public_id}
                   text={detail.body_masked}
@@ -490,463 +507,147 @@ export default function TicketPage() {
                 />
               </div>
               {mayReveal && (detail.pii_placeholders ?? []).length > 0 && (
-                <p className="mt-2 text-[11px] text-muted-foreground">
-                  Chips are masked placeholders. Click one to reveal (requires claiming or owning this ticket; every
-                  reveal is logged).
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Personal data is hidden. Click a label to see it; each look is logged.
+                  {review?.state === "pending" && reviews && (
+                    <>
+                      {" "}
+                      You need to{" "}
+                      <Button variant="link" size="inline" className="text-xs" disabled={busy} onClick={() => void act(claim, "This review is yours.")}>
+                        take this review
+                      </Button>{" "}
+                      first.
+                    </>
+                  )}
                 </p>
               )}
             </div>
-
             {detail.proposed_handoff_summary && (
-              <div className="border-t border-border bg-proposal-soft/45 px-5 py-4">
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-proposal">
-                    <Sparkles className="size-3.5" aria-hidden />
-                    Assistant&apos;s findings
-                  </span>
-                  {detail.agent_handoff_reason && (
-                    <span className="text-xs text-muted-foreground">{reasonText(detail.agent_handoff_reason)}</span>
-                  )}
-                </div>
-                <p className="whitespace-pre-wrap text-sm leading-6 text-foreground/95">
-                  {detail.proposed_handoff_summary}
+              <div className="rounded-md border border-dashed border-proposal/50 bg-proposal-soft/45 px-4 py-3">
+                <p className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-proposal">
+                  <Sparkles className="size-4" aria-hidden />
+                  What the assistant found
+                </p>
+                <p className="text-sm leading-6 break-words whitespace-pre-wrap">{detail.proposed_handoff_summary}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  A suggestion. Please check it.
+                  {detail.agent_handoff_reason && ` ${reasonText(detail.agent_handoff_reason)}`}
                 </p>
               </div>
             )}
-          </Card>
+          </section>
 
-          {/* ── Workflow Custom Fields (prominent in main column when defined) ── */}
-          {lifecycle && lifecycle.fields.length > 0 && (
-            <TicketFieldsPanel
-              publicId={detail.public_id}
-              workflowName={lifecycle.workflow_name}
-              fields={lifecycle.fields}
-              values={lifecycle.field_values}
-              canEdit={can(user, P.ticketsFieldsWrite)}
-              disabled={busy || lifecycle.waiting_transform}
-              onSaved={() => {
-                toast.success("Fields saved");
-                void load();
-              }}
-            />
+          {!resolved && !resolving && (
+            <section className="flex flex-col gap-3" data-tour="ticket-cues">
+              <h2 className="text-base font-semibold">What we know</h2>
+              {can(user, P.infraRead) ? (
+                <CuesPanel publicId={detail.public_id} customer={detail.customer?.name ?? null} />
+              ) : (
+                <p className="rounded-md border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+                  Your account can&apos;t see cloud checks. People with access to the Cloud pages can.
+                </p>
+              )}
+            </section>
           )}
 
-          {/* ── Focused 4-Tab Workspace ── */}
-          <Card className="overflow-hidden">
-            <Tabs value={activeTab} onValueChange={(v) => setTab(v as WorkspaceTab)}>
-              <div className="border-b border-border px-4 pt-2 sm:px-5">
-                <TabsList variant="line" className="w-full justify-start gap-4 overflow-x-auto">
-                  <TabsTrigger value="conversation" className="flex-none pb-2.5" data-tour="ticket-comments">
-                    <MessageSquare className="size-3.5" aria-hidden />
-                    Conversation
-                  </TabsTrigger>
-                  {showDiagnostics && (
-                    <TabsTrigger value="diagnostics" className="flex-none pb-2.5" data-tour="ticket-cues">
-                      <Activity className="size-3.5" aria-hidden />
-                      Diagnostics
-                    </TabsTrigger>
-                  )}
-                  {showRunbooks && (
-                    <TabsTrigger value="runbooks" className="flex-none pb-2.5" data-tour="ticket-runbook">
-                      <Terminal className="size-3.5" aria-hidden />
-                      Runbooks
-                      {runbookItem && (
-                        <Badge variant="warn" className="ml-1 px-1.5 py-0 text-[10px]">
-                          Approval needed
-                        </Badge>
-                      )}
-                    </TabsTrigger>
-                  )}
-                  <TabsTrigger value="triage" className="flex-none pb-2.5" data-tour="ticket-history">
-                    <HistoryIcon className="size-3.5" aria-hidden />
-                    AI Triage &amp; History
-                  </TabsTrigger>
-                </TabsList>
-              </div>
-
-              {/* Tab 1: Conversation */}
-              <TabsContent value="conversation" className="p-4 sm:p-5">
-                {inTriage && !isResolved && (
-                  <Alert className="mb-4 text-xs">
-                    <AlertDescription className="flex items-center gap-2">
-                      <Lock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                      <span>
-                        Replies are locked while this ticket is in triage. Complete the triage review above to reply to
-                        the requester or add internal notes.
-                      </span>
-                    </AlertDescription>
-                  </Alert>
+          {can(user, P.runbooksExecute) && (runbookItem || (stage === "work" && owned)) && (
+            <Fold title="Runbooks" tour="ticket-runbook" open={Boolean(runbookItem)} note="Ready-made fixes that run by themselves">
+              <div className="flex flex-col gap-4">
+                {runbookItem && (
+                  <RunbookPanel key={`${runbookItem.id}:${runbookItem.state}`} itemId={runbookItem.id} onChanged={() => void load()} />
                 )}
-                <CommentsPanel
-                  publicId={detail.public_id}
-                  version={detail.version}
-                  canWrite={can(user, P.ticketsComment) && !inTriage && !isResolved}
-                  canWait={moves.some((m) => m.status.key === "waiting_on_requester")}
-                  onChanged={() => void load()}
-                />
-              </TabsContent>
-
-              {/* Tab 2: Diagnostics (Infra Cues + Assistant Trace + Chat Transcript) */}
-              {showDiagnostics && (
-                <TabsContent value="diagnostics" className="flex flex-col gap-6 p-4 sm:p-5">
-                  {can(user, P.infraRead) && (
-                    <div>
-                      <h3 className="mb-1 text-sm font-medium">Live infrastructure cues</h3>
-                      <p className="mb-3 text-xs text-muted-foreground">
-                        Alerts and signals collected from the customer&apos;s cloud projects.
-                      </p>
-                      <CuesPanel publicId={detail.public_id} customer={detail.customer?.name ?? null} />
-                    </div>
-                  )}
-
-                  {detail.agent_trace ? (
-                    <div className={can(user, P.infraRead) ? "border-t border-border pt-5" : ""}>
-                      <h3 className="mb-2 text-sm font-medium">What the chat assistant checked</h3>
-                      <AgentTrace trace={detail.agent_trace} />
-                    </div>
-                  ) : (
-                    (detail.agent_steps ?? []).length > 0 && (
-                      <div className={can(user, P.infraRead) ? "border-t border-border pt-5" : ""}>
-                        <h3 className="mb-2 text-sm font-medium">What the chat assistant checked</h3>
-                        <ul className="flex flex-col gap-1.5 text-sm">
-                          {(detail.agent_steps ?? []).map((s, i) => (
-                            <li key={i} className="flex flex-wrap items-center gap-2">
-                              <span>{humanize(s.tool)}</span>
-                              <span className="num text-xs text-muted-foreground">
-                                {s.method} {s.path}
-                              </span>
-                              <Badge variant="neutral">{humanize(s.outcome)}</Badge>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )
-                  )}
-
-                  {(detail.agent_conversation ?? []).length > 0 && (
-                    <div className="border-t border-border pt-5">
-                      <details className="group" open>
-                        <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">
-                          <ChevronRight
-                            aria-hidden
-                            className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-90"
-                          />
-                          <span>
-                            Chat transcript ({(detail.agent_conversation ?? []).length}{" "}
-                            {(detail.agent_conversation ?? []).length === 1 ? "message" : "messages"})
-                          </span>
-                        </summary>
-                        <ol className="mt-3 flex flex-col gap-3 border-l border-border pl-3.5 text-sm">
-                          {(detail.agent_conversation ?? []).map((t) => {
-                            const isFailureHandoff =
-                              t.stop_reason !== null &&
-                              t.stop_reason !== "agent_needs_staff" &&
-                              t.stop_reason !== "agent_unresolved";
-                            return (
-                              <li key={t.seq} className="flex flex-col gap-2">
-                                <article className="ml-6 rounded-md bg-muted/70 px-3.5 py-2.5">
-                                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-muted-foreground">
-                                    <span className="font-medium text-foreground">Requester</span>
-                                    <span className="num text-[11px]">{dateTime(t.queued_at)}</span>
-                                  </div>
-                                  <p className="mt-1 whitespace-pre-wrap break-words leading-6">
-                                    {t.message_masked ?? (
-                                      <span className="italic text-muted-foreground">
-                                        Withheld: this message held personal data that couldn&apos;t be masked.
-                                      </span>
-                                    )}
-                                  </p>
-                                </article>
-                                {t.reply && (
-                                  <article
-                                    className={`mr-6 rounded-md border border-border border-l-2 bg-card px-3.5 py-2.5 ${
-                                      isFailureHandoff ? "border-l-warn" : "border-l-primary/70"
-                                    }`}
-                                  >
-                                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                                      <span className="font-medium text-foreground">Assistant</span>
-                                      {t.state === "awaiting_confirmation" && (
-                                        <Badge variant="info">Confirmation requested</Badge>
-                                      )}
-                                      {t.stop_reason && (
-                                        <Badge variant={isFailureHandoff ? "warn" : "neutral"}>
-                                          {isFailureHandoff ? humanize(t.stop_reason) : "Handed off"}
-                                        </Badge>
-                                      )}
-                                    </div>
-                                    <p className="mt-1 whitespace-pre-wrap break-words leading-6">{t.reply}</p>
-                                  </article>
-                                )}
-                              </li>
-                            );
-                          })}
-                        </ol>
-                      </details>
-                    </div>
-                  )}
-                </TabsContent>
-              )}
-
-              {/* Tab 3: Runbooks */}
-              {showRunbooks && (
-                <TabsContent value="runbooks" className="flex flex-col gap-4 p-4 sm:p-5">
-                  <p className="text-xs text-muted-foreground">
-                    Runbooks are pre-approved automated IT actions (like granting access or running maintenance) that
-                    can be approved or triggered on this ticket.
-                  </p>
-                  {runbookItem && (
-                    <RunbookPanel
-                      key={`${runbookItem.id}:${runbookItem.state}`}
-                      itemId={runbookItem.id}
-                      onChanged={() => void load()}
-                    />
-                  )}
+                {stage === "work" && owned && (
                   <ManualRunbooks
                     publicId={detail.public_id}
                     reporter={detail.reporter}
-                    canRun={!isResolved}
+                    canRun
                     hasProposal={Boolean(runbookItem)}
                     onChanged={() => void load()}
                   />
-                </TabsContent>
-              )}
-
-              {/* Tab 4: AI Triage & History */}
-              <TabsContent value="triage" className="flex flex-col gap-6 p-4 sm:p-5" data-tour="ticket-what-the-ai-concluded">
-                <div>
-                  <h3 className="mb-1 text-sm font-medium">Auto-triage (KB matching)</h3>
-                  <p className="mb-3 text-xs text-muted-foreground">
-                    Automated knowledge-base check run when the ticket was created.
-                  </p>
-                  {!latest && !detail.ai ? (
-                    <p className="text-sm text-muted-foreground">
-                      The triage pipeline hasn&apos;t finished with this ticket yet.
-                    </p>
-                  ) : (
-                    <div className="flex flex-col gap-3 text-sm">
-                      {latest && (
-                        <Decision label={latest.held_back ? "Routing decision · shadow" : "Routing decision"}>
-                          <p className="text-[15px] font-medium">
-                            {BRANCH_LABEL[latest.branch] ?? humanize(latest.branch)}
-                          </p>
-                          <p className="mt-0.5 text-muted-foreground">{reasonText(latest.reason_code)}</p>
-                          {latest.held_back && (
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              Shadow: recorded only because the branch&apos;s rollout flag was off; a person handles the
-                              ticket.
-                            </p>
-                          )}
-                        </Decision>
-                      )}
-                      {detail.ai && (
-                        <Proposal label="Auto-triage proposal">
-                          <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-4 gap-y-2 sm:grid-cols-[140px_minmax(0,1fr)]">
-                            <dt className="text-muted-foreground">Proposed action</dt>
-                            <dd>
-                              {detail.ai.proposed_intent
-                                ? INTENT_LABEL[detail.ai.proposed_intent] ?? humanize(detail.ai.proposed_intent)
-                                : "No automated action"}
-                            </dd>
-                            <dt className="text-muted-foreground">Category</dt>
-                            <dd>
-                              {detail.ai.category ?? "Not chosen"}
-                              {detail.ai.category && detail.ai.category_confidence !== null && (
-                                <span className="text-muted-foreground">
-                                  {" "}
-                                  · {percent(detail.ai.category_confidence, 0)} sure
-                                </span>
-                              )}
-                            </dd>
-                            {detail.ai.trust_score !== null && (
-                              <>
-                                <dt className="text-muted-foreground">Trust score</dt>
-                                <dd className="num">{detail.ai.trust_score.toFixed(2)}</dd>
-                              </>
-                            )}
-                            {detail.ai.degraded_reason && (
-                              <>
-                                <dt className="text-muted-foreground">Problem</dt>
-                                <dd>{reasonText(detail.ai.degraded_reason)}</dd>
-                              </>
-                            )}
-                          </dl>
-                        </Proposal>
-                      )}
-                      {reviewItem && (
-                        <details className="group">
-                          <summary className="inline-flex min-h-8 cursor-pointer items-center text-sm font-medium text-primary hover:underline">
-                            Show the scoring details
-                          </summary>
-                          <div className="mt-3">
-                            <TrustSignalsPanel
-                              trustSignals={reviewItem.trust_signals}
-                              trustScore={reviewItem.trust_score}
-                              trustContributions={reviewItem.trust_contributions}
-                              routingDecision={reviewItem.routing_decisions[0] ?? null}
-                            />
-                          </div>
-                        </details>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div className="border-t border-border pt-5">
-                  <h3 className="mb-3 text-sm font-medium">Ticket history</h3>
-                  <Timeline detail={detail} transfers={transfers} />
-                </div>
-              </TabsContent>
-            </Tabs>
-          </Card>
-        </div>
-
-        {/* ── Compact Unified Properties Sidebar ── */}
-        <aside className="flex flex-col gap-5">
-          <Card className="divide-y divide-border overflow-hidden">
-            {/* Status & Transitions */}
-            <div className="p-4" data-tour="ticket-status">
-              <div className="mb-2 flex items-center justify-between">
-                <h2 className="eyebrow text-foreground/80">Status</h2>
-                <StatusChip name={detail.status.name} color={detail.status.color} />
-              </div>
-              {detail.status.kind && (
-                <p className="text-xs text-muted-foreground">Counts as: {KIND_LABEL[detail.status.kind as StatusKind]}</p>
-              )}
-              {lifecycle?.waiting_transform && (
-                <Alert variant="warn" className="mt-3 text-xs">
-                  <AlertDescription>A move is in progress: its actions are running.</AlertDescription>
-                </Alert>
-              )}
-              <div className="mt-3">
-                {!lifecycle ? (
-                  <p className="text-xs text-muted-foreground">Status moves aren&apos;t available to your role.</p>
-                ) : inTriage ? (
-                  <p className="text-xs text-muted-foreground">
-                    Locked until triage review is submitted.
-                  </p>
-                ) : moves.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No further status moves.</p>
-                ) : (
-                  <div className="flex flex-col gap-1.5">
-                    {moves.map((m) => (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        key={m.status.id}
-                        disabled={busy || lifecycle.waiting_transform}
-                        onClick={() => moveTicket(m)}
-                        className="justify-between text-left"
-                        title={m.transition_name ?? undefined}
-                      >
-                        <StatusChip name={m.status.name} color={m.status.color} />
-                        {m.rule_count > 0 && (
-                          <span className="text-xs text-muted-foreground">
-                            {m.rule_count} check{m.rule_count > 1 ? "s" : ""}
-                          </span>
-                        )}
-                      </Button>
-                    ))}
-                  </div>
                 )}
               </div>
-            </div>
+            </Fold>
+          )}
 
-            {/* Owner & Team */}
-            {lifecycle && (
-              <div className="p-4" data-tour="ticket-owner">
-                <div className="mb-2 flex items-center justify-between">
-                  <h2 className="eyebrow text-foreground/80">Owner</h2>
-                  <Button variant="link" size="inline" className="text-xs" onClick={() => setReassignOpen(true)}>
-                    Reassign…
-                  </Button>
-                </div>
-                <div className="flex items-center justify-between gap-3 text-sm">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">
-                      {detail.assignee ?? <span className="font-normal text-muted-foreground">Unassigned</span>}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {detail.assigned_team ? `Team ${detail.assigned_team}` : "No team assigned"}
-                    </p>
-                  </div>
-                  {canTake && (
-                    <Button
-                      size="sm"
-                      disabled={busy}
-                      onClick={() =>
-                        act(
-                          () => api.post(`/api/tickets/${id}/take`, { expected_version: detail.version }),
-                          "You have the ticket.",
-                        )
-                      }
-                    >
-                      Take
-                    </Button>
-                  )}
-                </div>
-                <ReassignDialog
-                  open={reassignOpen}
-                  onClose={() => setReassignOpen(false)}
-                  onDone={() => {
-                    setReassignOpen(false);
-                    void load();
-                  }}
-                  ticket={{
-                    public_id: detail.public_id,
-                    subject: detail.subject_masked,
-                    team: detail.assigned_team,
-                    assignee: detail.assignee,
-                    category: detail.category,
-                    version: detail.version,
-                  }}
-                />
-              </div>
-            )}
+          <Activity
+            publicId={detail.public_id}
+            version={detail.version}
+            events={events}
+            canWrite={canReply && stage === "work" && owned}
+            hideWhenEmpty={detail.stage === "review"}
+            onChanged={() => void load()}
+          />
+        </div>
 
-            {/* Key Properties */}
-            <div className="p-4" data-tour="ticket-details">
-              <h2 className="eyebrow mb-3 text-foreground/80">Details</h2>
-              <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+        <aside
+          className={`flex min-w-0 flex-col gap-4 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:self-start lg:overflow-y-auto ${
+            stage === "work" ? "order-first lg:order-none" : ""
+          }`}
+        >
+          {decisionPanel}
+          {stage === "work" && owned && (
+            <Panel title="Move this ticket">
+              {lifecycle ? (
+                <WorkBar lifecycle={lifecycle} moves={moves} busy={busy} canReply={canReply} hideUsual={Boolean(usualOnTop)} onMove={startMove} />
+              ) : (
+                <p className="text-sm text-muted-foreground">Your account can&apos;t move this ticket.</p>
+              )}
+            </Panel>
+          )}
+
+          {stage === "work" && owned && lifecycle && (
+            <Fold title="Workflow" note={lifecycle.workflow_name} open>
+              <WorkflowMap lifecycle={lifecycle} moves={moves} transfers={transfers} />
+            </Fold>
+          )}
+
+          {detail.stage !== "review" && (
+            <Fold title="Details" note="Type, customer, priority, owner" tour="ticket-details">
+              <Facts termWidth="92px">
+                <dt className="text-muted-foreground">Status</dt>
+                <dd>
+                  <StatusChip name={detail.status.name} color={detail.status.color} />
+                </dd>
+                <dt className="text-muted-foreground">Type</dt>
+                <dd>{categoryName(detail.category) ?? "Not set"}</dd>
                 <dt className="text-muted-foreground">Priority</dt>
                 <dd className="flex items-center gap-2">
                   <PriorityChip priority={detail.priority} />
                   {can(user, P.ticketsPriority) && (
-                    <Button variant="link" size="inline" className="text-xs" onClick={() => setPriorityOpen(true)}>
-                      Change…
+                    <Button variant="link" size="inline" onClick={() => setPriorityOpen(true)}>
+                      Change
                     </Button>
                   )}
                 </dd>
-                <dt className="text-muted-foreground">SLA</dt>
-                <dd>
-                  <SlaBadge badge={detail.sla} />
+                <dt className="text-muted-foreground">Owner</dt>
+                <dd data-tour="ticket-owner">
+                  {ownerText(detail, user.username)}
+                  {detail.assigned_team && <span className="text-muted-foreground"> · team {teamName}</span>}
+                  {lifecycle && !resolved && (
+                    <Button variant="link" size="inline" className="ml-2" onClick={() => setReassignOpen(true)}>
+                      Give to someone else
+                    </Button>
+                  )}
                 </dd>
                 <dt className="text-muted-foreground">Customer</dt>
                 <dd>
                   {detail.customer ? (
                     <span className="flex flex-wrap items-center gap-1.5">
-                      <span>{detail.customer.name}</span>
+                      {detail.customer.name}
                       <Badge variant={customerTierTone(detail.customer.tier)}>{detail.customer.tier}</Badge>
                     </span>
                   ) : detail.customer_lookup === "unavailable" ? (
-                    <span className="text-xs text-warn">Keystone unavailable</span>
+                    <span className="text-warn">Couldn&apos;t look it up</span>
                   ) : (
-                    "—"
+                    "None"
                   )}
                 </dd>
                 <dt className="text-muted-foreground">Requester</dt>
-                <dd className="truncate" title={detail.reporter_person.email || detail.reporter_person.username}>
-                  {detail.reporter_person.email || detail.reporter_person.username}
-                </dd>
-                <dt className="text-muted-foreground">Category</dt>
-                <dd>{detail.category ?? "—"}</dd>
-                <dt className="text-muted-foreground">Personal data</dt>
-                <dd>
-                  <Badge variant={piiLevelTone(detail.pii_level)}>PII: {humanize(detail.pii_level).toLowerCase()}</Badge>
-                </dd>
-                {detail.resolved_at && (
+                <dd className="break-words">{detail.reporter_person.email || detail.reporter_person.username}</dd>
+                {lifecycle?.workflow_name && (
                   <>
-                    <dt className="text-muted-foreground">Resolved</dt>
-                    <dd className="text-xs">{dateTime(detail.resolved_at)}</dd>
+                    <dt className="text-muted-foreground">Workflow</dt>
+                    <dd>{lifecycle.workflow_name}</dd>
                   </>
                 )}
                 {detail.reopened_count > 0 && (
@@ -955,102 +656,82 @@ export default function TicketPage() {
                     <dd className="num">{detail.reopened_count}×</dd>
                   </>
                 )}
-              </dl>
-              <PriorityDialog
-                open={priorityOpen}
-                onClose={() => setPriorityOpen(false)}
-                onDone={() => {
-                  setPriorityOpen(false);
+              </Facts>
+            </Fold>
+          )}
+
+          {detail.stage !== "review" && !resolving && lifecycle && lifecycle.fields.length > 0 && (
+            <Fold title="Fields" tour="ticket-fields">
+              <TicketFieldsPanel
+                publicId={detail.public_id}
+                fields={lifecycle.fields}
+                values={lifecycle.field_values}
+                canEdit={canFill}
+                disabled={busy || lifecycle.waiting_transform}
+                onSaved={() => {
+                  toast.success("Fields saved.");
                   void load();
                 }}
-                ticket={{
-                  public_id: detail.public_id,
-                  subject: detail.subject_masked,
-                  category: detail.category,
-                  priority: detail.priority ?? null,
-                  version: detail.version,
-                  sla: detail.sla,
-                }}
               />
-            </div>
-          </Card>
+            </Fold>
+          )}
+
+          <Link
+            href={`/tickets/${detail.public_id}/ai`}
+            data-tour="ticket-what-the-ai-concluded"
+            className="flex min-h-11 items-center justify-between gap-2 rounded-md border border-border bg-card px-4 py-2 text-sm font-semibold hover:bg-muted/50"
+          >
+            How the AI got here
+            <ArrowRight className="size-4 text-muted-foreground" aria-hidden />
+          </Link>
         </aside>
       </div>
-    </Page>
-  );
-}
 
-function StagePill({ step, current, label }: { step: 1 | 2 | 3; current: 1 | 2 | 3; label: string }) {
-  const done = current > step || (step === 3 && current === 3);
-  const active = current === step && step !== 3;
-  return (
-    <li
-      className={`inline-flex items-center gap-1 font-medium ${
-        done ? "text-primary" : active ? "text-foreground" : "text-muted-foreground/70"
-      }`}
-    >
-      {done ? (
-        <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
-      ) : (
-        <Circle
-          className={`size-3 shrink-0 ${active ? "fill-primary text-primary" : "text-muted-foreground/50"}`}
-          aria-hidden
+      {popup && lifecycle && (
+        <MoveDialog
+          key={popup.status.id}
+          publicId={detail.public_id}
+          lifecycle={lifecycle}
+          move={popup}
+          canFill={canFill}
+          canReply={canReply}
+          onClose={() => setPopupTo(null)}
+          onMoved={(waiting) => moved(popup, waiting)}
+          onOutdated={() => void load()}
         />
       )}
-      <span>
-        {step}. {label}
-      </span>
-    </li>
-  );
-}
-
-type Event = { at: string; title: string; detail?: string; tone?: "danger" };
-
-function Timeline({ detail, transfers }: { detail: Detail; transfers: Transfer[] }) {
-  const events: Event[] = [
-    { at: detail.created_at, title: `Submitted by ${detail.reporter_person.username}` },
-    ...detail.routing.map((r) => ({
-      at: r.decided_at,
-      title: `Triage: ${(BRANCH_LABEL[r.branch] ?? humanize(r.branch)).toLowerCase()}`,
-      detail: reasonText(r.reason_code),
-    })),
-    ...transfers
-      .filter((t) => t.before_status_name !== t.after_status_name)
-      .map((t) => ({
-        at: t.created_at,
-        title: `${t.before_status_name ? `${t.before_status_name} → ` : ""}${t.after_status_name ?? "?"}`,
-        detail:
-          t.state === "failed"
-            ? `Failed: ${t.failure_reason}`
-            : t.state === "cancelled"
-              ? `Cancelled: ${t.failure_reason}`
-              : t.actor_username
-                ? `by ${t.actor_username}`
-                : t.trigger === "action"
-                  ? "by a workflow action"
-                  : t.trigger === "event"
-                    ? "by an auto-transition"
-                    : "by the system",
-        tone: t.state === "failed" ? ("danger" as const) : undefined,
-      })),
-  ].sort((a, b) => b.at.localeCompare(a.at));
-
-  return (
-    <ol className="relative ml-1.5 border-l border-border">
-      {events.map((e, i) => (
-        <li key={`${e.at}-${i}`} className="relative pb-4 pl-5 last:pb-0">
-          <span className="absolute -left-[5px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-card bg-border-strong" />
-          <p className="text-sm">
-            <span className="font-medium">{e.title}</span>
-            <span className="num ml-2 text-xs text-muted-foreground" title={dateTime(e.at)}>
-              {relativeTime(e.at)}
-            </span>
-          </p>
-          {e.detail && (
-            <p className={`text-sm ${e.tone === "danger" ? "text-danger" : "text-muted-foreground"}`}>{e.detail}</p>
-          )}
-        </li>
-      ))}
-    </ol>
+      <ReassignDialog
+        open={reassignOpen}
+        onClose={() => setReassignOpen(false)}
+        onDone={() => {
+          setReassignOpen(false);
+          void load();
+        }}
+        ticket={{
+          public_id: detail.public_id,
+          subject: detail.subject_masked,
+          team: detail.assigned_team,
+          assignee: detail.assignee,
+          category: detail.category,
+          version: detail.version,
+        }}
+      />
+      <PriorityDialog
+        open={priorityOpen}
+        onClose={() => setPriorityOpen(false)}
+        onDone={() => {
+          setPriorityOpen(false);
+          void load();
+        }}
+        ticket={{
+          public_id: detail.public_id,
+          subject: detail.subject_masked,
+          category: detail.category,
+          priority: detail.priority ?? null,
+          version: detail.version,
+          sla: detail.sla,
+        }}
+      />
+    </Page>
   );
 }

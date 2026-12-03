@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from apps.lifecycle.models import Transition, Workflow, WorkflowAction, WorkflowStatus
@@ -34,6 +34,34 @@ class MoveOption:
     status: WorkflowStatus
     transition: Transition | None
     direction: Direction | None
+    # The active rules of the transition, and whether the ticket's fields meet each.
+    needs: tuple[MoveNeed, ...] = ()
+    # Whether this is the move a ticket here usually takes.
+    is_usual: bool = False
+
+    @property
+    def waits(self) -> bool:
+        """Whether its actions must succeed before the ticket moves."""
+        actions = list(self.transition.actions.all()) if self.transition else []
+        return any(p.phase is Phase.BEFORE for p in plan_runs(actions, []))
+
+
+@dataclass(frozen=True)
+class MoveNeed:
+    """One rule a ticket's field must meet before a move."""
+
+    field_id: str
+    rule: str
+    params: dict[str, Any]
+    is_met: bool
+
+
+@dataclass(frozen=True)
+class MapStep:
+    """A status on a workflow's main line, and the ones that branch off it."""
+
+    status: WorkflowStatus
+    side: list[WorkflowStatus] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -159,6 +187,49 @@ def allowed_moves(
         elif current is None or workflow.transition_policy == TransitionPolicy.OPEN.value:
             options.append(MoveOption(status, None, None))
     return options
+
+
+def workflow_map(
+    *,
+    workflow: Workflow,
+    statuses: Sequence[WorkflowStatus],
+    transitions: Sequence[Transition],
+) -> list[MapStep]:
+    """The workflow's shortest way from handoff to resolved, each step with the statuses that
+    branch off it."""
+    working = [s for s in statuses if not s.is_pipeline and not s.is_completed]
+    completed = [s for s in statuses if s.is_completed and not s.is_pipeline]
+    entry = next((s for s in statuses if s.is_handoff), None)
+    paths = [
+        path
+        for target in completed
+        if entry is not None and (path := path_to(transitions, statuses, entry, target))
+    ]
+    if not paths:
+        return [MapStep(s) for s in [*working, *completed[:1]]]
+    steps = [MapStep(s) for s in min(paths, key=len)]
+    on_line = {step.status.id: step for step in steps}
+    for status in working:
+        if status.id in on_line:
+            continue
+        path = path_to(transitions, statuses, entry, status) if entry is not None else None
+        if path is None and workflow.transition_policy != TransitionPolicy.OPEN.value:
+            continue
+        parent = next((on_line[s.id] for s in reversed(path or []) if s.id in on_line), steps[0])
+        parent.side.append(status)
+    return steps
+
+
+def usual_move(
+    current: WorkflowStatus | None, options: Sequence[MoveOption], steps: Sequence[MapStep]
+) -> MoveOption | None:
+    """The move nearest ahead on the main line, else to a completed status, else the first."""
+    place = {step.status.id: i for i, step in enumerate(steps)}
+    here = place.get(current.id, -1) if current is not None else -1
+    ahead = [o for o in options if place.get(o.status.id, -1) > here]
+    if ahead:
+        return min(ahead, key=lambda o: place[o.status.id])
+    return next((o for o in options if o.status.is_completed), options[0] if options else None)
 
 
 def plan_runs(

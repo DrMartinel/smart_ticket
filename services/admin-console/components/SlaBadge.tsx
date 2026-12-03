@@ -31,13 +31,13 @@ function vnTime(iso: string | null): string {
 export function slaLabel(badge: SlaBadgeOut): string {
   switch (badge.level) {
     case "breached":
-      return `Breached ${businessDuration(-badge.remaining_minutes)} ago`;
+      return `Late by ${businessDuration(-badge.remaining_minutes)}`;
     case "at_risk":
-      return `At risk · ${businessDuration(badge.remaining_minutes)} left`;
+      return `${businessDuration(badge.remaining_minutes)} left, due soon`;
     case "paused":
-      return "Paused";
+      return "Clock paused";
     case "met":
-      return "Met";
+      return "Done in time";
     default:
       return `${businessDuration(badge.remaining_minutes)} left`;
   }
@@ -62,11 +62,14 @@ export default function SlaBadge({ badge }: { badge: SlaBadgeOut | null | undefi
   );
 }
 
+const PRIORITY_WORD: Record<string, string> = { P1: "Urgent", P2: "High", P3: "Normal", P4: "Low" };
+
 export function PriorityChip({ priority }: { priority: string | null | undefined }) {
   if (!priority) return <span className="text-muted-foreground">—</span>;
   return (
     <Badge variant={ticketPriorityTone(priority)} className="num">
       {priority}
+      {PRIORITY_WORD[priority] && ` ${PRIORITY_WORD[priority]}`}
     </Badge>
   );
 }

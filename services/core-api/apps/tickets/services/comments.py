@@ -4,6 +4,7 @@ whose masking failed held back from staff for a review (F3, BR-F3-06)."""
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -15,7 +16,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.audit.models import AuditLog
 from apps.core.errors import CodedError
-from apps.lifecycle.domain.vocabulary import TRIAGE_STATUSES
+from apps.lifecycle.domain.vocabulary import TRIAGE_STATUSES, Stage
 from apps.notifications.services.notifier import Notice, notifier
 from apps.notifications.domain.vocabulary import NotificationEvent
 from apps.notifications.services.ticket_events import ticket_events
@@ -46,6 +47,8 @@ class CommentRefusal(StrEnum):
     NOT_A_COMMENT_REVIEW = "not_a_comment_review"
     REVIEW_CLOSED = "review_closed"
     TICKET_IN_TRIAGE = "ticket_in_triage"
+    TICKET_IN_REVIEW = "ticket_in_review"
+    MOVE_NOT_DONE = "move_not_done"
     VERSION_CONFLICT = "version_conflict"
     NO_WAITING_STATUS = "no_waiting_status"
 
@@ -86,10 +89,11 @@ class Comments:
             return comment
         raise RuntimeError(f"comment placeholders on {ticket.public_id} kept colliding")
 
-    def mask(self, ticket: Ticket, text: str) -> MaskedReply:
-        """The comment masked like a ticket, numbering placeholders past the ticket's."""
+    def mask(self, ticket: Ticket, text: str, taken: Sequence[str] = ()) -> MaskedReply:
+        """The comment masked like a ticket, numbering placeholders past the ticket's and
+        `taken`."""
         return async_to_sync(mask_reply)(
-            text, settings.THRESHOLDS.masking.ner_max_share, list(ticket.pii_map)
+            text, settings.THRESHOLDS.masking.ner_max_share, [*ticket.pii_map, *taken]
         )
 
     def store(
@@ -211,20 +215,8 @@ class Comments:
         `waiting_on_requester` in the same action (UC-F3-06)."""
         from apps.lifecycle.models import Workflow
         from apps.lifecycle.services.engine import lifecycle
-        from apps.sla.services.clocks import sla_clocks
-        from apps.teams.services.assignment import assignment
 
-        assignment.check_category_scope(actor, ticket)
-        if ticket.status in TRIAGE_STATUSES:
-            raise CommentError(
-                409, CommentRefusal.TICKET_IN_TRIAGE, "the ticket is still with triage"
-            )
-        if expected_version is not None and ticket.version != expected_version:
-            raise CommentError(
-                409,
-                CommentRefusal.VERSION_CONFLICT,
-                f"the ticket is at version {ticket.version}, not {expected_version}",
-            )
+        self.check_by_staff(ticket, actor, visibility=visibility, expected_version=expected_version)
         masked = self.mask(ticket, text)
         with transaction.atomic():
             if move_to_waiting:
@@ -244,7 +236,48 @@ class Comments:
                     force=False,
                     expected_version=expected_version,
                 )
-            locked = Ticket.objects.select_for_update().get(pk=ticket.pk)
+            return self.store_by_staff(ticket.pk, masked, actor, visibility=visibility)
+
+    def check_by_staff(
+        self,
+        ticket: Ticket,
+        actor: User,
+        *,
+        visibility: CommentVisibility,
+        expected_version: int | None,
+    ) -> None:
+        """Refuses a staff comment the ticket doesn't take now: a public reply waits for review."""
+        from apps.teams.services.assignment import assignment
+
+        assignment.check_category_scope(actor, ticket)
+        if ticket.status in TRIAGE_STATUSES:
+            raise CommentError(
+                409, CommentRefusal.TICKET_IN_TRIAGE, "the ticket is still with triage"
+            )
+        if visibility is CommentVisibility.PUBLIC and ticket.stage() is Stage.REVIEW:
+            raise CommentError(
+                409, CommentRefusal.TICKET_IN_REVIEW, "the ticket is still in review"
+            )
+        if expected_version is not None and ticket.version != expected_version:
+            raise CommentError(
+                409,
+                CommentRefusal.VERSION_CONFLICT,
+                f"the ticket is at version {ticket.version}, not {expected_version}",
+            )
+
+    def store_by_staff(
+        self,
+        ticket_id: uuid.UUID,
+        masked: MaskedReply,
+        actor: User,
+        *,
+        visibility: CommentVisibility,
+    ) -> TicketComment:
+        """Stores a masked staff comment and tells the people it is for."""
+        from apps.sla.services.clocks import sla_clocks
+
+        with transaction.atomic():
+            locked = Ticket.objects.select_for_update().get(pk=ticket_id)
             comment = self.store(
                 locked, masked, author=actor, kind=CommentAuthorKind.STAFF, visibility=visibility
             )

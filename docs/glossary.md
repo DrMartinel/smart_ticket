@@ -27,6 +27,8 @@ The original specification ([`requirement.md`](../requirement.md)) is in Vietnam
 
 The chat agent answers from the KB and asks its own questions; triage only routes (ADR-0060 removed `auto_reply` and `clarify`).
 
+**Stage** — what a person does with a ticket now: review, work, or resolve. Chosen by core-api (`Ticket.stage()`), never stored.
+
 **HITL** — Human In The Loop. The review queue where anything uncertain goes. The system is deliberately biased toward sending work here.
 
 **Hard gate** — a check that cannot be outweighed by a high trust score. Injection detection and critical-PII detection are hard gates: no confidence level makes them passable. They run first, and their order is load-bearing (mass-incident is checked before duplicate logic, because 40 identical tickets is an outage, not spam).

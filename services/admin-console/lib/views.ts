@@ -6,7 +6,7 @@ import { api } from "./api";
 
 export const VIEWS = [
   { key: "review", label: "Needs review" },
-  { key: "mine", label: "Assigned to me" },
+  { key: "mine", label: "My tickets" },
   { key: "open", label: "Open" },
   { key: "resolved", label: "Resolved" },
   { key: "all", label: "All tickets" },

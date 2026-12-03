@@ -526,7 +526,7 @@ def test_ac_f15_14_the_ticket_is_what_the_person_sent_and_the_summary_stays_with
 ):
     sent: list[str] = []
 
-    def analyze(masked, request_id, categories):
+    def analyze(masked, request_id, categories, runbooks=None):
         sent.append(masked.model_dump_json())
         return _no_proposal(request_id)
 

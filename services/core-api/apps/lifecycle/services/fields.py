@@ -52,6 +52,15 @@ class FieldCheck:
     violations: list[dict[str, str]]
 
 
+@dataclass(frozen=True)
+class MaskedValues:
+    """A person's field values with their free text masked, ready to store."""
+
+    changes: dict[CustomField, Any]
+    quarantine: dict[str, QuarantineEntry]
+    pii_level: PIILevel
+
+
 class FieldValues:
     """Every read and write of a ticket's custom field values."""
 
@@ -74,7 +83,11 @@ class FieldValues:
 
     def write(self, ticket_id: uuid.UUID, values: Mapping[Any, Any], *, actor: User) -> Ticket:
         """A person's write, by field id: free text is masked before it is stored."""
-        ticket = Ticket.objects.get(id=ticket_id)
+        self.store(ticket_id, self.mask(Ticket.objects.get(id=ticket_id), values), actor=actor)
+        return Ticket.objects.get(id=ticket_id)
+
+    def mask(self, ticket: Ticket, values: Mapping[Any, Any]) -> MaskedValues:
+        """A person's values by field, free text masked, placeholders numbered past the ticket's."""
         fields = self.fields_of(Workflow.objects.of_ticket(ticket))
         changes = {self.field_by_id(fields, key): value for key, value in values.items()}
 
@@ -95,8 +108,18 @@ class FieldValues:
             level = level.worse(masked.pii_level)
             changes[field] = masked.text_masked
 
-        self.apply(ticket.id, changes, actor=actor, depth=0, quarantine=quarantine, pii_level=level)
-        return Ticket.objects.get(id=ticket.id)
+        return MaskedValues(changes, quarantine, level)
+
+    def store(self, ticket_id: uuid.UUID, masked: MaskedValues, *, actor: User) -> None:
+        """Checks and stores a person's masked values."""
+        self.apply(
+            ticket_id,
+            masked.changes,
+            actor=actor,
+            depth=0,
+            quarantine=masked.quarantine,
+            pii_level=masked.pii_level,
+        )
 
     def write_by_name(self, ticket: Ticket, values: Mapping[str, Any], *, depth: int) -> None:
         """An action's write, by field name, with templated strings read as the field's type."""

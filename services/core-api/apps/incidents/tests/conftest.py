@@ -20,6 +20,7 @@ from infrastructure.ai_engine import ai_engine
 from infrastructure.dtos import (
     AIRunResponse,
     CategoryOption,
+    RunbookOption,
     EmbedResponse,
     TicketMasked,
 )
@@ -62,7 +63,10 @@ def engine(monkeypatch) -> Engine:
     )
 
     def analyze(
-        masked: TicketMasked, request_id: str, categories: list[CategoryOption]
+        masked: TicketMasked,
+        request_id: str,
+        categories: list[CategoryOption],
+        runbooks: list[RunbookOption] | None = None,
     ) -> AIRunResponse:
         fake.analysed.append(masked.ticket_public_id)
         return AIRunResponse(

@@ -174,9 +174,7 @@ class Runbooks:
             )
         return runbook
 
-    def check_payload(
-        self, runbook: Runbook, ticket: Ticket, payload: dict[str, Any]
-    ) -> None:
+    def check_payload(self, runbook: Runbook, ticket: Ticket, payload: dict[str, Any]) -> None:
         """Required fields, the target rule (BR-F12-02) and the executor's own limits."""
         executor = EXECUTORS[ExecutorKind(runbook.executor)]
         needed = set(runbook.required_fields) | executor.needs(runbook.config)

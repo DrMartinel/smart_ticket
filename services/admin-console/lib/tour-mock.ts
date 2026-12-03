@@ -670,6 +670,7 @@ function buildTickets(user: CurrentUser, teamSlug: string, runbooks: RunbookOut[
         state: reviewClaimed ? "claimed" : "pending",
       },
     ],
+    stage: "review",
     version: 2,
     proposed_handoff_summary:
       "Requester cannot connect to AWS Client VPN after rotating password; error is TLS handshake failed. Likely requires re-exporting client config or checking mutual auth certificate.",
@@ -728,7 +729,7 @@ function buildTickets(user: CurrentUser, teamSlug: string, runbooks: RunbookOut[
     ],
     cues: { runs: [] },
     reviewItem: {
-      claimed_by: reviewClaimed ? user.username : null,
+      claimed_by: reviewClaimed ? user.id : null,
       trust_signals: {
         retrieval: { rerank_top1: 0.68, rerank_margin: 0.09, docs_above_floor: 2 },
         policy: { pii_level: "sensitive", injection_detected: false, mass_incident: false },
@@ -780,6 +781,7 @@ function buildTickets(user: CurrentUser, teamSlug: string, runbooks: RunbookOut[
         state: "approved",
       },
     ],
+    stage: "work",
     version: 4,
     proposed_handoff_summary:
       "Requester's Keycloak SSO account is locked after failed sign-in attempts. Runbook RB-UNLOCK-ACCOUNT is approved and ready to execute.",
@@ -921,6 +923,7 @@ function buildTickets(user: CurrentUser, teamSlug: string, runbooks: RunbookOut[
     sla: makeBadge("ok", 300, "Standard P3"),
     review: null,
     reviews: [],
+    stage: "work",
     version: 3,
     reporter_person: { username: "hoa.pham", email: "hoa.pham@company.example" },
     resolved_at: null,
@@ -986,6 +989,7 @@ function buildTickets(user: CurrentUser, teamSlug: string, runbooks: RunbookOut[
     sla: makeBadge("breached", -12, "Critical P1"),
     review: null,
     reviews: [],
+    stage: "work",
     version: 1,
     reporter_person: { username: "tuan.le", email: "tuan.le@company.example" },
     resolved_at: null,
@@ -1038,6 +1042,7 @@ function buildTickets(user: CurrentUser, teamSlug: string, runbooks: RunbookOut[
     sla: makeBadge("ok", 120, "Standard P3"),
     review: null,
     reviews: [],
+    stage: "resolve",
     version: 5,
     reporter_person: { username: "an.vo", email: "an.vo@company.example" },
     resolved_at: isoOffset(-300),
@@ -2140,6 +2145,7 @@ function toRow(d: StaffTicketDetail): StaffTicketRow {
     priority: d.priority,
     sla: d.sla,
     review: d.review,
+    stage: d.stage,
     version: d.version,
     proposed_handoff_summary: d.proposed_handoff_summary,
   };
@@ -2471,10 +2477,15 @@ export function matchTourMock(
         status: entry.detail.status.key,
         workflow_id: s.workflow.id,
         workflow_name: s.workflow.name,
-        workflow_status: { id: st.id, key: st.key, name: st.name, is_pipeline: st.is_pipeline },
+        workflow_status: { id: st.id, key: st.key, name: st.name, color: st.color, kind: st.kind, is_pipeline: st.is_pipeline },
         version: entry.detail.version,
         waiting_transform: false,
         fields: s.workflow.fields,
+        map: [
+          { status: s.workflow.statuses[1], side: [] },
+          { status: s.workflow.statuses[2], side: [s.workflow.statuses[3]] },
+          { status: s.workflow.statuses[4], side: [] },
+        ],
         field_values: [
           { field_id: "fld-2", field_name: "Root cause", value: "Access / IAM" },
         ],
@@ -2486,17 +2497,32 @@ export function matchTourMock(
       const id = decodeURIComponent(lcTransMatch[1]);
       const entry = s.tickets.get(id) ?? s.tickets.get(DEMO_IDS.workTicket)!;
       const current = s.workflow.statuses.find((x) => x.key === entry.detail.status.key);
-      if (!current) return ok([]);
+      if (!current || entry.detail.stage === "review") return ok([]);
       const moves = s.workflow.transitions
         .filter((tr) => tr.from_status_id === current.id || (tr.is_bidirectional && tr.to_status_id === current.id))
         .map((tr) => {
           const targetId = tr.from_status_id === current.id ? tr.to_status_id : tr.from_status_id;
           const target = s.workflow.statuses.find((x) => x.id === targetId)!;
           return {
-            status: { id: target.id, key: target.key, name: target.name, color: target.color },
+            status: {
+              id: target.id,
+              key: target.key,
+              name: target.name,
+              color: target.color,
+              kind: target.kind,
+              is_pipeline: target.is_pipeline,
+            },
             transition_id: tr.id,
             transition_name: tr.name,
             rule_count: tr.rules.length,
+            needs: tr.rules.map((rule) => ({
+              field_id: rule.field_id,
+              rule: rule.rule,
+              params: rule.params,
+              is_met: rule.field_id === "fld-2",
+            })),
+            is_usual: target.key === (current.key === "open" ? "in_progress" : "resolved"),
+            waits: false,
           };
         });
       return ok(moves);
@@ -3002,7 +3028,7 @@ export function matchTourMock(
     if (entry?.detail.review) {
       entry.detail.review.state = "claimed";
       entry.detail.reviews = entry.detail.reviews.map((r) => ({ ...r, state: "claimed" }));
-      if (entry.reviewItem) entry.reviewItem.claimed_by = s.username;
+      if (entry.reviewItem) entry.reviewItem.claimed_by = s.userId;
     }
     return ok({ ok: true });
   }
@@ -3013,6 +3039,8 @@ export function matchTourMock(
     if (entry) {
       entry.detail.review = null;
       entry.detail.reviews = [];
+      entry.detail.stage = "work";
+      entry.detail.version += 1;
     }
     return ok({ ok: true });
   }
@@ -3057,7 +3085,23 @@ export function matchTourMock(
         kind: target.kind,
         is_completed: target.kind === "completed",
       };
-      if (target.kind === "completed") entry.detail.resolved_at = new Date().toISOString();
+      if (target.kind === "completed") {
+        entry.detail.resolved_at = new Date().toISOString();
+        entry.detail.stage = "resolve";
+      }
+      if (body.reply)
+        entry.comments.push({
+          id: `cmt-demo-${Date.now()}`,
+          author: s.username,
+          author_kind: "staff",
+          visibility: "public",
+          body_masked: String(body.reply),
+          pii_level: "routine",
+          hidden_for_review: false,
+          discarded: false,
+          created_at: new Date().toISOString(),
+          review_item: null,
+        });
       entry.detail.version += 1;
       entry.transfers.unshift({
         id: `xf-demo-${Date.now()}`,

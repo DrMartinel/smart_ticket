@@ -212,3 +212,44 @@ def test_an_item_can_only_be_claimed_while_pending(employee_user, technician_use
 
     item.refresh_from_db()
     assert item.claimed_by == technician_user
+
+
+@pytest.mark.django_db
+def test_confirming_a_category_that_no_longer_exists_is_refused_and_takes_nothing(
+    employee_user, technician_user, api_as
+):
+    gone = {"classification": {"category_choice": "hardware", "category_confidence": 0.5}}
+    item = review_item(employee_user, trust_signals=gone)
+
+    response = api_as(technician_user).post(
+        f"/api/review/items/{item.id}/decide",
+        {"action_taken": "approve", "category_verdict": "correct", "time_spent_sec": 10},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == CategoryRefusal.UNKNOWN_CATEGORY.value
+    item.refresh_from_db()
+    assert (item.state, item.claimed_by) == ("pending", None)
+    assert not ReviewDecision.objects.exists()
+
+
+@pytest.mark.django_db
+def test_a_review_decided_without_a_claim_names_its_reviewer(employee_user, technician_user):
+    item = review_item(employee_user)
+
+    decide_as(item, technician_user, ReviewAction.APPROVE, None, corrected=None)
+
+    item.refresh_from_db()
+    assert item.claimed_by == technician_user
+
+
+@pytest.mark.django_db
+def test_a_review_cannot_be_decided_twice(employee_user, technician_user, manager_user):
+    item = review_item(employee_user)
+    decide_as(item, technician_user, ReviewAction.APPROVE, None, corrected=None)
+
+    with pytest.raises(ReviewError):
+        decide_as(item, manager_user, ReviewAction.APPROVE, None, corrected=None)
+
+    assert ReviewDecision.objects.count() == 1

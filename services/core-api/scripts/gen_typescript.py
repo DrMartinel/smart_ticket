@@ -567,12 +567,13 @@ def main() -> None:
 
     from apps.accounts.models import Language
     from apps.agent import models as agent_models
-    from apps.lifecycle.domain.vocabulary import ActionCode, Position
+    from apps.lifecycle.domain.vocabulary import ActionCode, Position, Stage
 
     for enum in (
         Language,
         ActionCode,
         Position,
+        Stage,
         agent_models.AgentSurface,
         agent_models.AgentTurnState,
         agent_models.AgentStepOutcome,

@@ -521,7 +521,9 @@ class CallWebhookParams(Params):
         "text", "POST, PUT, PATCH or GET", "POST"
     )
     body: str = widget("textarea", "A JSON body; placeholders allowed", "")
-    headers: str = widget("textarea", "Optional JSON object of HTTP headers; placeholders allowed", "")
+    headers: str = widget(
+        "textarea", "Optional JSON object of HTTP headers; placeholders allowed", ""
+    )
 
 
 class CallWebhook(ActionHandler):
@@ -656,9 +658,7 @@ def _json_or_text(body: str) -> Any:
         return body
 
 
-def _send(
-    url: str, method: str, body: Any, *, headers: dict[str, str] | None = None
-) -> Any:
+def _send(url: str, method: str, body: Any, *, headers: dict[str, str] | None = None) -> Any:
     try:
         if headers is not None:
             return outbound.send(url, method=method, json_body=body, headers=headers)

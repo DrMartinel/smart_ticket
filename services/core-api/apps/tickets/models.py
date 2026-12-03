@@ -28,7 +28,7 @@ from apps.core.models import BaseModel
 from apps.rollout.domain.vocabulary import BRANCH_FLAG, FlagState
 from apps.infra.models import CustomerLookup
 from apps.tickets.domain.patterns import PIILevel
-from apps.lifecycle.domain.vocabulary import PipelineStatus
+from apps.lifecycle.domain.vocabulary import PipelineStatus, Stage
 from apps.tickets.domain.router import AGENT_HANDOFF_REASONS, Branch, ReasonCode
 from apps.tickets.request_schema import RevealReason
 
@@ -40,6 +40,7 @@ _WITHHELD_PII = frozenset({PIILevel.MASK_FAILED.value, PIILevel.CRITICAL.value})
 if TYPE_CHECKING:
     from apps.agent.models import AgentTurn
     from apps.lifecycle.models import WorkflowStatus
+    from apps.review.models import ReviewItem
 
 
 class IncidentStatus(StrEnum):
@@ -513,6 +514,20 @@ class Ticket(BaseModel):
 
     def __str__(self) -> str:
         return self.public_id
+
+    def open_review(self) -> ReviewItem | None:
+        """Its review item still waiting for a person, most urgent first; a held comment's is
+        decided from the comment."""
+        waiting = [r for r in self.review_items.all() if r.is_open and r.comment_id is None]
+        return min(waiting, key=lambda r: (r.priority, r.created_at), default=None)
+
+    def stage(self) -> Stage:
+        """What a person does with it now: review it, work on it, or resolve it."""
+        if self.resolved_at is not None:
+            return Stage.RESOLVE
+        if self.status == PipelineStatus.NEW.value or self.open_review() is not None:
+            return Stage.REVIEW
+        return Stage.WORK
 
     def is_held_by_security(self) -> bool:
         """Whether security holds the ticket: blocked, or with an open item in a security queue

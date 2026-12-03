@@ -63,6 +63,8 @@ export type ActionCode = "set_field" | "clear_field" | "assign_user" | "assign_t
 
 export type Position = "before" | "after" | "both";
 
+export type Stage = "review" | "work" | "resolve";
+
 export type AgentSurface = "chat" | "console";
 
 export type AgentTurnState = "queued" | "running" | "replied" | "awaiting_confirmation" | "handed_off";
@@ -422,6 +424,7 @@ export interface StaffTicketRow {
   priority?: string | null;
   sla?: SlaBadgeOut | null;
   review: OpenReviewOut | null;
+  stage: Stage;
   version: number;
   proposed_handoff_summary?: string | null;
 }
@@ -486,6 +489,7 @@ export interface StaffTicketDetail {
   priority?: string | null;
   sla?: SlaBadgeOut | null;
   review: OpenReviewOut | null;
+  stage: Stage;
   version: number;
   proposed_handoff_summary?: string | null;
   body_masked: string;

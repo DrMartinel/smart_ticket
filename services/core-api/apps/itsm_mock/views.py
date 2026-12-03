@@ -65,11 +65,7 @@ def ticket_runbooks(request: AuthedRequest, public_id: str) -> TicketRunbooks:
     auth=SessionAuth(),
     response=RunbookExecutionOut,
 )
-@require(
-    Permission.RUNBOOKS_EXECUTE,
-    agent=AgentTier.HUMAN_ONLY,
-    target=AgentTargetKind.TICKET,
-)
+@require(Permission.RUNBOOKS_EXECUTE, agent=AgentTier.NONE)
 def execute_on_ticket(
     request: AuthedRequest, public_id: str, code: str, payload: ExecuteIn
 ) -> RunbookExecution:

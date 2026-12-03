@@ -55,11 +55,11 @@ export const INTENT_LABEL: Record<string, string> = {
 };
 
 export const QUEUE_LABEL: Record<string, string> = {
-  pii_verify: "Personal data check",
-  low_confidence: "Low confidence",
-  injection: "Prompt injection",
-  mask_failed: "Masking failed",
-  runbook_approval: "Runbook approval",
+  pii_verify: "Check personal data",
+  low_confidence: "The AI wasn't sure",
+  injection: "Suspicious message",
+  mask_failed: "Couldn't hide personal data",
+  runbook_approval: "Approve an automatic fix",
 };
 
 export function reasonText(code: string): string {

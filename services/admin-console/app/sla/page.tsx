@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import SlaBadge, { PriorityChip } from "@/components/SlaBadge";
 import { useVisibleTeams } from "@/components/TeamPicker";
 import { api } from "@/lib/api";
+import { ownerText } from "@/lib/next-step";
 import { useRequireAuth } from "@/lib/auth";
 import type { BreachOut } from "@/lib/types/generated";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -53,7 +54,7 @@ export default function SlaAtRiskPage() {
       setPage(await api.get<Page>(`/api/sla/breaches?${params}`));
       setError(null);
     } catch {
-      setError("Couldn't load the SLA list.");
+      setError("Couldn't load this list.");
     }
   }, [team, level]);
 
@@ -72,9 +73,9 @@ export default function SlaAtRiskPage() {
     <Page className="flex flex-col gap-4">
       <PageHeader
         className="mb-2"
-        eyebrow="Workspace / SLA"
-        title="SLA at risk and breached"
-        description="Clocks at 75% of their target or more, earliest due first. Refreshes every minute."
+        eyebrow="Workspace / Deadlines"
+        title="Late or due soon"
+        description="Tickets that are late or close to it, earliest deadline first. Refreshes every minute."
         actions={
         <div className="flex w-full flex-wrap items-end gap-3 sm:w-auto">
           <Labeled label="Team" className="w-full sm:w-[180px]">
@@ -90,8 +91,8 @@ export default function SlaAtRiskPage() {
           <Labeled label="Level" className="w-full sm:w-[140px]">
             <NativeSelect value={level} onChange={(e) => setLevel(e.target.value)}>
               <option value="">All</option>
-              <option value="warned">At risk</option>
-              <option value="breached">Breached</option>
+              <option value="warned">Due soon</option>
+              <option value="breached">Late</option>
             </NativeSelect>
           </Labeled>
         </div>
@@ -105,28 +106,27 @@ export default function SlaAtRiskPage() {
           <TableHeader>
             <TableRow>
               <TableHead>Ticket</TableHead>
-              <TableHead>Subject</TableHead>
-              <TableHead>Priority</TableHead>
-              <TableHead>Assignee</TableHead>
-              <TableHead>Clock</TableHead>
+                            <TableHead>Priority</TableHead>
+              <TableHead>Owner</TableHead>
+              <TableHead>For</TableHead>
               <TableHead>Due (+07)</TableHead>
-              <TableHead>SLA</TableHead>
+              <TableHead>Time left</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {page?.items.map((r) => (
               <TableRow key={`${r.ticket}-${r.kind}`}>
-                <TableCell className="num whitespace-nowrap text-xs">
-                  <Link href={`/tickets/${r.ticket}`} className="hover:underline">
-                    {r.ticket}
+                <TableCell className="max-w-[420px]">
+                  <Link href={`/tickets/${r.ticket}`} className="font-medium hover:text-primary">
+                    {r.subject}
                   </Link>
+                  <p className="num mt-0.5 text-xs text-muted-foreground">{r.ticket}</p>
                 </TableCell>
-                <TableCell className="max-w-[340px]">{r.subject}</TableCell>
                 <TableCell>
                   <PriorityChip priority={r.priority} />
                 </TableCell>
-                <TableCell>{r.assignee ?? "—"}</TableCell>
-                <TableCell>{r.kind}</TableCell>
+                <TableCell>{ownerText(r, user.username)}</TableCell>
+                <TableCell>{r.kind === "response" ? "First reply" : "Fix"}</TableCell>
                 <TableCell className="num whitespace-nowrap text-xs">{vnTime(r.due_at)}</TableCell>
                 <TableCell className="whitespace-nowrap">
                   <SlaBadge badge={r.sla} />
@@ -134,12 +134,12 @@ export default function SlaAtRiskPage() {
               </TableRow>
             ))}
             <TableStatus
-              colSpan={7}
+              colSpan={6}
               rows={page?.items}
               error={!!error}
               empty={
-                <EmptyState compact icon={AlarmClockCheck} title="Nothing at risk">
-                  {team || level ? "No clocks match these filters." : "Every running clock is under 75% of its target."}
+                <EmptyState compact icon={AlarmClockCheck} title="Nothing is late or due soon">
+                  {team || level ? "No tickets match these filters." : "Every ticket has time left."}
                 </EmptyState>
               }
             />
@@ -147,7 +147,7 @@ export default function SlaAtRiskPage() {
         </Table>
       </Card>
       <p className="text-xs text-muted-foreground">
-        {page ? `${breached} breached · ${page.items.length - breached} at risk. ` : ""}A breach never raises a ticket&apos;s priority by itself.
+        {page ? `${breached} late · ${page.items.length - breached} due soon. ` : ""}Being late never raises a ticket&apos;s priority by itself.
       </p>
     </Page>
   );

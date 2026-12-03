@@ -76,9 +76,7 @@ class EventRules:
     def list_for_workflow(self, workflow_id: uuid.UUID) -> list[WorkflowEventRule]:
         workflow = Workflow.objects.filter(pk=workflow_id).first()
         if workflow is None:
-            raise EventRuleError(
-                404, EventRuleRefusal.NOT_FOUND, f"no workflow {workflow_id}"
-            )
+            raise EventRuleError(404, EventRuleRefusal.NOT_FOUND, f"no workflow {workflow_id}")
         return list(
             workflow.event_rules.select_related("status", "changed_by")
             .prefetch_related("actions")

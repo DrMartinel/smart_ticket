@@ -361,7 +361,9 @@ def test_where_the_top_passage_came_from_changes_no_decision(team, vpn, monkeypa
     monkeypatch.setattr(
         ai_engine,
         "analyze",
-        lambda masked, request_id, categories: _engine_response(next(origins), request_id),
+        lambda masked, request_id, categories, runbooks=None: _engine_response(
+            next(origins), request_id
+        ),
     )
     tickets = [
         Ticket.objects.create(

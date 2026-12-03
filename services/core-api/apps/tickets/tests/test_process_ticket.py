@@ -97,7 +97,9 @@ class TestLlmFailureKeepsItsReasonCode:
         monkeypatch.setattr(
             ai_engine,
             "analyze",
-            lambda masked, request_id, categories: _llm_failed_response(reason.value, request_id),
+            lambda masked, request_id, categories, runbooks=None: _llm_failed_response(
+                reason.value, request_id
+            ),
         )
 
         result = process_ticket.apply(args=(ticket.id,)).get()
@@ -124,7 +126,7 @@ class TestCategorySet:
         monkeypatch.setattr(Ticket, "store_embedding", lambda *a: None)
         monkeypatch.setattr(incidents, "classify", lambda *a: IncidentVerdict(kind="unique"))
 
-        def analyze(masked, request_id, categories):
+        def analyze(masked, request_id, categories, runbooks=None):
             offered.append(categories)
             return _llm_failed_response(ReasonCode.ALL_LLM_DOWN.value, request_id)
 
@@ -306,7 +308,7 @@ class TestShortCircuitsMeetTheHardGates:
     ):
         from infrastructure.ai_engine import AIEngineUnavailable
 
-        def refuse(masked, request_id, categories):
+        def refuse(masked, request_id, categories, runbooks=None):
             raise AIEngineUnavailable("simulated: ai-engine unreachable")
 
         monkeypatch.setattr(ai_engine, "analyze", refuse)
@@ -323,7 +325,7 @@ class TestShortCircuitsMeetTheHardGates:
         monkeypatch.setattr(
             ai_engine,
             "analyze",
-            lambda masked, request_id, categories: _llm_failed_response(
+            lambda masked, request_id, categories, runbooks=None: _llm_failed_response(
                 ReasonCode.ALL_LLM_DOWN.value, request_id
             ),
         )

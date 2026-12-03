@@ -22,7 +22,7 @@ from apps.tickets.services.intake import ticket_intake
 from apps.tickets.services.pipeline import ticket_process
 from apps.tickets.testing import nothing_found
 from infrastructure.ai_engine import ai_engine
-from infrastructure.dtos import AIRunResponse, CategoryOption, TicketMasked
+from infrastructure.dtos import AIRunResponse, CategoryOption, RunbookOption, TicketMasked
 
 pytestmark = pytest.mark.django_db
 
@@ -70,7 +70,10 @@ def engine(monkeypatch) -> dict[str, list]:
     monkeypatch.setattr(incidents, "classify", lambda *a: IncidentVerdict(kind="unique"))
 
     def analyze(
-        masked: TicketMasked, request_id: str, categories: list[CategoryOption]
+        masked: TicketMasked,
+        request_id: str,
+        categories: list[CategoryOption],
+        runbooks: list[RunbookOption] | None = None,
     ) -> AIRunResponse:
         sent["masked"].append(masked)
         return response(request_id, injection=masked.ticket_public_id in sent["flag"])

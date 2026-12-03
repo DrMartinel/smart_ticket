@@ -1,0 +1,71 @@
+"use client";
+
+// The last stage: what the resolving move needs, and a last message to the requester.
+
+import { useState } from "react";
+import { type TicketLifecycle, type TicketMove, fieldsOf } from "@/lib/lifecycle";
+import MoveFields from "@/components/ticket/MoveFields";
+import { useMoveForm } from "@/components/ticket/useMoveForm";
+import { Button } from "@/components/ui/button";
+import { Panel } from "@/components/ui/panel";
+import { Textarea } from "@/components/ui/textarea";
+
+export default function ResolvePanel({
+  publicId,
+  lifecycle,
+  move,
+  canFill,
+  canReply,
+  onBack,
+  onResolved,
+  onOutdated,
+}: {
+  publicId: string;
+  lifecycle: TicketLifecycle;
+  move: TicketMove;
+  canFill: boolean;
+  canReply: boolean;
+  onBack: () => void;
+  onResolved: (waiting: boolean) => void;
+  onOutdated: () => void;
+}) {
+  const [fields] = useState(() => fieldsOf(move, lifecycle.fields, "all"));
+  const form = useMoveForm(publicId, lifecycle, move, fields, onOutdated);
+  const [message, setMessage] = useState("");
+  const unmet = move.needs.some((n) => !n.is_met);
+
+  return (
+    <Panel title="Finish this ticket" data-tour="ticket-resolve">
+      <form
+        noValidate
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void form.send(message).then((sent) => sent && onResolved(sent === "waiting"));
+        }}
+      >
+        <MoveFields move={move} fields={fields} form={form} canFill={canFill} />
+        {move.waits && (
+          <p className="text-sm text-muted-foreground">
+            This move has steps to finish first. Send the requester a message once it is done.
+          </p>
+        )}
+        {canReply && !move.waits && (
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            Message to the requester
+            <Textarea rows={3} maxLength={10_000} value={message} disabled={form.saving} onChange={(e) => setMessage(e.target.value)} />
+            <span className="text-xs font-normal text-muted-foreground">Leave it empty to send nothing.</span>
+          </label>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={form.saving || (unmet && !canFill)}>
+            {form.saving ? "Saving…" : "Resolve the ticket"}
+          </Button>
+          <Button type="button" variant="ghost" disabled={form.saving} onClick={onBack}>
+            Back to work
+          </Button>
+        </div>
+      </form>
+    </Panel>
+  );
+}

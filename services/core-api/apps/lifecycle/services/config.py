@@ -568,9 +568,7 @@ class WorkflowConfig:
             for r in WorkflowEventRule.objects.filter(workflow=field.workflow).only(
                 "name", "conditions"
             )
-            if any(
-                isinstance(c, dict) and c.get("path") == target for c in (r.conditions or [])
-            )
+            if any(isinstance(c, dict) and c.get("path") == target for c in (r.conditions or []))
         ]
         if hits:
             raise LifecycleError(

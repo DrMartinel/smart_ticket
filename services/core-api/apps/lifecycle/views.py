@@ -132,7 +132,11 @@ def create_workflow(request: AuthedRequest, payload: WorkflowIn) -> Status[Workf
 
 def _redact_actions_for_reader(actions: object) -> None:
     for act in actions:  # type: ignore[attr-defined]
-        if act.action == "call_webhook" and isinstance(act.params, dict) and act.params.get("headers"):
+        if (
+            act.action == "call_webhook"
+            and isinstance(act.params, dict)
+            and act.params.get("headers")
+        ):
             act.params = {**act.params, "headers": redact_webhook_headers(act.params["headers"])}
 
 
@@ -434,12 +438,19 @@ def list_moves(request: AuthedRequest, public_id: str) -> list[MoveOption]:
 def move_ticket(request: AuthedRequest, public_id: str, payload: MoveIn) -> Ticket:
     if payload.force:
         request.auth.require(Permission.TICKETS_MOVE_FORCE)
+    ticket = _ticket(request, public_id, Permission.TICKETS_MOVE)
+    if payload.values:
+        request.auth.require_covering(Permission.TICKETS_FIELDS_WRITE, ticket)
+    if payload.reply:
+        request.auth.require_covering(Permission.TICKETS_COMMENT, ticket)
     lifecycle.move(
-        _ticket(request, public_id, Permission.TICKETS_MOVE).id,
+        ticket.id,
         payload.status_id,
         actor=request.auth.user,
         force=payload.force,
         expected_version=payload.expected_version,
+        values=payload.values,
+        reply=payload.reply,
     )
     return _lifecycle_of(public_id)
 

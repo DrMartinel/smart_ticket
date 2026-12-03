@@ -6,7 +6,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRequireAuth } from "@/lib/auth";
 import { api, ApiError } from "@/lib/api";
-import { priorityTone } from "@/lib/badges";
+import { PriorityChip } from "@/components/SlaBadge";
+import { useVisibleTeams } from "@/components/TeamPicker";
+import { useCategories } from "@/lib/categories";
+import { ownerText, statusText, teamText } from "@/lib/next-step";
 import { QUEUE_LABEL } from "@/lib/explain";
 import { dateTime, humanize, relativeTime } from "@/lib/format";
 import { KIND_LABEL, type Status, type Workflow, type WorkflowDetail } from "@/lib/lifecycle";
@@ -40,6 +43,8 @@ export default function BoardPage() {
   const user = useRequireAuth();
   const router = useRouter();
   const search = useSearchParams();
+  const teams = useVisibleTeams(user);
+  const { categories } = useCategories();
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [wf, setWf] = useState<WorkflowDetail | null>(null);
   const [cards, setCards] = useState<Card[] | null>(null);
@@ -143,7 +148,7 @@ export default function BoardPage() {
         className="mb-4"
         eyebrow="Workspace / Board"
         title="Board"
-        description="Drag a ticket to another column to move it; columns it can't move to fade while you drag. On a phone, open the ticket and use Move to."
+        description="Drag a ticket to another column to move it; columns it can't move to fade while you drag. On a phone, open the ticket and move it there."
         actions={
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <NativeSelect wrapperClassName="w-full sm:w-56"
@@ -244,7 +249,7 @@ export default function BoardPage() {
               >
                 <div className="flex items-center gap-2 px-3 pb-2 pt-3">
                   <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: status.color || "var(--border-strong)" }} />
-                  <h2 className="truncate text-sm font-semibold">{status.name}</h2>
+                  <h2 className="truncate text-sm font-semibold">{statusText(status.name)}</h2>
                   <span className="num text-xs text-muted-foreground">{total}</span>
                   <span className="eyebrow ml-auto truncate">{status.is_pipeline ? "Triage" : KIND_LABEL[status.kind]}</span>
                 </div>
@@ -278,14 +283,17 @@ export default function BoardPage() {
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                         <span className="num">{c.public_id}</span>
                         {c.review && (
-                          <Badge variant={priorityTone(c.review.priority)} title={QUEUE_LABEL[c.review.queue] ?? humanize(c.review.queue)}>
-                            P{c.review.priority}
+                          <Badge variant="info" title={QUEUE_LABEL[c.review.queue] ?? humanize(c.review.queue)}>
+                            In review
                           </Badge>
                         )}
-                        {c.category && <span>· {c.category}</span>}
+                        {c.priority && <PriorityChip priority={c.priority} />}
+                        {c.category && <span>{categories.find((k) => k.slug === c.category)?.name ?? humanize(c.category)}</span>}
                       </div>
                       <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
-                        <span className="truncate text-muted-foreground">{c.assignee ?? c.assigned_team ?? "Unassigned"}</span>
+                        <span className="truncate text-muted-foreground">
+                          {ownerText(c, user.username)}
+                          {c.assigned_team && ` · ${teamText(c.assigned_team, teams)}`}</span>
                         <Sla due={c.sla_due_at} done={c.status.is_completed} />
                       </div>
                     </li>
@@ -313,7 +321,7 @@ function Sla({ due, done }: { due: string | null; done: boolean }) {
   const overdue = new Date(due).getTime() < Date.now();
   return (
     <span className={`shrink-0 ${overdue ? "font-medium text-danger" : "text-muted-foreground"}`} title={dateTime(due)}>
-      {overdue ? `Overdue ${relativeTime(due).replace(" ago", "")}` : `Due ${relativeTime(due)}`}
+      {overdue ? `Late by ${relativeTime(due).replace(" ago", "")}` : `Due ${relativeTime(due)}`}
     </span>
   );
 }

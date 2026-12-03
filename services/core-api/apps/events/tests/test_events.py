@@ -171,6 +171,4 @@ def test_dispatch_task_retries_then_audits_on_exhausted_database_error(monkeypat
             event_tasks.dispatch.run(eid)
     finally:
         event_tasks.dispatch.request_stack.pop()
-    assert AuditLog.objects.filter(
-        event="event_dispatch_failed", payload__event_id=eid
-    ).exists()
+    assert AuditLog.objects.filter(event="event_dispatch_failed", payload__event_id=eid).exists()

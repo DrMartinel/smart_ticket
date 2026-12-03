@@ -2,6 +2,7 @@
 
 // One view per F10 report (Figma 17-1291 … 17-2311); each reads /api/reports/* and exports the same filters as CSV.
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { CurrentUser } from "@/lib/auth";
@@ -160,9 +161,9 @@ export function SlaReport({ user }: { user: CurrentUser }) {
               {tickets.data.items.map((t) => (
                 <TableRow key={t.id}>
                   <TableCell>
-                    <a className="text-primary hover:underline" href={`/tickets/${t.id}`}>
+                    <Link className="text-primary hover:underline" href={`/tickets/${t.public_id}`}>
                       {t.public_id}
-                    </a>
+                    </Link>
                     <div className="text-xs text-muted-foreground">{t.subject}</div>
                   </TableCell>
                   <TableCell>{t.team ?? "—"}</TableCell>

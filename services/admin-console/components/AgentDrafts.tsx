@@ -29,7 +29,7 @@ export default function AgentDrafts({
   busy: boolean;
   // The ticket's version now; a draft made at another one would be refused.
   version: number;
-  // Whether this decision draft's review form is open to this person (they hold the claim).
+  // Whether this decision draft's review form is open to this person (no one else holds it).
   canDecide: (draft: AgentActionOut) => boolean;
   // Whether this decision draft's review item is the ticket's open review.
   openReview: (draft: AgentActionOut) => boolean;
@@ -81,7 +81,7 @@ export default function AgentDrafts({
             <div className="flex flex-wrap gap-2">
               {decision ? (
                 <Button size="sm" variant="outline" disabled={busy || !canDecide(d)} onClick={() => onUse(d)}>
-                  {canDecide(d) ? "Open in the review form" : openReview(d) ? "Claim the review to use it" : "This review is closed"}
+                  {canDecide(d) ? "Open in the review form" : openReview(d) ? "Someone else has this review" : "This review is closed"}
                 </Button>
               ) : (
                 <Button size="sm" variant="outline" disabled={busy || stale} onClick={() => onApply(d)}>

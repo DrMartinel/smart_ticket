@@ -174,6 +174,10 @@ class MoveIn(In):
     status_id: uuid.UUID
     expected_version: int | None = None
     force: bool = False
+    # Saved with the move, or not at all.
+    values: dict[uuid.UUID, Any] = Field(default_factory=dict, max_length=100)
+    # A public reply sent with the move.
+    reply: str = Field(default="", max_length=10_000)
 
 
 class FieldValuesIn(In):

@@ -52,7 +52,9 @@ def engine_proposes_a_route(monkeypatch):
     monkeypatch.setattr(Ticket, "store_embedding", lambda *a: None)
     monkeypatch.setattr(incidents, "classify", lambda *a: IncidentVerdict(kind="unique"))
     monkeypatch.setattr(
-        ai_engine, "analyze", lambda masked, request_id, categories: _route_response(request_id)
+        ai_engine,
+        "analyze",
+        lambda masked, request_id, categories, runbooks=None: _route_response(request_id),
     )
 
 
@@ -114,7 +116,9 @@ def test_a_confirmed_handoff_below_the_route_bar_goes_to_a_person(employee_user,
     monkeypatch.setattr(
         ai_engine,
         "analyze",
-        lambda masked, request_id, categories: _route_response(request_id, rerank_top1=0.0),
+        lambda masked, request_id, categories, runbooks=None: _route_response(
+            request_id, rerank_top1=0.0
+        ),
     )
     ticket = _handed_off(employee_user, "agent_unresolved")
 
@@ -143,7 +147,7 @@ def test_a_confirmed_handoff_is_held_back_while_auto_route_is_off(
 def test_handoff_summary_never_reaches_triage_or_routing(employee_user, monkeypatch):
     sent: list[str] = []
 
-    def analyze(masked, request_id, categories):
+    def analyze(masked, request_id, categories, runbooks=None):
         sent.append(masked.model_dump_json() + json.dumps([c.model_dump() for c in categories]))
         return _route_response(request_id)
 

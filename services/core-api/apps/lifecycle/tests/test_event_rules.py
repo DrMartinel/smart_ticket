@@ -57,7 +57,9 @@ pytestmark = pytest.mark.django_db
 
 def _setup_workflow(manager_user):
     wf = workflow_config.create_workflow(
-        WorkflowIn(name=f"F19 WF {uuid.uuid4().hex[:6]}", transition_policy=TransitionPolicy.STRICT),
+        WorkflowIn(
+            name=f"F19 WF {uuid.uuid4().hex[:6]}", transition_policy=TransitionPolicy.STRICT
+        ),
         actor=manager_user,
     )
     in_progress = workflow_config.add_status(
@@ -68,9 +70,7 @@ def _setup_workflow(manager_user):
     )
     waiting.pauses_sla = True
     waiting.save(update_fields=["pauses_sla"])
-    resolved = workflow_config.add_status(
-        wf, StatusIn(name="Resolved", kind=StatusKind.COMPLETED)
-    )
+    resolved = workflow_config.add_status(wf, StatusIn(name="Resolved", kind=StatusKind.COMPLETED))
     # Bidirectional arrow: in_progress <-> waiting_on_requester (like seeded workflows!).
     workflow_config.add_transition(
         wf,
@@ -124,9 +124,7 @@ def _make_ticket_at(employee_user, status: WorkflowStatus, **extra) -> Ticket:
     return ticket
 
 
-def test_3_day_reminder_in_place_then_reply_resumes_bidirectional_edge(
-    manager_user, employee_user
-):
+def test_3_day_reminder_in_place_then_reply_resumes_bidirectional_edge(manager_user, employee_user):
     wf, in_progress, waiting, resolved, _, _ = _setup_workflow(manager_user)
     ticket = _make_ticket_at(employee_user, waiting)
 
@@ -187,7 +185,9 @@ def test_3_day_reminder_in_place_then_reply_resumes_bidirectional_edge(
     # Re-dispatching the exact same event_id is idempotent (no duplicate comment).
     event_rules.handle_event(ev_idle)
     assert (
-        TicketComment.objects.filter(ticket=ticket, visibility=CommentVisibility.PUBLIC.value).count()
+        TicketComment.objects.filter(
+            ticket=ticket, visibility=CommentVisibility.PUBLIC.value
+        ).count()
         == 1
     )
 
@@ -269,9 +269,7 @@ def test_strict_workflow_refusal_posts_internal_note_and_does_not_retrigger(
     manager_user, employee_user
 ):
     wf, _, waiting, resolved, t_resolve, _ = _setup_workflow(manager_user)
-    res_field = workflow_config.add_field(
-        wf, FieldIn(name="Resolution", field_type=FieldType.TEXT)
-    )
+    res_field = workflow_config.add_field(wf, FieldIn(name="Resolution", field_type=FieldType.TEXT))
     TransitionRule.objects.create(
         transition=t_resolve, field=res_field, rule=RuleCode.REQUIRED.value
     )
@@ -392,7 +390,9 @@ def test_triage_and_non_ticket_event_refusals(manager_user, api_as):
                 "event": "ticket.received",
                 "status_id": str(new_status.id),
                 "conditions": [],
-                "actions": [{"action": "add_comment", "params": {"visibility": "internal", "body": "hi"}}],
+                "actions": [
+                    {"action": "add_comment", "params": {"visibility": "internal", "body": "hi"}}
+                ],
                 "reason": "test",
             }
         ),
@@ -409,7 +409,9 @@ def test_triage_and_non_ticket_event_refusals(manager_user, api_as):
                 "event": "incident.confirmed",
                 "status_id": str(waiting.id),
                 "conditions": [],
-                "actions": [{"action": "add_comment", "params": {"visibility": "internal", "body": "hi"}}],
+                "actions": [
+                    {"action": "add_comment", "params": {"visibility": "internal", "body": "hi"}}
+                ],
                 "reason": "test",
             }
         ),
@@ -519,9 +521,7 @@ def test_event_rule_is_idempotent_per_event(manager_user, employee_user):
 
 def test_refusal_note_does_not_retrigger_internal_note_rule(manager_user, employee_user):
     wf, _, waiting, resolved, t_resolve, _ = _setup_workflow(manager_user)
-    res_field = workflow_config.add_field(
-        wf, FieldIn(name="Resolution", field_type=FieldType.TEXT)
-    )
+    res_field = workflow_config.add_field(wf, FieldIn(name="Resolution", field_type=FieldType.TEXT))
     TransitionRule.objects.create(
         transition=t_resolve, field=res_field, rule=RuleCode.REQUIRED.value
     )

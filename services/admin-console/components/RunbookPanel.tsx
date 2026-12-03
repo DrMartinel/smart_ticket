@@ -262,7 +262,7 @@ export default function RunbookPanel({
             </Button>
             {!panel.approved && (
               <span className="ml-3 text-xs text-muted-foreground">
-                Approve the proposal in the Review section above first.
+                Approve it under Your decision first.
               </span>
             )}
           </div>

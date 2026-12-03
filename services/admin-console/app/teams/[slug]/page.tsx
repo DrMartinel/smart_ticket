@@ -12,9 +12,10 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import SlaBadge, { PriorityChip } from "@/components/SlaBadge";
-import StatusChip from "@/components/StatusChip";
+import NextStepBadge from "@/components/NextStepBadge";
 import TeamPicker, { useVisibleTeams } from "@/components/TeamPicker";
 import { ApiError, api } from "@/lib/api";
+import { ownerText } from "@/lib/next-step";
 import { useRequireAuth } from "@/lib/auth";
 import type { StaffTicketRow } from "@/lib/types/generated";
 import { Card } from "@/components/ui/card";
@@ -77,13 +78,13 @@ export default function TeamQueuePage() {
         className="mb-0"
         eyebrow="Workspace / Teams"
         title={`${team?.name ?? slug} queue`}
-        description="Unassigned first, then earliest SLA due. Members take tickets; the lead assigns and reassigns."
+        description="Tickets nobody has taken come first, then the earliest deadline."
         actions={
           <div className="flex w-full flex-wrap items-end gap-3 sm:w-auto">
             <TeamPicker teams={teams} value={slug} onChange={(next) => router.push(`/teams/${next}`)} />
             <label className="flex min-h-9 items-center gap-2 text-sm">
               <Checkbox checked={unassigned} onCheckedChange={(checked) => setUnassigned(checked === true)} />
-              Unassigned only
+              Nobody yet only
             </label>
           </div>
         }
@@ -103,33 +104,32 @@ export default function TeamQueuePage() {
           <TableHeader>
             <TableRow>
               <TableHead>Ticket</TableHead>
-              <TableHead>Subject</TableHead>
+              <TableHead>Next step</TableHead>
               <TableHead>Priority</TableHead>
-              <TableHead>Assignee</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>SLA</TableHead>
+              <TableHead>Deadline</TableHead>
+              <TableHead>Owner</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
             {page?.items.map((row) => (
               <TableRow key={row.public_id}>
-                <TableCell className="num whitespace-nowrap text-xs">
-                  <Link href={`/tickets/${row.public_id}`} className="hover:underline">
-                    {row.public_id}
+                <TableCell className="max-w-[420px]">
+                  <Link href={`/tickets/${row.public_id}`} className="font-medium hover:text-primary">
+                    {row.subject_masked}
                   </Link>
+                  <p className="num mt-0.5 text-xs text-muted-foreground">{row.public_id}</p>
                 </TableCell>
-                <TableCell className="max-w-[360px]">{row.subject_masked}</TableCell>
+                <TableCell>
+                  <NextStepBadge ticket={row} user={user} />
+                </TableCell>
                 <TableCell>
                   <PriorityChip priority={row.priority} />
-                </TableCell>
-                <TableCell>{row.assignee ?? <span className="text-muted-foreground">Unassigned</span>}</TableCell>
-                <TableCell>
-                  <StatusChip name={row.status.name} color={row.status.color} />
                 </TableCell>
                 <TableCell className="whitespace-nowrap">
                   <SlaBadge badge={row.sla} />
                 </TableCell>
+                <TableCell className={row.assignee ? "" : "text-muted-foreground"}>{ownerText(row, user.username)}</TableCell>
                 <TableCell className="text-right">
                   {!row.assignee ? (
                     <Button size="sm" onClick={() => void take(row)} aria-label={`Take ${row.public_id}`}>
@@ -142,12 +142,12 @@ export default function TeamQueuePage() {
               </TableRow>
             ))}
             <TableStatus
-              colSpan={7}
+              colSpan={6}
               rows={page?.items}
               error={!!error}
               empty={
-                <EmptyState compact icon={Inbox} title={unassigned ? "No unassigned tickets" : "This queue is empty"}>
-                  {unassigned ? "Every open ticket in this team has an owner." : "New tickets in this team's categories land here."}
+                <EmptyState compact icon={Inbox} title={unassigned ? "Every ticket has an owner" : "This queue is empty"}>
+                  {unassigned ? "Nothing here is waiting for someone to take it." : "New tickets in this team's categories land here."}
                 </EmptyState>
               }
             />

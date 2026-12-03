@@ -72,6 +72,14 @@ class StatusKind(StrEnum):
     COMPLETED = "completed"
 
 
+class Stage(StrEnum):
+    """What a person does with a ticket now, and so what its page shows."""
+
+    REVIEW = "review"
+    WORK = "work"
+    RESOLVE = "resolve"
+
+
 # A new status's colour when none is given.
 KIND_COLORS = {
     StatusKind.BACKLOG: "#6B7280",
@@ -194,6 +202,7 @@ class FailureCode(StrEnum):
     PIPELINE_STATUS_TARGET = "pipeline_status_target"
     PIPELINE_STATUS_LOCKED = "pipeline_status_locked"
     TICKET_IN_TRIAGE = "ticket_in_triage"
+    TICKET_IN_REVIEW = "ticket_in_review"
     TRANSITION_NOT_ALLOWED = "transition_not_allowed"
     TRANSITION_EXISTS = "transition_exists"
     RULE_VIOLATION = "rule_violation"

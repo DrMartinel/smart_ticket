@@ -17,7 +17,8 @@ from apps.lifecycle.models import (
     WorkflowEventRuleRun,
     WorkflowTrigger,
 )
-from apps.lifecycle.domain.resolver import MoveOption
+from apps.lifecycle.domain.resolver import MapStep, MoveOption
+from apps.lifecycle.services.engine import lifecycle
 
 
 class ActionOut(Schema):
@@ -274,12 +275,24 @@ class CatalogOut(Schema):
     variables: dict[str, str]
 
 
+class MoveNeedOut(Schema):
+    """One rule a ticket's field must meet before a move."""
+
+    field_id: uuid.UUID
+    rule: str
+    params: dict[str, Any]
+    is_met: bool
+
+
 class MoveOptionOut(Schema):
     status: StatusBriefOut
     transition_id: uuid.UUID | None
     transition_name: str | None
     direction: str | None
     rule_count: int
+    needs: list[MoveNeedOut]
+    is_usual: bool
+    waits: bool
 
     @staticmethod
     def resolve_transition_id(obj: MoveOption) -> uuid.UUID | None:
@@ -319,6 +332,13 @@ class TicketFieldOut(Schema):
     rules: list[FieldRuleOut]
 
 
+class MapStepOut(Schema):
+    """A status on a workflow's main line, and the ones that branch off it."""
+
+    status: StatusBriefOut
+    side: list[StatusBriefOut]
+
+
 class TicketLifecycleOut(Schema):
     public_id: str
     status: str
@@ -330,6 +350,11 @@ class TicketLifecycleOut(Schema):
     resolved_at: datetime | None
     fields: list[TicketFieldOut]
     field_values: list[FieldValueOut]
+    map: list[MapStepOut]
+
+    @staticmethod
+    def resolve_map(obj: Any) -> list[MapStep]:
+        return lifecycle.map_of(obj)
 
     @staticmethod
     def resolve_workflow_id(obj: Any) -> uuid.UUID | None:

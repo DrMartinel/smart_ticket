@@ -266,7 +266,6 @@ class EventBus:
         except Exception:  # noqa: BLE001 — audit itself failing must not escape
             logger.exception("events: auditing failure of %s failed", subscriber)
 
-
     def audit_dispatch_failed(self, event_id: str, exc: Exception) -> None:
         """Records an `event_dispatch_failed` audit row when dispatch retries are exhausted."""
         try:

@@ -360,8 +360,8 @@ function Navigation({
                 </NavItem>
               )}
               {can(user, P.slaRead) && (
-                <NavItem href="/sla" icon={AlarmClock} label="SLA at risk" collapsed={collapsed} active={pathname === "/sla"}>
-                  SLA at risk
+                <NavItem href="/sla" icon={AlarmClock} label="Late or due soon" collapsed={collapsed} active={pathname === "/sla"}>
+                  Late or due soon
                 </NavItem>
               )}
               {can(user, P.incidentsRead) && (

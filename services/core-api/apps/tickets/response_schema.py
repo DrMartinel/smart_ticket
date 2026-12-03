@@ -11,6 +11,8 @@ from ninja import Schema
 
 from apps.agent.response_schema import AgentTraceOut
 from apps.infra.models import CustomerLookup, CustomerTier
+from apps.lifecycle.domain.vocabulary import Stage
+from apps.review.models import ReviewItem
 from apps.sla.response_schema import SlaBadgeOut
 from apps.sla.services.clocks import Badge, sla_clocks
 from apps.tickets.models import PiiAccessLog, RoutingDecision, Ticket, TicketComment
@@ -67,16 +69,6 @@ def status_of(ticket: Ticket) -> StatusOut:
     )
 
 
-def open_review_of(ticket: Ticket) -> OpenReviewOut | None:
-    """The ticket's review item still waiting for a person, most urgent first; a held comment's
-    is decided from the comment."""
-    waiting = [r for r in ticket.review_items.all() if r.is_open and r.comment_id is None]
-    if not waiting:
-        return None
-    first = min(waiting, key=lambda r: (r.priority, r.created_at))
-    return OpenReviewOut(id=first.id, queue=first.queue, priority=first.priority, state=first.state)
-
-
 class StaffTicketRow(Schema):
     public_id: str
     subject_masked: str
@@ -92,6 +84,8 @@ class StaffTicketRow(Schema):
     priority: str | None = None
     sla: SlaBadgeOut | None = None
     review: OpenReviewOut | None
+    # What a person does with the ticket now.
+    stage: Stage
     version: int
     # The agent's summary of what an `agent_needs_staff` ticket asks for (F15 BR-F15-25).
     proposed_handoff_summary: str | None = None
@@ -105,6 +99,10 @@ class StaffTicketRow(Schema):
         return status_of(ticket)
 
     @staticmethod
+    def resolve_stage(ticket: Ticket) -> Stage:
+        return ticket.stage()
+
+    @staticmethod
     def resolve_assignee(ticket: Ticket) -> str | None:
         return ticket.assigned_to.username if ticket.assigned_to else None
 
@@ -113,8 +111,8 @@ class StaffTicketRow(Schema):
         return ticket.reporter.username
 
     @staticmethod
-    def resolve_review(ticket: Ticket) -> OpenReviewOut | None:
-        return open_review_of(ticket)
+    def resolve_review(ticket: Ticket) -> ReviewItem | None:
+        return ticket.open_review()
 
 
 class StaffTicketPage(Schema):

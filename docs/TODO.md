@@ -983,3 +983,15 @@ Agent step traces currently poll every 1.5 s, and ticket threads, notifications,
 ### Done when
 
 Agent steps, new comments, notification bell badges, and board status moves appear live in both frontends over SSE without 1.5 s polling, and revoking a user's session immediately terminates their open stream.
+
+## 39. Rejected and escalated reviews leave a ticket with no owner
+
+**Priority:** Medium · **Builds on:** ADR-0061, the three-stage ticket page
+
+### Problem
+
+A review decided with `reject` or `escalate` is not in `review_decisions._HANDOFF`, so the ticket gets no team and no person. The ticket page offers neither on an ordinary review; security reviews, runbook reviews and assistant drafts still can.
+
+### Done when
+
+Every review decision leaves the ticket with a team, or with a stated reason it has none, and a test covers each.

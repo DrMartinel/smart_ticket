@@ -73,7 +73,9 @@ def insufficient_context_answers(monkeypatch: pytest.MonkeyPatch) -> None:
     """Makes ai-engine find a close page but propose insufficient context, which the router
     hands to a person."""
 
-    def answer(masked: Any, request_id: str, categories: Any) -> AIRunResponse:
+    def answer(
+        masked: Any, request_id: str, categories: Any, runbooks: Any = None
+    ) -> AIRunResponse:
         signals = nothing_found()
         signals.retrieval.rerank_top1 = 0.9
         signals.retrieval.rerank_total = 0.95

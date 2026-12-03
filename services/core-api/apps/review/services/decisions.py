@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from django.db import transaction
+from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.agent.services.actions import agent_actions
@@ -42,6 +43,9 @@ class ReviewDecisions:
         a blocked ticket's item agrees with the block and hands nothing off (F8); `handoff=False`
         records agreement only, as an incident's confirmation does (F7)."""
         action = choice.action_taken
+        locked = ReviewItem.objects.select_for_update().get(pk=item.pk)
+        if not locked.is_open:
+            raise ReviewError("this review is already decided")
         if action != ReviewAction.APPROVE.value and not (
             choice.override_reason and choice.override_reason.strip()
         ):
@@ -61,6 +65,10 @@ class ReviewDecisions:
             time_spent_sec=choice.time_spent_sec,
             from_agent_action_id=agent_actions.draft_being_applied(),
         )
+        if locked.state == "pending":
+            item.claimed_by = reviewer
+            item.claimed_at = timezone.now()
+            item.save(update_fields=["claimed_by", "claimed_at"])
         item.state = "resolved"
         item.save(update_fields=["state"])
         sla_clocks.responded(item.ticket, reviewer)
@@ -99,7 +107,8 @@ class ReviewDecisions:
             return item.ticket.category
         if choice.category_verdict == "correct" and item.ai_run is not None:
             shown = (item.ai_run.trust_signals or {}).get("classification") or {}
-            return shown.get("category_choice")
+            slug: str | None = shown.get("category_choice")
+            return Category.objects.require(slug).slug if slug is not None else None
         return None
 
     def human_truth(self, choice: DecisionIn) -> dict[str, Any]:

@@ -1,20 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useRequireAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
-import { QUEUE_LABEL } from "@/lib/explain";
+import { useCategories } from "@/lib/categories";
+import { byUrgency, nextStep, ownerText, statusText, teamText } from "@/lib/next-step";
 import { dateTime, humanize, relativeTime } from "@/lib/format";
 import { VIEWS } from "@/lib/views";
+import NextStepBadge from "@/components/NextStepBadge";
+import { useVisibleTeams } from "@/components/TeamPicker";
 import StatusChip from "@/components/StatusChip";
 import SlaBadge, { PriorityChip } from "@/components/SlaBadge";
-import { priorityTone } from "@/lib/badges";
-import type { StaffTicketPage } from "@/lib/types/generated";
+import type { StaffTicketPage, StaffTicketRow } from "@/lib/types/generated";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import Link from "next/link";
 import { CheckCheck, Inbox, Layers, ListChecks, Search, SearchX, UserRound, type LucideIcon } from "lucide-react";
@@ -24,18 +25,35 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 type TicketPage = StaffTicketPage;
 
 const PAGE_SIZE = 50;
+// Views shown most urgent first: every ticket is read, then sorted here.
+const URGENT_FIRST = new Set(["review", "mine", "open"]);
+const BATCH = 200;
+const MAX_BATCHES = 5;
+
+async function readAll(view: string, query: string): Promise<TicketPage> {
+  const read = (page: number) => {
+    const params = new URLSearchParams({ view, page: String(page), limit: String(BATCH) });
+    if (query) params.set("q", query);
+    return api.get<TicketPage>(`/api/tickets?${params}`);
+  };
+  const first = await read(1);
+  const batches = Math.min(MAX_BATCHES, Math.ceil(first.total / BATCH));
+  const rest = await Promise.all(Array.from({ length: Math.max(0, batches - 1) }, (_, i) => read(i + 2)));
+  const rows = new Map<string, StaffTicketRow>([first, ...rest].flatMap((p) => p.items).map((t) => [t.public_id, t]));
+  return { ...first, items: [...rows.values()].sort(byUrgency) };
+}
 
 const EMPTY: Record<string, { icon: LucideIcon; title: string; body: string }> = {
-  review: { icon: ListChecks, title: "Nothing is waiting for review", body: "When triage sends a ticket to a person, it appears here for someone to claim." },
-  mine: { icon: UserRound, title: "No open tickets are assigned to you", body: "Take one from your team's queue, or claim a review from Needs review." },
-  open: { icon: Inbox, title: "No open tickets", body: "New tickets from the chat and the form land here once triage has run." },
+  review: { icon: ListChecks, title: "Nothing is waiting for review", body: "When the system sends a ticket to a person, it appears here for someone to decide." },
+  mine: { icon: UserRound, title: "You have no open tickets", body: "Take one from your team's queue, or decide one in Needs review." },
+  open: { icon: Inbox, title: "No open tickets", body: "New tickets from the chat and the form land here once they have been sorted." },
   resolved: { icon: CheckCheck, title: "No resolved tickets yet", body: "Tickets show up here once they are answered or closed." },
   all: { icon: Layers, title: "No tickets yet", body: "Tickets appear as soon as someone asks a question in IT Help or submits the form." },
 };
 
 const DESCRIPTION: Record<string, string> = {
-  review: "Tickets triage sent to a person. Claim one to decide what happens.",
-  mine: "Open tickets assigned to you.",
+  review: "Tickets the system sent to a person. Open one to decide what happens.",
+  mine: "Open tickets you own.",
   open: "Every ticket that isn't resolved yet.",
   resolved: "Tickets that were answered or closed.",
   all: "Every ticket, newest first.",
@@ -43,38 +61,45 @@ const DESCRIPTION: Record<string, string> = {
 
 export default function TicketsPage() {
   const user = useRequireAuth();
-  const router = useRouter();
   const search = useSearchParams();
   const view = search.get("view") ?? "review";
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<TicketPage | null>(null);
+  const { categories } = useCategories();
+  const teams = useVisibleTeams(user);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => setPage(1), [view, submitted]);
+
+  const urgentFirst = URGENT_FIRST.has(view);
+  const serverPage = urgentFirst ? 1 : page;
 
   useEffect(() => {
     if (!user) return;
     let current = true;
     setData(null);
     setError(null);
-    const params = new URLSearchParams({ view, page: String(page), limit: String(PAGE_SIZE) });
+    const params = new URLSearchParams({ view, page: String(serverPage), limit: String(PAGE_SIZE) });
     if (submitted) params.set("q", submitted);
-    api
-      .get<TicketPage>(`/api/tickets?${params}`)
+    const request = urgentFirst ? readAll(view, submitted) : api.get<TicketPage>(`/api/tickets?${params}`);
+    request
       .then((result) => current && setData(result))
       .catch(() => current && setError("The ticket service didn't respond. Check your connection and try again."));
     return () => {
       current = false;
     };
-  }, [user, view, page, submitted, attempt]);
+  }, [user, view, urgentFirst, serverPage, submitted, attempt]);
 
   if (!user) return null;
 
   const title = VIEWS.find((v) => v.key === view)?.label ?? "Tickets";
-  const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
+  const loaded = data ? (urgentFirst ? data.items.length : data.total) : 0;
+  const pages = Math.max(1, Math.ceil(loaded / PAGE_SIZE));
+  const rows = !data ? [] : urgentFirst ? data.items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : data.items;
+  const categoryName = (slug: string) => categories.find((c) => c.slug === slug)?.name ?? humanize(slug);
 
   const retry = () => setAttempt((n) => n + 1);
   const empty = EMPTY[view] ?? EMPTY.all;
@@ -89,6 +114,8 @@ export default function TicketsPage() {
             <>
               <span className="num">{data.total}</span> ticket{data.total === 1 ? "" : "s"}
               {submitted && <> matching &ldquo;{submitted}&rdquo;</>}
+              {urgentFirst && ", most urgent first"}
+              {urgentFirst && data.total > data.items.length && <> (the newest {data.items.length} are shown)</>}
             </>
           ) : (
             DESCRIPTION[view] ?? DESCRIPTION.all
@@ -164,7 +191,7 @@ export default function TicketsPage() {
       {data && data.items.length > 0 && (
         <Card className="overflow-hidden">
           <ul className="divide-y divide-border md:hidden">
-            {data.items.map((t) => (
+            {rows.map((t) => (
               <li key={t.public_id}>
                 <Link href={`/tickets/${t.public_id}`} className="block px-4 py-3 transition-colors duration-150 hover:bg-muted/50">
                   <span className="flex items-start justify-between gap-3">
@@ -175,7 +202,7 @@ export default function TicketsPage() {
                   </span>
                   <span className="mt-1 block truncate text-xs text-muted-foreground">
                     <span className="num">{t.public_id}</span> · {t.reporter}
-                    {t.category && ` · ${t.category}`}
+                    {t.category && ` · ${categoryName(t.category)}`}
                   </span>
                   {t.proposed_handoff_summary && (
                     <span className="mt-1 block text-xs">
@@ -183,49 +210,40 @@ export default function TicketsPage() {
                     </span>
                   )}
                   <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                    <StatusChip name={t.status.name} color={t.status.color} />
-                    {t.review && (
-                      <span className="inline-flex items-center gap-1.5 text-[13px]">
-                        <Badge variant={priorityTone(t.review.priority)} className="num">P{t.review.priority}</Badge>
-                        {QUEUE_LABEL[t.review.queue] ?? humanize(t.review.queue)}
-                      </span>
-                    )}
+                    <NextStepBadge ticket={t} user={user} />
+                    {t.priority && <PriorityChip priority={t.priority} />}
                     <SlaBadge badge={t.sla} />
+                    <span className="text-xs text-muted-foreground">Owner: {ownerText(t, user.username)}</span>
                   </span>
                 </Link>
               </li>
             ))}
           </ul>
-          <Table className="hidden min-w-[640px] table-fixed md:table">
+          <Table className="hidden min-w-[860px] table-fixed md:table">
             <TableHeader>
               <TableRow>
                 <TableHead>Ticket</TableHead>
-                <TableHead className="w-44">Status</TableHead>
-                <TableHead className="w-52">Needs</TableHead>
-                <TableHead className="hidden w-40 xl:table-cell">Owner</TableHead>
-                <TableHead className="hidden w-56 xl:table-cell">SLA</TableHead>
-                <TableHead className="hidden w-28 text-right lg:table-cell">Created</TableHead>
+                <TableHead className="w-44">Next step</TableHead>
+                <TableHead className="w-28">Priority</TableHead>
+                <TableHead className="w-40">Deadline</TableHead>
+                <TableHead className="w-36">Owner</TableHead>
+                <TableHead className="hidden w-28 text-right xl:table-cell">Created</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.items.map((t) => (
-                <TableRow
-                  key={t.public_id}
-                  onClick={() => router.push(`/tickets/${t.public_id}`)}
-                  className="cursor-pointer align-top"
-                >
+              {rows.map((t) => (
+                <TableRow key={t.public_id} className="relative align-top">
                   <TableCell className="py-3">
-                    <a
+                    <Link
                       href={`/tickets/${t.public_id}`}
-                      onClick={(e) => e.stopPropagation()}
-                      className="block truncate font-medium hover:text-primary"
+                      className="block truncate font-medium after:absolute after:inset-0 hover:text-primary"
                       title={t.subject_masked}
                     >
                       {t.subject_masked}
-                    </a>
+                    </Link>
                     <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                      <span className="num">{t.public_id}</span> · {t.reporter} · {humanize(t.source)}
-                      {t.category && ` · ${t.category}`}
+                      <span className="num">{t.public_id}</span> · {t.reporter}
+                      {t.category && ` · ${categoryName(t.category)}`}
                     </p>
                     {t.proposed_handoff_summary && (
                       <p className="mt-0.5 truncate text-xs" title={t.proposed_handoff_summary}>
@@ -234,29 +252,24 @@ export default function TicketsPage() {
                     )}
                   </TableCell>
                   <TableCell className="py-3">
-                    <StatusChip name={t.status.name} color={t.status.color} />
-                  </TableCell>
-                  <TableCell className="py-3">
-                    {t.review ? (
-                      <span className="inline-flex items-center gap-2">
-                        <Badge variant={priorityTone(t.review.priority)} className="num">P{t.review.priority}</Badge>
-                        <span className="whitespace-nowrap">{QUEUE_LABEL[t.review.queue] ?? humanize(t.review.queue)}</span>
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
+                    <NextStepBadge ticket={t} user={user} />
+                    {nextStep(t, user.username, true).label !== statusText(t.status.name) && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        <StatusChip name={t.status.name} color={t.status.color} />
+                      </p>
                     )}
                   </TableCell>
-                  <TableCell className="hidden py-3 whitespace-nowrap xl:table-cell">
-                    {t.assignee ?? <span className="text-muted-foreground">Unassigned</span>}
-                    {t.assigned_team && <p className="text-xs text-muted-foreground">{t.assigned_team}</p>}
+                  <TableCell className="py-3">
+                    <PriorityChip priority={t.priority} />
                   </TableCell>
-                  <TableCell className="hidden py-3 whitespace-nowrap xl:table-cell">
-                    <span className="inline-flex items-center gap-1.5">
-                      {t.priority && <PriorityChip priority={t.priority} />}
-                      <SlaBadge badge={t.sla} />
-                    </span>
+                  <TableCell className="py-3">
+                    <SlaBadge badge={t.sla} />
                   </TableCell>
-                  <TableCell className="num hidden py-3 text-right text-xs whitespace-nowrap text-muted-foreground lg:table-cell" title={dateTime(t.created_at)}>
+                  <TableCell className="py-3">
+                    <span className={t.assignee ? "" : "text-muted-foreground"}>{ownerText(t, user.username)}</span>
+                    {t.assigned_team && <p className="truncate text-xs text-muted-foreground">{teamText(t.assigned_team, teams)}</p>}
+                  </TableCell>
+                  <TableCell className="num hidden py-3 text-right text-xs whitespace-nowrap text-muted-foreground xl:table-cell" title={dateTime(t.created_at)}>
                     {relativeTime(t.created_at)}
                   </TableCell>
                 </TableRow>

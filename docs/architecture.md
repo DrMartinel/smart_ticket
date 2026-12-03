@@ -323,6 +323,13 @@ No decision waits for the requester: every chat ticket is an agent hand-off the 
 
 ### Stage 6 — The lifecycle after triage (ADR-0028)
 
+Staff see a ticket in one of three stages, chosen by core-api (`Ticket.stage()`):
+**review** (still `new`, or a review is open), **work**, and **resolve** (resolved).
+During review a person's moves and public replies are refused with
+`ticket_in_review`; staff notes, forced moves and system moves still pass. Each
+allowed move carries the field rules it needs and whether it is the usual one, and
+a move may carry field values and a public reply, saved together with it or not at all.
+
 Every status above is a status of the ticket's **workflow** (`apps/lifecycle`).
 The pipeline's statuses (`new`, `pending_review`, `auto_routed`, …) are reserved
 in every workflow, and only `lifecycle.system_move` enters them: recorded as a

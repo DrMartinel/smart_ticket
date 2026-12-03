@@ -31,12 +31,6 @@ export function riskTierTone(tier: string): Tone {
   }
 }
 
-export function priorityTone(priority: number): Tone {
-  if (priority <= 1) return "danger";
-  if (priority === 2) return "warn";
-  return "neutral";
-}
-
 /** A ticket's or a placeholder's PII level: routine, sensitive, critical, mask_failed. */
 export function piiLevelTone(level: string): Tone {
   switch (level) {

@@ -14,7 +14,7 @@ from django.db import models
 from django.db.models import F, Q, QuerySet
 
 from apps.core.models import BaseModel
-from apps.lifecycle.domain.rules import EventCode, FieldType, RuleCode
+from apps.lifecycle.domain.rules import ConfiguredRule, EventCode, FieldType, RuleCode
 from apps.lifecycle.domain.vocabulary import (
     OPEN_TRANSFER_STATES,
     ActionCode,
@@ -186,6 +186,14 @@ class Transition(BaseModel):
                 condition=~Q(from_status=F("to_status")), name="chk_transition_not_self"
             ),
             models.UniqueConstraint(fields=["from_status", "to_status"], name="uq_transition_pair"),
+        ]
+
+    def active_rules(self) -> list[ConfiguredRule]:
+        """Its active rules, ready to evaluate."""
+        return [
+            ConfiguredRule(str(r.id), RuleCode(r.rule), r.params, str(r.field_id), r.field.name)
+            for r in self.rules.all()
+            if r.is_active
         ]
 
     def direction_from(self, status_id: Any) -> Direction | None:
@@ -593,9 +601,7 @@ class WorkflowEventRuleRun(BaseModel):
     """One execution of a `WorkflowEventRule` for one domain event (F19).
     `event_id` is a plain UUID so purging `domain_events` keeps run history intact."""
 
-    event_rule = models.ForeignKey(
-        WorkflowEventRule, on_delete=models.CASCADE, related_name="runs"
-    )
+    event_rule = models.ForeignKey(WorkflowEventRule, on_delete=models.CASCADE, related_name="runs")
     event_id = models.UUIDField(db_index=True)
     ticket = models.ForeignKey(
         "tickets.Ticket", on_delete=models.CASCADE, related_name="event_rule_runs"
@@ -614,9 +620,7 @@ class WorkflowEventRuleRun(BaseModel):
             )
         ]
         indexes = [
-            models.Index(
-                fields=["event_rule", "-created_at"], name="idx_event_rule_run_at"
-            ),
+            models.Index(fields=["event_rule", "-created_at"], name="idx_event_rule_run_at"),
         ]
 
 

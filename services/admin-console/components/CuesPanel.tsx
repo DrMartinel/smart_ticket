@@ -1,7 +1,7 @@
 "use client";
 
 // A ticket's cues (F17 §o, FR-F17-021): each run's outcome in words, each cue's summary, status and
-// query link, and a control to link a resource, whose cues run as the person's own read (UC-F17-13).
+// query link, and a control to link a resource, whose checks run as the person's own read (UC-F17-13).
 
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
@@ -45,17 +45,17 @@ function time(iso: string | null): string {
 function outcomeText(run: CueRunOut, customer: string | null): string {
   switch (run.outcome) {
     case "running":
-      return "Collecting cues…";
+      return "Checking the cloud…";
     case "done":
-      return run.started_by ? `Linked by ${run.started_by}` : "Collected at handoff";
+      return run.started_by ? `Linked by ${run.started_by}` : "Checked when the ticket reached the team";
     case "overview":
       return `No resource named in this ticket. What stood out in ${customer ? `${customer}'s` : "the requester's"} projects, ${time(run.window_start)}–${time(run.window_end)}`;
     case "no_cloud_user":
       return "The requester has no cloud account, so no resource was looked for.";
     case "scope_unavailable":
-      return "Keystone did not answer, so no resource was linked.";
+      return "The cloud's sign-in service did not answer, so nothing was checked.";
     case "failed":
-      return "Collecting these cues failed; nothing here is a sign of health.";
+      return "These checks failed, so an empty list does not mean all is well.";
   }
 }
 
@@ -184,13 +184,13 @@ export default function CuesPanel({ publicId, customer }: { publicId: string; cu
     }
   };
 
-  if (failed) return <ErrorState compact title="The cues didn't load" onRetry={() => void load()} />;
-  if (runs === null) return <LoadingState rows={2} label="Loading cues" />;
+  if (failed) return <ErrorState compact title="The cloud checks didn't load" onRetry={() => void load()} />;
+  if (runs === null) return <LoadingState rows={2} label="Loading cloud checks" />;
 
   return (
     <div className="flex flex-col gap-3">
       {runs.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No cues for this ticket yet. They are collected when it is handed off.</p>
+        <p className="text-sm text-muted-foreground">No cloud checks yet. They run when the ticket reaches a team.</p>
       ) : (
         <ul className="flex flex-col gap-3">
           {runs.map((run) => (
@@ -198,30 +198,33 @@ export default function CuesPanel({ publicId, customer }: { publicId: string; cu
           ))}
         </ul>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        {runs.some((r) => r.outcome === "running") && (
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => void load()}>
-            Refresh
-          </Button>
-        )}
-        <NativeSelect aria-label="Resource kind" value={kind} onChange={(e) => setKind(e.target.value as ResourceKind)}>
-          {KINDS.map((k) => (
-            <option key={k} value={k}>
-              {k}
-            </option>
-          ))}
-        </NativeSelect>
-        <Input
-          aria-label="Resource ID"
-          placeholder="Resource ID"
-          className="w-64"
-          value={resourceId}
-          onChange={(e) => setResourceId(e.target.value)}
-        />
-        <Button size="sm" disabled={busy || !resourceId.trim()} onClick={() => void link({ kind, resource_id: resourceId.trim() })}>
-          Link a resource
+      {runs.some((r) => r.outcome === "running") && (
+        <Button variant="outline" size="sm" className="self-start" disabled={busy} onClick={() => void load()}>
+          Refresh
         </Button>
-      </div>
+      )}
+      <details className="text-sm">
+        <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Check another resource</summary>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <NativeSelect aria-label="Resource kind" value={kind} onChange={(e) => setKind(e.target.value as ResourceKind)}>
+            {KINDS.map((k) => (
+              <option key={k} value={k}>
+                {k}
+              </option>
+            ))}
+          </NativeSelect>
+          <Input
+            aria-label="Resource ID"
+            placeholder="Resource ID"
+            className="w-64"
+            value={resourceId}
+            onChange={(e) => setResourceId(e.target.value)}
+          />
+          <Button size="sm" variant="outline" disabled={busy || !resourceId.trim()} onClick={() => void link({ kind, resource_id: resourceId.trim() })}>
+            Check it
+          </Button>
+        </div>
+      </details>
       {refusal && (
         <Alert variant="danger">
           <AlertDescription>{refusal}</AlertDescription>

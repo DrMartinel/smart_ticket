@@ -39,7 +39,7 @@ async function authedFetch(path: string, options: RequestInit = {}, retried = fa
   }
 
   if (!resp.ok) {
-    let detail = resp.statusText;
+    let detail = resp.statusText || "something went wrong. Try again.";
     let code: string | null = null;
     let details: unknown = null;
     try {

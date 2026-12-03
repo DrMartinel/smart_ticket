@@ -1,3 +1,5 @@
+import { statusText } from "@/lib/next-step";
+
 // A ticket's lifecycle status: a coloured dot and its name.
 
 export default function StatusChip({ name, color }: { name: string; color?: string }) {
@@ -8,7 +10,7 @@ export default function StatusChip({ name, color }: { name: string; color?: stri
         className="h-2 w-2 shrink-0 rounded-full"
         style={{ background: color || "var(--border-strong)" }}
       />
-      {name}
+      {statusText(name)}
     </span>
   );
 }

@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any
 
@@ -38,6 +38,8 @@ from apps.lifecycle.services.actions import callback_token
 from apps.lifecycle.domain.errors import LifecycleError
 from apps.lifecycle.services.fields import field_values, violation_detail
 from apps.lifecycle.domain.resolver import (
+    MapStep,
+    MoveNeed,
     MoveOption,
     Resolution,
     allowed_moves,
@@ -45,6 +47,8 @@ from apps.lifecycle.domain.resolver import (
     path_to,
     plan_runs,
     resolve,
+    usual_move,
+    workflow_map,
 )
 from apps.lifecycle.domain.rules import (
     ConfiguredRule,
@@ -65,12 +69,13 @@ from apps.lifecycle.domain.vocabulary import (
     Phase,
     PipelineStatus,
     RunState,
+    Stage,
     TransferState,
     TransitionPolicy,
     Trigger,
 )
 from apps.notifications.domain.vocabulary import NotificationEvent
-from apps.tickets.models import Ticket
+from apps.tickets.models import CommentVisibility, Ticket
 
 logger = logging.getLogger(__name__)
 
@@ -99,13 +104,47 @@ class Lifecycle:
     # ── where a ticket can go ──
 
     def options(self, ticket: Ticket) -> list[MoveOption]:
-        """The statuses a person may move `ticket` to now."""
+        """The statuses a person may move `ticket` to now, with what each move needs."""
+        if ticket.stage() is Stage.REVIEW:
+            return []
         workflow = Workflow.objects.of_ticket(ticket)
-        return allowed_moves(
-            current=WorkflowStatus.objects.of_ticket(ticket),
+        current = WorkflowStatus.objects.of_ticket(ticket)
+        statuses = list(workflow.statuses.all())
+        transitions = list(workflow.transitions.prefetch_related("rules__field", "actions"))
+        options = allowed_moves(
+            current=current, workflow=workflow, statuses=statuses, transitions=transitions
+        )
+        usual = usual_move(
+            current,
+            options,
+            workflow_map(workflow=workflow, statuses=statuses, transitions=transitions),
+        )
+        values = field_values.of(ticket)
+        context = field_values.rule_context(ticket)
+        return [
+            replace(
+                option,
+                is_usual=option is usual,
+                needs=tuple(
+                    MoveNeed(
+                        field_id=rule.field_id,
+                        rule=rule.code.value,
+                        params=dict(rule.params),
+                        is_met=not violations([rule], values, context),
+                    )
+                    for rule in (option.transition.active_rules() if option.transition else [])
+                ),
+            )
+            for option in options
+        ]
+
+    def map_of(self, ticket: Ticket) -> list[MapStep]:
+        """The main line of the ticket's workflow and the statuses that branch off it."""
+        workflow = Workflow.objects.of_ticket(ticket)
+        return workflow_map(
             workflow=workflow,
             statuses=list(workflow.statuses.all()),
-            transitions=list(workflow.transitions.prefetch_related("rules")),
+            transitions=list(workflow.transitions.all()),
         )
 
     # ── the pipeline's moves ──
@@ -205,15 +244,44 @@ class Lifecycle:
         actor: User,
         force: bool,
         expected_version: int | None,
+        values: Mapping[Any, Any] | None = None,
+        reply: str = "",
     ) -> Ticket:
-        """A person's move: committed now, or queued behind its `before` actions."""
-        self.request_move(
-            ticket_id,
-            target_id,
-            actor=actor,
-            trigger=Trigger.FORCE if force else Trigger.MANUAL,
-            expected_version=expected_version,
+        """A person's move: committed now, or queued behind its `before` actions. The field
+        `values` and the public `reply` sent with it are saved only if the move is accepted."""
+        from apps.tickets.services.comments import CommentError, CommentRefusal, comments
+
+        ticket = Ticket.objects.get(pk=ticket_id)
+        written = field_values.mask(ticket, values) if values else None
+        if reply:
+            comments.check_by_staff(
+                ticket, actor, visibility=CommentVisibility.PUBLIC, expected_version=None
+            )
+        masked = (
+            comments.mask(ticket, reply, taken=list(written.quarantine) if written else [])
+            if reply
+            else None
         )
+        with transaction.atomic():
+            if written is not None:
+                field_values.store(ticket_id, written, actor=actor)
+            transfer = self.request_move(
+                ticket_id,
+                target_id,
+                actor=actor,
+                trigger=Trigger.FORCE if force else Trigger.MANUAL,
+                expected_version=expected_version,
+            )
+            if masked is not None:
+                if transfer is not None and transfer.committed_at is None:
+                    raise CommentError(
+                        409,
+                        CommentRefusal.MOVE_NOT_DONE,
+                        "this move has steps to finish first; send the message after it",
+                    )
+                comments.store_by_staff(
+                    ticket_id, masked, actor, visibility=CommentVisibility.PUBLIC
+                )
         return Ticket.objects.select_related("workflow_status").get(pk=ticket_id)
 
     def automatic_move(self, ticket: Ticket, status_key: str) -> Transfer | None:
@@ -354,6 +422,10 @@ class Lifecycle:
                 )
                 if resolution is None:
                     return None
+                if trigger is Trigger.MANUAL and ticket.stage() is Stage.REVIEW:
+                    raise LifecycleError(
+                        409, FailureCode.TICKET_IN_REVIEW, "the ticket is still in review"
+                    )
                 if resolution.transition is not None and trigger is not Trigger.FORCE:
                     self.check_transition_rules(ticket, resolution, target)
                 return self.record_move(
@@ -369,11 +441,7 @@ class Lifecycle:
     ) -> None:
         """Raises `RULE_VIOLATION` listing every active rule of the transition the ticket breaks."""
         assert resolution.transition is not None
-        rules = [
-            ConfiguredRule(str(r.id), RuleCode(r.rule), r.params, str(r.field_id), r.field.name)
-            for r in resolution.transition.rules.all()
-            if r.is_active
-        ]
+        rules = resolution.transition.active_rules()
         found = violations(rules, field_values.of(ticket), field_values.rule_context(ticket))
         if found:
             raise LifecycleError(
@@ -625,9 +693,8 @@ class Lifecycle:
                 return False
             broken = self.broken_rules(ticket, transfer)
             if broken:
-                reason = (
-                    "the ticket no longer passes the transition's rules: "
-                    + "; ".join(v.message for v in broken)
+                reason = "the ticket no longer passes the transition's rules: " + "; ".join(
+                    v.message for v in broken
                 )
                 self.close(
                     transfer,
@@ -1188,9 +1255,9 @@ class Lifecycle:
             if run.event_rule_run_id is not None and outcome in (Outcome.FAILED, Outcome.ABORTED):
                 rest_ids = [r.id for r in runs[idx + 1 :]]
                 if rest_ids:
-                    ActionRun.objects.filter(
-                        id__in=rest_ids, state=RunState.QUEUED.value
-                    ).update(state=RunState.SKIPPED.value, finished_at=timezone.now())
+                    ActionRun.objects.filter(id__in=rest_ids, state=RunState.QUEUED.value).update(
+                        state=RunState.SKIPPED.value, finished_at=timezone.now()
+                    )
                 return
 
 
