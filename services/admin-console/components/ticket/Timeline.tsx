@@ -52,16 +52,3 @@ export function EventLine({ event }: { event: TicketEvent }) {
     </p>
   );
 }
-
-export default function Timeline({ events }: { events: TicketEvent[] }) {
-  return (
-    <ol className="relative ml-1.5 border-l border-border">
-      {events.map((e, i) => (
-        <li key={`${e.at}-${i}`} className="relative pb-4 pl-5 last:pb-0">
-          <span className="absolute top-1.5 -left-[5px] size-2.5 rounded-full border-2 border-card bg-border-strong" aria-hidden />
-          <EventLine event={e} />
-        </li>
-      ))}
-    </ol>
-  );
-}

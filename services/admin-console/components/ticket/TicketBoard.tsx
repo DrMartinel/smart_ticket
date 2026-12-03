@@ -1,67 +1,80 @@
 "use client";
 
+// The tickets of a workflow as columns by status, dragged between columns to move them.
+
 import Link from "next/link";
-import { Columns3, XIcon } from "lucide-react";
+import { Columns3 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useRequireAuth } from "@/lib/auth";
+import type { CurrentUser } from "@/lib/auth";
 import { api, ApiError } from "@/lib/api";
 import Deadline from "@/components/Deadline";
 import { PriorityChip } from "@/components/SlaBadge";
-import { useVisibleTeams } from "@/components/TeamPicker";
+import { moveRefusal } from "@/components/ticket/useMoveForm";
 import { useCategories } from "@/lib/categories";
 import { ownerText, statusText, teamText } from "@/lib/next-step";
 import { QUEUE_LABEL } from "@/lib/explain";
 import { humanize } from "@/lib/format";
-import { KIND_LABEL, type Status, type Workflow, type WorkflowDetail } from "@/lib/lifecycle";
-import type { StaffTicketRow } from "@/lib/types/generated";
+import { KIND_LABEL, type Status, type TicketMove, type Workflow, type WorkflowDetail, needsForm } from "@/lib/lifecycle";
+import type { StaffTicketBoard, StaffTicketRow } from "@/lib/types/generated";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card } from "@/components/ui/card";
-import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/states";
+import { useToast } from "@/components/ui/toast";
 import { P, can } from "@/lib/permissions";
 
 type Card = StaffTicketRow;
 
-interface MoveOption {
-  status: { id: string };
-  transition_name: string | null;
-  rule_count: number;
-}
-
 interface Drag {
   card: Card;
   from: string;
-  allowed: Map<string, MoveOption> | null;
+  allowed: Map<string, TicketMove> | null;
 }
 
-export default function BoardPage() {
-  const user = useRequireAuth();
-  const router = useRouter();
-  const search = useSearchParams();
-  const teams = useVisibleTeams(user);
+export default function TicketBoard({
+  user,
+  view,
+  filters,
+  query,
+  teams,
+  workflow,
+  open,
+  attempt,
+  onWorkflow,
+  onOpen,
+  onMoved,
+}: {
+  user: CurrentUser;
+  view: string;
+  filters: string;
+  query: string;
+  teams: { slug: string; name: string }[];
+  workflow: string | null;
+  // The ticket open in the panel.
+  open: string | null;
+  // Changes when the board should be read again.
+  attempt: number;
+  onWorkflow: (id: string) => void;
+  /** Opens a ticket, on the form of a move when one is named. */
+  onOpen: (id: string, moveTo?: string) => void;
+  onMoved: () => void;
+}) {
+  const toast = useToast();
   const { categories } = useCategories();
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [wf, setWf] = useState<WorkflowDetail | null>(null);
   const [cards, setCards] = useState<Card[] | null>(null);
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const [query, setQuery] = useState("");
-  const [submitted, setSubmitted] = useState("");
   const [hideTriage, setHideTriage] = useState(true);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ tone: "danger" | "ok"; text: string; ticket?: string } | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(null);
 
-  const workflowId = search.get("workflow") ?? workflows.find((w) => w.is_default)?.id ?? null;
+  const workflowId = workflow ?? workflows.find((w) => w.is_default)?.id ?? null;
 
   useEffect(() => {
-    if (!user) return;
     api
       .get<Workflow[]>("/api/lifecycle/workflows")
       .then((all) => {
@@ -71,19 +84,21 @@ export default function BoardPage() {
       .catch((err) =>
         setUnavailable(err instanceof ApiError && err.status === 403 ? "The board isn't available to your role." : "Couldn't load workflows."),
       );
-  }, [user]);
+  }, []);
 
   const latest = useRef(0);
 
   const load = useCallback(async () => {
     if (!workflowId) return;
     const request = ++latest.current;
-    const params = new URLSearchParams({ workflow: workflowId });
-    if (submitted) params.set("q", submitted);
+    const params = new URLSearchParams(filters);
+    params.set("workflow", workflowId);
+    params.set("view", view === "open" ? "all" : view);
+    if (query) params.set("q", query);
     try {
       const [w, b] = await Promise.all([
         api.get<WorkflowDetail>(`/api/lifecycle/workflows/${workflowId}`),
-        api.get<{ items: Card[]; counts: Record<string, number> }>(`/api/tickets/board?${params}`),
+        api.get<StaffTicketBoard>(`/api/tickets/board?${params}`),
       ]);
       if (request !== latest.current) return;
       setWf(w);
@@ -94,27 +109,24 @@ export default function BoardPage() {
       if (request !== latest.current) return;
       setUnavailable(err instanceof ApiError && err.status === 403 ? "The board isn't available to your role." : "Couldn't load the board.");
     }
-  }, [workflowId, submitted]);
+  }, [workflowId, view, filters, query]);
 
   useEffect(() => {
-    if (user) void load();
-  }, [user, load]);
+    void load();
+  }, [load, attempt]);
 
   const columns = useMemo(() => {
     if (!wf) return [];
     return [...wf.statuses].sort((a, b) => a.order - b.order).filter((s) => !hideTriage || !s.is_pipeline || counts[s.key]);
   }, [wf, hideTriage, counts]);
 
-  if (!user) return null;
-
   const byKey = new Map<string, Card[]>();
   for (const c of cards ?? []) byKey.set(c.status.key, [...(byKey.get(c.status.key) ?? []), c]);
 
   const startDrag = (card: Card, status: Status) => {
-    setNotice(null);
     setDrag({ card, from: status.id, allowed: null });
     api
-      .get<MoveOption[]>(`/api/lifecycle/tickets/${card.public_id}/transitions`)
+      .get<TicketMove[]>(`/api/lifecycle/tickets/${card.public_id}/transitions`)
       .then((opts) => setDrag((d) => d && d.card.public_id === card.public_id ? { ...d, allowed: new Map(opts.map((o) => [o.status.id, o])) } : d))
       .catch(() => setDrag((d) => d && { ...d, allowed: new Map() }));
   };
@@ -123,88 +135,57 @@ export default function BoardPage() {
     const d = drag;
     setDrag(null);
     setOver(null);
-    if (!d || target.id === d.from || !d.allowed?.has(target.id)) return;
+    const move = d?.allowed?.get(target.id);
+    if (!d || target.id === d.from || !move) return;
+    const id = d.card.public_id;
+    if (d.card.stage === "work" && !d.card.assignee) {
+      toast.info("Take this ticket first, then move it.");
+      return onOpen(id);
+    }
+    if (needsForm(move, can(user, P.ticketsComment))) return onOpen(id, target.id);
     const previous = cards;
-    setCards((cs) => cs && cs.map((c) => (c.public_id === d.card.public_id ? { ...c, status: { ...c.status, key: target.key, name: target.name, color: target.color } } : c)));
+    setCards((cs) => cs && cs.map((c) => (c.public_id === id ? { ...c, status: { ...c.status, key: target.key, name: target.name, color: target.color } } : c)));
     try {
-      const res = await api.post<{ waiting_transform: boolean }>(`/api/lifecycle/tickets/${d.card.public_id}/move`, {
+      const res = await api.post<{ waiting_transform: boolean }>(`/api/lifecycle/tickets/${id}/move`, {
         status_id: target.id,
         expected_version: d.card.version,
       });
-      setNotice(
+      toast.success(
         res.waiting_transform
-          ? { tone: "ok", text: `${d.card.public_id} is waiting on an action (an approval or a webhook) before it reaches ${target.name}.`, ticket: d.card.public_id }
-          : null,
+          ? `${id} moves to ${statusText(target.name)} when its checks are done.`
+          : `${id} moved to ${statusText(target.name)}.`,
       );
-      await load();
     } catch (err) {
       setCards(previous);
-      setNotice({ tone: "danger", text: err instanceof ApiError ? err.message : "The move didn't go through.", ticket: d.card.public_id });
+      toast.error(moveRefusal(err));
     }
+    onMoved();
   };
 
   return (
-    <div className="flex min-h-[70dvh] flex-col lg:h-[calc(100dvh-3.5rem)]">
-      <PageHeader
-        className="mb-4"
-        eyebrow="Workspace / Board"
-        title="Board"
-        description="Drag a ticket to another column to move it; columns it can't move to fade while you drag. On a phone, open the ticket and move it there."
-        actions={
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <NativeSelect wrapperClassName="w-full sm:w-56"
-            value={workflowId ?? ""}
-            onChange={(e) => router.replace(`/board?workflow=${e.target.value}`)}
-            aria-label="Workflow"
-          >
-            {workflows.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </NativeSelect>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setSubmitted(query.trim());
-            }}
-          >
-            <Input type="search" className="w-full sm:w-56" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter by ID or subject" aria-label="Filter tickets" />
-          </form>
-          <label className="flex min-h-9 items-center gap-1.5 text-sm text-muted-foreground">
-            <Checkbox checked={hideTriage} onCheckedChange={(checked) => setHideTriage(checked === true)} />
-            Hide empty triage columns
-          </label>
-          {wf && can(user, P.workflowsManage) && (
-            <Button asChild variant="outline">
-              <Link href={`/admin/settings/workflows/${wf.id}`}>
-                Edit workflow
-              </Link>
-            </Button>
-          )}
-        </div>
-        }
-      />
-
-      {notice && (
-        <Alert variant={notice.tone} className="mb-3 flex items-center justify-between gap-3">
-          <span>{notice.text}</span>
-          <span className="flex shrink-0 gap-3">
-            {notice.ticket && (
-              <Link href={`/tickets/${notice.ticket}`} className="underline">
-                Open ticket
-              </Link>
-            )}
-            <Button variant="ghost" size="icon-xs" onClick={() => setNotice(null)} aria-label="Dismiss">
-              <XIcon />
-            </Button>
-          </span>
-        </Alert>
-      )}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <NativeSelect size="sm" wrapperClassName="w-auto" value={workflowId ?? ""} onChange={(e) => onWorkflow(e.target.value)} aria-label="Workflow">
+          {workflows.map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.name}
+            </option>
+          ))}
+        </NativeSelect>
+        <label className="flex min-h-8 items-center gap-1.5 text-sm text-muted-foreground">
+          <Checkbox checked={hideTriage} onCheckedChange={(checked) => setHideTriage(checked === true)} />
+          Hide empty sorting columns
+        </label>
+        {wf && can(user, P.workflowsManage) && (
+          <Button asChild variant="outline" size="sm" className="ml-auto">
+            <Link href={`/admin/settings/workflows/${wf.id}`}>Edit workflow</Link>
+          </Button>
+        )}
+      </div>
 
       {unavailable ? (
         unavailable.startsWith("Couldn't") ? (
-          <ErrorState title={unavailable} onRetry={() => window.location.reload()} />
+          <ErrorState title={unavailable} onRetry={() => (workflows.length > 0 ? void load() : window.location.reload())} />
         ) : (
           <Card>
             <EmptyState icon={Columns3} title={unavailable} />
@@ -252,7 +233,7 @@ export default function BoardPage() {
                   <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: status.color || "var(--border-strong)" }} />
                   <h2 className="truncate text-sm font-semibold">{statusText(status.name)}</h2>
                   <span className="num text-xs text-muted-foreground">{total}</span>
-                  <span className="eyebrow ml-auto truncate">{status.is_pipeline ? "Triage" : KIND_LABEL[status.kind]}</span>
+                  <span className="eyebrow ml-auto truncate">{status.is_pipeline ? "Sorting" : KIND_LABEL[status.kind]}</span>
                 </div>
                 {drag && allowed && option && (
                   <p className="mx-3 mb-2 truncate text-[11px] text-muted-foreground">
@@ -274,11 +255,22 @@ export default function BoardPage() {
                         setDrag(null);
                         setOver(null);
                       }}
-                      className={`cursor-grab rounded-md border border-border bg-card p-2.5 text-sm transition-colors duration-150 hover:border-border-strong active:cursor-grabbing ${
+                      className={`cursor-grab rounded-md border ${c.public_id === open ? "border-primary" : "border-border"} bg-card p-2.5 text-sm transition-colors duration-150 hover:border-border-strong active:cursor-grabbing ${
                         drag?.card.public_id === c.public_id ? "opacity-50" : ""
                       }`}
                     >
-                      <Link href={`/tickets/${c.public_id}`} className="line-clamp-2 font-medium hover:text-primary" draggable={false}>
+                      <Link
+                        href={`/tickets/${c.public_id}`}
+                        data-ticket={c.public_id}
+                        aria-current={c.public_id === open ? "true" : undefined}
+                        className="line-clamp-2 font-medium hover:text-primary"
+                        draggable={false}
+                        onClick={(e) => {
+                          if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+                          e.preventDefault();
+                          onOpen(c.public_id);
+                        }}
+                      >
                         {c.subject_masked}
                       </Link>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
@@ -291,7 +283,7 @@ export default function BoardPage() {
                         {c.priority && <PriorityChip priority={c.priority} />}
                         {c.category && <span>{categories.find((k) => k.slug === c.category)?.name ?? humanize(c.category)}</span>}
                       </div>
-                      <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
+                      <div className="mt-1.5 flex flex-col gap-1 text-xs">
                         <span className="truncate text-muted-foreground">
                           {ownerText(c, user.username)}
                           {c.assigned_team && ` · ${teamText(c.assigned_team, teams)}`}</span>
@@ -301,10 +293,7 @@ export default function BoardPage() {
                   ))}
                   {total > items.length && (
                     <li className="px-1 py-1 text-xs text-muted-foreground">
-                      Showing the newest {items.length} of {total}.{" "}
-                      <Link href={`/tickets?view=all`} className="underline">
-                        See all tickets
-                      </Link>
+                      Showing the newest {items.length} of {total}. Search or filter to find the rest.
                     </li>
                   )}
                 </ul>

@@ -17,7 +17,6 @@ import {
   CircleHelp,
   ClipboardCheck,
   Clock,
-  Columns3,
   Ellipsis,
   FileLock2,
   GitBranch,
@@ -78,7 +77,7 @@ function adminIconFor(link: AdminLink): LucideIcon {
   return Layers;
 }
 
-const MORE_PREFIXES = ["/board", "/incidents", "/teams", "/kb", "/infra", "/security", "/guides", "/me"];
+const MORE_PREFIXES = ["/incidents", "/teams", "/kb", "/infra", "/security", "/guides", "/me"];
 
 const HOVER_OPEN_MS = 80;
 const HOVER_CLOSE_MS = 180;
@@ -386,11 +385,6 @@ function Navigation({
                   <NavItem href="/tickets?view=resolved" icon={CheckCheck} label="Finished tickets" collapsed={collapsed} active={false}>
                     Finished tickets
                   </NavItem>
-                  {can(user, P.ticketsAllCategories) && (
-                    <NavItem href="/board" icon={Columns3} label="Board" collapsed={collapsed} active={pathname.startsWith("/board")}>
-                      Board
-                    </NavItem>
-                  )}
                   {can(user, P.slaRead) && (
                     <NavItem href="/tickets?view=open&due_soon=true" icon={AlarmClock} label="Late or due soon" collapsed={collapsed} active={false}>
                       Late or due soon

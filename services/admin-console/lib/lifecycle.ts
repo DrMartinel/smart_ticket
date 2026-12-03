@@ -216,6 +216,16 @@ export function fieldsOf(move: TicketMove, fields: TicketField[], which: "unmet"
   return fields.filter((f) => ids.has(f.id));
 }
 
+/** Whether a move asks for something first: fields, a question, a confirmation, or the last stage. */
+export function needsForm(move: TicketMove, canReply: boolean): boolean {
+  return (
+    move.status.kind === "completed" ||
+    move.needs.some((n) => !n.is_met) ||
+    Boolean(move.effects?.length) ||
+    (canReply && !move.waits && move.status.key === WAITING_ON_REQUESTER)
+  );
+}
+
 /** A move's name on a button. */
 export function moveName(move: TicketMove): string {
   return move.transition_name || `Move to ${move.status.name}`;

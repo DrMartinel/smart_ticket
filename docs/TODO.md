@@ -434,7 +434,7 @@ ADR-0026 is accepted or superseded on a full run, and no Jev-scale threshold is 
 1. ~~Accept or reject ADR-0028.~~ Accepted 2026-10-17, with ADR-0029 (phase 2 PRE-2).
 2. ~~An admin-console page for workflows (statuses, transitions, fields) and
    the ticket's moves, fields and transfer log~~ (`/settings/workflows`,
-   `/board`, `/tickets/[id]`; stages folded into each status's kind by ADR-0040). Still missing: an
+   the Board tab of `/tickets`, `/tickets/[id]`; stages folded into each status's kind by ADR-0040). Still missing: an
    approvals screen for `GET /api/lifecycle/approvals/mine`.
 3. ~~Notify approvers when `require_approval` asks them~~ (done by phase 2
    F4, 2026-10-26: a mandatory in-app notice and an email, linking to the approval).
@@ -1005,3 +1005,13 @@ Every review decision leaves the ticket with a team, or with a stated reason it 
 1. Golden cases that expect `hitl` for a doubt are relabelled by a reviewer other than the author, and a full eval run is recorded.
 2. `route_waiting_reviews --dry-run` has been read by the owner, and the command run on the dev database.
 3. The ticket page's "Wrong team?" button and its "The AI was unsure" notice have been checked in a browser.
+
+## 41. The rest of the one Work screen
+
+**Priority:** Medium · **Builds on:** ADR-0065, TODO 14
+
+### Done when
+
+1. The list shows its columns as a table, and status, priority and owner can be changed from a row, with only the moves core-api allows.
+2. A Summary tab shows the figures for the tickets in the current view.
+3. The List and Board tabs have been checked against the running stack.

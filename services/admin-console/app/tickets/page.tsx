@@ -1,12 +1,14 @@
 "use client";
 
-// The work list: one line per ticket, most urgent first, with the ticket open in a panel beside it.
+// Work: the tickets as a list or a board, with the ticket open in a panel beside them.
 
 import Link from "next/link";
+import { Columns3, List } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Deadline from "@/components/Deadline";
 import { useVisibleTeams } from "@/components/TeamPicker";
+import TicketBoard from "@/components/ticket/TicketBoard";
 import TicketPanel from "@/components/ticket/TicketPanel";
 import { useTours } from "@/components/tour/TourProvider";
 import { Badge } from "@/components/ui/badge";
@@ -23,13 +25,17 @@ import type { StaffTicketPage, StaffTicketRow } from "@/lib/types/generated";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 50;
-// The width from which a ticket opens beside the list (Tailwind's xl).
+// The width from which the panel leaves room for the list (Tailwind's xl).
 const PANEL_FITS = "(min-width: 1280px)";
 
 const TABS = [
   { key: "work", label: "My work" },
   { key: "review", label: "Review" },
   { key: "open", label: "All" },
+];
+const LAYOUTS = [
+  { key: "list", label: "List", icon: List },
+  { key: "board", label: "Board", icon: Columns3 },
 ];
 const TITLE: Record<string, string> = { resolved: "Finished tickets", all: "Every ticket" };
 const EMPTY: Record<string, string> = {
@@ -71,6 +77,7 @@ function Work() {
   const asked = search.get("view") ?? "work";
   const view = OLD_VIEW[asked] ?? asked;
   const open = search.get("ticket");
+  const workflow = search.get("workflow");
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [page, setPage] = useState(1);
@@ -79,8 +86,12 @@ function Work() {
   const [attempt, setAttempt] = useState(0);
   const [wide, setWide] = useState<boolean | null>(null);
   const [taking, setTaking] = useState(false);
+  // The move a dropped card asks for, and how many the board has made.
+  const [asking, setAsking] = useState<{ ticket: string; status: string } | null>(null);
+  const [boardMoves, setBoardMoves] = useState(0);
 
   const finished = view === "resolved" || view === "all";
+  const board = search.get("layout") === "board" && !finished;
   const filters = new URLSearchParams(FILTERS.flatMap((key) => (search.get(key) ? [[key, search.get(key)!]] : [])));
   const narrowed = finished ? "" : filters.toString();
 
@@ -92,12 +103,8 @@ function Work() {
     return () => fits.removeEventListener("change", read);
   }, []);
 
-  useEffect(() => {
-    if (open && wide === false) router.replace(`/tickets/${open}`);
-  }, [open, wide, router]);
-
   useEffect(() => setPage(1), [view, narrowed, submitted]);
-  useEffect(() => setData(null), [view, narrowed, page, submitted]);
+  useEffect(() => setData(null), [board, view, narrowed, page, submitted]);
 
   useEffect(() => {
     if (!user) return;
@@ -106,7 +113,7 @@ function Work() {
     const params = new URLSearchParams(narrowed);
     params.set("view", view);
     params.set("page", String(page));
-    params.set("limit", String(PAGE_SIZE));
+    params.set("limit", board ? "1" : String(PAGE_SIZE));
     if (submitted) params.set("q", submitted);
     api
       .get<StaffTicketPage>(`/api/tickets?${params}`)
@@ -115,7 +122,7 @@ function Work() {
     return () => {
       current = false;
     };
-  }, [user, view, narrowed, page, submitted, attempt]);
+  }, [user, board, view, narrowed, page, submitted, attempt]);
 
   const refresh = useCallback(() => setAttempt((n) => n + 1), []);
 
@@ -123,22 +130,24 @@ function Work() {
 
   const rows = data?.items ?? [];
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
-  const show = (next: string, ticket?: string) => {
+  const show = (next: string, ticket?: string | null, layout = board ? "board" : "list", flow = workflow) => {
     const params = new URLSearchParams(finished ? "" : filters);
     params.set("view", next);
+    if (layout === "board") params.set("layout", layout);
+    if (flow) params.set("workflow", flow);
     if (ticket) params.set("ticket", ticket);
     return `/tickets?${params}`;
   };
   const setFilter = (key: string, value: string) => {
-    const params = new URLSearchParams(filters);
+    const params = new URLSearchParams(search);
     if (value) params.set(key, value);
     else params.delete(key);
     params.set("view", view);
     router.replace(`/tickets?${params}`, { scroll: false });
   };
-  const openTicket = (id: string) => {
-    if (wide) router.push(show(view, id), { scroll: false });
-    else router.push(`/tickets/${id}`);
+  const openTicket = (id: string, moveTo?: string) => {
+    setAsking(moveTo ? { ticket: id, status: moveTo } : null);
+    router.push(show(view, id), { scroll: false });
   };
 
   const take = async (t: StaffTicketRow) => {
@@ -173,14 +182,17 @@ function Work() {
           data-ticket={t.public_id}
           aria-current={t.public_id === open ? "true" : undefined}
           onClick={(e) => {
-            if (touring || !wide || e.metaKey || e.ctrlKey || e.shiftKey) return;
+            if (touring || e.metaKey || e.ctrlKey || e.shiftKey) return;
             e.preventDefault();
             openTicket(t.public_id);
           }}
-          className="grid min-h-12 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-2 py-2 text-sm sm:grid-cols-[84px_minmax(0,1fr)_auto_88px]"
+          className={cn(
+            "grid min-h-12 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-2 py-2 text-sm",
+            !open && "sm:grid-cols-[84px_minmax(0,1fr)_auto_88px]",
+          )}
         >
-          <span className="text-xs text-muted-foreground sm:text-sm">{nextStep(t, user.username)}</span>
-          <span className="order-first col-span-2 truncate sm:order-none sm:col-span-1" title={t.subject_masked}>
+          <span className={cn("text-xs text-muted-foreground", !open && "sm:text-sm")}>{nextStep(t, user.username)}</span>
+          <span className={cn("order-first col-span-2 truncate", !open && "sm:order-none sm:col-span-1")} title={t.subject_masked}>
             {t.priority === "P1" && <span className="mr-2 font-semibold">Urgent</span>}
             {t.priority === "P2" && <span className="mr-2 font-medium">High</span>}
             {t.reopened_count > 0 && !t.status.is_completed && (
@@ -193,7 +205,7 @@ function Work() {
           <span className="text-right text-xs">
             <Deadline badge={t.sla} />
           </span>
-          <span className="hidden truncate text-right text-muted-foreground sm:block">{ownerText(t, user.username)}</span>
+          <span className={cn("hidden truncate text-right text-muted-foreground", !open && "sm:block")}>{ownerText(t, user.username)}</span>
         </Link>
         {takes && (
           <Button size="sm" variant="outline" className="mr-2" disabled={taking} aria-label={`Take ${t.public_id}`} onClick={() => void take(t)}>
@@ -219,7 +231,14 @@ function Work() {
     );
 
   return (
-    <div className={cn("w-full transition-[padding] duration-200", open ? "xl:pr-[580px]" : "mx-auto max-w-[1000px]")}>
+    <div
+      inert={open !== null && wide === false}
+      className={cn(
+        "w-full transition-[padding] duration-200",
+        open ? "xl:pr-[calc(min(56vw,960px)-16px)]" : !board && "mx-auto max-w-[1000px]",
+        board && "flex min-h-[70dvh] flex-col lg:h-[calc(100dvh-3.5rem)]",
+      )}
+    >
       <header className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3">
         <h1 className="font-display text-xl font-semibold">{TITLE[view] ?? "Work"}</h1>
         {!TITLE[view] && (
@@ -236,6 +255,25 @@ function Work() {
               >
                 {t.label}
                 {data?.counts[t.key] !== undefined && <span className="num ml-1.5 text-xs text-muted-foreground">{data.counts[t.key]}</span>}
+              </Link>
+            ))}
+          </nav>
+        )}
+        {!finished && can(user, P.ticketsAllCategories) && (
+          <nav aria-label="How to show them" className="flex gap-1 text-sm" data-tour="work-layout">
+            {LAYOUTS.map((l) => (
+              <Link
+                key={l.key}
+                href={show(view, open, l.key)}
+                scroll={false}
+                aria-current={(l.key === "board") === board ? "page" : undefined}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5",
+                  (l.key === "board") === board ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <l.icon className="size-4" aria-hidden />
+                {l.label}
               </Link>
             ))}
           </nav>
@@ -270,7 +308,24 @@ function Work() {
         </div>
       )}
 
-      {error ? (
+      {board ? (
+        <TicketBoard
+          user={user}
+          view={view}
+          filters={narrowed}
+          query={submitted}
+          teams={teams}
+          workflow={workflow}
+          open={open}
+          attempt={attempt}
+          onWorkflow={(id) => router.replace(show(view, open, "board", id), { scroll: false })}
+          onOpen={openTicket}
+          onMoved={() => {
+            setBoardMoves((n) => n + 1);
+            refresh();
+          }}
+        />
+      ) : error ? (
         <ErrorState title="Couldn't load tickets" onRetry={refresh}>
           Check your connection and try again.
         </ErrorState>
@@ -308,7 +363,7 @@ function Work() {
         <div data-tour="work-list">{list(rows)}</div>
       )}
 
-      {pages > 1 && (
+      {!board && pages > 1 && (
         <footer className="mt-4 flex items-center justify-end gap-2 text-sm">
           <span className="num mr-2 text-muted-foreground">
             {page} / {pages}
@@ -322,7 +377,15 @@ function Work() {
         </footer>
       )}
 
-      <TicketPanel id={wide ? open : null} onClose={() => router.push(show(view), { scroll: false })} onChanged={refresh} onOpen={openTicket} />
+      <TicketPanel
+        id={open}
+        moveTo={asking && asking.ticket === open ? asking.status : null}
+        changes={boardMoves}
+        onMoveShown={() => setAsking(null)}
+        onClose={() => router.push(show(view), { scroll: false })}
+        onChanged={refresh}
+        onOpen={openTicket}
+      />
     </div>
   );
 }

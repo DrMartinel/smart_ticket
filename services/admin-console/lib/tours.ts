@@ -59,8 +59,8 @@ export const TOURS: Tour[] = [
         target: '[data-tour="nav-tickets"]',
         side: "right",
         body: w(
-          "Danh sách phiếu duy nhất bạn cần: My work là phiếu của bạn và phiếu của nhóm chưa ai nhận, Review là phiếu chờ duyệt, All là mọi phiếu đang mở. Phiếu gấp nhất nằm trên cùng.\n\nNhững phần còn lại nằm trong More: bảng kéo thả, phiếu sắp trễ hạn, sự cố, trang trợ giúp, Cloud và bảo mật.",
-          "The one list you need: My work is your tickets and your teams' tickets nobody has taken, Review is those waiting for review, All is every open ticket. The most urgent come first.\n\nEverything else is under More: the board, late tickets, incidents, help pages, cloud and security.",
+          "Danh sách phiếu duy nhất bạn cần: My work là phiếu của bạn và phiếu của nhóm chưa ai nhận, Review là phiếu chờ duyệt, All là mọi phiếu đang mở. Phiếu gấp nhất nằm trên cùng.\n\nNhững phần còn lại nằm trong More: phiếu sắp trễ hạn, sự cố, trang trợ giúp, Cloud và bảo mật.",
+          "The one list you need: My work is your tickets and your teams' tickets nobody has taken, Review is those waiting for review, All is every open ticket. The most urgent come first.\n\nEverything else is under More: late tickets, incidents, help pages, cloud and security.",
         ),
       },
       {
@@ -230,8 +230,8 @@ export const TOURS: Tour[] = [
         mockPhase: "pending",
         side: "left",
         body: w(
-          "Mở trang riêng: hệ thống đã quyết định gì, AI đề xuất gì và điểm số, trợ lý đã kiểm tra gì, cuộc trò chuyện trước đó và lịch sử phiếu.",
-          "Opens its own page: what the system decided, what the AI suggested and its scores, what the assistant checked, the chat before the ticket, and its history.",
+          "Mở ra ngay trong phiếu: hệ thống đã quyết định gì, AI đề xuất gì và điểm số, và trợ lý đã kiểm tra gì.",
+          "Opens inside the ticket: what the system decided, what the AI suggested and its scores, and what the assistant checked.",
         ),
       },
       {
@@ -307,8 +307,8 @@ export const TOURS: Tour[] = [
         demoHref: `/tickets/${DEMO_IDS.workTicket}`,
         side: "left",
         body: w(
-          "Mở Details. \"Change\" bên cạnh Priority đổi độ ưu tiên kèm lý do; hạn SLA được tính lại theo chính sách mới. Nếu người gửi thuộc một khách hàng Cloud, hạng khách hàng (standard / business / enterprise) hiện ngay ở đây và nâng sàn ưu tiên ban đầu của phiếu.",
-          "Open Details. \"Change\" beside Priority changes it with a reason; the SLA deadline recalculates from the new policy. If the requester belongs to a cloud customer, their tier (standard / business / enterprise) appears here and raises the ticket's starting priority floor.",
+          "\"Change\" bên cạnh Priority đổi độ ưu tiên kèm lý do; hạn SLA được tính lại theo chính sách mới. Nếu người gửi thuộc một khách hàng Cloud, hạng khách hàng (standard / business / enterprise) hiện ngay ở đây và nâng sàn ưu tiên ban đầu của phiếu.",
+          "\"Change\" beside Priority changes it with a reason; the SLA deadline recalculates from the new policy. If the requester belongs to a cloud customer, their tier (standard / business / enterprise) appears here and raises the ticket's starting priority floor.",
         ),
       },
       {
@@ -369,7 +369,7 @@ export const TOURS: Tour[] = [
     steps: [
       {
         title: w("Bảng", "The board"),
-        href: "/board",
+        href: "/tickets?view=open&layout=board",
         target: HEADER,
         body: w(
           "Mỗi cột là một trạng thái của quy trình, mỗi thẻ là một phiếu. Kéo thẻ sang cột khác để chuyển trạng thái; cột không chuyển được sẽ mờ đi khi bạn kéo.",
@@ -386,10 +386,10 @@ export const TOURS: Tour[] = [
       },
       {
         title: w("Lọc", "Filter"),
-        target: '[aria-label="Filter tickets"]',
+        target: '[aria-label^="Search tickets"]',
         body: w(
-          "Gõ để chỉ hiện thẻ khớp mã hoặc tiêu đề. \"Hide empty triage columns\" ẩn các cột phân loại trống.",
-          "Type to show only cards matching an id or subject. \"Hide empty triage columns\" hides empty triage columns.",
+          "Tìm theo mã hoặc tiêu đề rồi nhấn Enter; bộ lọc nhóm, ưu tiên, bước tiếp theo và thời hạn dùng chung với danh sách.",
+          "Search by id or subject and press Enter. The team, priority, next step and deadline filters are the same as the list's.",
         ),
       },
       {
@@ -397,13 +397,13 @@ export const TOURS: Tour[] = [
         target: "main section",
         side: "right",
         body: w(
-          "Kéo một thẻ sang cột sáng. Nếu bước chuyển cần thêm thông tin (như ghi chú giải quyết), một hộp thoại hỏi bạn trước khi chuyển. Bấm tiêu đề thẻ để mở phiếu.",
-          "Drag a card onto a lit column. If the move needs more (a resolution note, say), a dialog asks before moving. Click a card's subject to open the ticket.",
+          "Kéo một thẻ sang cột sáng. Nếu bước chuyển cần thêm thông tin (như ghi chú giải quyết), phiếu mở ra ở bên phải với biểu mẫu cần điền. Bấm tiêu đề thẻ để mở phiếu.",
+          "Drag a card onto a lit column. If the move needs more (a resolution note, say), the ticket opens on the right with the form to fill in. Click a card's subject to open the ticket.",
         ),
       },
       {
         title: w("Sửa quy trình", "Edit the workflow"),
-        target: "main header a, main header button",
+        target: "main a, main button",
         text: "Edit workflow",
         when: has(P.workflowsManage),
         body: w(
