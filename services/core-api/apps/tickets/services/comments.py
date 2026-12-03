@@ -50,6 +50,7 @@ class CommentRefusal(StrEnum):
     TICKET_IN_REVIEW = "ticket_in_review"
     MOVE_NOT_DONE = "move_not_done"
     VERSION_CONFLICT = "version_conflict"
+    REPLY_HELD = "reply_held"
     NO_WAITING_STATUS = "no_waiting_status"
 
 
@@ -212,14 +213,14 @@ class Comments:
         expected_version: int | None,
     ) -> TicketComment:
         """A public comment or internal note from staff, optionally moving the ticket to
-        `waiting_on_requester` in the same action (UC-F3-06)."""
+        `waiting_on_requester` in the same action (UC-F3-06); a held comment moves nothing."""
         from apps.lifecycle.models import Workflow
         from apps.lifecycle.services.engine import lifecycle
 
         self.check_by_staff(ticket, actor, visibility=visibility, expected_version=expected_version)
         masked = self.mask(ticket, text)
         with transaction.atomic():
-            if move_to_waiting:
+            if move_to_waiting and masked.pii_level is not PIILevel.MASK_FAILED:
                 waiting = (
                     Workflow.objects.of_ticket(ticket)
                     .statuses.filter(key=WAITING_ON_REQUESTER)
@@ -281,7 +282,7 @@ class Comments:
             comment = self.store(
                 locked, masked, author=actor, kind=CommentAuthorKind.STAFF, visibility=visibility
             )
-            if visibility is CommentVisibility.PUBLIC:
+            if visibility is CommentVisibility.PUBLIC and not comment.hidden_for_review:
                 sla_clocks.responded(locked, actor)
             self.announce(locked, comment, actor)
         return comment
@@ -293,6 +294,7 @@ class Comments:
     ) -> TicketComment:
         """Shows the comment to staff or discards it, and resolves its review item (UC-F3-03 3y)."""
         from apps.review.models import ReviewItem
+        from apps.sla.services.clocks import sla_clocks
 
         with transaction.atomic():
             item = (
@@ -322,6 +324,12 @@ class Comments:
                 payload={"comment": str(comment.id), "choice": choice.value},
             )
             if choice is CommentReviewChoice.SHOW:
+                if (
+                    comment.author is not None
+                    and comment.author_kind == CommentAuthorKind.STAFF.value
+                    and comment.visibility == CommentVisibility.PUBLIC.value
+                ):
+                    sla_clocks.responded(item.ticket, comment.author)
                 self.announce(item.ticket, comment, reviewer)
         return comment
 

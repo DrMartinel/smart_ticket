@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useDraft } from "@/lib/drafts";
 import { type TicketLifecycle, type TicketMove, fieldsOf } from "@/lib/lifecycle";
+import MoveEffects from "@/components/ticket/MoveEffects";
 import MoveFields from "@/components/ticket/MoveFields";
 import { moveDraft, useMoveForm } from "@/components/ticket/useMoveForm";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ export default function ResolvePanel({
   canReply,
   warning,
   onBack,
+  onHeld,
   onResolved,
   onOutdated,
 }: {
@@ -30,6 +32,7 @@ export default function ResolvePanel({
   // What to settle before resolving.
   warning?: ReactNode;
   onBack: () => void;
+  onHeld: () => void;
   onResolved: (waiting: boolean) => void;
   onOutdated: () => void;
 }) {
@@ -51,11 +54,15 @@ export default function ResolvePanel({
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
-          void form.send(message).then((sent) => sent && onResolved(sent === "waiting"));
+          void form.send(message).then((sent) => {
+            if (sent === "held") onHeld();
+            else if (sent) onResolved(sent === "waiting");
+          });
         }}
       >
         {warning}
         <MoveFields move={move} fields={fields} form={form} canFill={canFill} />
+        <MoveEffects move={move} />
         {move.waits && (
           <p className="text-sm text-muted-foreground">
             This move has steps to finish first. Send the requester a message once it is done.
@@ -65,7 +72,7 @@ export default function ResolvePanel({
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             Message to the requester
             <Textarea rows={3} maxLength={10_000} value={message} disabled={form.saving} onChange={(e) => setMessage(e.target.value)} />
-            <span className="text-xs font-normal text-muted-foreground">Leave it empty to send nothing.</span>
+            <span className="text-xs font-normal text-muted-foreground">Optional. Leave it empty to add no message of your own.</span>
           </label>
         )}
         <div className="flex flex-wrap gap-2">

@@ -2,7 +2,7 @@
 
 // One ticket: the problem, the one thing to do next and the replies, with everything else under Details.
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import AgentDrafts from "@/components/AgentDrafts";
@@ -81,6 +81,8 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
   const [executions, setExecutions] = useState<RunbookExecutionOut[]>([]);
   const [proposedExecutions, setProposedExecutions] = useState<RunbookExecutionOut[]>([]);
   const [executionsFailed, setExecutionsFailed] = useState(false);
+  // Who had the ticket when it was last read.
+  const ownerSeen = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [priorityOpen, setPriorityOpen] = useState(false);
   const [reassignOpen, setReassignOpen] = useState(false);
@@ -99,6 +101,9 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
   const load = useCallback(async () => {
     try {
       const d = await api.get<StaffTicketDetail>(`/api/tickets/${id}/detail`);
+      if (ownerSeen.current === user?.username && d.assignee && d.assignee !== ownerSeen.current)
+        toast.info(`${d.public_id} now belongs to ${d.assignee}.`);
+      ownerSeen.current = d.assignee;
       setDetail(d);
       if (d.review && reviews) {
         try {
@@ -154,7 +159,9 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
       if (err instanceof ApiError && err.status === 403) setLifecycleRefused(true);
       else setError("failed");
     }
-  }, [id, usesAgent, reviews, runsRunbooks]);
+    // The toasts are not a reason to read the ticket again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, usesAgent, reviews, runsRunbooks, user?.username]);
 
   useEffect(() => {
     if (user) void load();
@@ -368,11 +375,18 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
     void reload();
   };
 
+  const held = () => {
+    setPopupTo(null);
+    setResolvingTo(null);
+    toast.error("Not sent: your message waits for a check for personal data, so the ticket didn't move.");
+    void reload();
+  };
+
   const startMove = (move: TicketMove) => {
     if (!lifecycle) return;
     if (move.status.kind === "completed" && !resolved) return setResolvingTo(move.status.id);
     const asks = canReply && !move.waits && move.status.key === WAITING_ON_REQUESTER;
-    if (asks || fieldsOf(move, lifecycle.fields, "unmet").length > 0) return setPopupTo(move.status.id);
+    if (asks || move.effects?.length || fieldsOf(move, lifecycle.fields, "unmet").length > 0) return setPopupTo(move.status.id);
     setBusy(true);
     void api
       .post<{ waiting_transform: boolean }>(`/api/lifecycle/tickets/${id}/move`, {
@@ -593,6 +607,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
                 )
               }
               onBack={() => setResolvingTo(null)}
+              onHeld={held}
               onResolved={(waiting) => moved(resolving, waiting)}
               onOutdated={() => void reload()}
             />
@@ -738,6 +753,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
           canFill={canFill}
           canReply={canReply}
           onClose={() => setPopupTo(null)}
+          onHeld={held}
           onMoved={(waiting) => moved(popup, waiting)}
           onOutdated={() => void reload()}
         />

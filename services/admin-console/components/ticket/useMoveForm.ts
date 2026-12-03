@@ -31,8 +31,8 @@ export interface MoveForm {
   errors: Record<string, string>;
   error: string | null;
   saving: boolean;
-  /** Sends the move: whether it is done, or waits for an action to finish; null when refused. */
-  send: (reply: string) => Promise<"moved" | "waiting" | null>;
+  /** Sends the move: whether it is done, waits for an action to finish, or its message is held; null when refused. */
+  send: (reply: string) => Promise<"moved" | "waiting" | "held" | null>;
 }
 
 export function useMoveForm(
@@ -82,6 +82,10 @@ export function useMoveForm(
       if (!(err instanceof ApiError)) {
         setError("The move didn't go through. Try again.");
         return null;
+      }
+      if (err.code === "reply_held") {
+        clearDrafts(moveDraft(publicId, move));
+        return "held";
       }
       if (err.code === "rule_violation" && Array.isArray(err.details)) {
         const broken = err.details as { field_id: string; message: string }[];

@@ -282,7 +282,7 @@ class Assignment:
             ):
                 raise TeamError(403, TeamRefusal.NOT_A_MEMBER, "you're not in this ticket's team")
             self.check_category_scope(actor, ticket)
-            if ticket.version != expected_version or self.is_owned(ticket, team):
+            if ticket.version != expected_version or self.is_owned(ticket):
                 raise TeamError(
                     409, TeamRefusal.ALREADY_ASSIGNED, "someone took this ticket a moment ago"
                 )
@@ -323,10 +323,11 @@ class Assignment:
         )
         notifier.assignment_changed(ticket, previous, actor.username)
 
-    def is_owned(self, ticket: Ticket, team: Team) -> bool:
+    def is_owned(self, ticket: Ticket) -> bool:
         """Whether the ticket has an assignee who can work it now; else anyone in the team may take it."""
         if ticket.assigned_to_id is None:
             return False
+        team = ticket.team
         holder = (
             TeamMembership.objects.with_load(today(team))
             .filter(team=team, user_id=ticket.assigned_to_id)

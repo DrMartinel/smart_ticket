@@ -590,3 +590,41 @@ class TestStatusNotices:
 
         assert len(notices(lan, "ticket.resolved")) == 1
         assert notices(lan, "ticket.status_changed") == []
+
+
+def test_a_held_question_leaves_the_clock_running_and_the_ticket_where_it_was(
+    desk, api_as, ner_fails
+):
+    lan, khoa = desk.people["lan"], desk.people["khoa"]
+    ticket = with_support(lan, khoa)
+
+    response = api_as(khoa).post(
+        f"/api/tickets/{ticket.public_id}/comments",
+        {"body": "Which server is it?", "visibility": "public", "move_to_waiting": True},
+        content_type="application/json",
+    )
+
+    assert response.json()["hidden_for_review"] is True
+    ticket.refresh_from_db()
+    assert ticket.status == "pending_review"
+    assert SlaClock.objects.get(ticket=ticket, kind="resolution").state == "running"
+    assert SlaClock.objects.get(ticket=ticket, kind="response").state == "running"
+
+
+def test_showing_a_held_staff_reply_is_the_first_response(desk, api_as, ner_fails):
+    lan, khoa = desk.people["lan"], desk.people["khoa"]
+    ticket = with_support(lan, khoa)
+    api_as(khoa).post(
+        f"/api/tickets/{ticket.public_id}/comments",
+        {"body": "Which server is it?", "visibility": "public"},
+        content_type="application/json",
+    )
+    item = ReviewItem.objects.get(ticket=ticket, comment__isnull=False)
+
+    api_as(khoa).post(
+        f"/api/review/items/{item.id}/comment-decision",
+        {"choice": "show"},
+        content_type="application/json",
+    )
+
+    assert SlaClock.objects.get(ticket=ticket, kind="response").state == "met"

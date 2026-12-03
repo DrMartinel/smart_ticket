@@ -14,6 +14,7 @@ function what(move: TicketMove, lifecycle: TicketLifecycle, canReply: boolean): 
   if (move.status.kind === "completed") return "opens the last stage";
   const fields = fieldsOf(move, lifecycle.fields, "unmet").length;
   const asks = canReply && move.status.key === WAITING_ON_REQUESTER;
+  if (!fields && !asks && move.effects?.length) return "shows what it does first";
   if (!fields) return asks ? "asks for your question" : "moves right away";
   return `${fields} ${fields > 1 ? "fields" : "field"} to fill${asks ? ", and your question" : ""}`;
 }

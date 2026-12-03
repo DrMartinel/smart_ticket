@@ -163,6 +163,8 @@ export interface TicketMove {
   is_usual: boolean;
   /** Its actions must succeed before the ticket moves, so no message can go with it. */
   waits: boolean;
+  /** What else the move does: a new owner, a message to the customer, an email. */
+  effects?: { kind: "owner" | "customer" | "email"; text: string }[];
 }
 
 export interface TicketField {

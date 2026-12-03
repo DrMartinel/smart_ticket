@@ -277,18 +277,27 @@ class AssignUser(ActionHandler):
 class AssignTeamParams(Params):
     team: str = widget("team", "The team's slug")
     pick_member: bool = widget("checkbox", "Also pick a person by the team's strategy", False)
+    replace_owner: bool = widget(
+        "checkbox", "Also take it from a person who can work it now", False
+    )
 
 
 class AssignTeam(ActionHandler):
     code = ActionCode.ASSIGN_TEAM
     name = "Assign team"
-    description = "Moves the ticket to a team; optionally picks a person by the team's strategy."
+    description = (
+        "Moves the ticket to a team; optionally picks a person by the team's strategy. "
+        "Leaves a ticket its owner can work alone unless it replaces the owner."
+    )
     params_model = AssignTeamParams
 
     def execute(self, params: AssignTeamParams, ctx: ActionContext) -> ActionResult:
         team = Team.objects.filter(slug=params.team, is_active=True).first()
         if team is None:
             raise ActionError(FailureCode.INVALID_PARAM, f"no active team {params.team!r}")
+        owner = ctx.ticket.assigned_to
+        if owner is not None and not params.replace_owner and assignment.is_owned(ctx.ticket):
+            return ActionResult({"team": ctx.ticket.assigned_team, "kept_owner": owner.username})
         assignment.move_to_team(ctx.ticket, team, pick_member=params.pick_member)
         assignee = ctx.ticket.assigned_to
         return ActionResult(

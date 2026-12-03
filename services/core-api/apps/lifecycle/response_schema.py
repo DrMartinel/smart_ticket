@@ -17,6 +17,7 @@ from apps.lifecycle.models import (
     WorkflowEventRuleRun,
     WorkflowTrigger,
 )
+from apps.lifecycle.domain.effects import EffectKind
 from apps.lifecycle.domain.resolver import MapStep, MoveOption
 from apps.lifecycle.services.engine import lifecycle
 
@@ -284,6 +285,13 @@ class MoveNeedOut(Schema):
     is_met: bool
 
 
+class MoveEffectOut(Schema):
+    """One thing a move does besides changing the status."""
+
+    kind: EffectKind
+    text: str
+
+
 class MoveOptionOut(Schema):
     status: StatusBriefOut
     transition_id: uuid.UUID | None
@@ -293,6 +301,7 @@ class MoveOptionOut(Schema):
     needs: list[MoveNeedOut]
     is_usual: bool
     waits: bool
+    effects: list[MoveEffectOut] = []
 
     @staticmethod
     def resolve_transition_id(obj: MoveOption) -> uuid.UUID | None:
@@ -300,7 +309,7 @@ class MoveOptionOut(Schema):
 
     @staticmethod
     def resolve_transition_name(obj: MoveOption) -> str | None:
-        return obj.transition.name if obj.transition else None
+        return obj.name
 
     @staticmethod
     def resolve_direction(obj: MoveOption) -> str | None:

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from apps.lifecycle.models import Transition, Workflow, WorkflowAction, WorkflowStatus
+from apps.lifecycle.domain.effects import MoveEffect
 from apps.lifecycle.domain.errors import LifecycleError
 from apps.lifecycle.domain.vocabulary import (
     GOVERNED_TRIGGERS,
@@ -38,6 +39,17 @@ class MoveOption:
     needs: tuple[MoveNeed, ...] = ()
     # Whether this is the move a ticket here usually takes.
     is_usual: bool = False
+    # What its actions do besides the status change.
+    effects: tuple[MoveEffect, ...] = ()
+
+    @property
+    def name(self) -> str | None:
+        """What the move is called: a two-way transition's way back is named by where it leads."""
+        if self.transition is None:
+            return None
+        if self.direction is Direction.REVERSE:
+            return f"Back to {self.status.name}"
+        return self.transition.name
 
     @property
     def waits(self) -> bool:

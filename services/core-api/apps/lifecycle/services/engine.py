@@ -35,6 +35,7 @@ from apps.lifecycle.models import (
 )
 from apps.lifecycle.domain.selection import Selection, select_workflow
 from apps.lifecycle.services.actions import callback_token
+from apps.lifecycle.domain.effects import move_effects
 from apps.lifecycle.domain.errors import LifecycleError
 from apps.lifecycle.services.fields import field_values, violation_detail
 from apps.lifecycle.domain.resolver import (
@@ -75,6 +76,8 @@ from apps.lifecycle.domain.vocabulary import (
     Trigger,
 )
 from apps.notifications.domain.vocabulary import NotificationEvent
+from apps.teams.services.assignment import assignment
+from apps.tickets.domain.patterns import PIILevel
 from apps.tickets.models import CommentVisibility, Ticket
 
 logger = logging.getLogger(__name__)
@@ -109,7 +112,7 @@ class Lifecycle:
             return []
         workflow = Workflow.objects.of_ticket(ticket)
         current = WorkflowStatus.objects.of_ticket(ticket)
-        statuses = list(workflow.statuses.all())
+        statuses = list(workflow.statuses.prefetch_related("actions"))
         transitions = list(workflow.transitions.prefetch_related("rules__field", "actions"))
         options = allowed_moves(
             current=current, workflow=workflow, statuses=statuses, transitions=transitions
@@ -121,10 +124,23 @@ class Lifecycle:
         )
         values = field_values.of(ticket)
         context = field_values.rule_context(ticket)
+        variables = runner.variables(ticket, None, workflow)
+        owned = assignment.is_owned(ticket)
         return [
             replace(
                 option,
                 is_usual=option is usual,
+                effects=move_effects(
+                    [
+                        p.action
+                        for p in plan_runs(
+                            list(option.transition.actions.all()) if option.transition else [],
+                            list(option.status.actions.all()),
+                        )
+                    ],
+                    variables,
+                    owned=owned,
+                ),
                 needs=tuple(
                     MoveNeed(
                         field_id=rule.field_id,
@@ -248,7 +264,8 @@ class Lifecycle:
         reply: str = "",
     ) -> Ticket:
         """A person's move: committed now, or queued behind its `before` actions. The field
-        `values` and the public `reply` sent with it are saved only if the move is accepted."""
+        `values` and the public `reply` sent with it are saved only if the move is accepted. A
+        reply whose masking failed is held for a check instead, and nothing moves."""
         from apps.tickets.services.comments import CommentError, CommentRefusal, comments
 
         ticket = Ticket.objects.get(pk=ticket_id)
@@ -262,6 +279,13 @@ class Lifecycle:
             if reply
             else None
         )
+        if masked is not None and masked.pii_level is PIILevel.MASK_FAILED:
+            comments.store_by_staff(ticket_id, masked, actor, visibility=CommentVisibility.PUBLIC)
+            raise CommentError(
+                409,
+                CommentRefusal.REPLY_HELD,
+                "not sent: the message waits for a check, so the ticket didn't move",
+            )
         with transaction.atomic():
             if written is not None:
                 field_values.store(ticket_id, written, actor=actor)
