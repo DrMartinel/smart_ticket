@@ -23,6 +23,13 @@ const STATE_LABEL: Record<string, { label: string; tone: Tone }> = {
   unknown: { label: "Outcome unknown", tone: "warn" },
 };
 
+const UNFINISHED = new Set(["queued", "running", "unknown"]);
+
+/** The runbooks a ticket still waits on: running, or with an outcome nobody has confirmed. */
+export function unfinishedRunbooks(executions: RunbookExecutionOut[]): RunbookExecutionOut[] {
+  return executions.filter((e) => UNFINISHED.has(e.state));
+}
+
 const DECISION_LABEL: Record<string, string> = {
   reject: "rejected",
   reroute: "rerouted",
@@ -41,7 +48,7 @@ const REFUSAL_MSG: Record<string, string> = {
 
 function message(err: unknown): string {
   if (!(err instanceof ApiError)) return "That didn't go through. Try again.";
-  return (err.code && REFUSAL_MSG[err.code]) || `${err.code ?? err.status}: ${err.message}`;
+  return (err.code && REFUSAL_MSG[err.code]) || err.message;
 }
 
 function allowedGroupsOf(runbook: RunbookOut | null): string[] {
@@ -293,13 +300,11 @@ export function ManualRunbooks({
   publicId,
   reporter,
   canRun,
-  hasProposal,
   onChanged,
 }: {
   publicId: string;
   reporter: string;
   canRun: boolean;
-  hasProposal: boolean;
   onChanged: () => void;
 }) {
   const [data, setData] = useState<TicketRunbooksOut | null>(null);
@@ -357,7 +362,7 @@ export function ManualRunbooks({
   if (!canRun && data.executions.length === 0) return null;
 
   return (
-    <div className={hasProposal ? "mt-4 flex flex-col gap-3 border-t border-border pt-4" : "flex flex-col gap-3"}>
+    <div className="flex flex-col gap-3">
       {canRun && (
         <div className="flex flex-col gap-2.5">
           <div className="flex flex-wrap items-center gap-2">

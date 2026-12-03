@@ -11,13 +11,14 @@ import PiiText from "@/components/PiiText";
 import PriorityDialog from "@/components/PriorityDialog";
 import ReassignDialog from "@/components/ReassignDialog";
 import ReviewForm, { type ReviewDecisionPayload } from "@/components/ReviewForm";
-import RunbookPanel, { ManualRunbooks } from "@/components/RunbookPanel";
+import RunbookPanel, { ManualRunbooks, unfinishedRunbooks } from "@/components/RunbookPanel";
 import Deadline from "@/components/Deadline";
 import { PriorityChip } from "@/components/SlaBadge";
 import { useTours } from "@/components/tour/TourProvider";
 import { useVisibleTeams } from "@/components/TeamPicker";
 import StatusChip from "@/components/StatusChip";
 import TicketFieldsPanel from "@/components/TicketFieldsPanel";
+import AgentChat from "@/components/ticket/AgentChat";
 import Activity from "@/components/ticket/Activity";
 import Fold from "@/components/ticket/Fold";
 import MoveDialog from "@/components/ticket/MoveDialog";
@@ -28,18 +29,20 @@ import { ticketEvents } from "@/components/ticket/Timeline";
 import { moveRefusal } from "@/components/ticket/useMoveForm";
 import WorkBar from "@/components/ticket/WorkBar";
 import WorkflowMap from "@/components/ticket/WorkflowMap";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Facts, Panel } from "@/components/ui/panel";
-import { ErrorState, LoadingState } from "@/components/ui/states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { agentApi } from "@/lib/agent";
 import { ApiError, api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
+import { clearDrafts } from "@/lib/drafts";
 import { customerTierTone } from "@/lib/badges";
 import { useCategories } from "@/lib/categories";
-import { QUEUE_LABEL, reasonText } from "@/lib/explain";
-import { dateTime, humanize, relativeTime } from "@/lib/format";
+import { BRANCH_LABEL, QUEUE_LABEL, reasonText } from "@/lib/explain";
+import { dateTime, humanize, percent, relativeTime } from "@/lib/format";
 import {
   type TicketLifecycle,
   type TicketMove,
@@ -50,10 +53,12 @@ import {
 } from "@/lib/lifecycle";
 import { ownerText, statusText, teamText } from "@/lib/next-step";
 import { P, can, supervises } from "@/lib/permissions";
-import type { AgentActionOut, Stage, StaffTicketDetail } from "@/lib/types/generated";
+import type { AgentActionOut, RunbookExecutionOut, RunbookPanelOut, Stage, StaffTicketDetail, TicketRunbooksOut } from "@/lib/types/generated";
 
 // Refusals after which a decision draft can no longer be applied.
 const DRAFT_GONE = new Set(["agent_action_expired", "agent_action_not_pending", "not_pending"]);
+// How often a running move is checked.
+const MOVE_POLL_MS = 4000;
 // Reviews whose decision is more than whether the type is right.
 const FULL_FORM_QUEUES = new Set(["injection", "pii_verify", "runbook_approval"]);
 const FULL_FORM_ACTIONS = new Set(["reject", "escalate"]);
@@ -72,7 +77,10 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
   // Who claimed the open review, if anyone.
   const [claimedBy, setClaimedBy] = useState<string | null>(null);
   const [decideAnyway, setDecideAnyway] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<"missing" | "failed" | null>(null);
+  const [executions, setExecutions] = useState<RunbookExecutionOut[]>([]);
+  const [proposedExecutions, setProposedExecutions] = useState<RunbookExecutionOut[]>([]);
+  const [executionsFailed, setExecutionsFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [priorityOpen, setPriorityOpen] = useState(false);
   const [reassignOpen, setReassignOpen] = useState(false);
@@ -86,6 +94,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
   const [usingDraft, setUsingDraft] = useState<AgentActionOut | null>(null);
   const usesAgent = can(user, P.agentUse);
   const reviews = can(user, P.reviewQueue);
+  const runsRunbooks = can(user, P.runbooksExecute);
 
   const load = useCallback(async () => {
     try {
@@ -113,8 +122,22 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
           setDraftsFailed(true);
         }
       }
-    } catch {
-      setError("Couldn't load this ticket.");
+      if (runsRunbooks) {
+        try {
+          const proposal = d.reviews.find((r) => r.queue === "runbook_approval");
+          const [manual, proposed] = await Promise.all([
+            api.get<TicketRunbooksOut>(`/api/itsm/tickets/${id}/runbooks`),
+            proposal ? api.get<RunbookPanelOut>(`/api/itsm/review-items/${proposal.id}/runbook`) : null,
+          ]);
+          setExecutions(manual.executions);
+          setProposedExecutions(proposed?.executions ?? []);
+          setExecutionsFailed(false);
+        } catch {
+          setExecutionsFailed(true);
+        }
+      }
+    } catch (err) {
+      setError(err instanceof ApiError && (err.status === 404 || err.status === 403) ? "missing" : "failed");
       return;
     }
     try {
@@ -129,25 +152,57 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
       setLifecycleRefused(false);
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) setLifecycleRefused(true);
-      else setError("Couldn't load this ticket.");
+      else setError("failed");
     }
-  }, [id, usesAgent, reviews]);
+  }, [id, usesAgent, reviews, runsRunbooks]);
 
   useEffect(() => {
     if (user) void load();
   }, [user, load]);
 
+  const moveRunning = lifecycle?.waiting_transform ?? false;
+  useEffect(() => {
+    if (!moveRunning) return;
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      void api
+        .get<TicketLifecycle>(`/api/lifecycle/tickets/${id}`)
+        .then(async (now) => {
+          if (now.waiting_transform) return;
+          clearInterval(timer);
+          await load();
+          onChanged?.();
+        })
+        // The next check tries again.
+        .catch(() => undefined);
+    }, MOVE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [moveRunning, id, load, onChanged]);
+
   if (!user) return null;
+  if (error === "missing")
+    return (
+      <EmptyState
+        title="No such ticket"
+        action={
+          <Button asChild variant="outline">
+            <Link href="/tickets">Back to Work</Link>
+          </Button>
+        }
+      >
+        There is no ticket {id}, or your account can&apos;t see it.
+      </EmptyState>
+    );
   if (error)
     return (
       <ErrorState
-        title={error}
+        title="Couldn't load this ticket."
         onRetry={() => {
           setError(null);
           void load();
         }}
       >
-        It may have been removed, or the ticket service didn&apos;t respond.
+        The ticket service didn&apos;t respond.
       </ErrorState>
     );
   if (!detail || (!lifecycle && !lifecycleRefused)) return <LoadingState rows={6} label="Loading ticket" />;
@@ -211,6 +266,58 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
     review !== null &&
     (FULL_FORM_QUEUES.has(review.queue) || FULL_FORM_ACTIONS.has(String((formDraft?.arguments.payload as { action_taken?: string } | undefined)?.action_taken)));
 
+  const reviewDraft = `${id}:review:${review?.id}:`;
+  const formDraftKey = `${reviewDraft}${formDraft?.action_id ?? "own"}:`;
+  const decision = detail.routing[0];
+  const chat = detail.agent_conversation ?? [];
+  const whyHere = review && (
+    <Panel title="Why it's here" data-tour="ticket-why">
+      <div className="flex flex-col gap-3 text-sm">
+        <div>
+          <p className="font-medium">{QUEUE_LABEL[review.queue] ?? humanize(review.queue)}</p>
+          {decision && (
+            <p className="mt-0.5 text-muted-foreground">
+              {BRANCH_LABEL[decision.branch] ?? humanize(decision.branch)}: {reasonText(decision.reason_code)}
+            </p>
+          )}
+        </div>
+        {detail.ai?.category && (
+          <p>
+            The AI&apos;s choice: <strong>{categoryName(detail.ai.category)}</strong>
+            {detail.ai.category_confidence !== null && ` · ${percent(detail.ai.category_confidence, 0)} sure`}
+            {!guess && categories.length > 0 && " · no longer a type"}
+          </p>
+        )}
+        {detail.ai?.degraded_reason && detail.ai.degraded_reason !== decision?.reason_code && (
+          <p className="text-muted-foreground">{reasonText(detail.ai.degraded_reason)}</p>
+        )}
+        {chat.length > 0 && (
+          <Fold title="The chat before this ticket" note={chat.length === 1 ? "1 message" : `${chat.length} messages`}>
+            <AgentChat turns={chat} />
+          </Fold>
+        )}
+      </div>
+    </Panel>
+  );
+
+  const unfinished = unfinishedRunbooks(executions);
+  const waitedOn = [...unfinished, ...unfinishedRunbooks(proposedExecutions)];
+  const runbookWarning = executionsFailed
+    ? "Couldn't check this ticket's runbooks. Check them before you resolve."
+    : waitedOn.some((e) => e.state === "unknown")
+      ? "A runbook's outcome is unknown. Confirm it before you resolve."
+      : waitedOn.length > 0
+        ? "A runbook is still running. Wait for it before you resolve."
+        : null;
+  const manualRunbooks = (
+    <ManualRunbooks
+      publicId={detail.public_id}
+      reporter={detail.reporter}
+      canRun={stage === "work" && owned}
+      onChanged={() => void reload()}
+    />
+  );
+
   const claim = async () => {
     if (!review || review.state !== "pending") return;
     try {
@@ -242,6 +349,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
           throw err;
         }
       } else await api.post(path, payload);
+      clearDrafts(reviewDraft);
       setUsingDraft(null);
       setFormDraft(null);
       setDecideAnyway(false);
@@ -295,6 +403,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
           {fullForm ? (
             <ReviewForm
               key={formDraft?.action_id ?? "own"}
+              draftKey={formDraftKey}
               aiCategory={guess}
               hasProposal={Boolean(detail.ai?.proposed_intent)}
               submitting={busy}
@@ -304,6 +413,8 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
           ) : (
             <ReviewDecision
               key={formDraft?.action_id ?? "own"}
+              draftKey={formDraftKey}
+              retired={!guess && categories.length > 0 ? (detail.ai?.category ?? null) : null}
               category={category}
               fromAi={category !== null && category === detail.ai?.category}
               submitting={busy}
@@ -457,6 +568,13 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
             )}
           </section>
 
+      {!resolved && !resolving && can(user, P.infraRead) && (
+        <Panel title="What we know" data-tour="ticket-cues">
+          <CuesPanel publicId={detail.public_id} customer={detail.customer?.name ?? null} />
+        </Panel>
+      )}
+
+      {whyHere}
       {decisionPanel}
 
           {resolving && lifecycle && (
@@ -467,6 +585,13 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
               move={resolving}
               canFill={canFill}
               canReply={canReply}
+              warning={
+                runbookWarning && (
+                  <Alert variant="warn">
+                    <AlertDescription>{runbookWarning}</AlertDescription>
+                  </Alert>
+                )
+              }
               onBack={() => setResolvingTo(null)}
               onResolved={(waiting) => moved(resolving, waiting)}
               onOutdated={() => void reload()}
@@ -512,6 +637,8 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
                 )}
         </Panel>
       )}
+
+      {runsRunbooks && unfinished.length > 0 && <Panel title="Runbooks not finished">{manualRunbooks}</Panel>}
 
           <Activity
             publicId={detail.public_id}
@@ -592,30 +719,7 @@ export default function TicketView({ id, back = false, onChanged }: { id: string
                 }}
               />
           ), "ticket-fields")}
-          {!resolved && !resolving && block("What we know", (
-            <>
-              {can(user, P.infraRead) ? (
-                <CuesPanel publicId={detail.public_id} customer={detail.customer?.name ?? null} />
-              ) : (
-                <p className="rounded-md border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
-                  Your account can&apos;t see cloud checks. People with access to the Cloud pages can.
-                </p>
-              )}
-            </>
-          ), "ticket-cues")}
-          {can(user, P.runbooksExecute) && stage === "work" && owned && block("Runbooks", (
-            <>
-                {stage === "work" && owned && (
-                  <ManualRunbooks
-                    publicId={detail.public_id}
-                    reporter={detail.reporter}
-                    canRun
-                    hasProposal={Boolean(runbookItem)}
-                    onChanged={() => void reload()}
-                  />
-                )}
-            </>
-          ))}
+          {runsRunbooks && unfinished.length === 0 && (executions.length > 0 || (stage === "work" && owned)) && block("Runbooks", manualRunbooks)}
           {lifecycle && block(lifecycle.workflow_name ?? "Workflow", (
             <WorkflowMap lifecycle={lifecycle} moves={moves} transfers={transfers} />
           ))}

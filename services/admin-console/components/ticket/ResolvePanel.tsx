@@ -2,10 +2,11 @@
 
 // The last stage: what the resolving move needs, and a last message to the requester.
 
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useDraft } from "@/lib/drafts";
 import { type TicketLifecycle, type TicketMove, fieldsOf } from "@/lib/lifecycle";
 import MoveFields from "@/components/ticket/MoveFields";
-import { useMoveForm } from "@/components/ticket/useMoveForm";
+import { moveDraft, useMoveForm } from "@/components/ticket/useMoveForm";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { Textarea } from "@/components/ui/textarea";
@@ -16,6 +17,7 @@ export default function ResolvePanel({
   move,
   canFill,
   canReply,
+  warning,
   onBack,
   onResolved,
   onOutdated,
@@ -25,18 +27,26 @@ export default function ResolvePanel({
   move: TicketMove;
   canFill: boolean;
   canReply: boolean;
+  // What to settle before resolving.
+  warning?: ReactNode;
   onBack: () => void;
   onResolved: (waiting: boolean) => void;
   onOutdated: () => void;
 }) {
   const [fields] = useState(() => fieldsOf(move, lifecycle.fields, "all"));
   const form = useMoveForm(publicId, lifecycle, move, fields, onOutdated);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useDraft(`${moveDraft(publicId, move)}message`, "");
   const unmet = move.needs.some((n) => !n.is_met);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    formRef.current?.querySelector<HTMLElement>("input, textarea, select, button")?.focus();
+  }, []);
 
   return (
     <Panel title="Finish this ticket" data-tour="ticket-resolve">
       <form
+        ref={formRef}
         noValidate
         className="flex flex-col gap-4"
         onSubmit={(e) => {
@@ -44,6 +54,7 @@ export default function ResolvePanel({
           void form.send(message).then((sent) => sent && onResolved(sent === "waiting"));
         }}
       >
+        {warning}
         <MoveFields move={move} fields={fields} form={form} canFill={canFill} />
         {move.waits && (
           <p className="text-sm text-muted-foreground">

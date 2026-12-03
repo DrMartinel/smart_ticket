@@ -13,7 +13,8 @@ export interface TicketEvent {
 }
 
 function by(t: TicketTransfer): string {
-  if (t.state === "failed") return `Failed: ${t.failure_reason}`;
+  if (t.state === "failed" && t.committed_at) return `Moved, but a step after it failed: ${t.failure_reason}`;
+  if (t.state === "failed") return `Not moved: ${t.failure_reason}`;
   if (t.state === "cancelled") return `Cancelled: ${t.failure_reason}`;
   if (t.actor_username) return `by ${t.actor_username}`;
   if (t.trigger === "action") return "by a workflow action";

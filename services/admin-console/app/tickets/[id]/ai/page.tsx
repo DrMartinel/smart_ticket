@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import AgentChat from "@/components/ticket/AgentChat";
 import AgentTrace from "@/components/AgentTrace";
 import Timeline, { ticketEvents } from "@/components/ticket/Timeline";
 import TrustSignalsPanel, { type TrustSignalsPanelProps } from "@/components/TrustSignalsPanel";
@@ -16,7 +17,7 @@ import { ErrorState, LoadingState } from "@/components/ui/states";
 import { ApiError, api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import { BRANCH_LABEL, INTENT_LABEL, reasonText } from "@/lib/explain";
-import { dateTime, humanize, percent } from "@/lib/format";
+import { humanize, percent } from "@/lib/format";
 import type { TicketTransfer } from "@/lib/lifecycle";
 import { P, can } from "@/lib/permissions";
 import type { StaffTicketDetail } from "@/lib/types/generated";
@@ -188,51 +189,7 @@ export default function TicketAiPage() {
 
         {conversation.length > 0 && (
           <Panel title="The chat before this ticket">
-            <ol className="flex flex-col gap-3 border-l border-border pl-3.5 text-sm">
-                          {conversation.map((t) => {
-                            const isFailureHandoff =
-                              t.stop_reason !== null &&
-                              t.stop_reason !== "agent_needs_staff" &&
-                              t.stop_reason !== "agent_unresolved";
-                            return (
-                              <li key={t.seq} className="flex flex-col gap-2">
-                                <article className="ml-6 rounded-md bg-muted/70 px-3.5 py-2.5">
-                                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-muted-foreground">
-                                    <span className="font-medium text-foreground">Requester</span>
-                                    <span className="num text-[11px]">{dateTime(t.queued_at)}</span>
-                                  </div>
-                                  <p className="mt-1 whitespace-pre-wrap break-words leading-6">
-                                    {t.message_masked ?? (
-                                      <span className="italic text-muted-foreground">
-                                        Withheld: this message held personal data that couldn&apos;t be masked.
-                                      </span>
-                                    )}
-                                  </p>
-                                </article>
-                                {t.reply && (
-                                  <article
-                                    className={`mr-6 rounded-md border border-border border-l-2 bg-card px-3.5 py-2.5 ${
-                                      isFailureHandoff ? "border-l-warn" : "border-l-primary/70"
-                                    }`}
-                                  >
-                                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                                      <span className="font-medium text-foreground">Assistant</span>
-                                      {t.state === "awaiting_confirmation" && (
-                                        <Badge variant="info">Confirmation requested</Badge>
-                                      )}
-                                      {t.stop_reason && (
-                                        <Badge variant={isFailureHandoff ? "warn" : "neutral"}>
-                                          {isFailureHandoff ? humanize(t.stop_reason) : "Handed off"}
-                                        </Badge>
-                                      )}
-                                    </div>
-                                    <p className="mt-1 whitespace-pre-wrap break-words leading-6">{t.reply}</p>
-                                  </article>
-                                )}
-                              </li>
-                            );
-                          })}
-                        </ol>
+            <AgentChat turns={conversation} />
           </Panel>
         )}
 

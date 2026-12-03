@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Bot, Globe, Lock, User as UserIcon } from "lucide-react";
 import { ApiError, api } from "@/lib/api";
+import { useDraft } from "@/lib/drafts";
 import { dateTime, relativeTime } from "@/lib/format";
 import type { CommentIn, CommentOut } from "@/lib/types/generated";
 import { EventLine, type TicketEvent } from "@/components/ticket/Timeline";
@@ -39,6 +40,20 @@ type Entry = { at: string; kind: Filter; comment?: CommentOut; event?: TicketEve
 
 const isSystemLog = (c: CommentOut) => c.author_kind === "system" && c.visibility === "internal" && !c.hidden_for_review;
 
+const entryKey = (e: Entry) => e.comment?.id ?? `${e.at}-${e.event?.title}`;
+
+/** The entries in order, each run of history lines together when `folded`; a failure stays on its own. */
+function groups(entries: Entry[], folded: boolean): Entry[][] {
+  const quiet = (e: Entry) => folded && e.kind === "history" && !e.event?.failed;
+  const out: Entry[][] = [];
+  for (const e of entries) {
+    const last = out.at(-1);
+    if (last && quiet(e) && quiet(last[0])) last.push(e);
+    else out.push([e]);
+  }
+  return out;
+}
+
 export default function Activity({
   publicId,
   version,
@@ -58,8 +73,8 @@ export default function Activity({
 }) {
   const [comments, setComments] = useState<CommentOut[]>([]);
   const [filter, setFilter] = useState<Filter>("all");
-  const [staffOnly, setStaffOnly] = useState(false);
-  const [body, setBody] = useState("");
+  const [staffOnly, setStaffOnly] = useDraft(`${publicId}:reply:staff`, false);
+  const [body, setBody] = useDraft(`${publicId}:reply:body`, "");
   const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,6 +105,7 @@ export default function Activity({
     try {
       await api.post<CommentOut>(`/api/tickets/${encodeURIComponent(publicId)}/comments`, payload);
       setBody("");
+      setStaffOnly(false);
       await load();
       onChanged();
     } catch (err) {
@@ -109,6 +125,17 @@ export default function Activity({
     ...events.map((event): Entry => ({ at: event.at, kind: "history", event })),
   ].sort((a, b) => a.at.localeCompare(b.at));
   const shown = entries.filter((e) => (hideWhenEmpty ? e.kind !== "history" : filter === "all" || e.kind === filter));
+
+  const line = (e: Entry) =>
+    e.comment ? (
+      <Comment comment={e.comment} isSystem={isSystemLog(e.comment)} onDecided={() => void load().then(onChanged)} />
+    ) : (
+      e.event && (
+        <div className="border-l-2 border-border px-3 py-0.5">
+          <EventLine event={e.event} />
+        </div>
+      )
+    );
 
   if (hideWhenEmpty && shown.length === 0 && !loadFailed) return null;
 
@@ -137,16 +164,21 @@ export default function Activity({
         <p className="text-sm text-muted-foreground">Nothing here yet.</p>
       ) : (
         <ol className="flex flex-col gap-2.5">
-          {shown.map((e, i) => (
-            <li key={e.comment?.id ?? `${e.at}-${i}`}>
-              {e.comment ? (
-                <Comment comment={e.comment} isSystem={isSystemLog(e.comment)} onDecided={() => void load().then(onChanged)} />
+          {groups(shown, filter === "all").map((group) => (
+            <li key={entryKey(group[0])}>
+              {group.length > 1 ? (
+                <details className="rounded-md border border-border/50 px-3 py-1.5">
+                  <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
+                    {group.length} automatic updates
+                  </summary>
+                  <ol className="mt-2 flex flex-col gap-2">
+                    {group.map((e) => (
+                      <li key={entryKey(e)}>{line(e)}</li>
+                    ))}
+                  </ol>
+                </details>
               ) : (
-                e.event && (
-                  <div className="border-l-2 border-border px-3 py-0.5">
-                    <EventLine event={e.event} />
-                  </div>
-                )
+                line(group[0])
               )}
             </li>
           ))}

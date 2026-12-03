@@ -181,6 +181,7 @@ function Work() {
                 <Link
                   href={`/tickets/${t.public_id}`}
                   scroll={false}
+                  data-ticket={t.public_id}
                   aria-current={t.public_id === open ? "true" : undefined}
                   onClick={(e) => {
                     if (touring || e.metaKey || e.ctrlKey || e.shiftKey) return;

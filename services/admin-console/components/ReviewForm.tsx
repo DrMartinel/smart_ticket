@@ -3,6 +3,7 @@
 import { ErrorState } from "@/components/ui/states";
 
 import { useEffect, useRef, useState } from "react";
+import { useDraft } from "@/lib/drafts";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -51,12 +52,15 @@ const CATEGORY_VERDICTS = ["correct", "wrong"];
 export default function ReviewForm({
   aiCategory,
   hasProposal = false,
+  draftKey,
   submitting,
   onSubmit,
   initial = {},
 }: {
   aiCategory: string | null;
   hasProposal?: boolean;
+  // Where the unsent answers are kept.
+  draftKey: string;
   submitting: boolean;
   onSubmit: (payload: ReviewDecisionPayload) => void;
   // A draft's answers to start from (F15); the person may change any of them.
@@ -64,16 +68,19 @@ export default function ReviewForm({
 }) {
   const startedAt = useRef(Date.now());
   const actions = actionsFor(hasProposal);
-  const [categoryVerdict, setCategoryVerdict] = useState<ReviewDecisionPayload["category_verdict"]>(
+  const [categoryVerdict, setCategoryVerdict] = useDraft<ReviewDecisionPayload["category_verdict"]>(
+    `${draftKey}verdict`,
     CATEGORY_VERDICTS.includes(initial.category_verdict ?? "") ? initial.category_verdict! : null,
   );
-  const [correctedCategory, setCorrectedCategory] = useState(
+  const [correctedCategory, setCorrectedCategory] = useDraft(
+    `${draftKey}type`,
     initial.corrected_category ?? "",
   );
-  const [action, setAction] = useState<ReviewDecisionPayload["action_taken"]>(
+  const [action, setAction] = useDraft<ReviewDecisionPayload["action_taken"]>(
+    `${draftKey}action`,
     initial.action_taken && ACTION_VALUES.has(initial.action_taken) ? initial.action_taken : "approve",
   );
-  const [overrideReason, setOverrideReason] = useState(initial.override_reason ?? "");
+  const [overrideReason, setOverrideReason] = useDraft(`${draftKey}why`, initial.override_reason ?? "");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {

@@ -199,6 +199,7 @@ export interface TicketTransfer {
   trigger: string;
   state: string;
   failure_reason: string;
+  committed_at: string | null;
   before_status_name: string | null;
   after_status_name: string | null;
   actor_username: string | null;

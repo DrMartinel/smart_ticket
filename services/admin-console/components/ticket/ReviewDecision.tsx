@@ -4,6 +4,7 @@
 // counted from when the form opens (spec §12.4).
 
 import { useRef, useState } from "react";
+import { useDraft } from "@/lib/drafts";
 import { useCategories } from "@/lib/categories";
 import { CategorySelect } from "@/components/CategorySelect";
 import type { ReviewDecisionPayload } from "@/components/ReviewForm";
@@ -16,6 +17,8 @@ type Answer = "yes" | "no";
 export default function ReviewDecision({
   category,
   fromAi,
+  retired,
+  draftKey,
   submitting,
   initial = {},
   onSubmit,
@@ -23,6 +26,10 @@ export default function ReviewDecision({
   // The category the ticket is shown under, if any, and whether the AI chose it.
   category: string | null;
   fromAi: boolean;
+  // The AI's choice when it is no longer a type.
+  retired: string | null;
+  // Where the unsent answers are kept.
+  draftKey: string;
   submitting: boolean;
   // A draft's answers to start from (F15); the person may change any of them.
   initial?: Partial<ReviewDecisionPayload>;
@@ -30,11 +37,12 @@ export default function ReviewDecision({
 }) {
   const startedAt = useRef(Date.now());
   const { categories } = useCategories();
-  const [answer, setAnswer] = useState<Answer | null>(
+  const [answer, setAnswer] = useDraft<Answer | null>(
+    `${draftKey}answer`,
     initial.category_verdict === "correct" ? "yes" : initial.category_verdict === "wrong" ? "no" : null,
   );
-  const [corrected, setCorrected] = useState(initial.corrected_category ?? "");
-  const [why, setWhy] = useState(initial.override_reason ?? "");
+  const [corrected, setCorrected] = useDraft(`${draftKey}type`, initial.corrected_category ?? "");
+  const [why, setWhy] = useDraft(`${draftKey}why`, initial.override_reason ?? "");
   const [error, setError] = useState<string | null>(null);
   const name = categories.find((c) => c.slug === category)?.name ?? category;
 
@@ -91,7 +99,15 @@ export default function ReviewDecision({
           </RadioGroup>
         </fieldset>
       ) : (
-        <p className="text-sm">The AI couldn&apos;t tell what type of problem this is.</p>
+        <p className="text-sm">
+          {retired ? (
+            <>
+              The AI chose <strong>{retired}</strong>, which is no longer a type.
+            </>
+          ) : (
+            "The AI couldn't tell what type of problem this is."
+          )}
+        </p>
       )}
 
       {(!category || answer === "no") && (

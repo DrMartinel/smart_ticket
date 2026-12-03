@@ -17,12 +17,14 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { TOURS, FIRST_TOUR } from "@/lib/tours";
 import { isTourDemoPath, syncTourMock } from "@/lib/tour-mock";
+import TourOffer from "./TourOffer";
 import TourOverlay from "./TourOverlay";
 import type { Tour } from "./types";
 
 interface Run {
   id: string;
   step: number;
+  language?: "vi" | "en";
 }
 
 interface TourState {
@@ -83,6 +85,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
   const search = useSearchParams();
   const [run, setRun] = useState<Run | null>(null);
   const [done, setDone] = useState<string[]>([]);
+  const [offering, setOffering] = useState(false);
   const returnToRef = useRef<string | null>(null);
 
   const tours = useMemo(
@@ -114,6 +117,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
       settledFor.current = null;
       syncTourMock(null, null, null);
       setRun(null);
+      setOffering(false);
       return;
     }
     if (settledFor.current === user.id || /^\/(login|auth)/.test(pathname)) return;
@@ -122,7 +126,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
     setDone(seen);
     const saved = read<Run | null>(() => sessionStorage, RUN_KEY, null);
     if (saved) setRun(saved);
-    else if (!seen.includes(FIRST_TOUR)) setRun({ id: FIRST_TOUR, step: 0 });
+    else if (!seen.includes(FIRST_TOUR)) setOffering(true);
     // Settles the guide state once per sign-in.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, pathname]);
@@ -170,10 +174,23 @@ export function TourProvider({ children }: { children: ReactNode }) {
         const qs = search?.toString();
         returnToRef.current = qs ? `${pathname}?${qs}` : pathname;
       }
+      setOffering(false);
       setRun({ id, step: 0 });
     },
     [pathname, search],
   );
+
+  const answerOffer = (language: "vi" | "en" | null) => {
+    setOffering(false);
+    if (language) {
+      start(FIRST_TOUR);
+      setRun({ id: FIRST_TOUR, step: 0, language });
+    } else if (user) {
+      const next = [...new Set([...done, FIRST_TOUR])];
+      setDone(next);
+      write(() => localStorage, doneKey(user.id), next);
+    }
+  };
 
   const openSample = useCallback(() => {
     if (resolvedDemoHref) router.push(resolvedDemoHref);
@@ -191,13 +208,14 @@ export function TourProvider({ children }: { children: ReactNode }) {
   return (
     <TourContext.Provider value={value}>
       <Fragment key={sandboxModeKey}>{children}</Fragment>
+      {offering && !run && user && <TourOffer onAnswer={answerOffer} />}
       {tour && step && run && user && (
         <TourOverlay
           key={run.id}
           step={step}
           index={run.step}
           count={tour.steps.length}
-          language={user.language ?? "vi"}
+          language={run.language ?? user.language ?? "en"}
           sandbox
           onBack={() => setRun({ ...run, step: Math.max(0, run.step - 1) })}
           onNext={() => (run.step + 1 >= tour.steps.length ? finish() : setRun({ ...run, step: run.step + 1 }))}

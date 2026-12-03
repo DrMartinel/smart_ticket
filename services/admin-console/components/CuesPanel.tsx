@@ -113,6 +113,31 @@ function Cue({ cue, busy, onLink }: { cue: CueOut; busy: boolean; onLink?: (targ
   );
 }
 
+/** A set of cues: what was found or went wrong, then a fold of the checks that found nothing. */
+function Cues({ cues, busy, onLink }: { cues: CueOut[]; busy: boolean; onLink?: (target: Linkable) => void }) {
+  const quiet = cues.filter((c) => c.status === "empty");
+  const list = (rows: CueOut[]) => (
+    <ul className="divide-y divide-border">
+      {rows.map((cue) => (
+        <Cue key={cue.template} cue={cue} busy={busy} onLink={onLink} />
+      ))}
+    </ul>
+  );
+  return (
+    <div className="mt-1">
+      {list(cues.filter((c) => c.status !== "empty"))}
+      {quiet.length > 0 && (
+        <details className="text-sm">
+          <summary className="cursor-pointer py-1 text-xs text-muted-foreground hover:text-foreground">
+            {quiet.length === 1 ? "1 check found nothing" : `${quiet.length} checks found nothing`}
+          </summary>
+          {list(quiet)}
+        </details>
+      )}
+    </div>
+  );
+}
+
 function Run({ run, customer, busy, onLink }: { run: CueRunOut; customer: string | null; busy: boolean; onLink: (t: Linkable) => void }) {
   return (
     <li className="rounded-md border border-border p-3">
@@ -121,11 +146,7 @@ function Run({ run, customer, busy, onLink }: { run: CueRunOut; customer: string
         <span className="text-xs text-muted-foreground">{dateTime(run.started_at)}</span>
       </div>
       {run.overview.length > 0 && (
-        <ul className="mt-2 divide-y divide-border">
-          {run.overview.map((cue) => (
-            <Cue key={cue.template} cue={cue} busy={busy} onLink={onLink} />
-          ))}
-        </ul>
+        <Cues cues={run.overview} busy={busy} onLink={onLink} />
       )}
       {run.resources.map((resource) => (
         <div key={resource.resource_id} className="mt-3">
@@ -136,11 +157,7 @@ function Run({ run, customer, busy, onLink }: { run: CueRunOut; customer: string
               · {resource.kind}, {sourceText(resource)}
             </span>
           </p>
-          <ul className="mt-1 divide-y divide-border">
-            {resource.cues.map((cue) => (
-              <Cue key={cue.template} cue={cue} busy={busy} />
-            ))}
-          </ul>
+          <Cues cues={resource.cues} busy={busy} />
         </div>
       ))}
     </li>
@@ -177,7 +194,7 @@ export default function CuesPanel({ publicId, customer }: { publicId: string; cu
       await load();
     } catch (err) {
       setRefusal(
-        err instanceof ApiError ? (err.code && REFUSAL[err.code]) || `${err.code ?? err.status}: ${err.message}` : "That didn't go through. Try again.",
+        err instanceof ApiError ? (err.code && REFUSAL[err.code]) || err.message : "That didn't go through. Try again.",
       );
     } finally {
       setBusy(false);

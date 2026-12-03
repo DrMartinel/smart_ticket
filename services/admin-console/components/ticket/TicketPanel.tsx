@@ -2,6 +2,7 @@
 
 // A ticket in a panel over the list.
 
+import { useEffect, useRef } from "react";
 import { Maximize2, X } from "lucide-react";
 import Link from "next/link";
 import { Dialog as DialogPrimitive } from "radix-ui";
@@ -10,13 +11,31 @@ import TicketView from "@/components/ticket/TicketView";
 const ICON = "inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground";
 
 export default function TicketPanel({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged: () => void }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const shown = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!id) return;
+    shown.current = id;
+    panel.current?.focus();
+  }, [id]);
+
   return (
     <DialogPrimitive.Root open={id !== null} modal={false} onOpenChange={(open) => !open && onClose()}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onInteractOutside={(e) => e.preventDefault()}
-          onOpenAutoFocus={(e) => e.preventDefault()}
+          ref={panel}
+          tabIndex={-1}
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            panel.current?.focus();
+          }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            document.querySelector<HTMLElement>(`[data-ticket="${shown.current}"]`)?.focus();
+          }}
           className="fixed inset-y-0 right-0 z-40 flex w-[min(600px,100vw)] flex-col border-l border-border bg-background shadow-float outline-none"
         >
           <DialogPrimitive.Title className="sr-only">Ticket {id}</DialogPrimitive.Title>

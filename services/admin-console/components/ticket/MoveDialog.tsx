@@ -4,9 +4,10 @@
 
 import { useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
+import { useDraft } from "@/lib/drafts";
 import { type TicketLifecycle, type TicketMove, WAITING_ON_REQUESTER, fieldsOf } from "@/lib/lifecycle";
 import MoveFields from "@/components/ticket/MoveFields";
-import { useMoveForm } from "@/components/ticket/useMoveForm";
+import { moveDraft, useMoveForm } from "@/components/ticket/useMoveForm";
 import StatusChip from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -34,7 +35,7 @@ export default function MoveDialog({
   // The fields asked for when the popup opened.
   const [fields] = useState(() => fieldsOf(move, lifecycle.fields, "unmet"));
   const form = useMoveForm(publicId, lifecycle, move, fields, onOutdated);
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useDraft(`${moveDraft(publicId, move)}question`, "");
   const [questionError, setQuestionError] = useState<string | null>(null);
   const questionBox = useRef<HTMLTextAreaElement>(null);
   const asks = canReply && !move.waits && move.status.key === WAITING_ON_REQUESTER;

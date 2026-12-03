@@ -4,6 +4,7 @@
 
 import { useState } from "react";
 import { ApiError, api } from "@/lib/api";
+import { clearDrafts, useDraft } from "@/lib/drafts";
 import type { TicketField, TicketLifecycle, TicketMove } from "@/lib/lifecycle";
 import { type FieldDraft, fromDraft, toDraft } from "@/components/TicketFieldInput";
 
@@ -18,6 +19,11 @@ const REFUSAL: Record<string, string> = {
 
 // A refusal after which the page's copy of the ticket is out of date.
 const OUTDATED = new Set(["version_conflict", "ticket_in_review", "transition_not_allowed", "ticket_transforming"]);
+
+/** Where a move's unsent text is kept. */
+export function moveDraft(publicId: string, move: TicketMove): string {
+  return `${publicId}:move:${move.status.id}:`;
+}
 
 export interface MoveForm {
   draft: Record<string, FieldDraft>;
@@ -37,9 +43,9 @@ export function useMoveForm(
   onOutdated: () => void,
 ): MoveForm {
   const valueById = Object.fromEntries(lifecycle.field_values.map((v) => [v.field_id, v.value]));
-  const [draft, setDraft] = useState<Record<string, FieldDraft>>(() =>
-    Object.fromEntries(fields.map((f) => [f.id, toDraft(f, valueById[f.id])])),
-  );
+  // Only the fields the person changed.
+  const [edits, setEdits] = useDraft<Record<string, FieldDraft>>(`${moveDraft(publicId, move)}fields`, {});
+  const draft = Object.fromEntries(fields.map((f) => [f.id, edits[f.id] ?? toDraft(f, valueById[f.id])]));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -70,6 +76,7 @@ export function useMoveForm(
         values,
         reply: reply.trim(),
       });
+      clearDrafts(moveDraft(publicId, move));
       return res.waiting_transform ? "waiting" : "moved";
     } catch (err) {
       if (!(err instanceof ApiError)) {
@@ -95,7 +102,7 @@ export function useMoveForm(
   return {
     draft,
     set: (id, next) => {
-      setDraft((d) => ({ ...d, [id]: next }));
+      setEdits((d) => ({ ...d, [id]: next }));
       setErrors((e) => ({ ...e, [id]: "" }));
     },
     errors,
