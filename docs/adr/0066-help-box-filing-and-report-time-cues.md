@@ -44,11 +44,20 @@ tickets.
    customer's tier only raises the starting priority, as before; the router never reads the
    customer or a cue.
 9. **The handoff run lists the filed resource first.**
+10. **The problem filed chooses the extra cues** (`at_report` and `context` in
+    `apps/infra/domain/cues.py`, pure): a server that can't be reached adds its security-group
+    rules; a network always adds its ports; access denied, or a failed request answered 401 or
+    403, adds the reporter's roles, API keys and refused requests; quota, won't start or a 413
+    adds the project's quotas and the zone's free host room; security or access denied adds the
+    refused requests in the reporter's projects by address, with `enrichment.failure_burst` from
+    one address marked a burst. Host room counts only hosts that are up, and is read for staff
+    like a host's state (decision 8).
 
 ## Consequences
 
-- The cloud-sim adds what these reads need: zones and hosts, an audit log (`/audit/v1/events`),
-  service lists, console output and a `GET /identity/v3/domains/{id}`.
+- The cloud-sim adds what these reads need: zones and hosts, an audit log (`/audit/v1/events`)
+  with each request's address, service lists, console output, a `GET /identity/v3/domains/{id}`,
+  quota sets, hypervisor capacity and a person's API keys.
 - A ticket can have three kinds of cue run: at report, at handoff, and linked by a person. The
   Cues panel shows the report run with the latest handoff run.
 - An open incident is shown in the health cue, never linked automatically: linking stays a person's

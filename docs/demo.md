@@ -83,6 +83,17 @@ when it was filed (ADR-0066).
 | `resize-squeeze` | lan.nt resized `app-01` to m1.small; its CPU climbs | Get help on app-01, "It's slow" | The resize in the recent changes |
 | `host-down` | compute-01 in az-1 goes down; `db-01` stays ACTIVE but stops answering | Get help on db-01, "I can't reach it" | db-01 on compute-01 (down), and nova-compute down in az-1 |
 | none | Press **Start** on `db-01` while it runs: the cloud refuses | Get help on db-01 | The failed request, found in the audit log |
+| none | saomai-staging is at its one-server limit | Get help on stg-app-01, "I've hit a limit" | Servers 1 of 1 at the limit, and az-1's free room |
+| none | lan.nt's API key `ci-deploy` expired on 2026-11-20 | Get help on app-01, "I'm not allowed to change it" | lan.nt's roles, the expired key, and any request of theirs refused |
+| none | Twenty refused requests from one address (below) | Get help on app-01, "I see activity I don't recognise" | 20 from 203.0.113.9 by lan.nt (a burst) |
+
+The burst, logged through the simulator:
+
+```bash
+curl -X POST localhost:8090/sim/changes -H 'Content-Type: application/json' \
+  -d '{"target_id": "<app-01 id>", "action": "stop", "detail": "", "user": "lan.nt",
+       "status": 403, "source_ip": "203.0.113.9", "repeat": 20}'
+```
 
 ### Hoa Binh Retail: console
 

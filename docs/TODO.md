@@ -1002,12 +1002,10 @@ Every review decision leaves the ticket with a team, or with a stated reason it 
 
 ### Problem
 
-The Help Box and its report-time cues are unit-tested against cloud-sim in-process only. The enrichment spec's identity-and-access, quota and security cues are not built. Each cue source shares the 15-second infra read timeout rather than a 3-second budget. The masking regex still misses a JSON `"password": "x"`, `DB_PASSWORD=x`, `{"token":"abc"}` and PEM private keys.
+The Help Box and its report-time cues are unit-tested against cloud-sim in-process only. The access, quota, security, firewall and port cues are built; cue reads stop after `INFRA_CUE_READ_TIMEOUT_SEC`; keyed secrets in JSON and env lines and PEM private keys are masked. What the enrichment spec names that the simulator has no source for is not read: IP reputation, WAF and DDoS events, the cost of a change, a 30-day usage peak, snapshots, replication lag, routes, floating IPs and load balancers.
 
 ### Done when
 
-- The Help Box has been tried on the Docker stack (`infra` profile) in the browser, and the Cues panel shows the report run.
-- IAM, quota and security cues exist, with tests.
-- Cue reads stop after their own short budget, set in `.env.example`.
-- The masking gaps above are caught, with tests.
+- The Help Box has been tried on the Docker stack (`infra` profile) in the browser, and the Cues panel shows the report run, with the access, quota and security cues on the filings that call for them.
+- Each source above either has a cue, read from a backend that has it, or is dropped from the spec by the owner.
 
