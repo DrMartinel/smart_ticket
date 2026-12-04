@@ -139,6 +139,13 @@ Full stack (7 containers + the `vllm` profile for models). Migrations run automa
 cp .env.example .env && docker compose up -d --build
 ```
 
+The console and the chat with `next dev` on the mounted source, so an edit needs no rebuild
+(`docs/development.md`):
+
+```bash
+docker compose -p infra -f docker-compose.yml -f docker-compose.dev.yml up -d --build --no-deps admin-console chat
+```
+
 ai-engine against the Dockerized stack:
 
 ```bash

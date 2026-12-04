@@ -36,6 +36,16 @@ cd services/chat && npm run dev            # :3001
 
 `--project` selects which member's environment to use. Whole-workspace commands (like `uv run pytest`) run from the root without it.
 
+### The web apps in Docker without rebuilding
+
+`docker-compose.dev.yml` runs the console and the chat with `next dev` on the mounted source, on the same ports, so a saved edit shows in the browser without an image rebuild:
+
+```bash
+docker compose -p infra -f docker-compose.yml -f docker-compose.dev.yml up -d --build --no-deps admin-console
+```
+
+Name `chat` too for both. `next dev` takes about 1 GB of RAM per app, and each page compiles on its first visit. Run the same command without `-f docker-compose.dev.yml` to go back to the production build. After `package.json` changes, add `--renew-anon-volumes` so `node_modules` is reinstalled.
+
 ---
 
 ## The five conventions

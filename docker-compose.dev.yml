@@ -1,0 +1,30 @@
+# Runs the console and the chat with `next dev` on the mounted source, so an
+# edit shows in the browser without rebuilding the image. Layered on top of
+# docker-compose.yml:
+#
+#   docker compose -p infra -f docker-compose.yml -f docker-compose.dev.yml up -d admin-console
+#
+# Leave the file out to go back to the production build.
+
+services:
+  admin-console:
+    build:
+      target: deps
+    command: ["npx", "next", "dev", "-p", "3000", "-H", "0.0.0.0"]
+    environment:
+      WATCHPACK_POLLING: "true"
+    volumes:
+      - ./services/admin-console:/app
+      - /app/node_modules
+      - /app/.next
+
+  chat:
+    build:
+      target: deps
+    command: ["npx", "next", "dev", "-p", "3001", "-H", "0.0.0.0"]
+    environment:
+      WATCHPACK_POLLING: "true"
+    volumes:
+      - ./services/chat:/app
+      - /app/node_modules
+      - /app/.next
