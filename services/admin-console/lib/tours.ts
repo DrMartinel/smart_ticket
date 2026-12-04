@@ -129,7 +129,7 @@ export const TOURS: Tour[] = [
         when: hasAdmin,
         body: w(
           "Đây là khu vực Admin. Dashboard cho biết chất lượng phân loại và vận hành; Báo cáo cho số liệu SLA, nhóm, người duyệt, KB, CSAT, triển khai, bảo mật, sự cố và thông báo tuỳ quyền của bạn.",
-          "This is the Admin area. Dashboard shows triage quality and operations; Reports covers SLA, teams, reviewers, KB, CSAT, rollout, security, incidents and notifications according to your permissions.",
+          "This is the Admin area. Dashboard shows triage quality and operations; Reports covers SLA, reviewers, KB, CSAT, rollout, security, incidents and notifications according to your permissions.",
         ),
       },
       {
@@ -892,12 +892,12 @@ export const TOURS: Tour[] = [
       },
       {
         title: w("Cấu hình nhóm", "Set up teams"),
-        href: "/admin/settings/teams",
+        href: "/admin/settings/departments",
         target: HEADER,
         when: has(P.teamsManage),
         body: w(
-          "\"New team\" tạo nhóm: tên, danh mục sở hữu, cách giao (ít việc nhất…), giới hạn mỗi người và nhóm dự phòng (nhận danh mục chưa ai sở hữu). Bấm tên nhóm để mở trang của nhóm: thêm, bớt thành viên và trưởng nhóm. Thẻ People bên cạnh đặt vai trò và quyền của từng người. Mỗi lần lưu cần lý do và được ghi nhật ký.",
-          "\"New team\" creates one: name, owned categories, assignment strategy (fewest open tickets…), per-member cap and fallback (gets categories no team owns). Click a team to open its page and add or remove members and leads. The People tab next to it sets each person's base role; add-on roles are granted on their record. Every save needs a reason and is logged.",
+          "Mỗi phòng ban là một nhóm: nhân viên hỗ trợ trong phòng nhận phiếu của phòng, và trưởng phòng là trưởng nhóm. Chọn một phòng ban để đặt danh mục sở hữu, cách giao (ít việc nhất…), giới hạn mỗi người và phòng dự phòng (nhận danh mục chưa ai sở hữu). Chuyển người giữa các phòng ở cùng trang. Mỗi lần lưu cần lý do và được ghi nhật ký.",
+          "Every department is a team: its support staff take its tickets and its head leads them. Pick a department to set the categories it owns, how tickets are handed out (fewest open tickets…), the per-person cap and the fallback (gets categories no department owns). Move people between departments on the same page. Every save needs a reason and is logged.",
         ),
       },
     ],
@@ -938,8 +938,8 @@ export const TOURS: Tour[] = [
         target: "main",
         side: "top",
         body: w(
-          "Mỗi tab là một báo cáo, hiện theo vai trò của bạn: SLA, Nhóm, Người duyệt, KB, CSAT (mức hài lòng), Sẵn sàng triển khai, Bảo mật, Sự cố, Thông báo. Số liệu được tính lại mỗi đêm.",
-          "Each tab is a report, shown by your role: SLA, Teams, Reviewers, KB, CSAT (satisfaction), Rollout readiness, Security, Incidents, Notifications. Figures are rebuilt nightly.",
+          "Mỗi tab là một báo cáo, hiện theo vai trò của bạn: SLA, Người duyệt, KB, CSAT (mức hài lòng), Sẵn sàng triển khai, Bảo mật, Sự cố, Thông báo. Số liệu được tính lại mỗi đêm.",
+          "Each tab is a report, shown by your role: SLA, Reviewers, KB, CSAT (satisfaction), Rollout readiness, Security, Incidents, Notifications. Figures are rebuilt nightly.",
         ),
       },
       {

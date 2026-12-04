@@ -60,7 +60,6 @@ function adminIconFor(link: AdminLink): LucideIcon {
   if (
     link.href.startsWith("/admin/settings/people") ||
     link.href.startsWith("/admin/settings/departments") ||
-    link.href.startsWith("/admin/settings/teams") ||
     link.href.startsWith("/admin/settings/roles") ||
     link.href.startsWith("/admin/settings/access-reviews")
   )
@@ -382,11 +381,11 @@ function Navigation({
                     key={t.team}
                     href={`/teams/${t.team}/workload`}
                     icon={Users}
-                    label={t.team}
+                    label={t.name || t.team}
                     collapsed={collapsed}
                     active={pathname.startsWith(`/teams/${t.team}/`)}
                   >
-                    {t.team}
+                    {t.name || t.team}
                     {t.role === "lead" && <span className="ml-1.5 text-xs font-normal text-muted-foreground">lead</span>}
                   </NavItem>
                 ))}

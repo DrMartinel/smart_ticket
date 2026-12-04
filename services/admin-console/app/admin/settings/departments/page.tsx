@@ -4,6 +4,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { TeamHandling } from "@/components/teams/TeamHandling";
 import { ChevronRight, Upload } from "lucide-react";
 import Modal, { Labeled, Tabs } from "@/components/Modal";
 import { SectionTabs } from "@/components/TabNav";
@@ -307,7 +308,7 @@ export default function DepartmentsPage() {
             }
           >
             {!current ? (
-              <EmptyState compact title="Pick a department">Its head, cost centre and people show here.</EmptyState>
+              <EmptyState compact title="Pick a department">Its head, cost centre, people and how it handles tickets show here.</EmptyState>
             ) : (
               <div className="flex flex-col gap-4 text-sm">
                 <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5">
@@ -330,6 +331,9 @@ export default function DepartmentsPage() {
                   <dt className="text-muted-foreground">People</dt>
                   <dd>{current.people}</dd>
                 </dl>
+                {can(user, P.teamsRead) && current.slug && (
+                  <TeamHandling key={current.slug} slug={current.slug} canEdit={can(user, P.teamsManage)} onSaved={() => setRefresh((n) => n + 1)} />
+                )}
                 {members && (
                   <Table>
                     <TableHeader>

@@ -17,7 +17,6 @@ import {
   RolloutReport,
   SecurityReport,
   SlaReport,
-  TeamsReport,
 } from "@/components/reports/ReportViews";
 import { ReportTabs, reportTabs, type ReportTab } from "@/components/reports/shared";
 import { useRequireAuth } from "@/lib/auth";
@@ -39,7 +38,6 @@ export default function ReportPage() {
     );
   const views: Record<ReportTab, ReactNode> = {
     sla: <SlaReport user={user} />,
-    teams: <TeamsReport user={user} />,
     reviewers: <ReviewersReport />,
     kb: <KbReport />,
     csat: <CsatReport user={user} />,

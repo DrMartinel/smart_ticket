@@ -290,7 +290,7 @@ export default function PersonPage() {
               <dd>{person.last_login ? relativeTime(person.last_login) : "never"}</dd>
               <dt className="text-muted-foreground">Teams</dt>
               <dd className="sm:col-span-3">
-                {person.teams.length === 0 ? "—" : person.teams.map((t) => `${t.team}${t.role === "lead" ? " (lead)" : ""}`).join(", ")}
+                {person.teams.length === 0 ? "—" : person.teams.map((t) => `${t.name || t.team}${t.role === "lead" ? " (lead)" : ""}`).join(", ")}
               </dd>
             </dl>
           </Panel>

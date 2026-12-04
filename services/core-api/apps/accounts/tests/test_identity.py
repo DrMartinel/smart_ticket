@@ -418,7 +418,20 @@ class TestLeavers:
         sync(realm)
         sign_in(realm, mai)
 
-        assert me(access).json()["teams"] == [{"team": "access", "role": "member"}]
+        assert [(t["team"], t["role"]) for t in me(access).json()["teams"]] == [
+            ("access", "member")
+        ]
+
+    def test_a_person_s_team_carries_its_display_name(self, realm, teams):
+        """`/me` names each team by its department's name as well as its code."""
+        mai = realm.add(Person(username="mai.bn", roles=["technician"]))
+        access = sign_in(realm, mai).json()["access"]
+        user = User.objects.get(external_id=mai.sub)
+        User.objects.filter(pk=user.pk).update(role="technician")
+        team = Department.objects.get(slug="access")
+        join(team, user)
+
+        assert me(access).json()["teams"][0]["name"] == team.name
 
     def test_failed_keycloak_read_deactivates_nobody(self, realm):
         """AC-F13-10."""

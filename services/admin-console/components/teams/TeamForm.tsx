@@ -111,7 +111,7 @@ export function TeamForm({
       <div className="flex flex-wrap gap-x-6 gap-y-2">
         <label className="flex items-center gap-1.5">
           <Checkbox checked={d.is_fallback} disabled={disabled} onCheckedChange={(on) => onChange({ is_fallback: on === true })} />
-          Fallback team (gets tickets whose category no team owns)
+          Fallback (gets tickets whose category no department owns)
         </label>
       </div>
       {!disabled && (

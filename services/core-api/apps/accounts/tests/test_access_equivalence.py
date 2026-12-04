@@ -32,6 +32,7 @@ WITHDRAWN_SINCE_SNAPSHOT = {
 
 ADDED_SINCE_SNAPSHOT: dict[str, Permission] = {
     "GET /api/teams/workload": Permission.TEAMS_READ,
+    "GET /api/teams/overview": Permission.TEAMS_READ,
     "GET /api/tickets/summary": Permission.TICKETS_READ,
     "POST /api/tickets/{public_id}/put-back": Permission.TICKETS_TAKE,
     "GET /api/tickets/{public_id}/reassign-options": Permission.TICKETS_REASSIGN,

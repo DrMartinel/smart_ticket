@@ -24,6 +24,7 @@ from apps.accounts.domain.catalog import Permission, area_of
 class UserTeamOut(Schema):
     team: str
     role: str
+    name: str = ""
 
 
 class StaffOut(Schema):
@@ -36,7 +37,9 @@ def teams_of(user: User) -> list[UserTeamOut]:
     team = user.department
     if team is None or not team.has_member(user):
         return []
-    return [UserTeamOut(team=team.slug, role="lead" if team.is_lead(user) else "member")]
+    return [
+        UserTeamOut(team=team.slug, role="lead" if team.is_lead(user) else "member", name=team.name)
+    ]
 
 
 class DepartmentRefOut(Schema):

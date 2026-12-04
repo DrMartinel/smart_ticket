@@ -22,13 +22,14 @@ from apps.teams.response_schema import (
     TeamDetailOut,
     TeamOut,
     TeamLoadOut,
+    TeamsOverviewOut,
     TeamWorkloadOut,
 )
 from apps.teams.services.assignment import TeamError, assignment, today
 from apps.teams.services.config import team_config
 from apps.teams.services.people import people
 from apps.teams.services.workload import workloads
-from apps.teams.domain.workload import TeamLoad, TeamWorkload
+from apps.teams.domain.workload import TeamLoad, TeamsOverview, TeamWorkload
 from apps.teams.domain.vocabulary import TeamRefusal
 from apps.tickets.models import Ticket
 from apps.tickets.response_schema import StaffTicketRow
@@ -73,6 +74,12 @@ def teams(request: AuthedRequest) -> QuerySet[Department]:
 @require(Permission.TEAMS_READ, agent=AgentTier.NONE)
 def team_workloads(request: AuthedRequest) -> list[TeamLoad]:
     return workloads.of_all(request.auth.user)
+
+
+@router.get("/overview", auth=SessionAuth(), response=TeamsOverviewOut)
+@require(Permission.TEAMS_READ, agent=AgentTier.NONE)
+def teams_overview(request: AuthedRequest) -> TeamsOverview:
+    return workloads.overview(request.auth.user)
 
 
 @router.get("/{slug}", auth=SessionAuth(), response=TeamDetailOut)

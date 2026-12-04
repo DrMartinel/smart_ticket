@@ -24,7 +24,7 @@ export interface SessionUser {
   auth_source?: "local" | "oidc";
   language?: "vi" | "en";
   capabilities?: string[];
-  teams?: { team: string; role: "member" | "lead" }[];
+  teams?: { team: string; role: "member" | "lead"; name?: string }[];
   /** Every permission URN the person holds somewhere (F14). */
   permissions?: string[];
   permissions_everywhere?: string[];

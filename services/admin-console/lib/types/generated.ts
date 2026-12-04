@@ -953,6 +953,7 @@ export interface StaffOut {
 export interface UserTeamOut {
   team: string;
   role: string;
+  name?: string;
 }
 
 export interface AccountOut {
@@ -996,7 +997,6 @@ export interface TeamDetailOut {
 export interface TeamLoadOut {
   slug: string;
   name: string;
-  parent?: string | null;
   open: number;
   late: number;
   due_soon: number;
@@ -1039,6 +1039,22 @@ export interface TeamWorkloadOut {
   findings: TeamFindingOut[];
   average: number;
   members: WorkloadRowOut[];
+}
+
+export interface DepartmentFindingOut {
+  code: TeamFindingCode;
+  tone: FindingTone;
+  count: number;
+  of: number;
+  user: string;
+  team: string;
+  team_name: string;
+}
+
+export interface TeamsOverviewOut {
+  teams: TeamLoadOut[];
+  flow: FlowDayOut[];
+  findings: DepartmentFindingOut[];
 }
 
 export interface ReassignmentOut {

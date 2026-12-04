@@ -10,6 +10,7 @@ import Switch from "@/components/Switch";
 import TeamPicker, { useVisibleTeams } from "@/components/TeamPicker";
 import { findingText } from "@/components/teams/findings";
 import { STRATEGY_LABEL } from "@/components/teams/TeamForm";
+import { TeamAssignment } from "@/components/teams/TeamAssignment";
 import { FlowChart, StackedRows, type Series } from "@/components/ticket/SummaryCharts";
 import { DEADLINES } from "@/components/ticket/TicketSummary";
 import { Badge } from "@/components/ui/badge";
@@ -21,7 +22,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { ApiError, api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import { dateTime } from "@/lib/format";
-import { supervises } from "@/lib/permissions";
+import { P, can, supervises } from "@/lib/permissions";
 import type { TeamWorkloadOut } from "@/lib/types/generated";
 import { cn } from "@/lib/utils";
 
@@ -190,6 +191,8 @@ export default function WorkloadPage() {
               <p className="mt-3 text-xs text-muted-foreground">Going unavailable or on leave doesn&apos;t move anyone&apos;s tickets.</p>
             </Panel>
           )}
+
+          {can(user, P.reportsOperations) && <TeamAssignment slug={slug} />}
         </>
       )}
     </Page>

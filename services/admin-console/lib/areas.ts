@@ -79,7 +79,6 @@ export function adminGroups(user: CurrentUser): AdminGroup[] {
         ...section("People & access", [
           ...show(can(user, P.peopleRead), { href: "/admin/settings/people", label: "People" }),
           ...show(can(user, P.departmentsRead), { href: "/admin/settings/departments", label: "Departments" }),
-          ...show(can(user, P.teamsManage), { href: "/admin/settings/teams", label: "Teams" }),
           ...show(can(user, P.accessRead), { href: "/admin/settings/roles", label: "Roles" }),
           ...show(can(user, P.reviewManage), { href: "/admin/settings/access-reviews", label: "Access reviews" }),
         ]),

@@ -28,7 +28,6 @@ class TeamLoad:
     available: int
     opened: int
     finished: int
-    parent: str | None = None
 
     @property
     def per_person(self) -> float | None:
@@ -97,6 +96,28 @@ class TeamWorkload:
     # This team's open tickets per member who is around.
     average: float
     members: list[MemberLoad]
+
+
+@dataclass(frozen=True)
+class DepartmentFinding:
+    """One thing a team's figures show, named by the team it is about."""
+
+    team: str
+    team_name: str
+    code: TeamFindingCode
+    tone: FindingTone
+    count: int
+    of: int
+    user: str = ""
+
+
+@dataclass(frozen=True)
+class TeamsOverview:
+    """Every team the reader may see: their figures, their joint flow, and what stands out in each."""
+
+    teams: list[TeamLoad]
+    flow: list[FlowDay]
+    findings: list[DepartmentFinding]
 
 
 def average_of(members: Iterable[MemberLoad]) -> float:

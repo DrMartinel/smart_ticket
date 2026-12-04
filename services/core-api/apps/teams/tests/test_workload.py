@@ -135,16 +135,6 @@ def test_a_manager_sees_every_team_and_the_hardest_pressed_first(network, api_as
     assert len(rows) == Department.objects.live().count()
 
 
-def test_each_team_names_the_department_above_it(network, api_as):
-    above = Department.objects.create(code="IT-TOP", name="IT")
-    Department.objects.filter(pk=network.team.pk).update(parent=above)
-
-    rows = {r["slug"]: r for r in api_as(network.people["huy"]).get("/api/teams/workload").json()}
-
-    assert rows["network"]["parent"] == above.slug
-    assert rows[above.slug]["parent"] is None
-
-
 def test_a_member_sees_only_their_own_teams(network, api_as):
     rows = api_as(network.people["khoa"]).get("/api/teams/workload").json()
 
@@ -173,3 +163,43 @@ def test_the_owner_filter_lists_one_persons_tickets(network, api_as, path):
 
     assert len(items) == 4
     assert {i["assignee"] for i in items} == {"khoa.lv"}
+
+
+def test_the_overview_names_each_finding_s_team(network, api_as):
+    User.objects.filter(department=network.team).update(is_available=False)
+    Ticket.objects.filter(assigned_to=network.people["duc"]).update(team=network.team)
+
+    body = api_as(network.people["huy"]).get("/api/teams/overview").json()
+
+    first = body["findings"][0]
+    assert (first["team"], first["code"]) == ("network", "nobody_available")
+    assert first["team_name"] == network.team.name
+    assert len(body["teams"]) == Department.objects.live().count()
+
+
+def test_the_overview_flow_counts_every_visible_team_s_tickets(network, api_as):
+    Ticket.objects.filter(assigned_to=network.people["khoa"]).update(team=network.team)
+
+    body = api_as(network.people["huy"]).get("/api/teams/overview").json()
+
+    assert (
+        body["flow"][-1]["open_at_end"]
+        == Ticket.objects.filter(
+            team__in=Department.objects.live(), resolved_at__isnull=True
+        ).count()
+    )
+
+
+def test_a_member_s_overview_names_no_one_else(network, api_as):
+    held = network.people["khoa"]
+    Ticket.objects.filter(assigned_to=held).update(team=network.team)
+    other = network.people["vy"]
+
+    body = api_as(other).get("/api/teams/overview").json()
+
+    assert {f["team"] for f in body["findings"]} <= {"network"}
+    assert all(f["user"] in ("", other.username) for f in body["findings"])
+
+
+def test_a_requester_gets_no_overview(network, api_as):
+    assert api_as(network.people["lan"]).get("/api/teams/overview").status_code == 403

@@ -22,7 +22,6 @@ import type {
   SlaReportOut,
   SlaTicketPageOut,
   TeamOut,
-  TeamReportOut,
 } from "@/lib/types/generated";
 import {
   Bar,
@@ -177,68 +176,6 @@ export function SlaReport({ user }: { user: CurrentUser }) {
           <p className="mt-4 text-xs text-muted-foreground">
             Tickets linked to an incident ({data.excluded.linked_incident}) are reported on the Incidents tab, not counted here.
           </p>
-        </>
-      )}
-    </>
-  );
-}
-
-// ── Teams (17-1399) ──
-
-export function TeamsReport({ user }: { user: CurrentUser }) {
-  const own = (user.teams ?? []).map((t) => t.team);
-  const teams = useTeams(user);
-  const choices = canEverywhere(user, P.reportsTeams) ? teams : own;
-  const [team, setTeam] = useState(own[0] ?? "");
-  const slug = team || choices[0] || "";
-  const { data, error } = useReport<TeamReportOut>(slug ? `/api/reports/teams/${slug}` : null);
-  return (
-    <>
-      <Header title="Team workload" note="Open tickets by age (business days), time to assign, and moves between teams.">
-        <Field label="Team">
-          <NativeSelect wrapperClassName="w-40" value={slug} onChange={(e) => setTeam(e.target.value)}>
-            {choices.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </NativeSelect>
-        </Field>
-        {slug && <ExportButton path={`/api/reports/teams/${slug}.csv`} filename={`team-${slug}.csv`} />}
-      </Header>
-      <Failed error={error} />
-      {data && (
-        <>
-          <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-4">
-            <Stat label="Unassigned now" value={String(data.unassigned_now)} />
-            <Stat label="Time to assign" value={`${num(data.time_to_assign_median_min, 0)} phút`} note={`p90 ${num(data.time_to_assign_p90_min, 0)} phút`} />
-            <Stat label="Reassignment" value={percent(data.reassignment_rate)} note={`${data.tickets_reassigned_cross_team}/${data.tickets_assigned} tickets`} />
-            <Stat label="Period" value={`${data.start.slice(5)} → ${data.end.slice(5)}`} />
-          </div>
-          {data.members.length === 0 && (
-            <Card className="mb-3">
-              <Empty>This team has no members yet.</Empty>
-            </Card>
-          )}
-          <ReportTable head={["Member", "Open", "0–1 days", "1–3", "3–5", "> 5", "Resolved", "Time to assign (median)", "In / out"]}>
-            {data.members.map((m) => (
-              <TableRow key={m.username}>
-                <TableCell>
-                  {m.display_name}
-                  {m.role === "lead" && <span className="ml-1 text-xs text-muted-foreground">· lead</span>}
-                </TableCell>
-                <TableCell>{m.open_now}</TableCell>
-                {Object.values(m.age_buckets).map((n, i) => (
-                  <TableCell key={i} className={i === 3 && n > 0 ? "text-danger" : ""}>
-                    {n}
-                  </TableCell>
-                ))}
-                <TableCell>{m.resolved_in_period}</TableCell>
-                <TableCell>{num(m.time_to_assign_median_min, 0)}</TableCell>
-                <TableCell>
-                  {m.reassigned_in} / {m.reassigned_out}
-                </TableCell>
-              </TableRow>
-            ))}
-          </ReportTable>
         </>
       )}
     </>

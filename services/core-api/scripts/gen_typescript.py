@@ -125,6 +125,8 @@ MODELS = [
     "WorkloadRowOut",
     "TeamFindingOut",
     "TeamWorkloadOut",
+    "DepartmentFindingOut",
+    "TeamsOverviewOut",
     "ReassignmentOut",
     "AssignedTicketOut",
     "ReassignTeamOut",

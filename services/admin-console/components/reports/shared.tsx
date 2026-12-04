@@ -16,7 +16,6 @@ import { P, can, canEverywhere } from "@/lib/permissions";
 
 export type ReportTab =
   | "sla"
-  | "teams"
   | "reviewers"
   | "kb"
   | "csat"
@@ -34,7 +33,6 @@ export function reportTabs(user: CurrentUser): { key: ReportTab; label: string }
   const supervisor = allTeams(user) || leads(user).length > 0 || byDepartment(user);
   const tabs: { key: ReportTab; label: string; show: boolean }[] = [
     { key: "sla", label: "SLA", show: supervisor },
-    { key: "teams", label: "Teams", show: allTeams(user) || (can(user, P.reportsOperations) && (user.teams ?? []).length > 0) },
     { key: "reviewers", label: "Reviewers", show: canEverywhere(user, P.reportsOperations) },
     { key: "kb", label: "KB", show: can(user, P.reportsKb) },
     { key: "csat", label: "CSAT", show: supervisor },

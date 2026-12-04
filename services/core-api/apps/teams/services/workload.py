@@ -13,13 +13,16 @@ from apps.accounts.models import Department, User
 from apps.accounts.domain.access import Access
 from apps.accounts.domain.catalog import Permission
 from apps.teams.domain.workload import (
+    DepartmentFinding,
     MemberLoad,
     TeamLoad,
+    TeamsOverview,
     TeamWorkload,
     average_of,
     findings_of,
 )
 from apps.teams.services.assignment import today
+from apps.tickets.domain.insights import FindingTone
 from apps.teams.services.people import people
 
 
@@ -28,12 +31,44 @@ class Workloads:
 
     def of_all(self, actor: User) -> list[TeamLoad]:
         """The active teams `actor` may see, the hardest pressed first."""
-        teams = Department.objects.live().select_related("parent").order_by("name")
-        if not Access.of(actor).holds_everywhere(Permission.TEAMS_SUPERVISE):
-            teams = teams.filter(
-                pk__in=[t.pk for t in teams if people.supervises(actor, t) or t.has_member(actor)]
-            )
-        return sorted(self.loads(list(teams)), key=TeamLoad.strain, reverse=True)
+        return sorted(self.loads(self.visible(actor)), key=TeamLoad.strain, reverse=True)
+
+    def overview(self, actor: User) -> TeamsOverview:
+        """Every team `actor` may see, their joint flow, and what stands out in each, worst first."""
+        from apps.tickets.models import Ticket
+
+        th = settings.THRESHOLDS.reports
+        teams = self.visible(actor)
+        loads = self.loads(teams)
+        findings: list[DepartmentFinding] = []
+        for team, load in zip(teams, loads, strict=True):
+            if not load.open and not load.opened + load.finished:
+                continue
+            found = findings_of(load, self.members(team), th)
+            if not people.supervises(actor, team) and not team.is_lead(actor):
+                found = [f for f in found if f.user in ("", actor.username)]
+            findings += [
+                DepartmentFinding(team.slug, team.name, f.code, f.tone, f.count, f.of, f.user)
+                for f in found
+            ]
+        tones = list(FindingTone)
+        strain = {load.slug: load.strain() for load in loads}
+        findings.sort(key=lambda f: (tones.index(f.tone), tuple(-x for x in strain[f.team])))
+        return TeamsOverview(
+            teams=sorted(loads, key=TeamLoad.strain, reverse=True),
+            flow=Ticket.objects.daily_flow(
+                Ticket.objects.filter(team__in=teams), th.insight_flow_days
+            ),
+            findings=findings,
+        )
+
+    def visible(self, actor: User) -> list[Department]:
+        """The active teams `actor` supervises or belongs to, by name; every one for a supervisor
+        everywhere."""
+        teams = Department.objects.live().order_by("name")
+        if Access.of(actor).holds_everywhere(Permission.TEAMS_SUPERVISE):
+            return list(teams)
+        return [t for t in teams if people.supervises(actor, t) or t.has_member(actor)]
 
     def of_team(self, team: Department, actor: User) -> TeamWorkload:
         """One team's figures; a member who doesn't lead it sees only their own row."""
@@ -85,7 +120,6 @@ class Workloads:
                 TeamLoad(
                     slug=team.slug,
                     name=team.name,
-                    parent=team.parent.slug if team.parent else None,
                     open=row.get("n_open", 0),
                     late=row.get("n_late", 0),
                     due_soon=row.get("n_soon", 0),

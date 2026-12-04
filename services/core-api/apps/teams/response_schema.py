@@ -90,7 +90,6 @@ class TeamDetailOut(TeamOut):
 class TeamLoadOut(Schema):
     slug: str
     name: str
-    parent: str | None = None
     open: int
     late: int
     due_soon: int
@@ -125,6 +124,17 @@ class TeamFindingOut(Schema):
     count: int
     of: int
     user: str
+
+
+class DepartmentFindingOut(TeamFindingOut):
+    team: str
+    team_name: str
+
+
+class TeamsOverviewOut(Schema):
+    teams: list[TeamLoadOut]
+    flow: list[FlowDayOut]
+    findings: list[DepartmentFindingOut]
 
 
 class TeamWorkloadOut(Schema):
