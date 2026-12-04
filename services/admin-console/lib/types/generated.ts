@@ -71,6 +71,8 @@ export type FindingCode = "at_risk_unowned" | "late" | "backlog_growing" | "back
 
 export type FindingTone = "danger" | "warn" | "ok";
 
+export type TeamFindingCode = "nobody_available" | "late" | "unowned" | "away_holding" | "short_staffed" | "backlog_growing" | "backlog_shrinking" | "overloaded";
+
 export type AgentSurface = "chat" | "console";
 
 export type AgentTurnState = "queued" | "running" | "replied" | "awaiting_confirmation" | "handed_off";
@@ -986,17 +988,51 @@ export interface TeamDetailOut {
   members: MemberOut[];
 }
 
+export interface TeamLoadOut {
+  slug: string;
+  name: string;
+  open: number;
+  late: number;
+  due_soon: number;
+  unowned: number;
+  members: number;
+  available: number;
+  opened: number;
+  finished: number;
+  per_person: number | null;
+}
+
 export interface WorkloadRowOut {
   user: string;
   role: string;
   available: boolean;
   on_leave: boolean;
   open: number;
+  here: number;
+  elsewhere: number;
+  late: number;
+  due_soon: number;
   cap: number | null;
   oldest_due: string | null;
   last_assigned_at: string | null;
   next_pick: boolean;
   flagged: boolean;
+}
+
+export interface TeamFindingOut {
+  code: TeamFindingCode;
+  tone: FindingTone;
+  count: number;
+  of: number;
+  user: string;
+}
+
+export interface TeamWorkloadOut {
+  load: TeamLoadOut;
+  flow: FlowDayOut[];
+  findings: TeamFindingOut[];
+  average: number;
+  members: WorkloadRowOut[];
 }
 
 export interface ReassignmentOut {

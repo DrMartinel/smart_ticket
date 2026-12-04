@@ -1,40 +1,46 @@
 "use client";
 
-import { Users } from "lucide-react";
-import { TabNav } from "@/components/TabNav";
-import { STRATEGY_LABEL } from "@/components/teams/TeamForm";
-import { Page, PageHeader } from "@/components/ui/page-header";
-import { EmptyState, ErrorState, TableStatus } from "@/components/ui/states";
+// How a team copes: what stands out, its flow, and who has what (F2 · Team workload 9-450).
 
-// Team workload (F2 · Team workload 9-450): each member's load, availability and leave.
-
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { Users } from "lucide-react";
 import Switch from "@/components/Switch";
 import TeamPicker, { useVisibleTeams } from "@/components/TeamPicker";
+import { findingText } from "@/components/teams/findings";
+import { STRATEGY_LABEL } from "@/components/teams/TeamForm";
+import { FlowChart, StackedRows, type Series } from "@/components/ticket/SummaryCharts";
+import { DEADLINES } from "@/components/ticket/TicketSummary";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Finding } from "@/components/ui/finding";
+import { Page, PageHeader } from "@/components/ui/page-header";
+import { Panel } from "@/components/ui/panel";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { ApiError, api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import { dateTime } from "@/lib/format";
-import type { WorkloadRowOut } from "@/lib/types/generated";
-import { Card } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
 import { supervises } from "@/lib/permissions";
+import type { TeamWorkloadOut } from "@/lib/types/generated";
+import { cn } from "@/lib/utils";
+
+const HELD: Series[] = [...DEADLINES, { label: "In other teams", color: "repeating-linear-gradient(45deg, var(--chart-calm) 0 2px, transparent 2px 5px)" }];
 
 export default function WorkloadPage() {
   const user = useRequireAuth();
   const router = useRouter();
   const slug = String(useParams().slug ?? "");
   const teams = useVisibleTeams(user);
-  const [rows, setRows] = useState<WorkloadRowOut[] | null>(null);
+  const [data, setData] = useState<TeamWorkloadOut | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    setError(null);
     try {
-      setRows(await api.get<WorkloadRowOut[]>(`/api/teams/${encodeURIComponent(slug)}/workload`));
+      setData(await api.get<TeamWorkloadOut>(`/api/teams/${encodeURIComponent(slug)}/workload`));
+      setError(null);
     } catch (err) {
-      setRows(null);
+      setData(null);
       setError(err instanceof ApiError && err.code === "not_a_member" ? "You're not in this team." : "Couldn't load the workload.");
     }
   }, [slug]);
@@ -47,17 +53,26 @@ export default function WorkloadPage() {
 
   const team = teams.find((t) => t.slug === slug);
   const canEdit = supervises(user, slug);
+  const tickets = (more: Record<string, string>) => `/tickets?${new URLSearchParams({ view: "open", ...more })}`;
 
   const setAvailable = async (member: string, available: boolean) => {
-    setError(null);
+    let refused = false;
     try {
       await api.put(`/api/teams/${encodeURIComponent(slug)}/members/${encodeURIComponent(member)}/availability`, {
         is_available: available,
       });
     } catch {
-      setError(`Couldn't change ${member}'s availability.`);
+      refused = true;
     }
     await load();
+    if (refused) setError(`Couldn't change ${member}'s availability.`);
+  };
+
+  const figures = data?.load;
+  const byWork = [...(data?.members ?? [])].sort((a, b) => b.here - a.here || a.user.localeCompare(b.user));
+  const stuck = byWork.filter((m) => m.flagged);
+  const links: Partial<Record<TeamWorkloadOut["findings"][number]["code"], Record<string, string>>> = {
+    late: { team: slug, due_soon: "true" },
   };
 
   return (
@@ -67,86 +82,116 @@ export default function WorkloadPage() {
         eyebrow="Workspace / Teams"
         title={`${team?.name ?? slug} workload`}
         description={
-          <>
-            Assignment: {team ? (STRATEGY_LABEL[team.strategy] ?? team.strategy).toLowerCase() : "—"} · cap{" "}
-            <span className="num">{team?.max_open_per_member ?? "none"}</span> open per member. Going unavailable or on leave doesn&apos;t move
-            anyone&apos;s tickets.
-          </>
+          figures &&
+          `${figures.open} open tickets: ${figures.late} late, ${figures.due_soon} due soon. ${figures.available} of ${figures.members} people available.`
         }
-        actions={<TeamPicker teams={teams} value={slug} onChange={(next) => router.push(`/teams/${next}/workload`)} />}
-      />
-      <TabNav
-        className="mb-1"
-        tabs={[
-          { href: `/tickets?view=open&team=${slug}`, label: "Open tickets", active: false },
-          { href: `/teams/${slug}/workload`, label: "Workload", active: true },
-        ]}
+        actions={
+          <div className="flex flex-wrap items-end gap-2">
+            {teams.length > 1 && (
+              <Button asChild variant="outline">
+                <Link href="/teams">All teams</Link>
+              </Button>
+            )}
+            <Button asChild variant="outline">
+              <Link href={tickets({ team: slug })}>Open tickets</Link>
+            </Button>
+            <TeamPicker teams={teams} value={slug} onChange={(next) => router.push(`/teams/${next}/workload`)} />
+          </div>
+        }
       />
 
       {error && <ErrorState title={error} onRetry={error.startsWith("Couldn't load") ? () => void load() : undefined} />}
+      {!data ? (
+        !error && <LoadingState rows={6} label="Loading the workload" />
+      ) : (
+        <>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Panel title="What stands out">
+              <div className="flex flex-col gap-2">
+                {data.findings.length === 0 && <p className="text-sm text-muted-foreground">Nothing unusual. The team is keeping up.</p>}
+                {data.findings.map((f) => {
+                  const more = links[f.code] ?? (f.user ? { team: slug, owner: f.user } : null);
+                  return (
+                    <Finding key={f.code} tone={f.tone}>
+                      {findingText(f, data.flow.length)}{" "}
+                      {more && (
+                        <Link href={tickets(more)} className="text-sm font-normal whitespace-nowrap text-primary hover:underline">
+                          {f.code === "late" ? "Show late and due soon" : "Show in list"}
+                        </Link>
+                      )}
+                    </Finding>
+                  );
+                })}
+              </div>
+            </Panel>
+            <Panel title="Is the queue growing?">
+              <FlowChart days={data.flow} />
+            </Panel>
+          </div>
 
-      <Card className="overflow-x-auto">
-        <Table className="min-w-[860px]">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Member</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead>Available</TableHead>
-              <TableHead>Leave</TableHead>
-              <TableHead>Open / cap</TableHead>
-              <TableHead>Oldest SLA due</TableHead>
-              <TableHead>Last assigned</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows?.map((r) => (
-              <TableRow key={r.user} className={r.flagged ? "bg-warn-soft/60" : ""}>
-                <TableCell>{r.user}</TableCell>
-                <TableCell>{r.role}</TableCell>
-                <TableCell>
-                  <Switch
-                    checked={r.available}
-                    disabled={!canEdit}
-                    label={`${r.user} available`}
-                    onChange={(next) => void setAvailable(r.user, next)}
-                  />
-                </TableCell>
-                <TableCell>{r.on_leave ? <Badge variant="warn">On leave today</Badge> : "—"}</TableCell>
-                <TableCell className="num">
-                  {r.open} / {r.cap ?? "—"}
-                </TableCell>
-                <TableCell className="num whitespace-nowrap text-xs">{dateTime(r.oldest_due)}</TableCell>
-                <TableCell className="num whitespace-nowrap text-xs">{dateTime(r.last_assigned_at)}</TableCell>
-                <TableCell>
-                  {r.flagged ? (
-                    <span className="text-warn">
-                      {r.open} ticket{r.open === 1 ? "" : "s"} still assigned
+          <Panel title="Who has what" data-tour="team-load">
+            {byWork.length === 0 ? (
+              <EmptyState compact icon={Users} title="No members yet">
+                Members are added on the team&apos;s settings page.
+              </EmptyState>
+            ) : (
+              <StackedRows
+                series={HELD}
+                mark={data.average > 0 ? { at: data.average, label: `Team average: ${data.average.toFixed(1).replace(/\.0$/, "")}` } : undefined}
+                rows={byWork.map((m) => ({
+                  key: m.user,
+                  name: m.user,
+                  values: [m.late, m.due_soon, m.here - m.late - m.due_soon, m.elsewhere],
+                  href: tickets({ owner: m.user }),
+                  strong: data.findings.some((f) => f.user === m.user),
+                }))}
+              />
+            )}
+          </Panel>
+
+          {stuck.length > 0 && (
+            <Panel title="Held by someone away">
+              <ul className="flex flex-col gap-2 text-sm">
+                {stuck.map((m) => (
+                  <li key={m.user} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="font-medium">{m.user}</span>
+                    <span className="text-muted-foreground">
+                      {m.on_leave ? "On leave today" : "Unavailable"}, {m.open} open
                     </span>
-                  ) : r.next_pick ? (
-                    <span className="text-ok">Next pick</span>
-                  ) : !r.available ? (
-                    <span className="text-muted-foreground">Skipped: unavailable</span>
-                  ) : r.on_leave ? (
-                    <span className="text-muted-foreground">Skipped: leave</span>
-                  ) : (
-                    "—"
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-            <TableStatus
-              colSpan={8}
-              rows={rows}
-              error={!!error}
-              empty={<EmptyState compact icon={Users} title="No members yet">Members are added on the team&apos;s settings page.</EmptyState>}
-            />
-          </TableBody>
-        </Table>
-      </Card>
-      <p className="text-xs text-muted-foreground">
-        Reassign a flagged person&apos;s tickets one by one from the ticket page.
-      </p>
+                    <Link href={tickets({ owner: m.user })} className="text-primary hover:underline">
+                      Open them to hand over
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          )}
+
+          {byWork.length > 0 && (
+            <Panel title="People" aside={team && <span className="text-xs text-muted-foreground">Tickets go by: {(STRATEGY_LABEL[team.strategy] ?? team.strategy).toLowerCase()}</span>}>
+              <ul className="divide-y divide-border text-sm">
+                {byWork.map((m) => (
+                  <li key={m.user} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-2 sm:grid-cols-[auto_12rem_minmax(0,1fr)_auto]">
+                    <Switch checked={m.available} disabled={!canEdit} label={`${m.user} available`} onChange={(next) => void setAvailable(m.user, next)} />
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="truncate">{m.user}</span>
+                      {m.role === "lead" && <Badge variant="neutral">Lead</Badge>}
+                    </span>
+                    <span className="col-start-2 text-xs text-muted-foreground sm:col-start-auto">
+                      Next deadline {dateTime(m.oldest_due)} · last given a ticket {dateTime(m.last_assigned_at)}
+                      {m.cap !== null && ` · limit ${m.cap}`}
+                    </span>
+                    <span className={cn("col-start-2 text-xs sm:col-start-auto", m.next_pick ? "text-ok" : "text-muted-foreground")}>
+                      {m.next_pick ? "Gets the next ticket" : m.on_leave ? "On leave today" : !m.available ? "Unavailable" : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 text-xs text-muted-foreground">Going unavailable or on leave doesn&apos;t move anyone&apos;s tickets.</p>
+            </Panel>
+          )}
+        </>
+      )}
     </Page>
   );
 }

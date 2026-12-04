@@ -1,14 +1,13 @@
-"""Who is around and how loaded: availability, leave, the team queue and the workload view (F2)."""
+"""Who is around and how loaded: availability, leave, and the team queue (F2)."""
 
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from typing import TYPE_CHECKING
 
 from django.db import transaction
-from django.db.models import Case, F, Min, QuerySet, Value, When
+from django.db.models import Case, F, QuerySet, Value, When
 
 from apps.accounts.models import User
 from apps.accounts.domain.access import Access
@@ -16,27 +15,11 @@ from apps.accounts.domain.catalog import Permission
 from apps.audit.models import AuditLog
 from apps.lifecycle.domain.vocabulary import StatusKind
 from apps.teams.models import Leave, MembershipRole, Team, TeamMembership
-from apps.teams.services.assignment import TeamError, today
+from apps.teams.services.assignment import TeamError
 from apps.teams.domain.vocabulary import TeamRefusal
 
 if TYPE_CHECKING:
     from apps.tickets.models import Ticket
-
-
-@dataclass(frozen=True)
-class WorkloadRow:
-    """One member's load (UC-F2-04); `flagged` marks open work held by someone away (BR-F2-07)."""
-
-    user: str
-    role: str
-    available: bool
-    on_leave: bool
-    open: int
-    cap: int | None
-    oldest_due: datetime | None
-    last_assigned_at: datetime | None
-    next_pick: bool
-    flagged: bool
 
 
 class People:
@@ -144,48 +127,6 @@ class People:
         return rows.annotate(owned=owned).order_by(
             "owned", F("sla_due_at").asc(nulls_last=True), "created_at"
         )
-
-    def workload(self, team: Team, actor: User) -> list[WorkloadRow]:
-        """Each member's load; a member who isn't the lead sees their own row only (UC-F2-04)."""
-        from apps.tickets.models import Ticket
-
-        self.check_member_or_manager(actor, team)
-        rows = (
-            TeamMembership.objects.with_load(today(team))
-            .filter(team=team)
-            .order_by("user__username")
-        )
-        if not self.supervises(actor, team) and not team.is_lead(actor):
-            rows = rows.filter(user=actor)
-        due = dict(
-            Ticket.objects.filter(
-                assigned_to__in=[m.user_id for m in rows], resolved_at__isnull=True
-            )
-            .exclude(workflow_status__kind=StatusKind.COMPLETED.value)
-            .values("assigned_to")
-            .annotate(oldest=Min("sla_due_at"))
-            .values_list("assigned_to", "oldest")
-        )
-        nxt = (
-            TeamMembership.objects.eligible(team, today(team))
-            .values_list("user_id", flat=True)
-            .first()
-        )
-        return [
-            WorkloadRow(
-                user=m.user.username,
-                role=m.role,
-                available=m.is_available and m.user.is_active,
-                on_leave=m.on_leave,
-                open=m.open_count,
-                cap=team.max_open_per_member,
-                oldest_due=due.get(m.user_id),
-                last_assigned_at=m.last_assigned_at,
-                next_pick=m.user_id == nxt,
-                flagged=m.open_count > 0 and (not m.is_available or m.on_leave),
-            )
-            for m in rows
-        ]
 
     def supervises(self, actor: User, team: Team) -> bool:
         return Access.of(actor).covers_team(Permission.TEAMS_SUPERVISE, team.id)

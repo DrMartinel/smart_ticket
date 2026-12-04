@@ -877,7 +877,7 @@ export const TOURS: Tour[] = [
       },
       {
         title: w("Khối lượng việc", "Workload"),
-        target: TABLE,
+        target: '[data-tour="team-load"]',
         side: "top",
         path: "^/teams/[^/]+/workload$",
         demoHref: (u) => `/teams/${u.teams?.[0]?.team ?? DEMO_IDS.teamFallback}/workload`,
@@ -886,8 +886,8 @@ export const TOURS: Tour[] = [
           "Open your team under Teams in the sidebar, or press \"Open sample\" to go on.",
         ),
         body: w(
-          "Mỗi người trong nhóm đang giữ bao nhiêu phiếu, có đang nghỉ không, và giới hạn phiếu mở mỗi người.",
-          "How many tickets each member holds, who's away, and the per-member open limit.",
+          "Điều nổi bật của nhóm, hàng chờ có đang dài ra không, và mỗi người đang giữ bao nhiêu phiếu so với mức trung bình. Bấm một người để mở phiếu của họ.",
+          "What stands out, whether the queue is growing, and how much each person has against the average. Click a person to open their tickets.",
         ),
       },
       {

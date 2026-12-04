@@ -62,7 +62,7 @@ const PRIORITIES = [
   { key: "P3", label: "Normal" },
   { key: "P4", label: "Low" },
 ];
-const FILTERS = ["team", "priority", "step", "due_soon"];
+const FILTERS = ["team", "priority", "step", "due_soon", "owner"];
 
 export default function TicketsPage() {
   return (
@@ -317,6 +317,7 @@ function Work() {
           <Choice label="Priority" value={filters.get("priority") ?? ""} any="Any priority" onChange={(v) => setFilter("priority", v)} options={PRIORITIES} />
           <Choice label="Next step" value={filters.get("step") ?? ""} any="Any step" onChange={(v) => setFilter("step", v)} options={STEPS} />
           <Choice label="Deadline" value={filters.get("due_soon") ?? ""} any="Any deadline" onChange={(v) => setFilter("due_soon", v)} options={[{ key: "true", label: "Late or due soon" }]} />
+          {filters.get("owner") && <Choice label="Owner" value={filters.get("owner")!} any="Anyone" onChange={(v) => setFilter("owner", v)} options={[]} />}
         </div>
       )}
 

@@ -74,12 +74,15 @@ import type {
   StaffTicketRow,
   SummaryOut,
   TeamDetailOut,
-  TeamOut,
   TeamReportOut,
   TicketCuesOut,
   VolumeOut,
   WebhookOut,
   WorkflowTriggerPreviewOut,
+  FlowDayOut,
+  TeamLoadOut,
+  TeamOut,
+  TeamWorkloadOut,
   WorkloadRowOut,
 } from "./types/generated";
 
@@ -2189,6 +2192,20 @@ function clone<T>(value: T): T {
  * Intercepts API calls while a guide is active.
  * Returns `{ handled: false }` when no tour is running, for auth routes, or for unhandled GETs.
  */
+const teamLoad = (team: Pick<TeamOut, "slug" | "name">, n = 0): TeamLoadOut => ({
+  slug: team.slug,
+  name: team.name,
+  open: Math.max(0, 7 - 2 * n),
+  late: n === 0 ? 1 : 0,
+  due_soon: n === 0 ? 2 : 0,
+  unowned: n === 0 ? 1 : 0,
+  members: 3,
+  available: 2,
+  opened: 20,
+  finished: 14,
+  per_person: Math.max(0, 7 - 2 * n) / 2,
+});
+
 export function matchTourMock(
   method: string,
   rawPath: string,
@@ -2682,13 +2699,34 @@ export function matchTourMock(
       items.sort((a, b) => Number(!!a.assignee) - Number(!!b.assignee));
       return ok(clone({ items, count: items.length }));
     }
+    if (path === "/api/teams/workload") return ok(s.teams.map((t, n) => teamLoad(t, n)));
     const teamWorkloadMatch = path.match(/^\/api\/teams\/([^/]+)\/workload$/);
     if (teamWorkloadMatch) {
-      const rows: WorkloadRowOut[] = [
-        { user: s.username, role: "member", available: true, on_leave: false, open: 2, cap: 10, oldest_due: isoOffset(95), last_assigned_at: isoOffset(-55), next_pick: false, flagged: false },
-        { user: "nam.tech", role: "member", available: true, on_leave: false, open: 1, cap: 10, oldest_due: isoOffset(180), last_assigned_at: isoOffset(-200), next_pick: true, flagged: false },
-        { user: "ha.tech", role: "member", available: false, on_leave: true, open: 0, cap: 10, oldest_due: null, last_assigned_at: null, next_pick: false, flagged: false },
+      const row = { role: "member", available: true, on_leave: false, elsewhere: 0, late: 0, due_soon: 0, cap: 10, next_pick: false, flagged: false };
+      const members: WorkloadRowOut[] = [
+        { ...row, user: s.username, open: 4, here: 3, elsewhere: 1, late: 1, due_soon: 1, oldest_due: isoOffset(95), last_assigned_at: isoOffset(-55) },
+        { ...row, user: "nam.tech", open: 1, here: 1, due_soon: 1, oldest_due: isoOffset(180), last_assigned_at: isoOffset(-200), next_pick: true },
+        { ...row, user: "ha.tech", available: false, on_leave: true, open: 2, here: 2, oldest_due: isoOffset(300), last_assigned_at: null, flagged: true },
       ];
+      const today = Date.now();
+      let left = 4;
+      const flow: FlowDayOut[] = Array.from({ length: 14 }, (_, n) => {
+        const opened = (n * 7) % 4;
+        const finished = Math.min(left + opened, (n * 5) % 3);
+        left += opened - finished;
+        return { day: new Date(today - (13 - n) * 86_400_000).toISOString().slice(0, 10), opened, finished, open_at_end: left };
+      });
+      const rows: TeamWorkloadOut = {
+        load: teamLoad(s.teams.find((t) => t.slug === decodeURIComponent(teamWorkloadMatch[1])) ?? s.teams[0]),
+        flow,
+        findings: [
+          { code: "late", tone: "danger", count: 1, of: 7, user: "" },
+          { code: "unowned", tone: "danger", count: 1, of: 7, user: "" },
+          { code: "away_holding", tone: "warn", count: 2, of: 1, user: "" },
+        ],
+        average: 2,
+        members,
+      };
       return ok(rows);
     }
     const teamDetailMatch = path.match(/^\/api\/teams\/([^/]+)$/);

@@ -3,16 +3,15 @@
 // What a view's tickets show: one finding per panel, with the chart behind it.
 
 import Link from "next/link";
-import { CircleAlert, CircleCheck, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { FlowChart, HeatGrid, RateDots, Ring, StackedRows, Tiles, type Rate, type Row, type Series } from "@/components/ticket/SummaryCharts";
+import { Finding } from "@/components/ui/finding";
 import { Panel } from "@/components/ui/panel";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useCategories } from "@/lib/categories";
 import { humanize } from "@/lib/format";
 import type { FindingCode, FindingOut, ShareOut, TicketSummaryOut } from "@/lib/types/generated";
-import { cn } from "@/lib/utils";
 
 const PRIORITY_WORD: Record<string, string> = { P1: "Urgent", P2: "High", P3: "Normal", P4: "Low" };
 const STEP_LABEL: Record<string, string> = {
@@ -21,16 +20,11 @@ const STEP_LABEL: Record<string, string> = {
   work: "Being worked on",
   waiting: "Waiting for reply",
 };
-const DEADLINES: Series[] = [
+export const DEADLINES: Series[] = [
   { label: "Late", color: "var(--chart-late)" },
   { label: "Due soon", color: "var(--chart-soon)" },
   { label: "Not due yet", color: "var(--chart-calm)" },
 ];
-const TONE = {
-  danger: { icon: CircleAlert, ink: "text-danger" },
-  warn: { icon: TriangleAlert, ink: "text-warn" },
-  ok: { icon: CircleCheck, ink: "text-ok" },
-};
 // Owners, teams and types shown before the rest are left to the numbers.
 const ROWS_SHOWN = 8;
 
@@ -110,22 +104,16 @@ export default function TicketSummary({
     <Panel title={title}>
       <div className="mb-4 flex flex-col gap-1.5">
         {findings.length === 0 && <p className="text-sm text-muted-foreground">{calm}</p>}
-        {findings.map((f) => {
-          const { icon: Icon, ink } = TONE[f.tone];
-          return (
-            <p key={f.code} className="flex items-start gap-2 text-base font-medium">
-              <Icon aria-hidden className={cn("mt-1 size-4 shrink-0", ink)} />
-              <span>
-                {sentence(f)}{" "}
-                {Object.keys(f.filters).length > 0 && (
-                  <Link href={listOf(f.filters)} className="text-sm font-normal whitespace-nowrap text-primary hover:underline">
-                    {f.code === "late" ? "Show late and due soon" : "Show in list"}
-                  </Link>
-                )}
-              </span>
-            </p>
-          );
-        })}
+        {findings.map((f) => (
+          <Finding key={f.code} tone={f.tone}>
+            {sentence(f)}{" "}
+            {Object.keys(f.filters).length > 0 && (
+              <Link href={listOf(f.filters)} className="text-sm font-normal whitespace-nowrap text-primary hover:underline">
+                {f.code === "late" ? "Show late and due soon" : "Show in list"}
+              </Link>
+            )}
+          </Finding>
+        ))}
       </div>
       {chart}
     </Panel>
@@ -227,7 +215,7 @@ export default function TicketSummary({
           "Who has the work",
           overloaded,
           "No one person has far more than the others.",
-          byDeadline(data.by_owner, (s) => s.name || "Nobody yet", overloaded),
+          byDeadline(data.by_owner, (s) => s.name || "Nobody yet", overloaded, "owner"),
         )}
         {panel(
           "Teams",

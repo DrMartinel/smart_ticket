@@ -10,7 +10,10 @@ from typing import TYPE_CHECKING, cast
 from ninja import Schema
 
 from apps.teams.models import Leave, Reassignment, Team, TeamMembership
+from apps.teams.domain.workload import TeamFindingCode
+from apps.tickets.domain.insights import FindingTone
 from apps.tickets.models import Ticket
+from apps.tickets.response_schema import FlowDayOut
 
 if TYPE_CHECKING:
     from apps.teams.models import LoadedMembership
@@ -65,17 +68,51 @@ class TeamDetailOut(TeamOut):
         return sorted(team.memberships.all(), key=lambda m: (m.role != "lead", m.user.username))
 
 
+class TeamLoadOut(Schema):
+    slug: str
+    name: str
+    open: int
+    late: int
+    due_soon: int
+    unowned: int
+    members: int
+    available: int
+    opened: int
+    finished: int
+    per_person: float | None
+
+
 class WorkloadRowOut(Schema):
     user: str
     role: str
     available: bool
     on_leave: bool
     open: int
+    here: int
+    elsewhere: int
+    late: int
+    due_soon: int
     cap: int | None
     oldest_due: datetime.datetime | None
     last_assigned_at: datetime.datetime | None
     next_pick: bool
     flagged: bool
+
+
+class TeamFindingOut(Schema):
+    code: TeamFindingCode
+    tone: FindingTone
+    count: int
+    of: int
+    user: str
+
+
+class TeamWorkloadOut(Schema):
+    load: TeamLoadOut
+    flow: list[FlowDayOut]
+    findings: list[TeamFindingOut]
+    average: float
+    members: list[WorkloadRowOut]
 
 
 class ReassignmentOut(Schema):

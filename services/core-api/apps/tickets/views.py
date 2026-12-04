@@ -63,10 +63,11 @@ def list_tickets(
     priority: str = "",
     step: WorkStep | None = None,
     due_soon: bool = False,
+    owner: str = "",
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=200),
 ) -> TicketPage:
-    narrow = StaffFilter(query=q, team=team, priority=priority, step=step, due_soon=due_soon)
+    narrow = StaffFilter(q, team, priority, step, due_soon, owner)
     return Ticket.objects.page(view, request.auth.user, narrow=narrow, number=page, size=limit)
 
 
@@ -80,9 +81,10 @@ def ticket_board(
     priority: str = "",
     step: WorkStep | None = None,
     due_soon: bool = False,
+    owner: str = "",
     per_column: int = Query(50, ge=1, le=200),
 ) -> TicketBoard:
-    narrow = StaffFilter(query=q, team=team, priority=priority, step=step, due_soon=due_soon)
+    narrow = StaffFilter(q, team, priority, step, due_soon, owner)
     return Ticket.objects.board(request.auth.user, view=view, narrow=narrow, per_column=per_column)
 
 
@@ -96,8 +98,9 @@ def ticket_summary(
     priority: str = "",
     step: WorkStep | None = None,
     due_soon: bool = False,
+    owner: str = "",
 ) -> TicketSummary:
-    narrow = StaffFilter(query=q, team=team, priority=priority, step=step, due_soon=due_soon)
+    narrow = StaffFilter(q, team, priority, step, due_soon, owner)
     return Ticket.objects.summary(view, request.auth.user, narrow)
 
 

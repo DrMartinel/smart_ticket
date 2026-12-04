@@ -56,13 +56,21 @@ export function Numbers({ head, rows }: { head: string[]; rows: (string | number
   );
 }
 
-/** One stacked bar per row, all on the same scale. */
-export function StackedRows({ rows, series }: { rows: Row[]; series: Series[] }) {
+/** One stacked bar per row, all on the same scale, with a line at `mark` when there is one. */
+export function StackedRows({ rows, series, mark }: { rows: Row[]; series: Series[]; mark?: { at: number; label: string } }) {
   const sums = rows.map((r) => r.values.reduce((a, b) => a + b, 0));
   const longest = Math.max(1, ...sums);
   return (
     <div>
-      <Legend series={series} />
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        <Legend series={series} />
+        {mark && (
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span aria-hidden className="h-3 w-px bg-foreground" />
+            {mark.label}
+          </p>
+        )}
+      </div>
       <ul className="mt-3 flex flex-col gap-1 text-sm">
         {rows.map((row, n) => {
           const told = series.map((s, i) => `${s.label} ${row.values[i]}`).join(", ");
@@ -71,7 +79,10 @@ export function StackedRows({ rows, series }: { rows: Row[]; series: Series[] })
               <span className={cn("truncate", row.strong && "font-semibold")} title={row.name}>
                 {row.name}
               </span>
-              <span className="flex min-w-0 items-center gap-2">
+              <span className="relative flex min-w-0 items-center gap-2">
+                {mark && mark.at <= longest && (
+                  <span aria-hidden className="absolute -inset-y-1 w-px bg-foreground" style={{ left: `${(88 * mark.at) / longest}%` }} />
+                )}
                 <span aria-hidden className="flex h-4 gap-0.5" style={{ width: `${(88 * sums[n]) / longest}%` }}>
                   {row.values.map((v, i) =>
                     v > 0 ? (

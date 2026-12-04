@@ -266,7 +266,8 @@ Plus `eval_candidates`: source `reroute`, `ai_prediction` `{"category":"network"
 | `GET /api/teams` | staff | — | `[{slug, name, categories, strategy, cap, members_count}]` | — |
 | `POST /api/teams`, `PATCH /api/teams/{slug}` | workflow_admin, manager | `{name, slug, categories, strategy, max_open_per_member, calendar_id, keycloak_group, reason}` | team | 409 `category_taken` · 422 `category_unowned` · 422 `reason_required` |
 | `GET /api/teams/{slug}/queue?unassigned=` | team members, manager | — | tickets with assignee, priority, SLA due (F1) | 403 `not_a_member` |
-| `GET /api/teams/{slug}/workload` | lead, manager (members: own row) | — | `[{user, available, on_leave, open, cap, oldest_due}]` | 403 |
+| `GET /api/teams/workload` | any staff (managers: every team; others: their own) | — | `[{slug, name, open, late, due_soon, unowned, members, available, opened, finished, per_person}]` | — |
+| `GET /api/teams/{slug}/workload` | lead, manager (members: own row) | — | `{load, flow, findings, average, members: [{user, available, on_leave, open, here, elsewhere, late, due_soon, cap, oldest_due}]}` | 403 |
 | `POST /api/tickets/{public_id}/take` | team member | `{expected_version}` | ticket | 409 `already_assigned` · 403 `not_a_member` |
 | `POST /api/tickets/{public_id}/reassign` | assignee, lead, manager | `{to_user?, to_team?, reason_code, note, expected_version}` | ticket | 403 `lead_required` · 422 `reason_required` · 409 `version_conflict` |
 | `PUT /api/me/availability` | technician | `{is_available}` | membership list | — |

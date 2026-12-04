@@ -390,8 +390,8 @@ function Navigation({
                     {t.role === "lead" && <span className="ml-1.5 text-xs font-normal text-muted-foreground">lead</span>}
                   </NavItem>
                 ))}
-                {allTeams && (user.teams ?? []).length === 0 && (
-                  <NavItem href="/teams" icon={Users} label="All teams" collapsed={collapsed} active={pathname.startsWith("/teams")}>
+                {allTeams && (
+                  <NavItem href="/teams" icon={Users} label="All teams" collapsed={collapsed} active={pathname.startsWith("/teams") && !(user.teams ?? []).some((t) => pathname.startsWith(`/teams/${t.team}/`))}>
                     All teams
                   </NavItem>
                 )}

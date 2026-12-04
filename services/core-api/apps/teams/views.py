@@ -22,11 +22,14 @@ from apps.teams.response_schema import (
     MyAvailabilityOut,
     TeamDetailOut,
     TeamOut,
-    WorkloadRowOut,
+    TeamLoadOut,
+    TeamWorkloadOut,
 )
 from apps.teams.services.assignment import TeamError, assignment, today
 from apps.teams.services.config import team_config
-from apps.teams.services.people import WorkloadRow, people
+from apps.teams.services.people import people
+from apps.teams.services.workload import workloads
+from apps.teams.domain.workload import TeamLoad, TeamWorkload
 from apps.teams.domain.vocabulary import TeamRefusal
 from apps.tickets.models import Ticket
 from apps.tickets.response_schema import StaffTicketRow
@@ -55,6 +58,12 @@ def _user(username: str) -> User:
 @require(Permission.TEAMS_READ, agent=AgentTier.NONE)
 def teams(request: AuthedRequest) -> QuerySet[Team]:
     return _teams()
+
+
+@router.get("/workload", auth=SessionAuth(), response=list[TeamLoadOut])
+@require(Permission.TEAMS_READ, agent=AgentTier.NONE)
+def team_workloads(request: AuthedRequest) -> list[TeamLoad]:
+    return workloads.of_all(request.auth.user)
 
 
 @router.post("", auth=SessionAuth(), response={201: TeamDetailOut})
@@ -119,10 +128,10 @@ def queue(request: AuthedRequest, slug: str, unassigned: bool = False) -> QueryS
     ).prefetch_related("review_items", "sla_clocks")
 
 
-@router.get("/{slug}/workload", auth=SessionAuth(), response=list[WorkloadRowOut])
+@router.get("/{slug}/workload", auth=SessionAuth(), response=TeamWorkloadOut)
 @require(Permission.TEAMS_READ, agent=AgentTier.NONE)
-def workload(request: AuthedRequest, slug: str) -> list[WorkloadRow]:
-    return people.workload(assignment.team(slug), request.auth.user)
+def workload(request: AuthedRequest, slug: str) -> TeamWorkload:
+    return workloads.of_team(assignment.team(slug), request.auth.user)
 
 
 # ── my availability and leave ──

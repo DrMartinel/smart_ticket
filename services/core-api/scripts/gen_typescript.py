@@ -121,7 +121,10 @@ MODELS = [
     "AccountOut",
     "BaseRoleIn",
     "TeamDetailOut",
+    "TeamLoadOut",
     "WorkloadRowOut",
+    "TeamFindingOut",
+    "TeamWorkloadOut",
     "ReassignmentOut",
     "AssignedTicketOut",
     "ReassignTeamOut",
@@ -577,6 +580,7 @@ def main() -> None:
     from apps.accounts.models import Language
     from apps.agent import models as agent_models
     from apps.lifecycle.domain.vocabulary import ActionCode, Position, Stage
+    from apps.teams.domain.workload import TeamFindingCode
     from apps.tickets.domain.insights import FindingCode, FindingTone
     from apps.tickets.models import BoardColumn
 
@@ -588,6 +592,7 @@ def main() -> None:
         BoardColumn,
         FindingCode,
         FindingTone,
+        TeamFindingCode,
         agent_models.AgentSurface,
         agent_models.AgentTurnState,
         agent_models.AgentStepOutcome,

@@ -38,6 +38,9 @@ from apps.tickets.utils.crypto import QuarantineEntry
 
 # The status key of a ticket waiting for its requester.
 WAITING_ON_REQUESTER = "waiting_on_requester"
+# Tickets past a deadline, and those warned about one, among `TicketManager.dated` ones.
+LATE = models.Q(is_late=True)
+WARNED = models.Q(is_late=False, is_warned=True)
 # The status key of a ticket finished for good.
 CLOSED = "closed"
 
@@ -218,6 +221,7 @@ class StaffFilter:
     priority: str = ""
     step: WorkStep | None = None
     due_soon: bool = False
+    owner: str = ""
 
 
 # Review item states that still wait for a person.
@@ -345,6 +349,8 @@ class TicketManager(models.Manager["Ticket"]):
             )
         if narrow.team:
             tickets = tickets.filter(team__slug=narrow.team)
+        if narrow.owner:
+            tickets = tickets.filter(assigned_to__username=narrow.owner)
         if narrow.priority:
             tickets = tickets.filter(priority=narrow.priority)
         if narrow.due_soon:
@@ -487,25 +493,27 @@ class TicketManager(models.Manager["Ticket"]):
             counts=self.view_counts(user),
         )
 
-    def summary(self, view: StaffView, user: User, narrow: StaffFilter) -> TicketSummary:
-        """The figures of the tickets `view` shows `user`, narrowed, and what they show."""
+    def dated(self, tickets: QuerySet[Ticket]) -> QuerySet[Ticket]:
+        """The tickets with what `LATE` and `WARNED` read."""
         from apps.sla.models import Clock
 
-        th = settings.THRESHOLDS.reports
-        tickets = self.filter(pk__in=self.in_view(view, user, narrow).order_by().values("pk"))
         clocks = Clock.objects.open().filter(ticket=models.OuterRef("pk"))
-        dated = tickets.annotate(
+        return tickets.annotate(
             is_late=models.Exists(clocks.filter(breached_at__isnull=False)),
             is_warned=models.Exists(clocks.filter(warned_at__isnull=False)),
         )
-        late = models.Q(is_late=True)
-        soon = models.Q(is_late=False, is_warned=True)
+
+    def summary(self, view: StaffView, user: User, narrow: StaffFilter) -> TicketSummary:
+        """The figures of the tickets `view` shows `user`, narrowed, and what they show."""
+        th = settings.THRESHOLDS.reports
+        tickets = self.filter(pk__in=self.in_view(view, user, narrow).order_by().values("pk"))
+        dated = self.dated(tickets)
 
         def shares(key: str, name: str) -> list[Share]:
             rows = dated.values_list(key, name).annotate(
                 n=models.Count("pk", distinct=True),
-                n_late=models.Count("pk", distinct=True, filter=late),
-                n_soon=models.Count("pk", distinct=True, filter=soon),
+                n_late=models.Count("pk", distinct=True, filter=LATE),
+                n_soon=models.Count("pk", distinct=True, filter=WARNED),
             )
             return [Share(k or "", label or "", *n) for k, label, *n in rows.order_by("-n", key)]
 
@@ -528,7 +536,7 @@ class TicketManager(models.Manager["Ticket"]):
         figures = TicketSummary(
             total=tickets.count(),
             due_soon=self.narrowed(tickets, StaffFilter(due_soon=True)).count(),
-            late=dated.filter(late).count(),
+            late=dated.filter(LATE).count(),
             at_risk_unowned=self.narrowed(tickets, at_risk).count(),
             by_step={
                 step.value: self.narrowed(tickets, StaffFilter(step=step)).count()
@@ -559,8 +567,11 @@ class TicketManager(models.Manager["Ticket"]):
                 tickets = self.desk_of(tickets, user)
             case StaffView.MINE:
                 tickets = tickets.filter(assigned_to=user)
-        tickets = self.filter(pk__in=self.narrowed(tickets, narrow).values("pk"))
+        return self.daily_flow(self.narrowed(tickets, narrow), days)
 
+    def daily_flow(self, tickets: QuerySet[Ticket], days: int) -> list[FlowDay]:
+        """How many of `tickets` were opened, finished and left open on each of the last `days`."""
+        tickets = self.filter(pk__in=tickets.order_by().values("pk"))
         today = timezone.localdate()
         first = today - timedelta(days=days - 1)
 

@@ -1012,4 +1012,4 @@ Every review decision leaves the ticket with a team, or with a stated reason it 
 
 ### Done when
 
-The Summary, List and Board tabs, a move made from a row, a card dragged without a form, and a sent move form have been checked against the running stack.
+The Summary, List and Board tabs, a move made from a row, a card dragged without a form, a sent move form, and the two workload pages (as a manager, a lead and a member) have been checked against the running stack.

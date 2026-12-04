@@ -35,14 +35,14 @@ def test_going_unavailable_moves_nothing(network, api_as):
     assert Ticket.objects.filter(assigned_to=network.people["vy"]).count() == 3
     rows = {
         r["user"]: r
-        for r in api_as(network.people["duc"]).get("/api/teams/network/workload").json()
+        for r in api_as(network.people["duc"]).get("/api/teams/network/workload").json()["members"]
     }
     assert rows["vy.tt"] == {**rows["vy.tt"], "available": False, "open": 3, "flagged": True}
     assert AuditLog.objects.filter(event="availability_changed").count() == 1
 
 
 def test_a_member_sees_only_their_own_workload_row(network, api_as):
-    rows = api_as(network.people["khoa"]).get("/api/teams/network/workload").json()
+    rows = api_as(network.people["khoa"]).get("/api/teams/network/workload").json()["members"]
 
     assert [r["user"] for r in rows] == ["khoa.lv"]
 
@@ -57,7 +57,7 @@ def test_someone_outside_the_team_sees_no_workload(network, api_as):
 def test_leave_today_makes_a_member_ineligible_and_is_shown(network, api_as):
     rows = {
         r["user"]: r
-        for r in api_as(network.people["huy"]).get("/api/teams/network/workload").json()
+        for r in api_as(network.people["huy"]).get("/api/teams/network/workload").json()["members"]
     }
 
     assert rows["nam.pt"]["on_leave"] is True
