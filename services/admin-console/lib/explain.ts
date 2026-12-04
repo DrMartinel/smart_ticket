@@ -50,10 +50,10 @@ export const REASON_TEXT: Record<ReasonCode, string> = {
 };
 
 export const INTENT_LABEL: Record<string, string> = {
-  no_runbook: "No runbook fits; the team handles it",
-  route_to_team: "Route to a team",
+  no_runbook: "None fits; a person handles it",
+  route_to_team: "None fits; a person handles it",
   runbook: "Run a runbook (needs approval)",
-  insufficient_context: "Not enough information to act",
+  insufficient_context: "Needs more information first",
 };
 
 export const QUEUE_LABEL: Record<string, string> = {

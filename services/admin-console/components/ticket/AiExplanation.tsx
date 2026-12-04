@@ -64,11 +64,11 @@ export default function AiExplanation({ detail, canSeeScores }: { detail: StaffT
                   {detail.ai && (
                     <Proposal label="What the AI suggested">
                       <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-4 gap-y-2 sm:grid-cols-[140px_minmax(0,1fr)]">
-                        <dt className="text-muted-foreground">Proposed action</dt>
+                        <dt className="text-muted-foreground">Automatic fix</dt>
                         <dd>
                           {detail.ai.proposed_intent
                             ? INTENT_LABEL[detail.ai.proposed_intent] ?? humanize(detail.ai.proposed_intent)
-                            : "No automated action"}
+                            : "Not proposed"}
                         </dd>
                         <dt className="text-muted-foreground">Type</dt>
                         <dd>
