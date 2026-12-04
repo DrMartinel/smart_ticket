@@ -25,9 +25,11 @@ from apps.agent.models import AgentConversation, AgentSurface
 from apps.infra.clients.backends import (
     BackendUnavailable,
     alertmanager,
-    elasticsearch,
+    cue_alertmanager,
+    cue_elasticsearch,
+    cue_openstack,
+    cue_prometheus,
     openstack,
-    prometheus,
 )
 from apps.infra.domain.catalog import Catalog, Surface
 from apps.infra.domain.context import (
@@ -399,7 +401,7 @@ class Cues:
         """Links the resources the ticket names among its reporter's Keystone projects and runs
         their templates, or runs the overview set when it links none."""
         ticket = Ticket.objects.select_related("reporter").get(pk=run.ticket_id)
-        log, cloud = QueryLog.of_cues(ticket), openstack()
+        log, cloud = QueryLog.of_cues(ticket), cue_openstack()
         started = time.monotonic()
         try:
             projects = member_projects(ticket.reporter, cloud)
@@ -411,9 +413,9 @@ class Cues:
             return CueRunOutcome.NO_CLOUD_USER
         self.open_window(run, ticket)
         scope = InfraScope(everything=False, project_ids=projects)
-        inventory = Inventory(log, scope, cloud, alertmanager())
+        inventory = Inventory(log, scope, cloud, cue_alertmanager())
         observability = Observability(
-            log, scope, Catalog(Surface.CUSTOMER), cloud, prometheus(), elasticsearch()
+            log, scope, Catalog(Surface.CUSTOMER), cloud, cue_prometheus(), cue_elasticsearch()
         )
         enrichment = Enrichment(inventory)
         before = len(log.recorded)
@@ -453,7 +455,7 @@ class Cues:
         projects, runs its templates and the report's, then the context set."""
         ticket = Ticket.objects.select_related("reporter").get(pk=run.ticket_id)
         filed = HelpRequest.objects.get(ticket=ticket)
-        log, cloud = QueryLog.of_cues(ticket), openstack()
+        log, cloud = QueryLog.of_cues(ticket), cue_openstack()
         started = time.monotonic()
         try:
             projects = member_projects(ticket.reporter, cloud)
@@ -465,13 +467,13 @@ class Cues:
             return CueRunOutcome.NO_CLOUD_USER
         self.open_window(run, ticket)
         scope = InfraScope(everything=False, project_ids=projects)
-        inventory = Inventory(log, scope, cloud, alertmanager())
+        inventory = Inventory(log, scope, cloud, cue_alertmanager())
         collector = ReportCollector(
             run,
             log,
             inventory,
             Observability(
-                log, scope, Catalog(Surface.CUSTOMER), cloud, prometheus(), elasticsearch()
+                log, scope, Catalog(Surface.CUSTOMER), cloud, cue_prometheus(), cue_elasticsearch()
             ),
             Clock(Calendar.objects.default_zone()),
             Context(log, scope, cloud),
@@ -552,13 +554,15 @@ class Cues:
             logger.warning("infra: %s can no longer read run %s", person, run.id)
             return CueRunOutcome.FAILED
         self.open_window(run, run.ticket)
-        log, cloud = QueryLog(person, InfraVia.HUMAN, ticket=run.ticket), openstack()
+        log, cloud = QueryLog(person, InfraVia.HUMAN, ticket=run.ticket), cue_openstack()
         scope = InfraScope.all()
         collector = Collector(
             run,
             log,
-            Inventory(log, scope, cloud, alertmanager()),
-            Observability(log, scope, Catalog(Surface.STAFF), cloud, prometheus(), elasticsearch()),
+            Inventory(log, scope, cloud, cue_alertmanager()),
+            Observability(
+                log, scope, Catalog(Surface.STAFF), cloud, cue_prometheus(), cue_elasticsearch()
+            ),
             Clock(Calendar.objects.default_zone()),
         )
         for resource in run.resources.all():

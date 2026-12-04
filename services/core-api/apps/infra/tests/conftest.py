@@ -108,6 +108,7 @@ def cloud_sim(settings: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[CloudS
         monkeypatch.setattr(customers, "openstack", lambda: cloud)
         monkeypatch.setattr(changes, "openstack", lambda: cloud)
         monkeypatch.setattr(cues, "openstack", lambda: cloud)
+        monkeypatch.setattr(cues, "cue_openstack", lambda: cloud)
         yield sim
 
 
@@ -161,6 +162,7 @@ def alertmanager(settings: Any, monkeypatch: pytest.MonkeyPatch) -> FakeAlertman
     http = mock_http(fake.handle)
     monkeypatch.setattr(inventory, "alertmanager", lambda: Alertmanager(http))
     monkeypatch.setattr(cues, "alertmanager", lambda: Alertmanager(http))
+    monkeypatch.setattr(cues, "cue_alertmanager", lambda: Alertmanager(http))
     return fake
 
 
@@ -265,7 +267,7 @@ def prom(settings: Any, monkeypatch: pytest.MonkeyPatch) -> FakePrometheus:
     settings.PROMETHEUS_PARSE_URL = "http://prometheus"
     http = mock_http(fake.handle)
     monkeypatch.setattr(observability, "prometheus", lambda: Prometheus(http))
-    monkeypatch.setattr(cues, "prometheus", lambda: Prometheus(http))
+    monkeypatch.setattr(cues, "cue_prometheus", lambda: Prometheus(http))
     return fake
 
 
@@ -301,7 +303,7 @@ def es(settings: Any, monkeypatch: pytest.MonkeyPatch) -> FakeElasticsearch:
     settings.ELASTICSEARCH_URL = "http://elasticsearch"
     http = mock_http(fake.handle)
     monkeypatch.setattr(observability, "elasticsearch", lambda: Elasticsearch(http))
-    monkeypatch.setattr(cues, "elasticsearch", lambda: Elasticsearch(http))
+    monkeypatch.setattr(cues, "cue_elasticsearch", lambda: Elasticsearch(http))
     return fake
 
 

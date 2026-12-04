@@ -58,10 +58,12 @@ class ChangeOutcomeUnknown(Exception):
 REQUEST_ID_HEADER = "x-openstack-request-id"
 
 
-def http_client() -> httpx.Client:
-    """An HTTP client with the infra connect and read timeouts, following no redirects."""
+def http_client(read_timeout: float | None = None) -> httpx.Client:
+    """An HTTP client with the infra connect timeout and `read_timeout`, or the infra read
+    timeout, following no redirects."""
     timeout = httpx.Timeout(
-        settings.INFRA_READ_TIMEOUT_SEC, connect=settings.INFRA_CONNECT_TIMEOUT_SEC
+        read_timeout or settings.INFRA_READ_TIMEOUT_SEC,
+        connect=settings.INFRA_CONNECT_TIMEOUT_SEC,
     )
     return httpx.Client(timeout=timeout, follow_redirects=False)
 
@@ -338,3 +340,27 @@ def prometheus() -> Prometheus:
 def elasticsearch() -> Elasticsearch:
     """The process's Elasticsearch client."""
     return Elasticsearch(http_client())
+
+
+@cache
+def cue_openstack() -> OpenStack:
+    """The process's cloud client for a ticket's cues, with the cue read timeout."""
+    return OpenStack(http_client(settings.INFRA_CUE_READ_TIMEOUT_SEC))
+
+
+@cache
+def cue_alertmanager() -> Alertmanager:
+    """The process's Alertmanager client for a ticket's cues."""
+    return Alertmanager(http_client(settings.INFRA_CUE_READ_TIMEOUT_SEC))
+
+
+@cache
+def cue_prometheus() -> Prometheus:
+    """The process's Prometheus client for a ticket's cues."""
+    return Prometheus(http_client(settings.INFRA_CUE_READ_TIMEOUT_SEC))
+
+
+@cache
+def cue_elasticsearch() -> Elasticsearch:
+    """The process's Elasticsearch client for a ticket's cues."""
+    return Elasticsearch(http_client(settings.INFRA_CUE_READ_TIMEOUT_SEC))
