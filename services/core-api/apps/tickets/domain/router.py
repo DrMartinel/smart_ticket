@@ -8,8 +8,8 @@ unit tests.
 Hard gates run in a specific order (spec §8, table §8.1) and that order is
 load-bearing: mass_incident is checked BEFORE anything duplicate-related,
 because 40 identical tickets in 10 minutes is an outage, not spam to
-dedupe. Runbook proposals always resolve to HITL with no trust threshold
-that can skip it (ADR-0006). Doubts are recorded, never change the team (ADR-0066).
+dedupe. Runbook proposals always resolve to HITL (ADR-0006). Doubts are labels: they are
+recorded and never change the team (ADR-0066, ADR-0071).
 """
 
 from __future__ import annotations
@@ -22,12 +22,11 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ConfigDict
 
 from apps.tickets.domain.patterns import PIILevel
-from apps.tickets.domain.trust_scorer import score as compute_trust
 from infrastructure.dtos import (
     CategoryOption,
     InsufficientContext,
     LLMProposalEnvelope,
-    RouteProposal,
+    NoRunbookProposal,
     RunbookProposal,
     TrustSignals,
 )
@@ -62,7 +61,10 @@ class ReasonCode(StrEnum):
     SCHEMA_INVALID = "schema_invalid"
     MASS_INCIDENT = "mass_incident"
     RETRIEVAL_FLOOR = "retrieval_below_floor"
-    # trust-based
+    # The proposal said the ticket lacks what is needed to act on it
+    INSUFFICIENT_CONTEXT = "insufficient_context"
+    # No longer produced: the trust score was removed (ADR-0071). Kept so decisions
+    # persisted before that still deserialize.
     TRUST_BELOW_ROUTE = "trust_below_route_threshold"
     # Jev chose no category, or one it was unsure of (ADR-0017)
     CATEGORY_LOW_CONFIDENCE = "category_low_confidence"
@@ -204,7 +206,6 @@ class RoutingDecision(BaseModel):
     reason_code: ReasonCode
     reason_detail: str = ""
     gate_failed: str | None = None
-    trust: float | None = None
     category: str | None = None
     queue: ReviewQueue | None = None
     priority: int = 3
@@ -268,7 +269,6 @@ class RoutingDecision(BaseModel):
         category: str | None,
         *,
         detail: str = "",
-        trust: float | None = None,
         gate_failed: str | None = None,
     ) -> RoutingDecision:
         """Builds an AUTO_ROUTE decision to the team of `category`, or the fallback team."""
@@ -279,7 +279,6 @@ class RoutingDecision(BaseModel):
             reason_detail=detail or reason_code.value,
             gate_failed=gate_failed,
             category=category,
-            trust=trust,
         )
 
 
@@ -322,7 +321,7 @@ class Router:
 
         # A proposal kind the router has no branch for reaches a person.
         if proposal is not None and not isinstance(
-            proposal.root, (RouteProposal, InsufficientContext)
+            proposal.root, (NoRunbookProposal, InsufficientContext)
         ):
             return RoutingDecision.hitl(
                 ReasonCode.SCHEMA_INVALID, queue=ReviewQueue.LOW_CONFIDENCE.value
@@ -338,7 +337,6 @@ class Router:
             ReasonCode.ALL_CHECKS_PASSED,
             category,
             detail="all auto-route checks passed",
-            trust=compute_trust(signals).value,
         )
 
     def evidence_doubt(self, signals: TrustSignals, categories: CategorySet) -> ReasonCode | None:
@@ -369,21 +367,19 @@ class Router:
         proposal: LLMProposalEnvelope | None,
         categories: CategorySet,
     ) -> ReasonCode | None:
-        """The first doubt about a ticket's proposal, category or trust, or None."""
+        """The first doubt about a ticket's proposal or category, or None."""
 
         # No proposal: the LLM's reply did not parse into one.
         if proposal is None:
             return ReasonCode.SCHEMA_INVALID
         if isinstance(proposal.root, InsufficientContext):
-            return ReasonCode.RETRIEVAL_FLOOR
+            return ReasonCode.INSUFFICIENT_CONTEXT
         c = signals.classification
         chosen = categories.get(c.category_choice)
         if chosen is not None and not chosen.is_routable:
             return ReasonCode.CATEGORY_NOT_ROUTABLE
         if chosen is None or c.category_confidence < self.thresholds.classification.min_confidence:
             return ReasonCode.CATEGORY_LOW_CONFIDENCE
-        if compute_trust(signals).value < self.thresholds.t_route:
-            return ReasonCode.TRUST_BELOW_ROUTE
         return None
 
     def team_category(self, signals: TrustSignals, categories: CategorySet) -> str | None:

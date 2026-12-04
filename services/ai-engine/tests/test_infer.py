@@ -20,9 +20,8 @@ from ai_engine.graph.ticket import PriorTurn
 
 _VALID_OUTPUT = json.dumps(
     {
-        "proposed_intent": "route_to_team",
+        "proposed_intent": "no_runbook",
         "rationale": "người dùng không đăng nhập được",
-        "self_confidence": 70.0,
     }
 )
 
@@ -86,7 +85,7 @@ def test_valid_output_is_parsed_into_a_proposal(fake_llm, make_state, make_node)
     out = make_node(fake_llm(result=_result()))(make_state())
 
     assert out["proposal"] is not None
-    assert out["proposal"].root.proposed_intent == "route_to_team"
+    assert out["proposal"].root.proposed_intent == "no_runbook"
     assert out["model_used"] == "vllm/test"
 
 
@@ -172,10 +171,9 @@ def test_a_reply_that_still_carries_a_category_parses(make_state, fake_llm, use_
 
     reply = json.dumps(
         {
-            "proposed_intent": "route_to_team",
+            "proposed_intent": "no_runbook",
             "proposed_category": "access",
             "rationale": "r",
-            "self_confidence": 70.0,
         }
     )
     use_llm(fake_llm(result=_result(reply)))
@@ -183,7 +181,7 @@ def test_a_reply_that_still_carries_a_category_parses(make_state, fake_llm, use_
     out = infer(make_state())
 
     assert out["proposal"] is not None
-    assert out["proposal"].root.proposed_intent == "route_to_team"
+    assert out["proposal"].root.proposed_intent == "no_runbook"
 
 
 def test_the_decoding_schema_asks_for_no_category():

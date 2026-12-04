@@ -37,7 +37,6 @@ from config.settings.base import (
     MaskingThresholds,
     PiiRevealThresholds,
     RetrievalThresholds,
-    RoutingThresholds,
     RequesterThresholds,
     KbGapsThresholds,
     ReportsThresholds,
@@ -54,11 +53,12 @@ from apps.tickets.domain.patterns import PIILevel
 from infrastructure.dtos import (
     AgentHandoffReason,
     ClassificationSignals,
+    EngineSignals,
     InsufficientContext,
     LLMProposalEnvelope,
     PolicySignals,
     RetrievalSignals,
-    RouteProposal,
+    NoRunbookProposal,
     RunbookProposal,
     TrustSignals,
 )
@@ -68,10 +68,8 @@ def make_thresholds(**overrides) -> Thresholds:
     base: dict[str, Any] = dict(
         version="test",
         calibration_source="test",
-        routing=RoutingThresholds(t_route=0.72),
         retrieval=RetrievalThresholds(
             floor=0.30,
-            margin=0.08,
             min_rerank_confidence=0.9,
         ),
         incident=IncidentThresholds(
@@ -93,8 +91,6 @@ def make_thresholds(**overrides) -> Thresholds:
             reviewer_approve_rate_max=0.95,
             reviewer_median_time_min_sec=10,
             override_rate_delta_max=0.05,
-            trust_score_drift_max=0.10,
-            trust_score_std_min=0.08,
         ),
         classification=ClassificationThresholds(min_confidence=0.65),
         masking=MaskingThresholds(ner_max_share=0.5, batch_max_texts=10, batch_max_chars=4000),
@@ -265,12 +261,11 @@ def good_signals(**overrides) -> TrustSignals:
 
 def route_proposal(**overrides) -> LLMProposalEnvelope:
     base: dict[str, Any] = dict(
-        proposed_intent="route_to_team",
+        proposed_intent="no_runbook",
         rationale="r",
-        self_confidence=90,
     )
     base.update(overrides)
-    return LLMProposalEnvelope(root=RouteProposal(**base))
+    return LLMProposalEnvelope(root=NoRunbookProposal(**base))
 
 
 def runbook_proposal(**overrides) -> LLMProposalEnvelope:
@@ -278,7 +273,6 @@ def runbook_proposal(**overrides) -> LLMProposalEnvelope:
         proposed_intent="runbook",
         runbook_id="RB-1",
         draft_payload={"a": 1},
-        self_confidence=99,
     )
     base.update(overrides)
     return LLMProposalEnvelope(root=RunbookProposal(**base))
@@ -439,13 +433,13 @@ def test_no_proposal_is_schema_invalid():
     assert d.reason_code is ReasonCode.SCHEMA_INVALID
 
 
-def test_insufficient_context_is_retrieval_floor():
+def test_insufficient_context_is_not_recorded_as_the_retrieval_floor():
     proposal = LLMProposalEnvelope(
         root=InsufficientContext(proposed_intent="insufficient_context", missing_information="x")
     )
     d = Router(TH).route(good_signals(), proposal, CATEGORIES)
     assert (d.branch, d.category) == (Branch.AUTO_ROUTE, "network")
-    assert d.reason_code is ReasonCode.RETRIEVAL_FLOOR
+    assert d.reason_code is ReasonCode.INSUFFICIENT_CONTEXT
 
 
 def test_below_retrieval_floor():
@@ -556,8 +550,7 @@ def test_auto_route_goes_to_jevs_category():
     assert d.category == "compute"
 
 
-def test_a_low_trust_ticket_routes_with_the_reason():
-    # Retrieval at its weakest above the floor.
+def test_weak_evidence_above_the_floor_carries_no_doubt():
     signals = good_signals(
         **{
             "retrieval.rerank_top1": 0.45,
@@ -567,7 +560,7 @@ def test_a_low_trust_ticket_routes_with_the_reason():
     )
     d = Router(TH).route(signals, route_proposal(), CATEGORIES)
     assert (d.branch, d.category) == (Branch.AUTO_ROUTE, "network")
-    assert d.reason_code is ReasonCode.TRUST_BELOW_ROUTE
+    assert d.reason_code is ReasonCode.ALL_CHECKS_PASSED
 
 
 def test_a_degraded_run_keeps_a_failed_handoffs_reason_and_jevs_category():
@@ -715,6 +708,14 @@ def test_an_unhandled_proposal_type_degrades_to_hitl():
     d = Router(TH).route(good_signals(), _Envelope(), CATEGORIES)  # type: ignore[arg-type]
 
     assert (d.branch, d.reason_code) == (Branch.HITL, ReasonCode.SCHEMA_INVALID)
+
+
+@pytest.mark.parametrize(
+    "schema", [TrustSignals, EngineSignals, NoRunbookProposal, RunbookProposal, InsufficientContext]
+)
+def test_no_router_input_carries_the_llms_self_confidence(schema):
+    """ADR-0003: the model's opinion of itself never reaches routing."""
+    assert not [f for f in schema.model_fields if "confidence" in f and "self" in f]
 
 
 def test_route_is_deterministic_pure_function():

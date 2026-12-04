@@ -382,5 +382,5 @@ def test_where_the_top_passage_came_from_changes_no_decision(team, vpn, monkeypa
     runs = [t.ai_runs.get() for t in tickets]
     decisions = [t.routing_decisions.get() for t in tickets]
     assert [r.retrieved_chunks[0]["origin"] for r in runs] == ["fused", "expansion"]
-    assert runs[0].trust_score == runs[1].trust_score
+    assert decisions[0].reason_code == decisions[1].reason_code
     assert [d.branch for d in decisions] == [Branch.AUTO_ROUTE.value] * 2

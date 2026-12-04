@@ -45,7 +45,7 @@ class AIRunRequest(BaseModel):
     retrieval_floor: float = Field(ge=0, le=1)
     categories: list[CategoryOption] = Field(min_length=1)
     runbooks: list[RunbookOption] = Field(default_factory=list)
-    prompt_version: str = "propose.v11"
+    prompt_version: str = "propose.v12"
 
     @field_validator("categories")
     @classmethod

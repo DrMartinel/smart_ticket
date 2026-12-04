@@ -25,7 +25,6 @@ class EmitSignalsNode(BaseNode[TriageState]):
         rerank_top1 = final[0] if final else 0.0
         rerank_margin = max(0.0, final[0] - final[1]) if len(final) > 1 else 0.0
 
-        proposal = state.proposal.root if state.proposal is not None else None
         signals = EngineSignals(
             retrieval=RetrievalSignals(
                 rerank_top1=rerank_top1,
@@ -41,7 +40,6 @@ class EmitSignalsNode(BaseNode[TriageState]):
                 category_confidence=state.category_confidence,
             ),
             injection_detected=state.injection_detected,
-            llm_self_confidence=getattr(proposal, "self_confidence", None),
         )
         return {"signals": signals}
 

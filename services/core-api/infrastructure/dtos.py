@@ -87,17 +87,17 @@ class TicketMasked(BaseModel):
     prior_turns: list[PriorTurn] = Field(default_factory=list)
 
 
-class RouteProposal(BaseModel):
-    proposed_intent: Literal["route_to_team"]
+class NoRunbookProposal(BaseModel):
+    """No runbook applies and the ticket says enough to work on."""
+
+    proposed_intent: Literal["no_runbook"]
     rationale: str
-    self_confidence: float = Field(ge=0, le=100)
 
 
 class RunbookProposal(BaseModel):
     proposed_intent: Literal["runbook"]
     runbook_id: str
     draft_payload: dict[str, Any]  # NEVER executed directly
-    self_confidence: float = Field(ge=0, le=100)
 
 
 class InsufficientContext(BaseModel):
@@ -106,7 +106,7 @@ class InsufficientContext(BaseModel):
 
 
 LLMProposal = Annotated[
-    RouteProposal | RunbookProposal | InsufficientContext,
+    NoRunbookProposal | RunbookProposal | InsufficientContext,
     Field(discriminator="proposed_intent"),
 ]
 
@@ -191,18 +191,16 @@ class EngineSignals(BaseModel):
     retrieval: RetrievalSignals
     classification: ClassificationSignals
     injection_detected: bool
-    llm_self_confidence: float | None = None  # log-only, never used to route
 
 
 class TrustSignals(BaseModel):
-    """Everything the router and the trust scorer read about one run, and
+    """Everything the router reads about one run, and
     what `ai_runs.trust_signals` stores. Built by core-api: ai-engine's
     findings plus `policy`, which is core-api's own."""
 
     retrieval: RetrievalSignals
     policy: PolicySignals
     classification: ClassificationSignals
-    llm_self_confidence: float | None = None  # log-only, never used to route
 
 
 class AIRunRequest(BaseModel):
@@ -218,7 +216,7 @@ class AIRunRequest(BaseModel):
     categories: list[CategoryOption] = Field(min_length=1)
     # The active, approved catalog runbooks the LLM may propose (F12).
     runbooks: list[RunbookOption] = Field(default_factory=list)
-    prompt_version: str = "propose.v11"
+    prompt_version: str = "propose.v12"
 
 
 class AIRunResponse(BaseModel):

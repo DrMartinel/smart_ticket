@@ -25,7 +25,7 @@ MODELS = [
     "TicketIn",
     "TicketMasked",
     "PriorTurn",
-    "RouteProposal",
+    "NoRunbookProposal",
     "RunbookProposal",
     "InsufficientContext",
     "RetrievalSignals",
@@ -33,7 +33,6 @@ MODELS = [
     "ClassificationSignals",
     "EngineSignals",
     "TrustSignals",
-    "TrustScore",
     "RoutingDecision",
     "CategoryOption",
     "RunbookOption",
@@ -471,13 +470,12 @@ def _models() -> dict[str, type[BaseModel]]:
     from apps.sla import request_schema as sla_request, response_schema as sla_response
     from apps.teams import request_schema as teams_request, response_schema as teams_response
     from apps.tickets import request_schema, response_schema as tickets_response
-    from apps.tickets.domain import router, trust_scorer
+    from apps.tickets.domain import router
     from infrastructure import dtos
 
     modules = (
         request_schema,
         router,
-        trust_scorer,
         dtos,
         chat_response,
         agent_request,
@@ -652,7 +650,7 @@ def main() -> None:
     # letting AIRunResponse.proposal reference an undefined type.
     chunks.append(
         "export type LLMProposal =\n"
-        "  | RouteProposal\n"
+        "  | NoRunbookProposal\n"
         "  | RunbookProposal\n"
         "  | InsufficientContext;\n\n"
         "export type LLMProposalEnvelope = LLMProposal;\n"

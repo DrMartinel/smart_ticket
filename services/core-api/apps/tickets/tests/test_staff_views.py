@@ -100,23 +100,21 @@ def test_the_detail_summarises_the_latest_ai_run(api_as, employee_user, technici
         model="t",
         graph_version="t",
         proposed_draft={
-            "proposed_intent": "route_to_team",
+            "proposed_intent": "no_runbook",
             "rationale": "r",
-            "self_confidence": 80,
         },
         trust_signals={
             "classification": {"category_choice": "access", "category_confidence": 0.91},
             "policy": {"injection_detected": True},
         },
-        trust_score="0.8125",
         degraded_reason="rerank_low_confidence",
     )
 
     ai = api_as(technician_user).get(f"/api/tickets/{ticket.public_id}/detail").json()["ai"]
 
-    assert ai["proposed_intent"] == "route_to_team"
+    assert ai["proposed_intent"] == "no_runbook"
     assert (ai["category"], ai["category_confidence"]) == ("access", 0.91)
-    assert ai["trust_score"] == 0.8125
+    assert "trust_score" not in ai
     assert ai["degraded_reason"] == "rerank_low_confidence"
     assert ai["injection_detected"] is True
 

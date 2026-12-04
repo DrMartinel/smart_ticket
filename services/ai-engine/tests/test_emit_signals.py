@@ -9,7 +9,7 @@ from uuid import UUID
 
 import pytest
 
-from ai_engine.graph.nodes.infer.proposals import LLMProposalEnvelope, RouteProposal
+from ai_engine.graph.nodes.infer.proposals import LLMProposalEnvelope, NoRunbookProposal
 from ai_engine.graph.state import RankedChunk
 
 from ai_engine.graph.nodes.emit_signals.node import emit_signals
@@ -17,10 +17,9 @@ from ai_engine.graph.nodes.emit_signals.node import emit_signals
 
 def _route_proposal() -> LLMProposalEnvelope:
     return LLMProposalEnvelope(
-        root=RouteProposal(
-            proposed_intent="route_to_team",
+        root=NoRunbookProposal(
+            proposed_intent="no_runbook",
             rationale="needs storage team",
-            self_confidence=80.0,
         )
     )
 
@@ -166,7 +165,7 @@ def test_signals_read_nothing_outside_the_state(fake_db, make_state, use_db):
     out = emit_signals(make_state(reranked=[_chunk(1, 0.9)], proposal=_route_proposal()))
 
     assert db.events == []
-    assert out["signals"].llm_self_confidence == 80.0
+    assert "llm_self_confidence" not in out["signals"].model_dump()
 
 
 def test_pool_size_is_the_cross_encoders_batch(fake_db, make_state, use_db):

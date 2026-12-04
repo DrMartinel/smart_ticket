@@ -41,9 +41,8 @@ class ClassificationSignals(BaseModel):
 class EngineSignals(BaseModel):
     """What ai-engine found about one ticket. core-api adds what it knows
     itself (the PII level, mass incidents, the agent's hand-off) to build the
-    `TrustSignals` its router and trust scorer read."""
+    `TrustSignals` its router reads."""
 
     retrieval: RetrievalSignals
     classification: ClassificationSignals
     injection_detected: bool
-    llm_self_confidence: float | None = None

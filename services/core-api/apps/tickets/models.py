@@ -999,9 +999,7 @@ class AiRunManager(models.Manager["AiRun"]):
 
 
 class AiRun(BaseModel):
-    """§3.3. One row per ai-engine invocation. `proposed_draft` is the raw,
-    not-yet-trusted LLM output; `trust_signals`/`trust_score` are what the
-    router actually acts on."""
+    """§3.3. One ai-engine run of a ticket: its proposal and the signals the router reads."""
 
     ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="ai_runs")
     idempotency_key = models.CharField(max_length=100, unique=True)  # ticket_id + attempt
@@ -1011,12 +1009,8 @@ class AiRun(BaseModel):
     graph_version = models.CharField(max_length=50)
 
     proposed_draft = models.JSONField(null=True, blank=True)
-    llm_self_confidence = models.DecimalField(
-        max_digits=5, decimal_places=2, null=True, blank=True
-    )  # log-only — see ADR-0003
 
     trust_signals = models.JSONField()
-    trust_score = models.DecimalField(max_digits=5, decimal_places=4, null=True, blank=True)
 
     retrieved_chunks = models.JSONField(default=list)
     tokens_in = models.IntegerField(null=True, blank=True)

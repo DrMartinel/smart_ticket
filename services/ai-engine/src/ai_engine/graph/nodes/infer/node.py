@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from ai_engine.graph.nodes.infer.proposals import (
     LLMProposalEnvelope,
-    RouteProposal,
+    NoRunbookProposal,
     RunbookProposal,
 )
 from ai_engine.graph.state import TriageState
@@ -61,7 +61,7 @@ class InferNode(BaseNode[TriageState]):
         catalog_text = (
             "\n".join(_format_runbook(r) for r in state.runbooks)
             if state.runbooks
-            else "(none available — do NOT propose intent 'runbook'; use 'route_to_team' instead)"
+            else "(none available — do NOT propose intent 'runbook'; use 'no_runbook' instead)"
         )
 
         earlier = ticket.earlier_turns()
@@ -97,18 +97,17 @@ class InferNode(BaseNode[TriageState]):
                 known = {r.code for r in state.runbooks}
                 if proposal.root.runbook_id not in known:
                     logger.warning(
-                        "infer: LLM proposed unknown runbook_id=%r (known=%s); downgrading to route_to_team",
+                        "infer: LLM proposed unknown runbook_id=%r (known=%s); downgrading to no_runbook",
                         proposal.root.runbook_id,
                         sorted(known),
                     )
                     proposal = LLMProposalEnvelope(
-                        root=RouteProposal(
-                            proposed_intent="route_to_team",
+                        root=NoRunbookProposal(
+                            proposed_intent="no_runbook",
                             rationale=(
                                 f"Ticket requests an action ({proposal.root.runbook_id}) "
                                 "with no matching live runbook in the catalog."
                             ),
-                            self_confidence=proposal.root.self_confidence,
                         )
                     )
             update["proposal"] = proposal

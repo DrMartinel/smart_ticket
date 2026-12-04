@@ -350,14 +350,9 @@ NOTIFICATION_SECRET_KEY = env("NOTIFICATION_SECRET_KEY")
 # or malformed file stops core-api starting instead of surfacing mid-routing.
 
 
-class RoutingThresholds(BaseModel):
-    t_route: float = Field(ge=0, le=1)
-
-
 class RetrievalThresholds(BaseModel):
     # On Jev's scale, the final reranker on every run (ADR-0026).
     floor: float = Field(ge=0, le=1)
-    margin: float = Field(ge=0, le=1)
     # On Jev's rerank choice confidence: the agent's search shows no page below it.
     min_rerank_confidence: float = Field(ge=0, le=1)
 
@@ -389,12 +384,6 @@ class AlertThresholds(BaseModel):
     reviewer_approve_rate_max: float
     reviewer_median_time_min_sec: int
     override_rate_delta_max: float
-    trust_score_drift_max: float
-    # No default, unlike new fields on other persisted schemas: Thresholds is
-    # only ever parsed from thresholds.yaml at boot (the `thresholds_used`
-    # snapshots are never read back into it), and a default here would be a
-    # tunable living outside that file.
-    trust_score_std_min: float
 
 
 class ClassificationThresholds(BaseModel):
@@ -647,7 +636,6 @@ class Thresholds(BaseModel):
 
     version: str
     calibration_source: str
-    routing: RoutingThresholds
     retrieval: RetrievalThresholds
     incident: IncidentThresholds
     fewshot: FewshotThresholds
@@ -677,10 +665,6 @@ class Thresholds(BaseModel):
     @property
     def retrieval_floor(self) -> float:
         return self.retrieval.floor
-
-    @property
-    def t_route(self) -> float:
-        return self.routing.t_route
 
 
 THRESHOLDS_PATH = env_path("THRESHOLDS_PATH")

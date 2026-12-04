@@ -11,6 +11,7 @@ from ai_engine.core.config import settings
 from ai_engine.graph.nodes.retrieve.bm25 import bm25_search
 from ai_engine.graph.nodes.retrieve.vector import vector_search
 from ai_engine.graph.nodes.fewshot import select_fewshots
+from ai_engine.graph.nodes.infer.proposals import PROPOSED_INTENTS
 
 
 def _only_statement(db) -> tuple[str, dict]:
@@ -75,3 +76,15 @@ def test_fewshot_selection_excludes_retracted_and_expired_examples(fake_db, make
     assert "fewshot_examples.embedding IS NOT NULL" in sql
     assert "ORDER BY fewshot_examples.embedding <=>" in sql
     assert settings.fewshot_k in params.values()
+
+
+def test_fewshot_selection_skips_examples_of_an_old_proposal_shape(fake_db, make_state, use_db):
+    """An example saved as `route_to_team` with `self_confidence` would teach the old shape."""
+    db = fake_db()
+    use_db(db)
+    select_fewshots(make_state(query_embedding=[0.3]))
+    sql, params = _only_statement(db)
+
+    assert "(fewshot_examples.output_json ->> %(output_json_1)s) IN (" in sql
+    assert params["output_json_1"] == "proposed_intent"
+    assert params["param_1"] == list(PROPOSED_INTENTS)

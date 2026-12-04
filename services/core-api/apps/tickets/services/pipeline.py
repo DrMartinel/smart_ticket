@@ -65,7 +65,6 @@ from apps.rollout.services.rollout import rollout
 from apps.security.services.alerts import security_alerts
 from apps.security.domain.vocabulary import AlertKind
 from apps.tickets.models import AiRun, RoutingDecision, Ticket
-from apps.tickets.domain.trust_scorer import score as compute_trust
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +98,6 @@ def trust_signals(
             mass_incident=False,
             agent_handoff_reason=agent_handoff_reason,
         ),
-        llm_self_confidence=engine.llm_self_confidence,
     )
 
 
@@ -162,7 +160,6 @@ def _persist_ai_run(
     resp: AIRunResponse | None = None,
     degraded_reason: str | None = None,
 ) -> AiRun:
-    trust = compute_trust(signals) if proposal is not None else None
     try:
         with transaction.atomic():
             return AiRun.objects.create(
@@ -172,9 +169,7 @@ def _persist_ai_run(
                 model=resp.model if resp else "n/a",
                 graph_version=resp.graph_version if resp else "n/a",
                 proposed_draft=proposal.model_dump(mode="json") if proposal else None,
-                llm_self_confidence=signals.llm_self_confidence,
                 trust_signals=signals.model_dump(mode="json"),
-                trust_score=trust.value if trust else None,
                 retrieved_chunks=resp.retrieved_chunks if resp else [],
                 tokens_in=resp.tokens_in if resp else None,
                 tokens_out=resp.tokens_out if resp else None,

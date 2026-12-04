@@ -38,7 +38,7 @@ def _route_response(request_id: str, *, rerank_top1: float = 0.9) -> AIRunRespon
         prompt_version="test",
         model="test",
         proposal=LLMProposalEnvelope.model_validate(
-            {"proposed_intent": "route_to_team", "rationale": "r", "self_confidence": 80}
+            {"proposed_intent": "no_runbook", "rationale": "r"}
         ),
         signals=EngineSignals(
             retrieval=RetrievalSignals(
@@ -197,7 +197,7 @@ def test_a_mask_failed_ticket_wins_over_its_agent_handoff_reason(
 
 
 @pytest.mark.django_db
-def test_a_confirmed_handoff_below_the_route_bar_routes_with_the_reason(employee_user, monkeypatch):
+def test_a_confirmed_handoff_with_weak_evidence_routes_like_any_ticket(employee_user, monkeypatch):
     monkeypatch.setattr(Ticket, "store_embedding", lambda *a: None)
     monkeypatch.setattr(incidents, "classify", lambda *a: IncidentVerdict(kind="unique"))
     monkeypatch.setattr(
@@ -212,7 +212,7 @@ def test_a_confirmed_handoff_below_the_route_bar_routes_with_the_reason(employee
     ticket_process(str(ticket.id))
 
     decision = ticket.routing_decisions.get()
-    assert (decision.branch, decision.reason_code) == ("auto_route", "trust_below_route_threshold")
+    assert (decision.branch, decision.reason_code) == ("auto_route", "all_checks_passed")
 
 
 @pytest.mark.django_db

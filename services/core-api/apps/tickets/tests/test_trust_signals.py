@@ -13,7 +13,6 @@ def _engine(*, injection: bool = False) -> EngineSignals:
         retrieval=RetrievalSignals(rerank_top1=0.9, rerank_margin=0.1, docs_above_floor=2),
         classification=ClassificationSignals(category_choice="access", category_confidence=0.9),
         injection_detected=injection,
-        llm_self_confidence=80.0,
     )
 
 
@@ -57,4 +56,3 @@ def test_ai_engines_findings_pass_through_unchanged():
 
     assert signals.retrieval == engine.retrieval
     assert signals.classification == engine.classification
-    assert signals.llm_self_confidence == 80.0

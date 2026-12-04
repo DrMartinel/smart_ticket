@@ -6,7 +6,7 @@ import json
 from types import SimpleNamespace
 
 from ai_engine.graph.nodes.infer.node import infer
-from ai_engine.graph.nodes.infer.proposals import RouteProposal, RunbookProposal
+from ai_engine.graph.nodes.infer.proposals import NoRunbookProposal, RunbookProposal
 from ai_engine.graph.state import TriageState
 from ai_engine.graph.ticket import CategoryOption, PIILevel, RunbookOption, TicketMasked
 
@@ -58,7 +58,6 @@ def test_infer_keeps_valid_catalog_runbook(monkeypatch):
             "proposed_intent": "runbook",
             "runbook_id": "RB-UNLOCK-ACCOUNT",
             "draft_payload": {"target_username": "lan.nt"},
-            "self_confidence": 91.0,
         },
     )
 
@@ -69,7 +68,7 @@ def test_infer_keeps_valid_catalog_runbook(monkeypatch):
     assert out["proposal"].root.runbook_id == "RB-UNLOCK-ACCOUNT"
 
 
-def test_infer_downgrades_hallucinated_runbook_to_route_to_team(monkeypatch):
+def test_infer_downgrades_hallucinated_runbook_to_no_runbook(monkeypatch):
     rb = RunbookOption(
         code="RB-UNLOCK-ACCOUNT",
         title="Unlock user account",
@@ -83,13 +82,12 @@ def test_infer_downgrades_hallucinated_runbook_to_route_to_team(monkeypatch):
             "proposed_intent": "runbook",
             "runbook_id": "onboard-new-developer",
             "draft_payload": {"role": "backend"},
-            "self_confidence": 82.0,
         },
     )
 
     out = infer(_state([rb]))
 
-    assert isinstance(out["proposal"].root, RouteProposal)
+    assert isinstance(out["proposal"].root, NoRunbookProposal)
     assert "onboard-new-developer" in out["proposal"].root.rationale
 
 
@@ -100,11 +98,10 @@ def test_infer_downgrades_runbook_when_catalog_is_empty(monkeypatch):
             "proposed_intent": "runbook",
             "runbook_id": "ec2-reboot-instance",
             "draft_payload": {"instance_id": "app-02"},
-            "self_confidence": 55.0,
         },
     )
 
     out = infer(_state([]))
 
     assert "none available" in captured["user"]
-    assert isinstance(out["proposal"].root, RouteProposal)
+    assert isinstance(out["proposal"].root, NoRunbookProposal)

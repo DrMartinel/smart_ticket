@@ -29,8 +29,6 @@ ITEM_KEYS = {
     "created_at",
     "ai_run_id",
     "trust_signals",
-    "trust_score",
-    "trust_contributions",
     "proposed_draft",
     "routing_decisions",
 }
@@ -61,7 +59,7 @@ SIGNALS = {
 def scored_item(reporter) -> ReviewItem:
     item = review_item(reporter)
     assert item.ai_run is not None
-    AiRun.objects.filter(id=item.ai_run.id).update(trust_signals=SIGNALS, trust_score="0.8123")
+    AiRun.objects.filter(id=item.ai_run.id).update(trust_signals=SIGNALS)
     RoutingDecision.objects.create(
         ticket=item.ticket,
         ai_run=item.ai_run,
@@ -94,10 +92,6 @@ def test_an_item_with_an_ai_run(employee_user, technician_user, api_as):
 
     assert set(body) == ITEM_KEYS
     assert body["ticket_public_id"] == "TKT-REVIEW-001"
-    assert body["trust_score"] == 0.8123
-    assert body["trust_contributions"] and all(
-        isinstance(v, float) for v in body["trust_contributions"].values()
-    )
     [decision] = body["routing_decisions"]
     assert set(decision) == {"branch", "reason_code", "reason_detail", "gate_failed", "held_back"}
 
@@ -114,8 +108,6 @@ def test_an_item_without_an_ai_run_still_loads(employee_user, technician_user, a
     for field in (
         "ai_run_id",
         "trust_signals",
-        "trust_score",
-        "trust_contributions",
         "proposed_draft",
     ):
         assert body[field] is None

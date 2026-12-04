@@ -17,12 +17,8 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-030"
+version: "CR-2026-031"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
-
-routing:
-  # Below it a routed ticket is only labelled `trust_below_route_threshold` (ADR-0066).
-  t_route: 0.72      # 🔧 calibrate: auto-route precision >= 0.85
 
 retrieval:
   # 🔧 On JEV's scale (ADR-0026): compared with the probability Jev's choice
@@ -35,7 +31,6 @@ retrieval:
   # on shadow pairs before P3. The top-1 floor of 0.30 refused tickets whose
   # probability Jev split between readings.
   floor: 0.6
-  margin: 0.08         # below this → downgrade trust, log "KB ambiguous"
   # 🔧 On Jev's confidence in its rerank choice (ADR-0026). The agent's
   # knowledge-base search shows a page only when Jev chose it with at least
   # this (ADR-0053). 0.9 is from the 2026-10-13 probe on the golden set: at
@@ -77,8 +72,6 @@ alerts:
   reviewer_approve_rate_max: 0.95
   reviewer_median_time_min_sec: 10
   override_rate_delta_max: 0.05
-  trust_score_drift_max: 0.10
-  trust_score_std_min: 0.08    # weekly spread below this → scorer can't tell tickets apart (§7.2)
 
 classification:
   # 🔧 Jev's confidence in its category choice (ADR-0017), below which a

@@ -205,7 +205,6 @@ class AiSummaryOut(Schema):
     proposed_intent: str | None
     category: str | None
     category_confidence: float | None
-    trust_score: float | None
     degraded_reason: str | None
     injection_detected: bool
 
@@ -349,7 +348,6 @@ class StaffTicketDetail(StaffTicketRow):
             category_confidence=classification.get("category_confidence")
             if classification
             else None,
-            trust_score=float(run.trust_score) if run.trust_score is not None else None,
             degraded_reason=run.degraded_reason,
             injection_detected=bool((signals.get("policy") or {}).get("injection_detected")),
         )
