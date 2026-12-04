@@ -72,6 +72,18 @@ Each scenario's cues (what to ask, where, and when its alert fires) are in
 Asking lan.nt's chat about another customer's server (`erp-db-01`, say)
 should find nothing she can see: that shows the customer scope.
 
+### Sao Mai Logistics: the Help Box as lan.nt
+
+Open **Cloud** in the chat (port 3001). Each resource has a **Get help** button.
+It files a ticket in one step, and support's Cues panel shows what was read
+when it was filed (ADR-0066).
+
+| Scenario | What breaks | What to do | What the cues should show |
+|---|---|---|---|
+| `resize-squeeze` | lan.nt resized `app-01` to m1.small; its CPU climbs | Get help on app-01, "It's slow" | The resize in the recent changes |
+| `host-down` | compute-01 in az-1 goes down; `db-01` stays ACTIVE but stops answering | Get help on db-01, "I can't reach it" | db-01 on compute-01 (down), and nova-compute down in az-1 |
+| none | Press **Start** on `db-01` while it runs: the cloud refuses | Get help on db-01 | The failed request, found in the audit log |
+
 ### Hoa Binh Retail: console
 
 | Scenario | What breaks | What to ask | Alert |
