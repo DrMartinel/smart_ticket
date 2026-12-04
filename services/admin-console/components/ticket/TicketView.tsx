@@ -781,7 +781,13 @@ export default function TicketView({
           />
       {lifecycle && (
         <Fold title={lifecycle.workflow_name ?? "Workflow"} open={touring}>
-          <WorkflowMap lifecycle={lifecycle} moves={moves} transfers={transfers} />
+          <WorkflowMap
+            lifecycle={lifecycle}
+            moves={moves}
+            transfers={transfers}
+            busy={busy}
+            onMove={owned && !resolved && !resolving && stage !== "review" && !lifecycle.waiting_transform ? startMove : undefined}
+          />
         </Fold>
       )}
       <Fold title="How the AI got here" tour="ticket-what-the-ai-concluded" open={touring}>

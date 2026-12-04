@@ -1,6 +1,6 @@
 // A ticket's workflow from top to bottom: the main line, and the statuses that branch off it.
 
-import type { StatusBrief, TicketLifecycle, TicketMove, TicketTransfer } from "@/lib/lifecycle";
+import { type StatusBrief, type TicketLifecycle, type TicketMove, type TicketTransfer, moveName } from "@/lib/lifecycle";
 
 type Place = "now" | "next" | "past" | "later";
 
@@ -22,10 +22,15 @@ export default function WorkflowMap({
   lifecycle,
   moves,
   transfers,
+  onMove,
+  busy = false,
 }: {
   lifecycle: TicketLifecycle;
   moves: TicketMove[];
   transfers: TicketTransfer[];
+  /** Given, a next status is a button that starts that move. */
+  onMove?: (move: TicketMove) => void;
+  busy?: boolean;
 }) {
   const here = lifecycle.workflow_status;
   const next = new Set(moves.map((m) => m.status.id));
@@ -34,6 +39,21 @@ export default function WorkflowMap({
     s.id === here?.id ? "now" : next.has(s.id) ? "next" : been.has(s.name) ? "past" : "later";
   const node = (s: StatusBrief) => {
     const p = place(s);
+    const move = onMove && p === "next" ? moves.find((m) => m.status.id === s.id) : undefined;
+    if (move) {
+      return (
+        <button
+          type="button"
+          disabled={busy}
+          title={moveName(move)}
+          onClick={() => onMove?.(move)}
+          className={`inline-block cursor-pointer rounded-md border px-2.5 py-1 text-[13px] transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60 ${STYLE.next}`}
+        >
+          {s.name}
+          <span className="sr-only"> (Next: {moveName(move)})</span>
+        </button>
+      );
+    }
     return (
       <span aria-current={p === "now" ? "step" : undefined} className={`inline-block rounded-md border px-2.5 py-1 text-[13px] ${STYLE[p]}`}>
         {s.name}
