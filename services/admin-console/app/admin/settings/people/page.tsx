@@ -19,6 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { DepartmentPicker, departmentNodes } from "@/components/DepartmentPicker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
@@ -375,19 +376,7 @@ export default function PeoplePage() {
               <Input value={invite.last_name} onChange={(e) => setInvite({ ...invite, last_name: e.target.value })} />
             </Labeled>
             <Labeled label="Department">
-              <Select value={invite.department} onValueChange={(v) => setInvite({ ...invite, department: v })}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="">Default department</SelectItem>
-                  {departments.map((d) => (
-                    <SelectItem key={d.code} value={d.code}>
-                      {d.name} ({d.code})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <DepartmentPicker nodes={departmentNodes(departments)} value={invite.department} blank="Default department" onValueChange={(v) => setInvite({ ...invite, department: v })} />
             </Labeled>
             <Labeled label="Job title">
               <Input value={invite.job_title} onChange={(e) => setInvite({ ...invite, job_title: e.target.value })} />

@@ -11,6 +11,7 @@ import { SectionTabs } from "@/components/TabNav";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DepartmentPicker, departmentNodes } from "@/components/DepartmentPicker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Page, PageHeader } from "@/components/ui/page-header";
 import { Panel } from "@/components/ui/panel";
@@ -495,21 +496,12 @@ export default function DepartmentsPage() {
             )}
             {(draft.mode === "create" || draft.mode === "move") && (
               <Labeled label="Parent">
-                <Select value={draft.parent} onValueChange={(v) => setDraft({ ...draft, parent: v })}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="">Top level</SelectItem>
-                    {(rows ?? [])
-                      .filter((d) => draft.mode === "create" || !descendants(draft.code).has(d.code))
-                      .map((d) => (
-                        <SelectItem key={d.code} value={d.code}>
-                          {d.name} ({d.code})
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
+                <DepartmentPicker
+                  nodes={departmentNodes((rows ?? []).filter((d) => draft.mode === "create" || !descendants(draft.code).has(d.code)))}
+                  value={draft.parent}
+                  blank="Top level"
+                  onValueChange={(v) => setDraft({ ...draft, parent: v })}
+                />
               </Labeled>
             )}
             {draft.mode === "archive" && (

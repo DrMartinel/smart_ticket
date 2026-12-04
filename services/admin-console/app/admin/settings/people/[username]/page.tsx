@@ -9,6 +9,7 @@ import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { DepartmentPicker, departmentNodes, teamNodes } from "@/components/DepartmentPicker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Page, PageHeader } from "@/components/ui/page-header";
 import { Panel } from "@/components/ui/panel";
@@ -493,36 +494,22 @@ export default function PersonPage() {
             )}
             {grantDraft.scope_kind === "team" && (
               <Labeled label="Team" required>
-                <Select value={grantDraft.scope} onValueChange={(v) => setGrantDraft({ ...grantDraft, scope: v })}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="">Choose a team…</SelectItem>
-                    {teams.filter((t) => t.is_active).map((t) => (
-                      <SelectItem key={t.slug} value={t.slug}>
-                        {t.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <DepartmentPicker
+                  nodes={teamNodes(teams.filter((t) => t.is_active))}
+                  value={grantDraft.scope}
+                  placeholder="Choose a team…"
+                  onValueChange={(v) => setGrantDraft({ ...grantDraft, scope: v })}
+                />
               </Labeled>
             )}
             {grantDraft.scope_kind === "department" && (
               <Labeled label="Department" required>
-                <Select value={grantDraft.scope} onValueChange={(v) => setGrantDraft({ ...grantDraft, scope: v })}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="">Choose a department…</SelectItem>
-                    {departments.map((d) => (
-                      <SelectItem key={d.code} value={d.code}>
-                        {d.name} ({d.code})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <DepartmentPicker
+                  nodes={departmentNodes(departments)}
+                  value={grantDraft.scope}
+                  placeholder="Choose a department…"
+                  onValueChange={(v) => setGrantDraft({ ...grantDraft, scope: v })}
+                />
               </Labeled>
             )}
             <Labeled label="Ends" hint="Leave empty for no end date. Cover for a holiday ends on its own.">
@@ -596,18 +583,7 @@ export default function PersonPage() {
               </Labeled>
             ))}
             <Labeled label="Department" hint="A move flags their department-scoped grants for review.">
-              <Select value={profile.department} onValueChange={(v) => setProfile({ ...profile, department: v })}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {departments.map((d) => (
-                    <SelectItem key={d.code} value={d.code}>
-                      {d.name} ({d.code})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <DepartmentPicker nodes={departmentNodes(departments)} value={profile.department} onValueChange={(v) => setProfile({ ...profile, department: v })} />
             </Labeled>
             <Labeled label="Line manager">
               <Select value={profile.line_manager} onValueChange={(v) => setProfile({ ...profile, line_manager: v })}>

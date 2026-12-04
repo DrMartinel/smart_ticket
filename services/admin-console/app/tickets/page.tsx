@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Deadline from "@/components/Deadline";
 import { useVisibleTeams } from "@/components/TeamPicker";
+import { DepartmentPicker, teamNodes } from "@/components/DepartmentPicker";
 import TicketBoard from "@/components/ticket/TicketBoard";
 import TicketTable from "@/components/ticket/TicketTable";
 import TicketSummary from "@/components/ticket/TicketSummary";
@@ -313,7 +314,7 @@ function Work() {
 
       {!finished && (
         <div className="mb-4 flex flex-wrap gap-2" data-tour="work-filters">
-          <Choice label="Team" value={filters.get("team") ?? ""} any="Any team" onChange={(v) => setFilter("team", v)} options={teams.map((t) => ({ key: t.slug, label: t.name }))} />
+          <DepartmentPicker size="sm" className="w-auto" aria-label="Team" nodes={teamNodes(teams)} value={filters.get("team") ?? ""} blank="Any team" onValueChange={(v) => setFilter("team", v)} />
           <Choice label="Priority" value={filters.get("priority") ?? ""} any="Any priority" onChange={(v) => setFilter("priority", v)} options={PRIORITIES} />
           <Choice label="Next step" value={filters.get("step") ?? ""} any="Any step" onChange={(v) => setFilter("step", v)} options={STEPS} />
           <Choice label="Deadline" value={filters.get("due_soon") ?? ""} any="Any deadline" onChange={(v) => setFilter("due_soon", v)} options={[{ key: "true", label: "Late or due soon" }]} />

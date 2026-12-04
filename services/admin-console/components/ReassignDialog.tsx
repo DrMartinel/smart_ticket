@@ -8,6 +8,7 @@ import { ApiError, api } from "@/lib/api";
 import { useCategories } from "@/lib/categories";
 import type { AssignedTicketOut, ReassignIn, ReassignOptionsOut, ReassignReason } from "@/lib/types/generated";
 import { Button } from "@/components/ui/button";
+import { DepartmentPicker, teamNodes } from "@/components/DepartmentPicker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -142,19 +143,12 @@ export default function ReassignDialog({
         {!takesOver && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">To team</span>
-            <Select value={toTeam} onValueChange={(v) => setToTeam(v)}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(wrongTeam || !teams.some((t) => t.slug === ticket.team)) && <SelectItem value="">Choose a team…</SelectItem>}
-                {teams.map((t) => (
-                  <SelectItem key={t.slug} value={t.slug}>
-                    {t.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <DepartmentPicker
+              nodes={teamNodes(teams)}
+              value={toTeam}
+              placeholder="Choose a team…"
+              onValueChange={(v) => setToTeam(v)}
+            />
           </label>
           <label className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">To person</span>

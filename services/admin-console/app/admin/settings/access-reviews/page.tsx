@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { Input } from "@/components/ui/input";
+import { DepartmentPicker, departmentNodes } from "@/components/DepartmentPicker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Page, PageHeader } from "@/components/ui/page-header";
 import { Card } from "@/components/ui/card";
@@ -254,19 +255,7 @@ export default function AccessReviewsPage() {
               </Select>
             </Labeled>
             <Labeled label="Department" hint="People in it and below.">
-              <Select value={draft.department} onValueChange={(v) => setDraft({ ...draft, department: v })}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="">All departments</SelectItem>
-                  {departments.map((d) => (
-                    <SelectItem key={d.code} value={d.code}>
-                      {d.name} ({d.code})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <DepartmentPicker nodes={departmentNodes(departments)} value={draft.department} blank="All departments" onValueChange={(v) => setDraft({ ...draft, department: v })} />
             </Labeled>
             <Labeled label="Fallback reviewer" required hint="Answers grants nobody else can.">
               <Select value={draft.fallback_reviewer} onValueChange={(v) => setDraft({ ...draft, fallback_reviewer: v })}>

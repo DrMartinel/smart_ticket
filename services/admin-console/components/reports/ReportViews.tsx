@@ -37,6 +37,7 @@ import {
   thisMonth,
   useReport,
 } from "./shared";
+import { DepartmentPicker, teamNodes, type PickerNode } from "@/components/DepartmentPicker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card } from "@/components/ui/card";
 import { TableCell, TableRow } from "@/components/ui/table";
@@ -56,33 +57,27 @@ function Failed({ error }: { error: string | null }) {
   return error ? <Alert variant="danger" className="mb-3 text-sm"><AlertDescription>{error}</AlertDescription></Alert> : null;
 }
 
-function useTeams(user: CurrentUser): string[] {
-  const [all, setAll] = useState<string[]>([]);
+function useTeams(user: CurrentUser): PickerNode[] {
+  const [all, setAll] = useState<TeamOut[]>([]);
   useEffect(() => {
     if (!canEverywhere(user, P.reportsTeams)) return;
     api
       .get<TeamOut[]>("/api/teams")
-      .then((r) => setAll(r.map((t) => t.slug)))
+      .then(setAll)
       .catch(() => setAll([]));
   }, [user]);
-  return pickableTeams(user, all);
+  const known = new Map(teamNodes(all).map((n) => [n.value, n]));
+  const names = new Map((user.teams ?? []).map((t) => [t.team, t.name ?? ""]));
+  return pickableTeams(user, all.map((t) => t.slug)).map(
+    (slug) => known.get(slug) ?? { value: slug, code: slug, parent: null, label: names.get(slug) || slug },
+  );
 }
 
 function TeamPicker({ user, value, onChange, allowAll }: { user: CurrentUser; value: string; onChange: (v: string) => void; allowAll: boolean }) {
   const teams = useTeams(user);
   return (
     <Field label="Team">
-      <Select value={value} onValueChange={(v) => onChange(v)}>
-        <SelectTrigger className="w-40">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {allowAll && <SelectItem value="">all</SelectItem>}
-          {teams.map((t) => (
-            <SelectItem key={t} value={t}>{t}</SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <DepartmentPicker className="w-48" nodes={teams} value={value} blank={allowAll ? "all" : undefined} onValueChange={(v) => onChange(v)} />
     </Field>
   );
 }
