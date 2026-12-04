@@ -17,7 +17,7 @@ from django.utils.crypto import salted_hmac
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_core import PydanticUndefined
 
-from apps.accounts.models import User, UserRole
+from apps.accounts.models import Department, User, UserRole
 from apps.audit.models import AuditLog
 from apps.lifecycle.models import ActionRun, Transfer, Workflow, WorkflowStatus
 from apps.lifecycle.domain.errors import LifecycleError
@@ -34,7 +34,6 @@ from apps.sla.models import Priority
 from apps.sla.services.clocks import SlaError, sla_clocks
 from apps.tickets.models import CommentVisibility
 from apps.tickets.services.comments import comments
-from apps.teams.models import Team
 from apps.teams.services.assignment import assignment
 from apps.lifecycle.domain.vocabulary import (
     ActionCode,
@@ -292,7 +291,7 @@ class AssignTeam(ActionHandler):
     params_model = AssignTeamParams
 
     def execute(self, params: AssignTeamParams, ctx: ActionContext) -> ActionResult:
-        team = Team.objects.filter(slug=params.team, is_active=True).first()
+        team = Department.objects.live().filter(slug=params.team).first()
         if team is None:
             raise ActionError(FailureCode.INVALID_PARAM, f"no active team {params.team!r}")
         owner = ctx.ticket.assigned_to
@@ -310,7 +309,7 @@ class AssignTeam(ActionHandler):
         if (
             isinstance(slug, str)
             and not has_placeholder(slug)
-            and not Team.objects.filter(slug=slug, is_active=True).exists()
+            and not Department.objects.live().filter(slug=slug).exists()
         ):
             errors.append(f"no active team {slug!r}")
         return errors

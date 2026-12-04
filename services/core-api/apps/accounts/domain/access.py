@@ -286,11 +286,11 @@ def role_scopes(permissions: frozenset[Permission]) -> list[ScopeKind]:
 
 def scope_names(scope: Scope) -> dict[str, Any]:
     """A scope with team slugs and department codes in place of ids."""
-    from apps.teams.models import Team
-
     return {
         "everywhere": scope.everywhere,
-        "teams": sorted(Team.objects.filter(id__in=scope.team_ids).values_list("slug", flat=True)),
+        "teams": sorted(
+            Department.objects.filter(id__in=scope.team_ids).values_list("slug", flat=True)
+        ),
         "departments": sorted(
             Department.objects.filter(id__in=scope.department_ids).values_list("code", flat=True)
         ),

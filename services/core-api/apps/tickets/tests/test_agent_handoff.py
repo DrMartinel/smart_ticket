@@ -15,7 +15,7 @@ from apps.rollout.models import RolloutFlag
 from apps.rollout.testing import flags_off
 from apps.security.models import SecurityAlert
 from apps.security.services.alerts import security_alerts
-from apps.teams.models import Team
+from apps.accounts.models import Department
 from apps.tickets.domain.router import AGENT_SECURITY_HANDOFFS
 from apps.tickets.models import IncidentVerdict, Ticket, TicketSource
 from apps.tickets.domain.patterns import PIILevel
@@ -95,7 +95,7 @@ def test_security_holds_an_unsafe_handoff_and_can_release_it(
 
     ticket.refresh_from_db()
     assert (ticket.status, ticket.is_held_by_security()) == ("blocked", True)
-    assert ticket.team == Team.objects.of_security()
+    assert ticket.team == Department.objects.of_security()
     alert = SecurityAlert.objects.get(ticket=ticket)
     assert alert.kind == reason.value
 

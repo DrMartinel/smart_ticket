@@ -10,7 +10,8 @@ from django.utils import timezone
 
 from apps.sla.models import Clock, Policy
 from apps.teams.domain.workload import MemberLoad, TeamFindingCode, TeamLoad, findings_of
-from apps.teams.models import Team, TeamMembership
+from apps.accounts.models import Department
+from apps.accounts.models import User
 from apps.tickets.models import Ticket
 from apps.tickets.tests.test_router import make_thresholds
 
@@ -125,13 +126,13 @@ def test_a_member_reads_totals_but_no_colleagues_name(network, api_as):
 
 
 def test_a_manager_sees_every_team_and_the_hardest_pressed_first(network, api_as):
-    TeamMembership.objects.filter(team=network.team).update(is_available=False)
+    User.objects.filter(department=network.team).update(is_available=False)
     Ticket.objects.filter(assigned_to=network.people["duc"]).update(team=network.team)
 
     rows = api_as(network.people["huy"]).get("/api/teams/workload").json()
 
     assert rows[0]["slug"] == "network" and rows[0]["per_person"] is None
-    assert len(rows) == Team.objects.filter(is_active=True).count()
+    assert len(rows) == Department.objects.live().count()
 
 
 def test_a_member_sees_only_their_own_teams(network, api_as):

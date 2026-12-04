@@ -287,7 +287,7 @@ class SecurityAlerts:
         from apps.review.request_schema import DecisionIn
         from apps.review.services.decisions import review_decisions
         from apps.teams.domain.vocabulary import AssignmentTrigger
-        from apps.teams.models import Team
+        from apps.accounts.models import Department
         from apps.teams.services.assignment import assignment
         from apps.tickets.models import Ticket
         from apps.tickets.domain.masking import mask_regex_tier
@@ -318,7 +318,7 @@ class SecurityAlerts:
                 priority=2,
             )
             assignment.give_team(
-                ticket, AssignmentTrigger.RELEASE, team=Team.objects.fallback(), actor=actor
+                ticket, AssignmentTrigger.RELEASE, team=Department.objects.fallback(), actor=actor
             )
             now = timezone.now()
             self.event(alert, EventKind.RELEASE, now, actor=actor, note=masked)

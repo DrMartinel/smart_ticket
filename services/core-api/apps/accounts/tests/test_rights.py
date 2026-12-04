@@ -10,7 +10,8 @@ from apps.accounts.models import RefreshSession, User
 
 from apps.accounts.testing import grant_capability
 from apps.audit.models import AuditLog
-from apps.teams.models import Team, TeamMembership
+from apps.accounts.models import Department
+from apps.teams.testing import join
 from apps.tickets.models import Ticket
 
 JSON = "application/json"
@@ -85,12 +86,13 @@ def test_an_employee_with_open_tickets_is_refused(boss, api_as):
 def test_an_employee_leaves_every_team_and_capability(boss, api_as):
     khoa = person("khoa.lv")
     grant_capability(khoa, "kb_editor")
-    TeamMembership.objects.create(team=Team.objects.get(slug="network"), user=khoa)
+    join(Department.objects.get(slug="network"), khoa)
 
     response = put_role(api_as(boss), "khoa.lv", "employee")
 
     assert response.status_code == 200
-    assert not TeamMembership.objects.filter(user=khoa).exists()
+    khoa.refresh_from_db()
+    assert not Department.objects.get(slug="network").has_member(khoa)
     assert khoa.capability_set() == frozenset()
     assert AuditLog.objects.get(event="rights_changed").payload["left_teams"] == ["network"]
 

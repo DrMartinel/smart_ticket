@@ -9,7 +9,8 @@ from apps.lifecycle.services.engine import lifecycle
 from apps.lifecycle.tests.conftest import make_ticket
 from apps.review.models import ReviewItem
 from apps.sla.models import Clock, Policy
-from apps.teams.models import Team, TeamMembership
+from apps.accounts.models import Department
+from apps.teams.testing import join
 from apps.tickets.models import Incident, StaffFilter, StaffView, Ticket
 
 pytestmark = pytest.mark.django_db
@@ -360,8 +361,8 @@ def listed(client, query: str) -> list[str]:
 
 @pytest.fixture
 def desk(technician_user):
-    team = Team.objects.create(slug="desk", name="Desk")
-    TeamMembership.objects.create(team=team, user=technician_user)
+    team = Department.objects.create(code="DESK", name="Desk")
+    join(team, technician_user)
     return team
 
 
@@ -378,7 +379,7 @@ def test_work_hides_a_security_ticket_from_everyone_else(
     blocked = ticket_of(employee_user, team=desk, status="blocked")
     flagged = ticket_of(employee_user, team=desk)
     ReviewItem.objects.create(ticket=flagged, queue="injection", priority=1)
-    TeamMembership.objects.create(team=desk, user=security_user)
+    join(desk, security_user)
 
     assert listed(api_as(technician_user), "view=work") == []
     assert set(listed(api_as(security_user), "view=work")) == {

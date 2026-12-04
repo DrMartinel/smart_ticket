@@ -25,6 +25,9 @@ WITHDRAWN_SINCE_SNAPSHOT = {
     "POST /api/chat/tickets/{public_id}/clarify",
     "POST /api/chat/tickets/{public_id}/create-ticket",
     "POST /api/tickets/submit",
+    "POST /api/teams",
+    "POST /api/teams/{slug}/members",
+    "DELETE /api/teams/{slug}/members/{username}",
 }
 
 ADDED_SINCE_SNAPSHOT: dict[str, Permission] = {

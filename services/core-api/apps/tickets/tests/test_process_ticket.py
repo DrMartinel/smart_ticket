@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from apps.incidents.services.incidents import incidents
-from apps.teams.models import Team
+from apps.accounts.models import Department
 from apps.tickets.domain.router import Branch, ReasonCode
 from apps.tickets.domain.patterns import PIILevel
 
@@ -25,7 +25,7 @@ from infrastructure.ai_engine import ai_engine
 def assert_with_the_fallback_team(ticket: Ticket) -> None:
     """Checks that a ticket with no category to route on reached people, not nothing."""
     ticket.refresh_from_db()
-    assert ticket.team is not None and ticket.team == Team.objects.fallback()
+    assert ticket.team is not None and ticket.team == Department.objects.fallback()
     assert (ticket.status, ticket.category) == ("auto_routed", None)
 
 

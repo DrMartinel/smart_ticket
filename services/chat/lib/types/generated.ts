@@ -925,6 +925,8 @@ export interface WorkflowTriggerDeleteIn {
 
 export interface TeamOut {
   slug: string;
+  code?: string;
+  parent?: string | null;
   name: string;
   categories: string[];
   strategy: string;
@@ -976,6 +978,8 @@ export interface BaseRoleIn {
 
 export interface TeamDetailOut {
   slug: string;
+  code?: string;
+  parent?: string | null;
   name: string;
   categories: string[];
   strategy: string;
@@ -1084,31 +1088,13 @@ export interface MyAvailabilityOut {
   leaves: LeaveOut[];
 }
 
-export interface TeamIn {
-  slug: string;
-  name: string;
-  categories?: string[];
-  strategy?: TeamStrategy;
-  max_open_per_member?: number | null;
-  is_fallback?: boolean;
-  move_categories?: boolean;
-  reason?: string;
-}
-
 export interface TeamPatch {
-  name?: string | null;
   categories?: string[] | null;
   strategy?: TeamStrategy | null;
   max_open_per_member?: number | null;
   is_fallback?: boolean | null;
-  is_active?: boolean | null;
   move_categories?: boolean;
   reason?: string;
-}
-
-export interface MemberIn {
-  username: string;
-  role?: "member" | "lead";
 }
 
 export interface TakeIn {
@@ -2791,6 +2777,11 @@ export interface DepartmentOut {
   is_default: boolean;
   archived_at: string | null;
   people: number;
+  slug?: string;
+  categories?: string[];
+  strategy?: string;
+  max_open_per_member?: number | null;
+  is_fallback?: boolean;
 }
 
 export interface ImportRowOut {

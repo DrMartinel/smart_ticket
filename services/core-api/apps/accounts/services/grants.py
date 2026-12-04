@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from django.conf import settings
 from django.db import transaction
@@ -34,9 +34,6 @@ from apps.audit.models import AuditLog
 from apps.notifications.services.notifier import Notice, notifier
 from apps.notifications.domain.vocabulary import NotificationEvent
 
-if TYPE_CHECKING:
-    from apps.teams.models import Team
-
 
 @dataclass(frozen=True)
 class GrantRequest:
@@ -56,7 +53,7 @@ class Target:
     """Where a grant applies: everywhere, one team, or one department and its subtree."""
 
     kind: ScopeKind
-    team: Team | None = None
+    team: Department | None = None
     department: Department | None = None
 
 
@@ -266,8 +263,10 @@ class Grants:
 
     # ── structure ──
 
-    def set_team_lead(self, actor: User | None, team: Team, user: User, *, lead: bool) -> None:
-        """Gives or ends the team-scoped team-lead grant to match the membership."""
+    def set_team_lead(
+        self, actor: User | None, team: Department, user: User, *, lead: bool
+    ) -> None:
+        """Gives or ends the team-scoped team-lead grant to match who leads it."""
         role = Role.objects.get(urn=SystemRole.TEAM_LEAD.value)
         target = Target(ScopeKind.TEAM, team=team)
         held = self.same_grants(user, role, target)
@@ -401,12 +400,10 @@ class Grants:
 
     def target(self, kind: ScopeKind, ref: str | None) -> Target:
         """The team or department a scope names; refuses one that doesn't exist."""
-        from apps.teams.models import Team
-
         if kind is ScopeKind.GLOBAL:
             return Target(kind)
         if kind is ScopeKind.TEAM:
-            team = Team.objects.filter(slug=ref or "", is_active=True).first()
+            team = Department.objects.live().filter(slug=ref or "").first()
             if team is None:
                 raise OrgError(404, OrgRefusal.SCOPE_TARGET_NOT_FOUND, f"no active team {ref!r}")
             return Target(kind, team=team)

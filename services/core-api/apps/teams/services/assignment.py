@@ -14,7 +14,7 @@ from django.db import connection, transaction
 from django.db.models import F
 from django.utils import timezone
 
-from apps.accounts.models import User
+from apps.accounts.models import Department, User
 from apps.accounts.domain.access import Access
 from apps.accounts.domain.catalog import Permission
 from apps.audit.models import AuditLog
@@ -23,7 +23,7 @@ from apps.core.errors import CodedError
 from apps.notifications.services.notifier import Notice, notifier
 from apps.notifications.domain.vocabulary import NotificationEvent
 from apps.notifications.services.ticket_events import ticket_events
-from apps.teams.models import MembershipRole, Reassignment, Team, TeamMembership
+from apps.teams.models import Reassignment
 from apps.teams.domain.vocabulary import (
     AssignmentFailure,
     AssignmentTrigger,
@@ -46,7 +46,7 @@ class TeamError(CodedError):
 class Pick:
     """Who the strategy chose, if anyone, and from how many eligible members."""
 
-    member: TeamMembership | None
+    member: User | None
     candidates: int
 
 
@@ -80,7 +80,7 @@ class ReassignRequest:
     expected_version: int
 
 
-def today(team: Team | None = None) -> date:
+def today(team: Department | None = None) -> date:
     """Today in the zone of the team's calendar, else the default calendar's: the day leave is
     judged by (BR-F2-03, BR-F1-04)."""
     from apps.sla.models import Calendar
@@ -127,7 +127,7 @@ class Assignment:
         ticket: Ticket,
         trigger: AssignmentTrigger,
         *,
-        team: Team | None = None,
+        team: Department | None = None,
         actor: User | None = None,
     ) -> None:
         """Gives a ticket a team and picks nobody in it: `team`, else the one its state names when it has
@@ -152,16 +152,16 @@ class Assignment:
             )
             self.record_failure(ticket, failure, {})
 
-    def team_for(self, ticket: Ticket) -> Team | None:
+    def team_for(self, ticket: Ticket) -> Department | None:
         """Security's team for a ticket security holds; else the team owning its confirmed category,
         else the fallback team (BR-F2-06)."""
         if ticket.is_held_by_security():
-            return Team.objects.of_security()
-        owner = Team.objects.owning(ticket.category) if ticket.category else None
-        return owner or Team.objects.fallback()
+            return Department.objects.of_security()
+        owner = Department.objects.owning(ticket.category) if ticket.category else None
+        return owner or Department.objects.fallback()
 
     def set_team(
-        self, ticket: Ticket, team: Team, trigger: AssignmentTrigger, actor: User | None
+        self, ticket: Ticket, team: Department, trigger: AssignmentTrigger, actor: User | None
     ) -> None:
         previous = ticket.team
         ticket.team = team
@@ -201,8 +201,8 @@ class Assignment:
         return given
 
     def give_to_lead(self, ticket: Ticket, actor: User) -> None:
-        """Gives an escalated ticket to the least busy lead on duty in its team; with none, nobody
-        holds it and the lead or the managers are told."""
+        """Gives an escalated ticket to its team's lead, when on duty; else nobody holds it and
+        the lead or the managers are told."""
         self.give_team(ticket, AssignmentTrigger.ESCALATION, actor=actor)
         team = ticket.team
         if team is None:
@@ -210,13 +210,11 @@ class Assignment:
         try:
             with transaction.atomic():
                 self.lock(team)
-                leads = TeamMembership.objects.on_duty(team, today(team)).filter(
-                    role=MembershipRole.LEAD.value
-                )
+                lead = next((m for m in team.on_duty(today(team)) if m.pk == team.head_id), None)
                 self.place(
                     ticket,
                     team,
-                    leads.order_by("open_count", "user__username").first(),
+                    lead,
                     actor=actor,
                     event="ticket_assigned",
                     payload={"trigger": AssignmentTrigger.ESCALATION.value},
@@ -236,8 +234,8 @@ class Assignment:
         actor: User | None,
         keep_team: bool,
     ) -> None:
-        team = Team.objects.owning(category) if category else None
-        if keep_team and ticket.team is not None and ticket.team.is_active:
+        team = Department.objects.owning(category) if category else None
+        if keep_team and ticket.team is not None and ticket.team.archived_at is None:
             team = ticket.team
         failure = None
         if team is None:
@@ -246,7 +244,7 @@ class Assignment:
                 if category
                 else AssignmentFailure.NO_CATEGORY
             )
-            team = Team.objects.fallback()
+            team = Department.objects.fallback()
         if team is None:
             self.record_failure(
                 ticket, AssignmentFailure.NO_FALLBACK_TEAM, {"category": category, "fallback": None}
@@ -284,7 +282,7 @@ class Assignment:
             ticket_id=ticket.id,
             payload={"ticket_public_id": ticket.public_id, "reason": failure.value, **detail},
         )
-        fallback = Team.objects.fallback()
+        fallback = Department.objects.fallback()
         notifier.emit(
             NotificationEvent.ASSIGNMENT_FAILED,
             ticket,
@@ -297,15 +295,14 @@ class Assignment:
         )
 
     def inherited(
-        self, ticket: Ticket, team: Team, trigger: AssignmentTrigger
-    ) -> TeamMembership | None:
+        self, ticket: Ticket, team: Department, trigger: AssignmentTrigger
+    ) -> User | None:
         """A reviewed ticket's owner when they belong to `team` (ADR-0065); else a reopened ticket's
         last assignee or a duplicate's original one, when eligible in `team` now (UC-F3-04 step 4,
         UC-F2-01 3a)."""
         if trigger is AssignmentTrigger.REVIEW and ticket.assigned_to_id is not None:
-            owner = team.membership_of(ticket.assigned_to)
-            if owner is not None and owner.user.is_active:
-                return owner
+            if team.has_member(ticket.assigned_to):
+                return ticket.assigned_to
         if trigger is AssignmentTrigger.REOPEN:
             holder_id = ticket.assigned_to_id
         else:
@@ -313,22 +310,22 @@ class Assignment:
             holder_id = original.assigned_to_id if original is not None else None
         if holder_id is None:
             return None
-        return TeamMembership.objects.eligible(team, today(team)).filter(user_id=holder_id).first()
+        return team.eligible(today(team)).filter(pk=holder_id).first()
 
-    def pick(self, team: Team) -> Pick:
+    def pick(self, team: Department) -> Pick:
         """The member the team's strategy chooses now, under the team's lock (BR-F2-03)."""
-        eligible = list(TeamMembership.objects.eligible(team, today(team)))
+        eligible = list(team.eligible(today(team)))
         return Pick(eligible[0] if eligible else None, len(eligible))
 
-    def lock(self, team: Team) -> None:
+    def lock(self, team: Department) -> None:
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [f"assign:{team.id}"])
 
     def place(
         self,
         ticket: Ticket,
-        team: Team,
-        member: TeamMembership | None,
+        team: Department,
+        member: User | None,
         *,
         actor: User | None,
         event: str,
@@ -337,16 +334,15 @@ class Assignment:
     ) -> None:
         """Writes the team and assignee, audits `event`, and tells the people concerned."""
         previous = ticket.assigned_to
-        person = member.user if member else None
         ticket.team = team
         ticket.assigned_team = team.slug
-        ticket.assigned_to = person
+        ticket.assigned_to = member
         ticket.version = F("version") + 1
         ticket.save(update_fields=["team", "assigned_team", "assigned_to", "version"])
         ticket.refresh_from_db(fields=["version"])
         self.reviews_follow_owner(ticket)
         if member is not None:
-            TeamMembership.objects.filter(pk=member.pk).update(last_assigned_at=timezone.now())
+            User.objects.filter(pk=member.pk).update(last_assigned_at=timezone.now())
         AuditLog.objects.record(
             event,
             actor_type="human" if actor else "system",
@@ -355,18 +351,18 @@ class Assignment:
             payload={
                 "ticket_public_id": ticket.public_id,
                 "team": team.slug,
-                "assignee": person.username if person else None,
+                "assignee": member.username if member else None,
                 "previous": previous.username if previous else None,
                 **payload,
             },
         )
         by = actor.username if actor else "system"
-        if person is not None:
+        if member is not None:
             notifier.assignment_changed(ticket, previous, by, notice)
         else:
             notifier.left_in_queue(ticket, previous, by)
 
-    def move_to_team(self, ticket: Ticket, team: Team, *, pick_member: bool) -> None:
+    def move_to_team(self, ticket: Ticket, team: Department, *, pick_member: bool) -> None:
         """A workflow action's team change: the team, and a person by its strategy when asked;
         otherwise the assignee stays (FR-F2-014)."""
         self.lock(team)
@@ -437,15 +433,14 @@ class Assignment:
                 409, TeamRefusal.ALREADY_ASSIGNED, "someone took this ticket a moment ago"
             )
         team = ticket.team
-        member = team.membership_of(actor) if team is not None else None
-        if team is None or member is None:
+        if team is None or not team.has_member(actor):
             self.place_person(ticket, actor)
             return
         self.lock(team)
         self.place(
             ticket,
             team,
-            member,
+            actor,
             actor=actor,
             event="ticket_assigned",
             payload={"trigger": AssignmentTrigger.TAKE.value},
@@ -462,12 +457,42 @@ class Assignment:
             return
         team = ticket.team
         if team is None or not (
-            access.covers_team(Permission.TEAMS_SUPERVISE, team.id)
-            or team.membership_of(actor) is not None
+            access.covers_team(Permission.TEAMS_SUPERVISE, team.id) or team.has_member(actor)
         ):
             raise TeamError(403, TeamRefusal.NOT_A_MEMBER, "you're not in this ticket's team")
         if not ticket.is_held_by_security():
             self.check_category_scope(actor, ticket)
+
+    def release(
+        self, actor: User | None, user: User, *, reason: str, team: Department | None = None
+    ) -> list[str]:
+        """Puts `user`'s open tickets, or only those of `team`, back in their team's queue."""
+        from apps.lifecycle.domain.vocabulary import StatusKind
+        from apps.tickets.models import Ticket
+
+        held = (
+            Ticket.objects.select_for_update(of=("self",))
+            .filter(assigned_to=user, resolved_at__isnull=True)
+            .exclude(workflow_status__kind=StatusKind.COMPLETED.value)
+            .select_related("team")
+        )
+        if team is not None:
+            held = held.filter(team=team)
+        released = []
+        for ticket in held:
+            queue = ticket.team or Department.objects.fallback()
+            if queue is None:
+                continue
+            self.place(
+                ticket,
+                queue,
+                None,
+                actor=actor,
+                event="ticket_unassigned",
+                payload={"reason": reason},
+            )
+            released.append(ticket.public_id)
+        return released
 
     def may_take(self, ticket: Ticket, actor: User) -> bool:
         """Whether `actor` may take the ticket now."""
@@ -555,7 +580,7 @@ class Assignment:
         payload: dict[str, Any] | None = None,
         notice: Notice | None = None,
     ) -> None:
-        """Someone outside the team takes the ticket: no membership to stamp."""
+        """Someone outside the team takes the ticket, so its turn order stays."""
         previous = ticket.assigned_to
         ticket.assigned_to = actor
         ticket.version = F("version") + 1
@@ -582,14 +607,9 @@ class Assignment:
         if ticket.assigned_to_id is None:
             return False
         team = ticket.team
-        holder = (
-            TeamMembership.objects.with_load(today(team))
-            .filter(team=team, user_id=ticket.assigned_to_id)
-            .first()
-        )
-        if holder is None:
+        if team is None or not team.has_member(ticket.assigned_to):
             return ticket.assigned_to is not None and ticket.assigned_to.is_active
-        return holder.user.is_active and holder.is_available and not holder.on_leave
+        return team.on_duty(today(team)).filter(pk=ticket.assigned_to_id).exists()
 
     def reassign(self, public_id: str, actor: User, request: ReassignRequest) -> Ticket:
         """Moves a ticket to another person or team with a reason, audited (UC-F2-03)."""
@@ -626,11 +646,7 @@ class Assignment:
             category = self.category_for(ticket, current, target, request.to_category)
             self.lock(target)
             if request.to_user:
-                member = (
-                    TeamMembership.objects.select_related("user")
-                    .filter(team=target, user__username=request.to_user, user__is_active=True)
-                    .first()
-                )
+                member = target.members().filter(username=request.to_user).first()
                 if member is None and not takes_over:
                     raise TeamError(
                         422,
@@ -644,7 +660,7 @@ class Assignment:
             Reassignment.objects.create(
                 ticket=ticket,
                 from_user=ticket.assigned_to,
-                to_user=actor if takes_over else (member.user if member else None),
+                to_user=actor if takes_over else member,
                 from_team=current,
                 to_team=target,
                 from_category=before_category,
@@ -704,7 +720,7 @@ class Assignment:
         if ticket.resolved_at is not None or (status is not None and status.is_completed):
             return ReassignOptions(note_min, [])
         teams = []
-        for team in Team.objects.filter(is_active=True).order_by("name"):
+        for team in Department.objects.live().order_by("name"):
             try:
                 self.check_reassigner(actor, ticket, ticket.team, team)
             except TeamError:
@@ -712,19 +728,19 @@ class Assignment:
             choices = self.category_choices(ticket, ticket.team, team)
             if choices == []:
                 continue
-            members = team.memberships.filter(user__is_active=True).order_by("user__username")
+            members = team.members().order_by("username")
             teams.append(
                 ReassignTeam(
                     slug=team.slug,
                     name=team.name,
                     categories=choices or [],
-                    members=list(members.values_list("user__username", flat=True)),
+                    members=list(members.values_list("username", flat=True)),
                 )
             )
         return ReassignOptions(note_min, teams, self.may_take_over(ticket, actor))
 
     def check_reassigner(
-        self, actor: User, ticket: Ticket, current: Team | None, target: Team
+        self, actor: User, ticket: Ticket, current: Department | None, target: Department
     ) -> None:
         """BR-F2-04, ADR-0066: the assignee or the lead to any team, a supervisor of both teams
         anywhere; a ticket security holds leaves its team only by its lead or a supervisor."""
@@ -752,7 +768,7 @@ class Assignment:
             raise TeamError(403, TeamRefusal.NOT_ALLOWED, "security works security tickets only")
 
     def category_for(
-        self, ticket: Ticket, current: Team | None, target: Team, asked: str | None
+        self, ticket: Ticket, current: Department | None, target: Department, asked: str | None
     ) -> str | None:
         """The category after a move: kept when the target owns it, else the active one it owns or
         names."""
@@ -773,7 +789,7 @@ class Assignment:
         )
 
     def category_choices(
-        self, ticket: Ticket, current: Team | None, target: Team
+        self, ticket: Ticket, current: Department | None, target: Department
     ) -> list[str] | None:
         """The active categories a move to `target` may choose from; None when the ticket keeps
         its own."""
@@ -782,8 +798,8 @@ class Assignment:
             return None
         return list(Category.objects.active().filter(slug__in=owned).values_list("slug", flat=True))
 
-    def team(self, slug: str) -> Team:
-        found = Team.objects.filter(slug=slug, is_active=True).first()
+    def team(self, slug: str) -> Department:
+        found = Department.objects.live().filter(slug=slug).first()
         if found is None:
             raise TeamError(404, TeamRefusal.TEAM_NOT_FOUND, f"no active team {slug!r}")
         return found

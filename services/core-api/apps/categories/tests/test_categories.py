@@ -152,11 +152,12 @@ def test_only_security_is_the_security_category():
 
 @pytest.mark.django_db
 def test_every_seeded_cloud_category_has_an_owning_team():
-    from apps.teams.models import Team, TeamCategory
+    from apps.accounts.models import Department
+    from apps.teams.models import TeamCategory
 
     owners = dict(TeamCategory.objects.values_list("category", "team__slug"))
     assert owners == {slug: slug for slug in CLOUD_SLUGS}
-    assert Team.objects.get(slug="other").is_fallback is True
+    assert Department.objects.get(slug="other").is_fallback is True
 
 
 # ── reading ──

@@ -10,6 +10,7 @@ from typing import Any
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.accounts.models import Assignment, AssignmentSource, Department, User
@@ -49,7 +50,7 @@ class Departments:
         if not (draft.name or "").strip():
             raise OrgError(422, OrgRefusal.DEPARTMENT_NAME_REQUIRED, "a department needs a name")
         with transaction.atomic():
-            if Department.objects.filter(code=code).exists():
+            if Department.objects.filter(Q(code=code) | Q(slug=code.lower())).exists():
                 raise OrgError(409, OrgRefusal.DEPARTMENT_CODE_TAKEN, f"{code} is taken")
             parent = self.live(draft.parent) if draft.parent else None
             self.check_reach(actor, parent, everywhere=parent is None or bool(draft.head))
@@ -123,10 +124,13 @@ class Departments:
                     f"{department.code} still has people or departments",
                     {"people": people, "departments": children},
                 )
+            self.check_handles_nothing(department)
             before = self.snapshot(department)
-            grants.set_department_head(actor, department, None)
+            self.move_headship(actor, department, None)
             grants.end_rows(
-                Assignment.objects.active().filter(scope_department=department),
+                Assignment.objects.active().filter(
+                    Q(scope_department=department) | Q(scope_team=department)
+                ),
                 EndReason.DEPARTMENT_ARCHIVED,
                 actor,
                 reason,
@@ -146,9 +150,41 @@ class Departments:
                 raise OrgError(404, OrgRefusal.USER_NOT_FOUND, f"no active user {username!r}")
             if actor is not None and head.pk == actor.pk and department.head_id != actor.pk:
                 raise OrgError(403, OrgRefusal.OWN_RIGHTS, "another person makes you a head")
+        self.move_headship(actor, department, head)
+
+    def move_headship(self, actor: User | None, department: Department, head: User | None) -> None:
+        """Makes `head` the head and the lead of its tickets, ending the previous one's grants."""
+        previous = department.head
+        if previous is not None and previous != head:
+            grants.set_team_lead(actor, department, previous, lead=False)
         department.head = head
         department.save(update_fields=["head"])
         grants.set_department_head(actor, department, head)
+        if head is not None and head.is_support_staff:
+            grants.set_team_lead(actor, department, head, lead=True)
+
+    def check_handles_nothing(self, department: Department) -> None:
+        """Refuses to archive a department tickets still depend on (ADR-0067)."""
+        if department.is_fallback:
+            raise OrgError(
+                422, OrgRefusal.FALLBACK_REQUIRED, "make another department the fallback first"
+            )
+        owned = sorted(department.categories.values_list("category", flat=True))
+        if owned:
+            raise OrgError(
+                422,
+                OrgRefusal.CATEGORY_UNOWNED,
+                f"nobody would own {', '.join(owned)}",
+                {"categories": owned},
+            )
+        waiting = department.tickets.filter(resolved_at__isnull=True).count()
+        if waiting:
+            raise OrgError(
+                409,
+                OrgRefusal.DEPARTMENT_HAS_OPEN_TICKETS,
+                f"{department.code} still has open tickets",
+                {"tickets": waiting},
+            )
 
     # ── people ──
 
@@ -191,13 +227,21 @@ class Departments:
         department: Department,
         reason: str,
     ) -> bool:
-        """Moves `user` into `department`, flagging their department-scoped grants for review
-        (BR-F14-13); False when they were already there."""
+        """Moves `user` into `department`: their old department's tickets go back to its queue and
+        their department-scoped grants are flagged for review (BR-F14-13); False when they were already there."""
+        from apps.teams.services.assignment import assignment
+
         if user.department_id == department.id:
             return False
         previous = user.department
         user.department = department
-        user.save(update_fields=["department"])
+        user.last_assigned_at = None
+        user.save(update_fields=["department", "last_assigned_at"])
+        released = (
+            assignment.release(actor, user, reason="assignee_moved", team=previous)
+            if previous is not None
+            else []
+        )
         if previous is not None:
             due = timezone.now() + timedelta(days=settings.THRESHOLDS.access.mover_review_days)
             Assignment.objects.active().filter(
@@ -214,6 +258,7 @@ class Departments:
                 "user": user.username,
                 "from": previous.code if previous else None,
                 "to": department.code,
+                "tickets": released,
                 "reason": reason,
             },
         )

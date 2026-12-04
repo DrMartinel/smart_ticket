@@ -3,29 +3,22 @@
 import { Page, PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, TableStatus } from "@/components/ui/states";
 
-// Teams (F2 · Teams 9-646): every team, the categories it owns and its members; a new team opens on its own page.
+// Teams (F2, ADR-0067): every department as a team, the categories it owns and who works there.
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import Modal from "@/components/Modal";
 import { SectionTabs } from "@/components/TabNav";
-import { BLANK_TEAM, STRATEGY_LABEL, TeamForm, bodyOf, type TeamDraft } from "@/components/teams/TeamForm";
-import { ApiError, api } from "@/lib/api";
+import { STRATEGY_LABEL } from "@/components/teams/TeamForm";
+import { api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
-import type { TeamDetailOut, TeamOut } from "@/lib/types/generated";
+import type { TeamOut } from "@/lib/types/generated";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { P, can } from "@/lib/permissions";
 
 export default function TeamsPage() {
   const user = useRequireAuth();
-  const router = useRouter();
   const [teams, setTeams] = useState<TeamOut[] | null>(null);
-  const [draft, setDraft] = useState<TeamDraft | null>(null);
-  const [taken, setTaken] = useState<{ category: string; team: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -41,22 +34,6 @@ export default function TeamsPage() {
   }, [user, load]);
 
   if (!user) return null;
-  const canEdit = can(user, P.teamsManage);
-
-  const create = async (move = false) => {
-    if (!draft) return;
-    setError(null);
-    try {
-      const created = await api.post<TeamDetailOut>("/api/teams", bodyOf(draft, true, move));
-      router.push(`/admin/settings/teams/${created.slug}`);
-    } catch (err) {
-      if (err instanceof ApiError && err.code === "category_taken") {
-        setTaken(err.details as { category: string; team: string });
-        return;
-      }
-      setError(err instanceof ApiError ? err.message : "Couldn't create the team.");
-    }
-  };
 
   const active = teams?.filter((t) => t.is_active).length ?? 0;
   const members = teams?.reduce((n, t) => n + t.members_count, 0) ?? 0;
@@ -68,25 +45,10 @@ export default function TeamsPage() {
         className="mb-2"
         eyebrow="Admin / People & access"
         title="Teams"
-        description={<>{teams ? `${active} active teams · ${members} memberships. ` : ""}Each category belongs to exactly one active team.</>}
-        actions={
-      <>
-      {canEdit && (
-        <Button
-          onClick={() => {
-            setDraft({ ...BLANK_TEAM });
-            setTaken(null);
-            setError(null);
-          }}
-        >
-          New team
-        </Button>
-      )}
-      </>
-      }
+        description={<>{teams ? `${active} teams · ${members} people who take tickets. ` : ""}Every department is a team: its support staff take its tickets. Add a team or a person under Departments.</>}
       />
 
-      {error && !draft && <ErrorState title={error} onRetry={() => { setError(null); void load(); }} />}
+      {error && <ErrorState title={error} onRetry={() => { setError(null); void load(); }} />}
 
       <Card className="overflow-x-auto">
         <Table className="min-w-[820px]">
@@ -108,7 +70,10 @@ export default function TeamsPage() {
                   <Link href={`/admin/settings/teams/${t.slug}`} className="font-medium text-primary hover:underline">
                     {t.name}
                   </Link>
-                  <span className="block font-mono text-[11px] text-muted-foreground">{t.slug}</span>
+                  <span className="block font-mono text-[11px] text-muted-foreground">
+                    {t.code}
+                    {t.parent ? ` · in ${t.parent}` : ""}
+                  </span>
                 </TableCell>
                 <TableCell>
                   <span className="flex flex-wrap gap-1">
@@ -148,40 +113,6 @@ export default function TeamsPage() {
         </Table>
       </Card>
 
-      <Modal
-        open={!!draft}
-        onClose={() => setDraft(null)}
-        title="New team"
-        subtitle="You add members on the team's page once it exists."
-        size="xl"
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setDraft(null)}>
-              Cancel
-            </Button>
-            <Button disabled={!draft?.reason.trim() || !draft?.name || !draft?.slug} onClick={() => void create()}>
-              Create team
-            </Button>
-          </>
-        }
-      >
-        {draft && (
-          <div className="flex flex-col gap-3">
-            <TeamForm draft={draft} create onChange={(patch) => setDraft({ ...draft, ...patch })} />
-            {taken && (
-              <div className="flex flex-wrap items-center gap-3 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn">
-                <span>
-                  {taken.category} belongs to team {taken.team}.
-                </span>
-                <Button variant="outline" onClick={() => void create(true)}>
-                  Move it to the new team
-                </Button>
-              </div>
-            )}
-            {error && <ErrorState compact title="The team wasn't created">{error}</ErrorState>}
-          </div>
-        )}
-      </Modal>
     </Page>
   );
 }

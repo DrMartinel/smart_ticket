@@ -20,7 +20,7 @@ from apps.review.models import (
     ReviewError,
     ReviewItem,
 )
-from apps.teams.models import Team
+from apps.accounts.models import Department
 from apps.tickets.domain.router import ReviewQueue
 from apps.review.request_schema import DecisionIn
 from apps.review.services.decisions import review_decisions
@@ -187,7 +187,7 @@ def test_a_confirmation_with_no_category_shown_saves_none_and_goes_to_the_fallba
     ticket = confirm(item, technician_user)
 
     assert ticket.category is None
-    assert ticket.team == Team.objects.get(is_fallback=True)
+    assert ticket.team == Department.objects.get(is_fallback=True)
     assert AuditLog.objects.get(event="assignment_failed").payload["reason"] == "no_category"
 
 

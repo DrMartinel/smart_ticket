@@ -325,9 +325,8 @@ class TicketManager(models.Manager["Ticket"]):
         from apps.accounts.domain.access import Access
         from apps.accounts.domain.catalog import Permission
         from apps.review.models import ReviewItem
-        from apps.teams.models import TeamMembership
 
-        teams = TeamMembership.objects.filter(user=user).values("team")
+        teams = [user.department_id] if user.is_support_staff and user.department_id else []
         tickets = tickets.filter(
             models.Q(assigned_to=user) | models.Q(assigned_to__isnull=True, team__in=teams)
         )
@@ -680,7 +679,11 @@ class Ticket(BaseModel):
     # The team's slug, kept equal to `team` for existing readers (FR-F2-013).
     assigned_team = models.CharField(max_length=50, null=True, blank=True)
     team = models.ForeignKey(
-        "teams.Team", on_delete=models.PROTECT, null=True, blank=True, related_name="tickets"
+        "accounts.Department",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="tickets",
     )
     assigned_to = models.ForeignKey(
         settings.AUTH_USER_MODEL,

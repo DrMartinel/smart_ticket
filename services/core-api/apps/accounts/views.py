@@ -110,7 +110,7 @@ def staff(request: AuthedRequest) -> QuerySet[User]:
 def people(request: AuthedRequest) -> QuerySet[User]:
     return (
         User.objects.select_related(*PERSON_RELATIONS)
-        .prefetch_related("assignments__role", "team_memberships__team")
+        .prefetch_related("assignments__role")
         .order_by("username")
     )
 
@@ -168,7 +168,7 @@ def deactivate_person(request: AuthedRequest, username: str, payload: ReasonIn) 
 def person(username: str) -> User:
     found = (
         User.objects.select_related(*PERSON_RELATIONS)
-        .prefetch_related("assignments__role", "team_memberships__team")
+        .prefetch_related("assignments__role")
         .filter(username=username)
         .first()
     )
@@ -462,12 +462,14 @@ def review_items() -> Any:
 @org_router.get("/departments", auth=SessionAuth(), response=list[DepartmentOut])
 @require(Permission.ORG_DEPARTMENTS_READ, agent=AgentTier.NONE)
 def list_departments(request: AuthedRequest, include_archived: bool = False) -> list[DepartmentOut]:
-    rows = Department.objects.select_related("parent", "head").annotate(
-        members=Count("people", filter=Q(people__is_active=True))
+    rows = (
+        Department.objects.select_related("parent", "head")
+        .prefetch_related("categories")
+        .annotate(active_people=Count("people", filter=Q(people__is_active=True)))
     )
     if not include_archived:
         rows = rows.filter(archived_at__isnull=True)
-    return [DepartmentOut.of(d, d.members) for d in rows.order_by("code")]
+    return [DepartmentOut.of(d, d.active_people) for d in rows.order_by("code")]
 
 
 @org_router.post("/departments", auth=SessionAuth(), response=DepartmentOut)
@@ -497,7 +499,7 @@ def department_people(request: AuthedRequest, code: str) -> QuerySet[User]:
     return (
         User.objects.filter(department=department)
         .select_related(*PERSON_RELATIONS)
-        .prefetch_related("assignments__role", "team_memberships__team")
+        .prefetch_related("assignments__role")
         .order_by("username")
     )
 

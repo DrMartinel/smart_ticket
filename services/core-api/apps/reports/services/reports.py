@@ -16,7 +16,7 @@ from django.conf import settings
 from django.db.models import Count, Min, Q, QuerySet
 from django.utils import timezone
 
-from apps.accounts.models import User
+from apps.accounts.models import Department, User
 from apps.accounts.domain.access import Access
 from apps.accounts.domain.catalog import Permission
 from apps.core.errors import CodedError
@@ -37,7 +37,7 @@ from apps.rollout.services.rollout import rollout
 from apps.security.models import SecurityAlert
 from apps.security.domain.vocabulary import AlertKind, Resolution
 from apps.sla.models import Clock, ClockState
-from apps.teams.models import Reassignment, Team, TeamMembership
+from apps.teams.models import Reassignment
 from apps.tickets.models import Incident, IncidentStatus, RoutingDecision, Ticket, TicketRating
 from apps.tickets.domain.router import ReasonCode
 
@@ -419,7 +419,7 @@ class Reports:
         team_ids = Access.of(viewer).team_ids(Permission.REPORTS_TEAMS_READ)
         if team_ids is None:
             return [team] if team else None
-        led = set(Team.objects.filter(id__in=team_ids).values_list("slug", flat=True))
+        led = set(Department.objects.filter(id__in=team_ids).values_list("slug", flat=True))
         if team is None and led:
             return sorted(led)
         if team is not None and team in led:
@@ -429,7 +429,6 @@ class Reports:
     def department_scope(self, viewer: User, department: str | None) -> list[str] | None:
         """The department codes `viewer` may read with `department` asked for, subtrees
         included; None means every department (FR-F14-014)."""
-        from apps.accounts.models import Department
         from apps.accounts.services.departments import departments
 
         reach = Access.of(viewer).department_ids(Permission.REPORTS_OPERATIONS_READ)
@@ -623,7 +622,7 @@ class Reports:
     # ── teams (UC-F10-02) ──
 
     def team(self, viewer: User, slug: str, start: date | None, end: date | None) -> TeamReport:
-        team = Team.objects.filter(slug=slug).select_related("calendar").first()
+        team = Department.objects.filter(slug=slug).select_related("calendar").first()
         if team is None:
             raise ReportError(404, ReportRefusal.TEAM_NOT_FOUND, "team not found")
         zone = report_zone()
@@ -631,13 +630,11 @@ class Reports:
         end = end or today
         start = start or end - timedelta(days=6)
         period = Period.days(start, end, zone)
-        memberships = TeamMembership.objects.filter(team=team).select_related("user")
-        own = memberships.filter(user=viewer).first()
         led = Access.of(viewer).team_ids(Permission.REPORTS_TEAMS_READ)
         if led is None or team.id in led:
-            shown = list(memberships.order_by("user__username"))
-        elif own is not None:
-            shown = [own]
+            shown = list(team.members().order_by("username"))
+        elif team.has_member(viewer):
+            shown = [viewer]
         else:
             raise ReportError(403, ReportRefusal.SCOPE_DENIED, "not a member of this team")
         facts = TicketFacts.objects.filter(
@@ -665,8 +662,7 @@ class Reports:
             workflow_status__kind=StatusKind.COMPLETED.value
         )
 
-    def member_row(self, membership: TeamMembership, team: Team, period: Period) -> MemberRow:
-        user = membership.user
+    def member_row(self, user: User, team: Department, period: Period) -> MemberRow:
         now = timezone.now()
         buckets = dict.fromkeys((b[0] for b in AGE_BUCKETS), 0)
         for ticket in self.open_tickets().filter(assigned_to=user).select_related("team__calendar"):
@@ -685,7 +681,7 @@ class Reports:
         return MemberRow(
             username=user.username,
             display_name=user.get_full_name() or user.username,
-            role=membership.role,
+            role="lead" if team.is_lead(user) else "member",
             open_now=sum(buckets.values()),
             age_buckets=buckets,
             resolved_in_period=Ticket.objects.filter(

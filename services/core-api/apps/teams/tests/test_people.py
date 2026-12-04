@@ -5,10 +5,15 @@ from __future__ import annotations
 import json
 from datetime import timedelta
 
-from apps.accounts.models import AuthSource
 from apps.audit.models import AuditLog
 from apps.categories.models import Category
-from apps.teams.models import Leave, Team, TeamCategory, TeamMembership
+from apps.accounts.domain.access import Access
+from apps.accounts.models import Department
+from apps.accounts.domain.catalog import Permission
+from apps.accounts.models import User
+from apps.accounts.services.departments import departments
+from apps.teams.testing import join
+from apps.teams.models import Leave, TeamCategory
 from apps.teams.tests.conftest import handed_off, person
 from apps.teams.services.assignment import today
 from apps.tickets.models import Ticket
@@ -25,7 +30,7 @@ def send(client, method: str, url: str, body: dict | None = None):
 
 def test_going_unavailable_moves_nothing(network, api_as):
     """AC-F2-08: vy.tt keeps her 3 tickets; the lead sees them flagged."""
-    TeamMembership.objects.filter(user=network.people["vy"]).update(is_available=True)
+    User.objects.filter(pk=network.people["vy"].pk).update(is_available=True)
 
     response = send(
         api_as(network.people["vy"]), "put", "/api/me/availability", {"is_available": False}
@@ -239,70 +244,79 @@ def test_a_category_moves_when_asked_and_is_audited(network, api_as):
 
 
 def test_a_team_change_needs_a_reason(network, api_as):
-    response = send(api_as(network.people["huy"]), "patch", "/api/teams/network", {"name": "Net"})
+    response = send(
+        api_as(network.people["huy"]), "patch", "/api/teams/network", {"strategy": "round_robin"}
+    )
 
     assert response.json()["code"] == "reason_required"
 
 
-def test_a_new_team_takes_a_category_and_a_technician_cannot_create_one(network, api_as):
-    body = {
-        "slug": "cloud",
-        "name": "Cloud",
-        "categories": ["platform"],
-        "move_categories": True,
-        "reason": "Nhóm cloud mới",
-    }
-
-    refused = send(api_as(network.people["khoa"]), "post", "/api/teams", body)
-    created = send(api_as(network.people["huy"]), "post", "/api/teams", body)
-
-    assert refused.status_code == 403
-    assert created.status_code == 201
-    assert Team.objects.get(categories__category="platform").slug == "cloud"
-
-
-def test_a_company_sign_in_user_is_added_and_removed_here(network, api_as):
-    keycloak_user = person("quang.nv")
-    keycloak_user.auth_source = AuthSource.OIDC.value
-    keycloak_user.save(update_fields=["auth_source"])
-    client = api_as(network.people["huy"])
-
-    added = send(
-        client, "post", "/api/teams/network/members", {"username": "quang.nv", "role": "lead"}
-    )
-    joined = TeamMembership.objects.filter(team__slug="network", user=keycloak_user).first()
-    removed = send(client, "delete", "/api/teams/network/members/quang.nv")
-
-    assert added.status_code == 200
-    assert joined is not None and joined.role == "lead"
-    assert removed.status_code == 204
-    assert not TeamMembership.objects.filter(user=keycloak_user).exists()
-
-
-def test_a_local_member_is_added_and_removed_with_audit(network, api_as):
-    client = api_as(network.people["huy"])
+def test_a_person_placed_in_a_department_takes_its_tickets(network, api_as):
     newcomer = person("tu.dv")
 
-    added = send(client, "post", "/api/teams/network/members", {"username": "tu.dv"})
-    removed = client.delete("/api/teams/network/members/tu.dv")
-
-    assert (added.status_code, removed.status_code) == (200, 204)
-    assert not TeamMembership.objects.filter(user=newcomer).exists()
-    changes = [a.payload["change"] for a in AuditLog.objects.filter(event="membership_changed")]
-    assert sorted(changes) == ["added", "removed"]
-
-
-def test_a_requester_is_never_made_a_team_member(network, api_as):
     response = send(
         api_as(network.people["huy"]),
         "post",
-        "/api/teams/network/members",
-        {"username": "lan.nt", "role": "member"},
+        f"/api/org/departments/{network.team.code}/people",
+        {"username": "tu.dv", "reason": "Joins networking"},
     )
 
-    assert response.status_code == 422
-    assert response.json()["code"] == "not_support_staff"
-    assert not TeamMembership.objects.filter(user=network.people["lan"]).exists()
+    assert response.status_code == 200
+    newcomer.refresh_from_db()
+    assert network.team.has_member(newcomer)
+
+
+def test_an_employee_in_a_department_is_never_given_a_ticket(network):
+    join(network.team, network.people["lan"])
+
+    assert network.people["lan"] not in network.team.eligible(today())
+    assert not network.team.has_member(network.people["lan"])
+
+
+def test_moving_a_person_returns_their_open_tickets(network):
+    khoa = network.people["khoa"]
+    held = handed_off(network.people["lan"], team=network.team, assigned_to=khoa)
+    elsewhere = handed_off(
+        network.people["lan"], team=Department.objects.get(slug="access"), assigned_to=khoa
+    )
+
+    departments.place(network.people["huy"], khoa, Department.objects.get(slug="compute"), "moves")
+
+    held.refresh_from_db()
+    elsewhere.refresh_from_db()
+    assert (held.team, held.assigned_to) == (network.team, None)
+    assert elsewhere.assigned_to == khoa
+
+
+def test_a_head_cannot_change_handling_settings(network, api_as):
+    response = send(
+        api_as(network.people["duc"]),
+        "patch",
+        "/api/teams/network",
+        {"strategy": "round_robin", "reason": "x"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_a_parent_does_not_get_its_childrens_tickets(network):
+    parent = Department.objects.create(code="IT-ALL", name="IT")
+    boss = person("boss.it")
+    join(parent, boss, lead=True)
+    Department.objects.filter(pk=network.team.pk).update(parent=parent)
+
+    assert boss not in network.team.eligible(today())
+    assert not network.team.is_lead(boss)
+
+
+def test_a_head_does_not_lead_child_departments(network):
+    parent = Department.objects.create(code="IT-ALL", name="IT")
+    boss = person("boss.it")
+    join(parent, boss, lead=True)
+    Department.objects.filter(pk=network.team.pk).update(parent=parent)
+
+    team_ids = Access.of(boss).team_ids(Permission.REPORTS_TEAMS_READ)
+    assert team_ids == frozenset({parent.pk})
 
 
 def test_the_staff_list_leaves_out_requesters_and_the_deactivated(network, api_as):

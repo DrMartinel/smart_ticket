@@ -161,55 +161,22 @@ class People:
 
     def leave(self, actor: User | None, user: User, reason: str) -> dict[str, Any]:
         """Ends everything `user` holds; the identity sync calls this for a Keycloak leaver."""
-        from apps.teams.models import TeamMembership
-        from apps.teams.services.config import team_config
+        from apps.teams.services.assignment import assignment
 
         if user.status == PersonStatus.DEACTIVATED.value and not user.is_active:
             return {}
         for department in user.headed_departments.filter(archived_at__isnull=True):
             departments.set_head(actor, department, "")
-        teams = []
-        for membership in TeamMembership.objects.filter(user=user).select_related("team"):
-            teams.append(membership.team.slug)
-            team_config.leave(actor, membership, reason)
+        teams = [user.department.slug] if user.department and user.is_support_staff else []
         ended = grants.end_rows(
             Assignment.objects.active().filter(user=user), EndReason.DEACTIVATED, actor, reason
         )
-        tickets = self.release_tickets(actor, user)
+        tickets = assignment.release(actor, user, reason="assignee_left")
         self.set_status(actor, user, PersonStatus.DEACTIVATED, reason, active=False)
         sessions.revoke_user(user, "deactivated")
         summary = {"teams": teams, "grants": ended, "tickets": tickets}
         self.audit("person_left", actor, user, {**summary, "reason": reason})
         return summary
-
-    def release_tickets(self, actor: User | None, user: User) -> list[str]:
-        """Puts the leaver's open tickets back in their team's queue, telling its lead."""
-        from apps.lifecycle.domain.vocabulary import StatusKind
-        from apps.teams.models import Team
-        from apps.teams.services.assignment import assignment
-        from apps.tickets.models import Ticket
-
-        released = []
-        open_tickets = (
-            Ticket.objects.select_for_update(of=("self",))
-            .filter(assigned_to=user, resolved_at__isnull=True)
-            .exclude(workflow_status__kind=StatusKind.COMPLETED.value)
-            .select_related("team")
-        )
-        for ticket in open_tickets:
-            team = ticket.team or Team.objects.fallback()
-            if team is None:
-                continue
-            assignment.place(
-                ticket,
-                team,
-                None,
-                actor=actor,
-                event="ticket_unassigned",
-                payload={"reason": "assignee_left"},
-            )
-            released.append(ticket.public_id)
-        return released
 
     def check_change(self, actor: User, user: User) -> None:
         if user.pk == actor.pk:

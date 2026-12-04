@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING
 from django.db import transaction
 from django.db.models import Case, F, QuerySet, Value, When
 
-from apps.accounts.models import User
+from apps.accounts.models import Department, User
 from apps.accounts.domain.access import Access
 from apps.accounts.domain.catalog import Permission
 from apps.audit.models import AuditLog
 from apps.lifecycle.domain.vocabulary import StatusKind
-from apps.teams.models import Leave, MembershipRole, Team, TeamMembership
+from apps.teams.models import Leave
 from apps.teams.services.assignment import TeamError
 from apps.teams.domain.vocabulary import TeamRefusal
 
@@ -28,18 +28,24 @@ class People:
     # ── availability and leave ──
 
     def set_availability(
-        self, actor: User, is_available: bool, *, user: User | None = None, team: Team | None = None
-    ) -> list[TeamMembership]:
-        """Sets availability on every team of `user` (default: the actor), or one team as its lead.
+        self,
+        actor: User,
+        is_available: bool,
+        *,
+        user: User | None = None,
+        team: Department | None = None,
+    ) -> User:
+        """Sets whether `user` (default: the actor) may get new tickets; `team`'s lead sets its members'.
         Tickets already assigned stay where they are (BR-F2-07)."""
         user = user or actor
         if user != actor:
             self.check_lead_of(actor, user, team)
         with transaction.atomic():
-            rows = TeamMembership.objects.filter(user=user)
-            if team is not None:
-                rows = rows.filter(team=team)
-            changed = rows.exclude(is_available=is_available).update(is_available=is_available)
+            changed = (
+                User.objects.filter(pk=user.pk)
+                .exclude(is_available=is_available)
+                .update(is_available=is_available)
+            )
             AuditLog.objects.record(
                 "availability_changed",
                 actor_type="human",
@@ -48,10 +54,11 @@ class People:
                     "user": user.username,
                     "is_available": is_available,
                     "team": team.slug if team else None,
-                    "memberships": changed,
+                    "changed": bool(changed),
                 },
             )
-        return list(TeamMembership.objects.filter(user=user).select_related("team"))
+        user.refresh_from_db(fields=["is_available"])
+        return user
 
     def add_leave(
         self, actor: User, starts_on: date, ends_on: date, note: str, *, user: User | None = None
@@ -95,23 +102,26 @@ class People:
             },
         )
 
-    def check_lead_of(self, actor: User, user: User, team: Team | None) -> None:
-        """A supervisor of the team edits anyone in it; a lead edits members of a team they lead."""
-        if team is not None and Access.of(actor).covers_team(Permission.TEAMS_SUPERVISE, team.id):
+    def check_lead_of(self, actor: User, user: User, team: Department | None) -> None:
+        """A supervisor of the team edits anyone in it; a lead edits members of the team they lead."""
+        if team is not None and not team.has_member(user):
+            raise TeamError(
+                404, TeamRefusal.USER_NOT_IN_TEAM, f"{user.username} is not in team {team.slug}"
+            )
+        access = Access.of(actor)
+        if team is not None and access.covers_team(Permission.TEAMS_SUPERVISE, team.id):
             return
-        if team is None and Access.of(actor).holds_everywhere(Permission.TEAMS_SUPERVISE):
+        if team is None and access.holds_everywhere(Permission.TEAMS_SUPERVISE):
             return
-        led = TeamMembership.objects.filter(user=actor, role=MembershipRole.LEAD.value)
-        if team is not None:
-            led = led.filter(team=team)
-        if not TeamMembership.objects.filter(user=user, team__in=led.values("team")).exists():
+        home = user.department
+        if home is None or not home.has_member(user) or not home.is_lead(actor):
             raise TeamError(
                 403, TeamRefusal.LEAD_REQUIRED, "only their team lead or a manager can change that"
             )
 
     # ── the team views ──
 
-    def queue(self, team: Team, actor: User, *, unassigned: bool) -> QuerySet[Ticket]:
+    def queue(self, team: Department, actor: User, *, unassigned: bool) -> QuerySet[Ticket]:
         """The team's open tickets: unowned first, then the earliest due (FR-F2-012)."""
         from apps.tickets.models import Ticket
 
@@ -128,11 +138,11 @@ class People:
             "owned", F("sla_due_at").asc(nulls_last=True), "created_at"
         )
 
-    def supervises(self, actor: User, team: Team) -> bool:
+    def supervises(self, actor: User, team: Department) -> bool:
         return Access.of(actor).covers_team(Permission.TEAMS_SUPERVISE, team.id)
 
-    def check_member_or_manager(self, actor: User, team: Team) -> None:
-        if self.supervises(actor, team) or team.membership_of(actor) is not None:
+    def check_member_or_manager(self, actor: User, team: Department) -> None:
+        if self.supervises(actor, team) or team.has_member(actor):
             return
         raise TeamError(403, TeamRefusal.NOT_A_MEMBER, f"you're not in team {team.slug}")
 

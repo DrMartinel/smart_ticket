@@ -1,4 +1,4 @@
-"""Team endpoints: teams and members, the team queue and workload, and a person's availability and
+"""Team endpoints: departments as teams, the team queue and workload, and a person's availability and
 leave (F2 §h). Take and reassign are on the ticket routes."""
 
 from __future__ import annotations
@@ -10,14 +10,13 @@ from django.db.models import Prefetch, QuerySet
 from ninja import Router, Status
 from ninja.pagination import LimitOffsetPagination, paginate
 
-from apps.accounts.models import User
+from apps.accounts.models import Department, User
 from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import AgentTier, AuthedRequest, SessionAuth, require
-from apps.teams.models import Leave, MembershipRole, Team, TeamMembership
-from apps.teams.request_schema import AvailabilityIn, LeaveIn, MemberIn, TeamIn, TeamPatch
+from apps.teams.models import Leave
+from apps.teams.request_schema import AvailabilityIn, LeaveIn, TeamPatch
 from apps.teams.response_schema import (
     LeaveOut,
-    MemberOut,
     MembershipOut,
     MyAvailabilityOut,
     TeamDetailOut,
@@ -38,10 +37,20 @@ router = Router(tags=["teams"])
 me_router = Router(tags=["teams"])
 
 
-def _teams() -> QuerySet[Team]:
-    return Team.objects.prefetch_related(
-        "categories", Prefetch("memberships", TeamMembership.objects.with_load(today()))
-    ).order_by("name")
+def _teams() -> QuerySet[Department]:
+    return (
+        Department.objects.live()
+        .select_related("head", "parent")
+        .prefetch_related(
+            "categories",
+            Prefetch(
+                "people",
+                User.objects.support_staff().with_load(today()),
+                to_attr="staff",
+            ),
+        )
+        .order_by("name")
+    )
 
 
 def _user(username: str) -> User:
@@ -56,7 +65,7 @@ def _user(username: str) -> User:
 
 @router.get("", auth=SessionAuth(), response=list[TeamOut])
 @require(Permission.TEAMS_READ, agent=AgentTier.NONE)
-def teams(request: AuthedRequest) -> QuerySet[Team]:
+def teams(request: AuthedRequest) -> QuerySet[Department]:
     return _teams()
 
 
@@ -66,42 +75,17 @@ def team_workloads(request: AuthedRequest) -> list[TeamLoad]:
     return workloads.of_all(request.auth.user)
 
 
-@router.post("", auth=SessionAuth(), response={201: TeamDetailOut})
-@require(Permission.TEAMS_MANAGE, agent=AgentTier.NONE)
-def create_team(request: AuthedRequest, payload: TeamIn) -> Status:
-    team_config.save(request.auth.user, payload.slug, payload.model_dump(mode="json"), create=True)
-    return Status(201, _teams().get(slug=payload.slug))
-
-
 @router.get("/{slug}", auth=SessionAuth(), response=TeamDetailOut)
 @require(Permission.TEAMS_READ, agent=AgentTier.NONE)
-def team(request: AuthedRequest, slug: str) -> Team:
+def team(request: AuthedRequest, slug: str) -> Department:
     return _teams().get(pk=assignment.team(slug).pk)
 
 
 @router.patch("/{slug}", auth=SessionAuth(), response=TeamDetailOut)
 @require(Permission.TEAMS_MANAGE, agent=AgentTier.NONE)
-def update_team(request: AuthedRequest, slug: str, payload: TeamPatch) -> Team:
-    team_config.save(request.auth.user, slug, payload.model_dump(mode="json"), create=False)
+def update_team(request: AuthedRequest, slug: str, payload: TeamPatch) -> Department:
+    team_config.save(request.auth.user, slug, payload.model_dump(mode="json"))
     return _teams().get(slug=slug)
-
-
-@router.post("/{slug}/members", auth=SessionAuth(), response=MemberOut)
-@require(Permission.TEAMS_MANAGE, agent=AgentTier.NONE)
-def add_member(request: AuthedRequest, slug: str, payload: MemberIn) -> TeamMembership:
-    return team_config.add_member(
-        request.auth.user,
-        assignment.team(slug),
-        _user(payload.username),
-        MembershipRole(payload.role),
-    )
-
-
-@router.delete("/{slug}/members/{username}", auth=SessionAuth(), response={204: None})
-@require(Permission.TEAMS_MANAGE, agent=AgentTier.NONE)
-def remove_member(request: AuthedRequest, slug: str, username: str) -> Status:
-    team_config.remove_member(request.auth.user, assignment.team(slug), _user(username))
-    return Status(204, None)
 
 
 @router.put(
@@ -110,10 +94,11 @@ def remove_member(request: AuthedRequest, slug: str, username: str) -> Status:
 @require(Permission.TEAMS_AVAILABILITY_MANAGE, agent=AgentTier.NONE)
 def set_member_availability(
     request: AuthedRequest, slug: str, username: str, payload: AvailabilityIn
-) -> list[TeamMembership]:
-    return people.set_availability(
+) -> list[MembershipOut]:
+    user = people.set_availability(
         request.auth.user, payload.is_available, user=_user(username), team=assignment.team(slug)
     )
+    return MembershipOut.of(user)
 
 
 # ── the team views ──
@@ -139,7 +124,7 @@ def workload(request: AuthedRequest, slug: str) -> TeamWorkload:
 
 def _mine(user: User) -> dict[str, Any]:
     return {
-        "memberships": list(TeamMembership.objects.filter(user=user).select_related("team")),
+        "memberships": MembershipOut.of(user),
         "leaves": list(Leave.objects.filter(user=user).select_related("user")),
     }
 

@@ -52,8 +52,6 @@ class AccountRights:
         reason: str,
     ) -> User:
         """Sets `username`'s role and capabilities; an employee leaves every team."""
-        from apps.teams.models import TeamMembership
-
         if not reason.strip():
             raise RightsError(422, RightsRefusal.REASON_REQUIRED, "say why the rights change")
         with transaction.atomic():
@@ -69,12 +67,7 @@ class AccountRights:
                 grants.check_not_last_admin(user)
             left = []
             if role is UserRole.EMPLOYEE:
-                from apps.teams.services.config import team_config
-
-                memberships = list(TeamMembership.objects.filter(user=user).select_related("team"))
-                left = sorted(m.team.slug for m in memberships)
-                for membership in memberships:
-                    team_config.leave(actor, membership, "became_employee")
+                left = [user.department.slug] if user.department else []
             user.role = role.value
             user.save(update_fields=["role"])
             self.set_add_ons(actor, user, capabilities, reason.strip())
@@ -87,6 +80,9 @@ class AccountRights:
                     actor,
                     reason.strip(),
                 )
+            else:
+                for department in user.headed_departments.filter(archived_at__isnull=True):
+                    grants.set_team_lead(actor, department, user, lead=True)
             Access.forget(user)
             sessions.revoke_user(user, "rights_changed")
             AuditLog.objects.record(

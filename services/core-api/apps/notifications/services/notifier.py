@@ -13,7 +13,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from apps.accounts.models import Language, User, UserRole
+from apps.accounts.models import Department, Language, User, UserRole
 from apps.audit.models import AuditLog
 from apps.lifecycle.utils.templates import VARIABLES, render
 from apps.notifications.models import MatrixRule, Message, Preference, Template, WebhookSubscription
@@ -29,7 +29,6 @@ from apps.notifications.domain.vocabulary import (
     NotificationEvent,
     RecipientKind,
 )
-from apps.teams.models import MembershipRole, TeamMembership
 
 if TYPE_CHECKING:
     from apps.events.services.bus import Event
@@ -240,9 +239,9 @@ class Notifier:
         if kind in (RecipientKind.ASSIGNEE, RecipientKind.PREVIOUS_ASSIGNEE):
             return user.role in (UserRole.TECHNICIAN.value, UserRole.MANAGER.value)
         if kind is RecipientKind.TEAM_LEAD:
-            return user.team_memberships.filter(role=MembershipRole.LEAD.value).exists()
+            return user.is_support_staff and user.headed_departments.live().exists()
         if kind is RecipientKind.TEAM_MEMBERS:
-            return user.team_memberships.exists()
+            return user.is_support_staff and user.department_id is not None
         return True
 
     def recipients(self, kind: RecipientKind, ticket: Ticket | None, notice: Notice) -> list[User]:
@@ -254,12 +253,14 @@ class Notifier:
             users = list(User.objects.with_capability(_CAPABILITY_KINDS[kind]))
         elif kind in (RecipientKind.TEAM_LEAD, RecipientKind.TEAM_MEMBERS):
             team = notice.team or (ticket.assigned_team if ticket else None)
-            memberships = TeamMembership.objects.filter(
-                team__slug=team, team__is_active=True
-            ).select_related("user")
-            if kind is RecipientKind.TEAM_LEAD:
-                memberships = memberships.filter(role=MembershipRole.LEAD.value)
-            users = [m.user for m in memberships] if team else []
+            department = Department.objects.live().filter(slug=team).first() if team else None
+            if department is None:
+                users = []
+            elif kind is RecipientKind.TEAM_LEAD:
+                head = department.head
+                users = [head] if head is not None and department.is_lead(head) else []
+            else:
+                users = list(department.members())
         elif kind is RecipientKind.REQUESTER:
             users = [ticket.reporter] if ticket else []
         elif kind is RecipientKind.ASSIGNEE:

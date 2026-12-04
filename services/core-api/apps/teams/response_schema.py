@@ -4,23 +4,35 @@ from __future__ import annotations
 
 import datetime
 import uuid
-from collections.abc import Iterable
 from typing import TYPE_CHECKING, cast
 
 from ninja import Schema
 
-from apps.teams.models import Leave, Reassignment, Team, TeamMembership
+from apps.accounts.models import Department, User
+from apps.teams.models import Leave, Reassignment
 from apps.teams.domain.workload import TeamFindingCode
 from apps.tickets.domain.insights import FindingTone
 from apps.tickets.models import Ticket
 from apps.tickets.response_schema import FlowDayOut
 
 if TYPE_CHECKING:
-    from apps.teams.models import LoadedMembership
+    from apps.accounts.models import LoadedUser
+
+
+def staff_of(team: Department) -> list[LoadedUser]:
+    """The department's members, as `_teams()` prefetched them."""
+    return cast("list[LoadedUser]", getattr(team, "staff"))
+
+
+def role_in(team: Department, user: User) -> str:
+    return "lead" if team.is_lead(user) else "member"
 
 
 class TeamOut(Schema):
     slug: str
+    # The department's code.
+    code: str = ""
+    parent: str | None = None
     name: str
     categories: list[str]
     strategy: str
@@ -33,21 +45,28 @@ class TeamOut(Schema):
     leads: list[str]
 
     @staticmethod
-    def resolve_categories(team: Team) -> list[str]:
+    def resolve_categories(team: Department) -> list[str]:
         return sorted(c.category for c in team.categories.all())
 
     @staticmethod
-    def resolve_members_count(team: Team) -> int:
-        return len(team.memberships.all())
+    def resolve_members_count(team: Department) -> int:
+        return len(staff_of(team))
 
     @staticmethod
-    def resolve_on_duty_count(team: Team) -> int:
-        members = cast("Iterable[LoadedMembership]", team.memberships.all())
-        return sum(m.is_available and m.user.is_active and not m.on_leave for m in members)
+    def resolve_on_duty_count(team: Department) -> int:
+        return sum(m.is_available and not m.on_leave for m in staff_of(team))
 
     @staticmethod
-    def resolve_leads(team: Team) -> list[str]:
-        return sorted(m.user.username for m in team.memberships.all() if m.role == "lead")
+    def resolve_leads(team: Department) -> list[str]:
+        return [team.head.username] if team.head and team.is_lead(team.head) else []
+
+    @staticmethod
+    def resolve_parent(team: Department) -> str | None:
+        return team.parent.code if team.parent else None
+
+    @staticmethod
+    def resolve_is_active(team: Department) -> bool:
+        return team.archived_at is None
 
 
 class MemberOut(Schema):
@@ -55,17 +74,17 @@ class MemberOut(Schema):
     role: str
     is_available: bool
 
-    @staticmethod
-    def resolve_username(member: TeamMembership) -> str:
-        return member.user.username
-
 
 class TeamDetailOut(TeamOut):
     members: list[MemberOut]
 
     @staticmethod
-    def resolve_members(team: Team) -> list[TeamMembership]:
-        return sorted(team.memberships.all(), key=lambda m: (m.role != "lead", m.user.username))
+    def resolve_members(team: Department) -> list[MemberOut]:
+        members = [
+            MemberOut(username=m.username, role=role_in(team, m), is_available=m.is_available)
+            for m in staff_of(team)
+        ]
+        return sorted(members, key=lambda m: (m.role != "lead", m.username))
 
 
 class TeamLoadOut(Schema):
@@ -167,13 +186,20 @@ class MembershipOut(Schema):
     role: str
     is_available: bool
 
-    @staticmethod
-    def resolve_team(member: TeamMembership) -> str:
-        return member.team.slug
-
-    @staticmethod
-    def resolve_team_name(member: TeamMembership) -> str:
-        return member.team.name
+    @classmethod
+    def of(cls, user: User) -> list[MembershipOut]:
+        """The user's department when they take its tickets, else nothing."""
+        team = user.department
+        if team is None or not team.has_member(user):
+            return []
+        return [
+            cls(
+                team=team.slug,
+                team_name=team.name,
+                role=role_in(team, user),
+                is_available=user.is_available,
+            )
+        ]
 
 
 class LeaveOut(Schema):

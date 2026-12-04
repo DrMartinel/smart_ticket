@@ -15,7 +15,11 @@ from apps.lifecycle.services.engine import lifecycle
 from apps.lifecycle.tests.conftest import make_ticket
 from apps.notifications.models import Message
 from apps.review.models import EvalCandidate, ReviewItem
-from apps.teams.models import Reassignment, Team, TeamCategory, TeamMembership
+from apps.accounts.models import Department
+from apps.accounts.models import User
+from apps.accounts.services.departments import departments
+from apps.teams.testing import join
+from apps.teams.models import Reassignment, TeamCategory
 from apps.teams.tests.conftest import handed_off
 from apps.teams.services.assignment import Assignment, assignment
 from apps.teams.domain.vocabulary import AssignmentTrigger
@@ -95,7 +99,7 @@ def test_assignment_never_changes_routing_decision(network):
 
 def test_no_eligible_member_leaves_unassigned_and_notifies_lead(network):
     """AC-F2-02."""
-    TeamMembership.objects.filter(team=network.team).update(is_available=False)
+    User.objects.filter(department=network.team).update(is_available=False)
     ticket = handed_off(network.people["lan"])
 
     auto_route(ticket, "network")
@@ -114,7 +118,7 @@ def test_an_unowned_category_goes_to_the_fallback_team(network):
 
     ticket.refresh_from_db()
     assert ticket.status == "auto_routed"
-    assert ticket.team == Team.objects.get(is_fallback=True)
+    assert ticket.team == Department.objects.get(is_fallback=True)
     (failed,) = AuditLog.objects.filter(event="assignment_failed")
     assert failed.payload["reason"] == "no_team_for_category"
 
@@ -152,7 +156,7 @@ def test_triage_gives_a_team_and_nobody_in_it(network, branch, held_back, catego
 
     ticket.refresh_from_db()
     assert (ticket.assigned_team, ticket.assigned_to) == (team, None)
-    assert ticket.team == Team.objects.get(slug=team)
+    assert ticket.team == Department.objects.get(slug=team)
     assert not notices(network.people["duc"], "ticket.unassigned")
 
 
@@ -184,7 +188,7 @@ def blocked(network) -> Ticket:
 def test_a_blocked_ticket_goes_to_security_whatever_its_category(network):
     ticket = blocked(network)
 
-    assert ticket.team == Team.objects.of_security()
+    assert ticket.team == Department.objects.of_security()
     assert ticket.assigned_to is None
 
 
@@ -200,7 +204,7 @@ def test_a_blocked_ticket_is_never_given_to_another_team(network):
 def test_round_robin_picks_the_member_assigned_longest_ago(network):
     network.team.strategy = "round_robin"
     network.team.save(update_fields=["strategy"])
-    TeamMembership.objects.filter(user=network.people["duc"]).update(last_assigned_at=None)
+    User.objects.filter(pk=network.people["duc"].pk).update(last_assigned_at=None)
     ticket = handed_off(network.people["lan"])
 
     auto_route(ticket, "network")
@@ -297,7 +301,7 @@ def test_an_approval_with_no_category_goes_to_the_fallback_team(network, api_as)
     )
 
     ticket = Ticket.objects.get(pk=item.ticket_id)
-    assert ticket.team == Team.objects.get(is_fallback=True)
+    assert ticket.team == Department.objects.get(is_fallback=True)
     assert AuditLog.objects.get(event="assignment_failed").payload["reason"] == "no_category"
 
 
@@ -325,7 +329,7 @@ def test_an_escalation_goes_to_the_teams_lead(network, api_as):
 
 
 def test_an_escalation_with_no_lead_tells_the_managers(network, api_as):
-    TeamMembership.objects.filter(team=network.team).update(role="member")
+    departments.move_headship(None, network.team, None)
     item = review_item(network, team=network.team, assigned_team="network")
 
     decide(api_as(network.people["ha"]), item, "escalate")
@@ -366,7 +370,7 @@ def test_agreeing_with_a_block_keeps_it_with_security(network, api_as):
     assert decide(api_as(network.people["anh"]), item, "approve").status_code == 200
 
     ticket.refresh_from_db()
-    assert (ticket.team, ticket.status) == (Team.objects.of_security(), "blocked")
+    assert (ticket.team, ticket.status) == (Department.objects.of_security(), "blocked")
 
 
 # ── tickets no team has ──
@@ -402,9 +406,9 @@ def test_the_sweep_gives_a_teamless_ticket_one_and_tells_nobody(network):
 
 def queued(network) -> Ticket:
     ticket = handed_off(network.people["lan"], category="network")
-    TeamMembership.objects.filter(team=network.team).update(is_available=False)
+    User.objects.filter(department=network.team).update(is_available=False)
     auto_route(ticket, "network")
-    TeamMembership.objects.filter(team=network.team).exclude(user=network.people["vy"]).update(
+    User.objects.filter(department=network.team).exclude(pk=network.people["vy"].pk).update(
         is_available=True
     )
     ticket.refresh_from_db()
@@ -442,7 +446,7 @@ def test_someone_outside_the_team_cannot_take(network, api_as):
 def test_a_ticket_held_by_someone_unavailable_can_be_taken(network, api_as):
     ticket = handed_off(network.people["lan"], category="network")
     auto_route(ticket, "network")
-    TeamMembership.objects.filter(user=network.people["khoa"]).update(is_available=False)
+    User.objects.filter(pk=network.people["khoa"].pk).update(is_available=False)
     ticket.refresh_from_db()
 
     response = post(
@@ -559,14 +563,13 @@ def test_a_member_who_is_not_the_owner_cannot_move_a_ticket(network, api_as):
     """AC-F2-05."""
     ticket = assigned(network)
     other = (
-        network.team.memberships.exclude(user=network.people["khoa"])
-        .exclude(role="lead")
-        .select_related("user")
-        .first()
+        network.team.members()
+        .exclude(pk=network.people["khoa"].pk)
+        .exclude(pk=network.team.head_id)[0]
     )
 
     response = reassign(
-        api_as(other.user),
+        api_as(other),
         ticket,
         to_team="compute",
         reason_code="wrong_team",
@@ -932,7 +935,7 @@ def test_put_back_ends_ownership_the_claim_and_the_right_to_reveal(network, api_
 def test_only_security_takes_a_blocked_ticket(network, api_as):
     ticket = blocked(network)
     assert ticket.team is not None
-    TeamMembership.objects.create(team=ticket.team, user=network.people["khoa"])
+    join(ticket.team, network.people["khoa"])
 
     assert take(api_as(network.people["khoa"]), ticket).status_code == 403
     assert take(api_as(network.people["huy"]), ticket).status_code == 403
@@ -955,10 +958,10 @@ def test_a_blocked_ticket_is_released_unowned(network, api_as):
     take(api_as(network.people["anh"]), ticket)
     ticket.refresh_from_db()
 
-    assignment.give_team(ticket, AssignmentTrigger.RELEASE, team=Team.objects.fallback())
+    assignment.give_team(ticket, AssignmentTrigger.RELEASE, team=Department.objects.fallback())
 
     ticket.refresh_from_db()
-    assert (ticket.team, ticket.assigned_to) == (Team.objects.fallback(), None)
+    assert (ticket.team, ticket.assigned_to) == (Department.objects.fallback(), None)
 
 
 def test_the_detail_names_who_holds_the_review_and_who_may_take_it(network, api_as):

@@ -3,7 +3,7 @@
 import { EmptyState, ErrorState, TableStatus } from "@/components/ui/states";
 import { Page, PageHeader } from "@/components/ui/page-header";
 
-// One team (F2): its settings, and its members and leads.
+// One team (F2, ADR-0067): who in the department takes its tickets, and how they are handed out.
 
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -11,15 +11,13 @@ import { SectionTabs } from "@/components/TabNav";
 import { TeamForm, bodyOf, draftOf, type TeamDraft } from "@/components/teams/TeamForm";
 import { ApiError, api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
+import Link from "next/link";
 import type { AccountOut, TeamDetailOut } from "@/lib/types/generated";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { P, can } from "@/lib/permissions";
-
-const STAFF_ROLES = ["technician", "manager", "security"];
 
 export default function TeamPage() {
   const user = useRequireAuth();
@@ -30,7 +28,6 @@ export default function TeamPage() {
   const [taken, setTaken] = useState<{ category: string; team: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const [adding, setAdding] = useState({ username: "", role: "member" });
 
   const load = useCallback(async () => {
     try {
@@ -56,7 +53,7 @@ export default function TeamPage() {
     setError(null);
     setSaved(false);
     try {
-      const t = await api.patch<TeamDetailOut>(`/api/teams/${slug}`, bodyOf(draft, false, move));
+      const t = await api.patch<TeamDetailOut>(`/api/teams/${slug}`, bodyOf(draft, move));
       setTeam(t);
       setDraft(draftOf(t));
       setTaken(null);
@@ -70,31 +67,6 @@ export default function TeamPage() {
     }
   };
 
-  const setMember = async (username: string, role: string) => {
-    setError(null);
-    try {
-      await api.post(`/api/teams/${slug}/members`, { username, role });
-      setAdding({ username: "", role: "member" });
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't change the member.");
-    }
-  };
-
-  const removeMember = async (username: string) => {
-    setError(null);
-    try {
-      await api.delete(`/api/teams/${slug}/members/${encodeURIComponent(username)}`);
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't remove the member.");
-    }
-  };
-
-  const candidates = people.filter(
-    (p) => p.is_active && STAFF_ROLES.includes(p.role) && !team?.members.some((m) => m.username === p.username),
-  );
-
   return (
     <Page className="flex flex-col gap-4">
       <SectionTabs className="mb-1" />
@@ -105,7 +77,7 @@ export default function TeamPage() {
         title={team?.name ?? slug}
         meta={
           <>
-            <span className="num rounded-sm bg-muted px-1.5 py-0.5 text-xs text-foreground">{slug}</span>
+            <span className="num rounded-sm bg-muted px-1.5 py-0.5 text-xs text-foreground">{team?.code ?? slug}</span>
             {team?.is_fallback && <Badge variant="info">fallback</Badge>}
             {team && !team.is_active && <Badge variant="neutral">inactive</Badge>}
           </>
@@ -116,7 +88,7 @@ export default function TeamPage() {
 
       <Card className="p-0">
         <div className="flex items-center justify-between border-b border-border px-5 py-3">
-          <h2 className="eyebrow !text-foreground/80">Members</h2>
+          <h2 className="eyebrow !text-foreground/80">Who takes its tickets</h2>
           <span className="text-xs text-muted-foreground">
             {team ? `${team.members.length} ${team.members.length === 1 ? "person" : "people"}` : ""}
           </span>
@@ -128,11 +100,10 @@ export default function TeamPage() {
               <TableHead className="px-5">Account role</TableHead>
               <TableHead className="px-5">In this team</TableHead>
               <TableHead className="px-5">Taking tickets</TableHead>
-              <TableHead className="px-5" />
-            </TableRow>
+                          </TableRow>
           </TableHeader>
           <TableBody>
-            <TableStatus colSpan={5} rows={team?.members} error={!!error} empty={<EmptyState compact title="Nobody is in this team yet" />} />
+            <TableStatus colSpan={4} rows={team?.members} error={!!error} empty={<EmptyState compact title="No support staff work in this department yet" />} />
             {team?.members.map((m) => {
               const p = byName.get(m.username);
               return (
@@ -142,67 +113,23 @@ export default function TeamPage() {
                     {p?.name && <span className="block text-xs text-muted-foreground">{p.name}</span>}
                   </TableCell>
                   <TableCell className="px-5 capitalize">{p?.role ?? "—"}</TableCell>
-                  <TableCell className="px-5">
-                    {canEdit ? (
-                      <NativeSelect
-                        size="sm"
-                        wrapperClassName="w-28"
-                        aria-label={`${m.username}'s role in the team`}
-                        value={m.role}
-                        onChange={(e) => void setMember(m.username, e.target.value)}
-                      >
-                        <option value="member">Member</option>
-                        <option value="lead">Lead</option>
-                      </NativeSelect>
-                    ) : (
-                      <span className="capitalize">{m.role}</span>
-                    )}
-                  </TableCell>
+                  <TableCell className="px-5 capitalize">{m.role === "lead" ? "Lead (department head)" : "Member"}</TableCell>
                   <TableCell className="px-5">
                     {m.is_available ? <Badge variant="ok">available</Badge> : <Badge variant="neutral">unavailable</Badge>}
                   </TableCell>
-                  <TableCell className="px-5 text-right">
-                    {canEdit && (
-                      <Button variant="link" size="inline" className="text-xs text-danger" onClick={() => void removeMember(m.username)}>
-                        Remove
-                      </Button>
-                    )}
-                  </TableCell>
-                </TableRow>
+</TableRow>
               );
             })}
           </TableBody>
         </Table>
-        {canEdit && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3">
-            <NativeSelect
-              wrapperClassName="min-w-[240px] flex-1"
-              aria-label="Person to add"
-              value={adding.username}
-              onChange={(e) => setAdding({ ...adding, username: e.target.value })}
-            >
-              <option value="">Add a person…</option>
-              {candidates.map((p) => (
-                <option key={p.username} value={p.username}>
-                  {p.username}
-                  {p.name ? ` (${p.name})` : ""} · {p.role}
-                </option>
-              ))}
-            </NativeSelect>
-            <NativeSelect
-              wrapperClassName="w-32"
-              aria-label="Role in the team"
-              value={adding.role}
-              onChange={(e) => setAdding({ ...adding, role: e.target.value })}
-            >
-              <option value="member">Member</option>
-              <option value="lead">Lead</option>
-            </NativeSelect>
-            <Button variant="outline" disabled={!adding.username} onClick={() => void setMember(adding.username, adding.role)}>
-              Add to team
-            </Button>
-          </div>
-        )}
+        <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">
+          The department&apos;s support staff take its tickets, and its head leads them. Move people or change the head
+          under{" "}
+          <Link href="/admin/settings/departments" className="text-primary hover:underline">
+            Departments
+          </Link>
+          .
+        </p>
       </Card>
 
       <Card className="p-0">
@@ -210,7 +137,7 @@ export default function TeamPage() {
           <h2 className="eyebrow !text-foreground/80">Settings</h2>
         </div>
         <div className="flex flex-col gap-3 px-5 py-4">
-          {draft && <TeamForm draft={draft} create={false} disabled={!canEdit} onChange={(patch) => setDraft({ ...draft, ...patch })} />}
+          {draft && <TeamForm draft={draft} disabled={!canEdit} onChange={(patch) => setDraft({ ...draft, ...patch })} />}
           {taken && (
             <div className="flex flex-wrap items-center gap-3 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn">
               <span>
@@ -224,7 +151,7 @@ export default function TeamPage() {
           {canEdit && (
             <div className="flex items-center justify-end gap-3">
               {saved && <span className="text-xs text-muted-foreground">Saved.</span>}
-              <Button disabled={!draft?.reason.trim() || !draft?.name} onClick={() => void save()}>
+              <Button disabled={!draft?.reason.trim()} onClick={() => void save()}>
                 Save settings
               </Button>
             </div>

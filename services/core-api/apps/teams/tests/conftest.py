@@ -10,12 +10,12 @@ from typing import Any
 
 import pytest
 
-from apps.accounts.services.grants import grants
-from apps.accounts.models import User, UserRole
+from apps.accounts.models import Department, User, UserRole
 from apps.lifecycle.tests.conftest import make_ticket
 from apps.lifecycle.domain.vocabulary import PipelineStatus
-from apps.teams.models import Leave, MembershipRole, Team, TeamMembership
+from apps.teams.models import Leave
 from apps.teams.services.assignment import today
+from apps.teams.testing import join
 from apps.tickets.models import Ticket
 
 _numbers = itertools.count(1)
@@ -41,13 +41,13 @@ def open_tickets(user: User, count: int, reporter: User) -> None:
 
 @dataclass
 class Network:
-    team: Team
+    team: Department
     people: dict[str, User]
 
 
 @pytest.fixture
 def network(db) -> Network:
-    team = Team.objects.get(slug="network")
+    team = Department.objects.get(slug="network")
     people = {
         "duc": person("duc.tm"),
         "khoa": person("khoa.lv"),
@@ -58,18 +58,11 @@ def network(db) -> Network:
         "lan": person("lan.nt", UserRole.EMPLOYEE),
         "anh": person("anh.lh", UserRole.SECURITY),
     }
-    roles = {"duc": MembershipRole.LEAD, "khoa": None, "nam": None, "vy": None}
-    for key, role in roles.items():
-        TeamMembership.objects.create(
-            team=team,
-            user=people[key],
-            role=(role or MembershipRole.MEMBER).value,
-            is_available=key != "vy",
-        )
-    grants.set_team_lead(None, team, people["duc"], lead=True)
-    access = Team.objects.get(slug="access")
-    TeamMembership.objects.create(team=access, user=people["ha"], role=MembershipRole.LEAD.value)
-    grants.set_team_lead(None, access, people["ha"], lead=True)
+    for key in ("duc", "khoa", "nam", "vy"):
+        join(team, people[key], lead=key == "duc")
+    people["vy"].is_available = False
+    people["vy"].save(update_fields=["is_available"])
+    join("access", people["ha"], lead=True)
     for key, count in (("duc", 6), ("khoa", 4), ("nam", 2), ("vy", 3)):
         open_tickets(people[key], count, people["lan"])
     Leave.objects.create(

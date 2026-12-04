@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
-from typing import ClassVar
+from datetime import date, datetime
+from typing import TYPE_CHECKING, Any, ClassVar, TypedDict, cast
 from enum import StrEnum
 
 from django.contrib.auth.models import AbstractUser, UserManager
 from django.db import models
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.core.models import BaseModel
+
+if TYPE_CHECKING:
+    from django_stubs_ext import WithAnnotations
 
 
 class UserRole(StrEnum):
@@ -50,6 +54,18 @@ class Language(StrEnum):
     EN = "en"
 
 
+class TeamStrategy(StrEnum):
+    """How a department picks who gets a new ticket."""
+
+    ROUND_ROBIN = "round_robin"
+    LEAST_LOADED = "least_loaded"
+
+
+class UserLoad(TypedDict):
+    open_count: int
+    on_leave: bool
+
+
 class UserQuerySet(models.QuerySet["User"]):
     def support_staff(self) -> UserQuerySet:
         """Active technicians, managers and security staff."""
@@ -57,6 +73,20 @@ class UserQuerySet(models.QuerySet["User"]):
             is_active=True,
             role__in=[UserRole.TECHNICIAN.value, UserRole.MANAGER.value, UserRole.SECURITY.value],
         )
+
+    def with_load(self, today: date) -> models.QuerySet[LoadedUser]:
+        """People annotated with their open tickets and whether they're on leave."""
+        from apps.teams.models import Leave, open_tickets_of
+
+        loaded = self.annotate(
+            open_count=Coalesce(open_tickets_of("pk"), models.Value(0)),
+            on_leave=models.Exists(
+                Leave.objects.filter(
+                    user=models.OuterRef("pk"), starts_on__lte=today, ends_on__gte=today
+                )
+            ),
+        )
+        return cast("models.QuerySet[LoadedUser]", loaded)
 
     def with_capability(self, capability: str) -> UserQuerySet:
         """Active people who hold the add-on role for `capability` everywhere."""
@@ -121,6 +151,8 @@ class User(AbstractUser, BaseModel):
     location = models.CharField(max_length=120, blank=True, default="")
     phone = models.CharField(max_length=40, blank=True, default="")
     employee_id = models.CharField(max_length=40, blank=True, default="")
+    is_available = models.BooleanField(default=True)
+    last_assigned_at = models.DateTimeField(null=True, blank=True)
 
     objects: ClassVar[StaffUserManager] = StaffUserManager()
 
@@ -166,6 +198,10 @@ class User(AbstractUser, BaseModel):
         )
 
 
+if TYPE_CHECKING:
+    LoadedUser = WithAnnotations[User, UserLoad]
+
+
 class AuthClient(StrEnum):
     """The frontends a refresh session belongs to; each keeps its own cookie."""
 
@@ -205,11 +241,28 @@ class DepartmentQuerySet(models.QuerySet["Department"]):
     def live(self) -> DepartmentQuerySet:
         return self.filter(archived_at__isnull=True)
 
+    def owning(self, category: str) -> Department | None:
+        """The live department that owns `category`, if any."""
+        return self.live().filter(categories__category=category).first()
+
+    def of_security(self) -> Department | None:
+        """The live department that owns an active security category, if any."""
+        from apps.categories.models import Category
+
+        slugs = Category.objects.active().filter(is_security=True).values("slug")
+        return self.live().filter(categories__category__in=slugs).first()
+
+    def fallback(self) -> Department | None:
+        return self.live().filter(is_fallback=True).first()
+
 
 class Department(BaseModel):
-    """One unit of the organisation the people who ask for help belong to (F14)."""
+    """One unit of the organisation: where people work, and the team that handles its tickets
+    (ADR-0067)."""
 
     code = models.CharField(max_length=30, unique=True)
+    # The name tickets, reports and workflow conditions know the department by as a team.
+    slug = models.SlugField(max_length=50, unique=True)
     name = models.CharField(max_length=120)
     parent = models.ForeignKey(
         "self", on_delete=models.PROTECT, null=True, blank=True, related_name="children"
@@ -220,6 +273,16 @@ class Department(BaseModel):
     cost_centre = models.CharField(max_length=40, blank=True, default="")
     is_default = models.BooleanField(default=False)
     archived_at = models.DateTimeField(null=True, blank=True)
+    strategy = models.CharField(
+        max_length=20,
+        choices=[(s.value, s.value) for s in TeamStrategy],
+        default=TeamStrategy.LEAST_LOADED.value,
+    )
+    max_open_per_member = models.PositiveIntegerField(null=True, blank=True)
+    calendar = models.ForeignKey(
+        "sla.Calendar", on_delete=models.PROTECT, null=True, blank=True, related_name="teams"
+    )
+    is_fallback = models.BooleanField(default=False)
 
     objects = DepartmentQuerySet.as_manager()
 
@@ -230,11 +293,50 @@ class Department(BaseModel):
                 fields=["is_default"],
                 condition=models.Q(is_default=True),
                 name="acc_departments_one_default",
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["is_fallback"],
+                condition=models.Q(is_fallback=True),
+                name="acc_departments_one_fallback",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(is_fallback=False) | models.Q(archived_at__isnull=True),
+                name="acc_departments_fallback_is_live",
+            ),
         ]
 
     def __str__(self) -> str:
         return f"{self.code} {self.name}"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        self.slug = self.slug or self.code.lower()
+        super().save(*args, **kwargs)
+
+    def members(self) -> UserQuerySet:
+        """The active support staff placed here, who take its tickets."""
+        return User.objects.support_staff().filter(department=self)
+
+    def on_duty(self, today: date) -> models.QuerySet[LoadedUser]:
+        """Its members who are available and not on leave."""
+        return self.members().filter(is_available=True).with_load(today).filter(on_leave=False)
+
+    def eligible(self, today: date) -> models.QuerySet[LoadedUser]:
+        """Who may get a new ticket now: on duty and under the cap, ordered by the strategy
+        (BR-F2-03)."""
+        rows = self.on_duty(today)
+        if self.max_open_per_member is not None:
+            rows = rows.filter(open_count__lt=self.max_open_per_member)
+        last = models.F("last_assigned_at").asc(nulls_first=True)
+        if self.strategy == TeamStrategy.ROUND_ROBIN.value:
+            return rows.order_by(last, "username")
+        return rows.order_by("open_count", last, "username")
+
+    def has_member(self, user: Any) -> bool:
+        return user.department_id == self.pk and user.is_active and user.is_support_staff
+
+    def is_lead(self, user: Any) -> bool:
+        """Whether `user` heads the department and works tickets."""
+        return self.head_id == user.pk and user.is_active and user.is_support_staff
 
 
 class RoleQuerySet(models.QuerySet["Role"]):
@@ -319,7 +421,7 @@ class Assignment(BaseModel):
     role = models.ForeignKey(Role, on_delete=models.PROTECT, related_name="assignments")
     scope_kind = models.CharField(max_length=12, default="global")
     scope_team = models.ForeignKey(
-        "teams.Team", on_delete=models.CASCADE, null=True, blank=True, related_name="+"
+        Department, on_delete=models.CASCADE, null=True, blank=True, related_name="+"
     )
     scope_department = models.ForeignKey(
         Department, on_delete=models.CASCADE, null=True, blank=True, related_name="+"
