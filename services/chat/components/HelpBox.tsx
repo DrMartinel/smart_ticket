@@ -17,6 +17,9 @@ const PROBLEMS: { value: HelpProblem; label: string; kinds: ResourceKind[] }[] =
   { value: "slow", label: "It's slow", kinds: ["server", "volume", "network"] },
   { value: "wont_start", label: "It won't start", kinds: ["server"] },
   { value: "disk_full", label: "It's out of disk space", kinds: ["server", "volume"] },
+  { value: "access_denied", label: "I'm not allowed to change it", kinds: ["server", "volume", "network"] },
+  { value: "quota", label: "I've hit a limit", kinds: ["server", "volume"] },
+  { value: "security", label: "I see activity I don't recognise", kinds: ["server", "volume", "network"] },
   { value: "other", label: "Something else", kinds: ["server", "volume", "network"] },
 ];
 
@@ -27,7 +30,15 @@ const REFUSAL: Record<string, string> = {
   help_box_in_progress: "Your earlier request is still being filed. Wait a moment, then send again.",
 };
 
-export type HelpTarget = { kind: ResourceKind; id: string; name: string; failed: FailedRequestIn | null };
+/** The problem the box starts on: what a failed request's status suggests, else the first. */
+function firstProblem(failed: FailedRequestIn | null): HelpProblem {
+  if (!failed) return "unreachable";
+  if (failed.status === 401 || failed.status === 403) return "access_denied";
+  if (failed.status === 413) return "quota";
+  return "other";
+}
+
+export type HelpTarget ={ kind: ResourceKind; id: string; name: string; failed: FailedRequestIn | null };
 
 export default function HelpBox({ target, onClose }: { target: HelpTarget | null; onClose: () => void }) {
   return (
@@ -42,7 +53,7 @@ export default function HelpBox({ target, onClose }: { target: HelpTarget | null
 function Filing({ target, onClose }: { target: HelpTarget; onClose: () => void }) {
   // One ID per open box, so pressing Send twice, or again after a lost answer, files one ticket.
   const [requestId] = useState(() => crypto.randomUUID());
-  const [problem, setProblem] = useState<HelpProblem>(target.failed ? "other" : "unreachable");
+  const [problem, setProblem] = useState<HelpProblem>(() => firstProblem(target.failed));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
