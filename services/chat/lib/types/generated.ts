@@ -93,7 +93,7 @@ export type ResourceKind = "server" | "volume" | "network";
 
 export type ResourceSource = "picked" | "named" | "attached" | "every_server" | "linked" | "help_box";
 
-export type HelpProblem = "unreachable" | "slow" | "wont_start" | "disk_full" | "other";
+export type HelpProblem = "unreachable" | "slow" | "wont_start" | "disk_full" | "access_denied" | "quota" | "security" | "other";
 
 export type AlertResource = "server" | "volume" | "network";
 

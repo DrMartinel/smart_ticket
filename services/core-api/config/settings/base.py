@@ -621,6 +621,9 @@ class EnrichmentThresholds(BaseModel):
     max_changes: int = Field(ge=1)
     history_days: int = Field(ge=1)
     console_lines: int = Field(ge=1)
+    max_events: int = Field(ge=1)
+    failure_burst: int = Field(ge=2)
+    quota_near_ratio: float = Field(gt=0, le=1)
 
 
 class Thresholds(BaseModel):

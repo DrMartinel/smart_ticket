@@ -8,7 +8,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from cloud_sim.cloud import new_request_id
+from cloud_sim.cloud import Credential, new_request_id
 from cloud_sim.console import CLOUD_INIT_PASSWORD
 from cloud_sim.faults import FaultKind
 from django.conf import settings
@@ -17,16 +17,20 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.infra import tasks
-from apps.infra.domain.cues import CueTemplate
+from apps.infra.clients.backends import BackendUnavailable, OpenStack
+from apps.infra.domain.context import access_finding
+from apps.infra.domain.cues import Clock, CueTemplate, at_report, context
 from apps.infra.domain.untrusted import WITHHELD
 from apps.infra.domain.vocabulary import (
     CueRunOutcome,
     CueStatus,
+    HelpProblem,
     InfraError,
     InfraRefusal,
+    ResourceKind,
     ResourceSource,
 )
-from apps.infra.models import CueRun, HelpRequest, TicketCue
+from apps.infra.models import CueRun, HelpRequest, InfraBackend, TicketCue
 from apps.infra.services import help_box as help_box_module
 from apps.infra.services.inventory import Inventory
 from apps.infra.tests.conftest import CloudSim
@@ -373,3 +377,194 @@ def test_the_report_run_stays_shown_after_a_handoff_run_which_links_the_filed_re
     assert [run.at_report for run in shown] == [True, False]
     handoff = shown[1]
     assert handoff.resources.order_by("seq")[0].name == "db-01"
+
+
+# ── the cues the problem adds ──
+
+
+@pytest.mark.parametrize(
+    ("kind", "problem", "status", "resource_extra", "context_extra"),
+    [
+        ("server", "slow", None, [], []),
+        ("server", "unreachable", None, [CueTemplate.SERVER_FIREWALL], []),
+        ("network", "unreachable", None, [CueTemplate.NETWORK_PORTS], []),
+        (
+            "server",
+            "access_denied",
+            None,
+            [],
+            [CueTemplate.CONTEXT_ACCESS, CueTemplate.CONTEXT_SECURITY],
+        ),
+        ("volume", "other", 403, [], [CueTemplate.CONTEXT_ACCESS]),
+        ("server", "wont_start", None, [], [CueTemplate.CONTEXT_QUOTA]),
+        ("volume", "other", 413, [], [CueTemplate.CONTEXT_QUOTA]),
+        ("network", "security", None, [], [CueTemplate.CONTEXT_SECURITY]),
+    ],
+)
+def test_the_problem_and_failed_status_choose_the_extra_cues(
+    kind, problem, status, resource_extra, context_extra
+):
+    resource = at_report(ResourceKind(kind), HelpProblem(problem))
+    shown = context(HelpProblem(problem), status)
+
+    base = at_report(ResourceKind(kind), HelpProblem.OTHER)
+    assert [t for t in resource if t not in base] == [
+        t for t in resource_extra if t is not CueTemplate.NETWORK_PORTS
+    ]
+    for template in resource_extra:
+        assert template in resource
+    assert list(shown[len(context(HelpProblem.OTHER, None)) :]) == context_extra
+
+
+def lan_keys(sim: CloudSim, *expires_in_days: int) -> None:
+    user = next(u for u in sim.cloud.users.values() if u.name == "lan.nt")
+    now = timezone.now()
+    user.credentials = [
+        Credential(f"key-{i}", f"key-{i}", now + timedelta(days=days))
+        for i, days in enumerate(expires_in_days)
+    ]
+
+
+def test_access_shows_roles_an_expired_key_and_the_reporter_s_refused_requests(
+    api_as, lan, backends, filing
+):
+    app01 = backends.id_of("servers", "app-01")
+    lan_keys(backends, -3, 30)
+    at_now(backends, 10)
+    backends.cloud.record_change(app01, "stop", "", "lan.nt", new_request_id(), status=403)
+    backends.cloud.record_change(app01, "stop", "", None, new_request_id(), status=403)
+
+    reply = file(api_as, lan, body(app01, problem="access_denied"))
+
+    access = cue(report_run(reply.json()["ticket"]), CueTemplate.CONTEXT_ACCESS)
+    assert access.status == CueStatus.OK
+    assert {"project": "saomai-prod", "role": "member"} in access.evidence["roles"]
+    assert [k["expired"] for k in access.evidence["keys"]] == [True, False]
+    assert "1 of 2 API keys expired: key-0" in access.summary
+    assert [(r["action"], r["status"]) for r in access.evidence["refused"]] == [("stop", 403)]
+
+
+def test_a_403_failed_request_adds_access_whatever_the_problem(api_as, lan, backends, filing):
+    db01 = backends.id_of("servers", "db-01")
+    failed = {
+        "request_id": new_request_id(),
+        "status": 403,
+        "action": "stop",
+        "at": "2026-12-04T09:00Z",
+    }
+
+    reply = file(api_as, lan, body(db01, problem="other", failed=failed))
+
+    run = report_run(reply.json()["ticket"])
+    assert run.cues.filter(template=CueTemplate.CONTEXT_ACCESS).exists()
+    assert not run.cues.filter(template=CueTemplate.CONTEXT_QUOTA).exists()
+
+
+def test_quota_shows_the_limit_reached_and_the_zone_s_free_room(api_as, lan, backends, filing):
+    reply = file(api_as, lan, body(backends.id_of("servers", "stg-app-01"), problem="quota"))
+
+    quota = cue(report_run(reply.json()["ticket"]), CueTemplate.CONTEXT_QUOTA)
+    assert quota.status == CueStatus.OK
+    assert "At its limit: servers 1 of 1" in quota.summary
+    assert "near it (at least 90%)" not in quota.summary
+    at_limit = {q["name"] for q in quota.evidence["quotas"] if q["at_limit"]}
+    assert at_limit == {"instances"}
+    assert [z["zone"] for z in quota.evidence["headroom"]] == ["az-1"]
+
+
+def test_quota_room_leaves_out_a_down_host(api_as, lan, backends, filing):
+    stg = backends.id_of("servers", "stg-app-01")
+    up = cue(
+        report_run(file(api_as, lan, body(stg, problem="quota")).json()["ticket"]),
+        CueTemplate.CONTEXT_QUOTA,
+    ).evidence["headroom"][0]
+    backends.cloud.add_fault(FaultKind.HOST_DOWN, "compute-01", {})
+
+    down = cue(
+        report_run(file(api_as, lan, body(stg, problem="quota")).json()["ticket"]),
+        CueTemplate.CONTEXT_QUOTA,
+    ).evidence["headroom"][0]
+
+    assert (up["hosts_up"], down["hosts_up"]) == (3, 2)
+    assert down["vcpus_free"] < up["vcpus_free"]
+
+
+def test_a_quota_read_that_fails_leaves_a_failed_cue_and_the_run_finishes(
+    api_as, lan, backends, filing, monkeypatch
+):
+    get = OpenStack.get
+
+    def hypervisors_down(self: OpenStack, service: str, path: str, *args: Any) -> Any:
+        if path == "/os-hypervisors/detail":
+            raise BackendUnavailable(InfraBackend.CLOUD, "hypervisors")
+        return get(self, service, path, *args)
+
+    monkeypatch.setattr(OpenStack, "get", hypervisors_down)
+
+    reply = file(api_as, lan, body(backends.id_of("servers", "stg-app-01"), problem="quota"))
+
+    run = report_run(reply.json()["ticket"])
+    assert run.outcome == CueRunOutcome.DONE
+    assert cue(run, CueTemplate.CONTEXT_QUOTA).status == CueStatus.UNAVAILABLE
+    assert run.cues.filter(template=CueTemplate.CONTEXT_HISTORY).exists()
+
+
+def test_security_names_a_burst_from_one_address_and_only_the_reporter_s_projects(
+    api_as, lan, backends, filing
+):
+    app01 = backends.id_of("servers", "app-01")
+    web03 = backends.id_of("servers", "web-03")
+    burst = settings.THRESHOLDS.enrichment.failure_burst
+    at_now(backends, 10)
+    for _ in range(burst):
+        backends.cloud.record_change(
+            app01, "stop", "", "lan.nt", new_request_id(), status=403, source_ip="203.0.113.9"
+        )
+    backends.cloud.record_change(
+        app01, "stop", "", "lan.nt", new_request_id(), status=401, source_ip="198.51.100.7"
+    )
+    backends.cloud.record_change(
+        web03, "stop", "", "minh.hbr", new_request_id(), status=403, source_ip="192.0.2.1"
+    )
+
+    reply = file(api_as, lan, body(app01, problem="security"))
+
+    security = cue(report_run(reply.json()["ticket"]), CueTemplate.CONTEXT_SECURITY)
+    rows = {r["address"]: r for r in security.evidence["addresses"]}
+    assert set(rows) == {"203.0.113.9", "198.51.100.7"}
+    assert rows["203.0.113.9"]["refused"] == burst and rows["203.0.113.9"]["burst"] is True
+    assert rows["198.51.100.7"]["burst"] is False
+    assert "203.0.113.9 by lan.nt (a burst)" in security.summary
+    assert "192.0.2.1" not in str(security.evidence) + security.summary
+
+
+def test_no_refused_requests_reads_as_empty(api_as, lan, backends, filing):
+    reply = file(api_as, lan, body(backends.id_of("servers", "app-01"), problem="security"))
+
+    security = cue(report_run(reply.json()["ticket"]), CueTemplate.CONTEXT_SECURITY)
+    assert security.status == CueStatus.EMPTY
+
+
+def test_an_unreachable_server_shows_what_its_security_groups_let_in(api_as, lan, backends, filing):
+    reply = file(api_as, lan, body(backends.id_of("servers", "db-01"), problem="unreachable"))
+
+    firewall = cue(report_run(reply.json()["ticket"]), CueTemplate.SERVER_FIREWALL)
+    assert firewall.summary == (
+        "db-01's 1 security group lets in tcp port 5432 from 10.10.0.0/24 (db)"
+    )
+
+
+def test_a_network_shows_its_ports(api_as, lan, backends, filing):
+    net = backends.id_of("networks", "saomai-prod-net")
+
+    reply = file(api_as, lan, body(net, kind="network", problem="unreachable"))
+
+    ports = cue(report_run(reply.json()["ticket"]), CueTemplate.NETWORK_PORTS)
+    assert ports.status == CueStatus.OK
+    assert ports.evidence["counts"] == {"ACTIVE": 3}
+
+
+def test_a_person_with_no_cloud_user_has_no_access_cue_to_show():
+    found = access_finding(None, [], timezone.now(), 120, Clock(timezone.get_current_timezone()))
+
+    assert found.status == CueStatus.EMPTY

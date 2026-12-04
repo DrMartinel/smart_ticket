@@ -1,6 +1,7 @@
 """The cloud reads a Help Box ticket's report-time cues make about its context (ADR-0066): the
-audit log, service health, the reporter's account, and a server's placement and console, each
-within the reporter's own projects and recorded as one `infra_queries` row."""
+audit log, service health, the reporter's account and access, a project's quotas and the hosts'
+room, and a server's placement, console and security groups, each within the reporter's own
+projects and recorded as one `infra_queries` row."""
 
 from __future__ import annotations
 
@@ -12,7 +13,19 @@ from urllib.parse import urlencode
 
 from apps.accounts.models import User
 from apps.infra.clients.backends import BackendNotFound, OpenStack, Params
-from apps.infra.domain.context import Account, Change, Console, Placement, Service
+from apps.infra.domain.context import (
+    COMPUTE_BINARY,
+    Access,
+    Account,
+    ApiKey,
+    Change,
+    Console,
+    Headroom,
+    Placement,
+    Quota,
+    Service,
+)
+from apps.infra.domain.resources import SecurityGroup
 from apps.infra.models import Customer, InfraBackend, InfraQueryKind
 from apps.infra.services.recording import QueryLog, Read
 from apps.infra.services.scope import InfraScope, keystone_user
@@ -45,6 +58,22 @@ class Context:
             found = [Change.of(e) for e in events]
             shown = read.shown([c for c in found if self.scope.reaches(c.project_id)])
             return shown[0] if shown else None
+
+    def events(self, since: datetime, limit: int) -> list[Change]:
+        """Every change in each of the reporter's projects since `since`, at most `limit` per
+        project."""
+        with self.read() as read:
+            found: list[Change] = []
+            for project_id in sorted(self.scope.project_ids):
+                params: Params = {
+                    "project_id": project_id,
+                    "since": since.isoformat(),
+                    "limit": limit,
+                }
+                found += [
+                    Change.of(e) for e in self.get(read, "audit", "/events", params)["events"]
+                ]
+            return read.shown([c for c in found if self.scope.reaches(c.project_id)])
 
     # ── health ──
 
@@ -80,6 +109,78 @@ class Context:
             )
             return read.shown([account])[0]
 
+    def access(self, reporter: User) -> Access | None:
+        """The reporter's cloud user, its role in each of its projects and its API keys; None
+        when they have no cloud user."""
+        with self.read() as read:
+            read.calls.append("GET identity /users")
+            found = keystone_user(reporter, self.cloud)
+            if found is None:
+                return None
+            user = self.get(read, "identity", f"/users/{found.id}")["user"]
+            params: Params = {"user.id": found.id, "include_names": "true"}
+            assignments = self.get(read, "identity", "/role_assignments", params)
+            roles = [
+                (str(a["scope"]["project"]["name"]), str(a["role"]["name"]))
+                for a in assignments["role_assignments"]
+                if self.scope.reaches(a["scope"]["project"]["id"])
+            ]
+            keys = self.get(read, "identity", f"/users/{found.id}/application_credentials")
+            access = Access(
+                user_id=found.id,
+                user_name=str(user["name"]),
+                roles=sorted(roles),
+                keys=[
+                    ApiKey(
+                        str(k["name"]),
+                        datetime.fromisoformat(k["expires_at"]) if k["expires_at"] else None,
+                    )
+                    for k in keys["application_credentials"]
+                ],
+            )
+            return read.shown([access])[0]
+
+    # ── a project's quotas and the hosts' room ──
+
+    def quotas(self, project_id: str) -> list[Quota]:
+        """The project's compute and storage limits, with what it uses of each."""
+        with self.read() as read:
+            self.require_reach(project_id, project_id)
+            compute = self.get(read, "compute", f"/os-quota-sets/{project_id}/detail")
+            storage = self.get(read, "volumev3", f"/os-quota-sets/{project_id}", {"usage": "true"})
+            found = [
+                Quota(name, int(row["limit"]), int(row["in_use"]))
+                for answer in (compute, storage)
+                for name, row in answer["quota_set"].items()
+                if isinstance(row, dict)
+            ]
+            return read.shown(found)
+
+    def headroom(self, zone: str | None) -> list[Headroom]:
+        """What the compute hosts in `zone`, or in each zone when None, have free."""
+        with self.read() as read:
+            services = self.get(read, "compute", "/os-services")["services"]
+            zone_of = {s["host"]: s["zone"] for s in services if s["binary"] == COMPUTE_BINARY}
+            hypervisors = self.get(read, "compute", "/os-hypervisors/detail")["hypervisors"]
+            by_zone: dict[str, list[dict[str, Any]]] = {}
+            for h in hypervisors:
+                where = zone_of.get(h["hypervisor_hostname"])
+                if where is not None and (zone is None or where == zone):
+                    by_zone.setdefault(where, []).append(h)
+            found = []
+            for where, hosts in sorted(by_zone.items()):
+                up = [h for h in hosts if h["state"] == "up"]
+                found.append(
+                    Headroom(
+                        zone=where,
+                        hosts_up=len(up),
+                        hosts=len(hosts),
+                        vcpus_free=sum(int(h["vcpus"]) - int(h["vcpus_used"]) for h in up),
+                        ram_free_mb=sum(int(h["memory_mb"]) - int(h["memory_mb_used"]) for h in up),
+                    )
+                )
+            return read.shown(found)
+
     # ── a server ──
 
     def placement(self, server_id: str) -> Placement:
@@ -106,6 +207,16 @@ class Context:
             output = self.cloud.post("compute", path, {"os-getConsoleOutput": {"length": lines}})
             text = str(output["output"]).splitlines()[-lines:]
             return read.shown([Console(text)])[0]
+
+    def security_groups(self, server_id: str) -> list[SecurityGroup]:
+        """The security groups the server is in, with their rules."""
+        with self.read() as read:
+            server = self.get(read, "compute", f"/servers/{server_id}")["server"]
+            self.require_reach(server["tenant_id"], server_id)
+            names = {g["name"] for g in server.get("security_groups") or []}
+            params: Params = {"project_id": server["tenant_id"]}
+            groups = self.get(read, "network", "/v2.0/security-groups", params)["security_groups"]
+            return read.shown([SecurityGroup.of(g) for g in groups if g["name"] in names])
 
     # ── a volume ──
 

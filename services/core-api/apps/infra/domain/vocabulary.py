@@ -119,6 +119,9 @@ class HelpProblem(StrEnum):
     SLOW = "slow"
     WONT_START = "wont_start"
     DISK_FULL = "disk_full"
+    ACCESS_DENIED = "access_denied"
+    QUOTA = "quota"
+    SECURITY = "security"
     OTHER = "other"
 
 

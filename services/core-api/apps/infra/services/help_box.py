@@ -30,6 +30,9 @@ PROBLEMS = {
     HelpProblem.SLOW: "is slow",
     HelpProblem.WONT_START: "won't start",
     HelpProblem.DISK_FULL: "is out of disk space",
+    HelpProblem.ACCESS_DENIED: "refuses the reporter's requests",
+    HelpProblem.QUOTA: "is blocked by a quota",
+    HelpProblem.SECURITY: "shows activity the reporter doesn't recognise",
     HelpProblem.OTHER: "has a problem",
 }
 

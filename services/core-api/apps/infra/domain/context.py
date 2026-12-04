@@ -1,7 +1,7 @@
 """What a Help Box ticket's report-time cues read about its context (ADR-0066): the cloud's
-recent changes, the failed request the filing names, service health, the account and earlier
-tickets, and a server's placement, fault and console; and the summary code writes from each, in
-numbers and names."""
+recent changes, the failed request the filing names, service health, the account, earlier
+tickets, access, quotas and refused requests, a server's placement, fault, console and firewall,
+and a network's ports; and the summary code writes from each, in numbers and names."""
 
 from __future__ import annotations
 
@@ -9,13 +9,23 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Self
 
-from apps.infra.domain.cues import Clock, Finding
+from apps.infra.domain.cues import ACCESS_STATUSES, Clock, Finding
+from apps.infra.domain.resources import Port, Rule, SecurityGroup
 from apps.infra.domain.untrusted import WITHHELD
 from apps.infra.domain.vocabulary import CueStatus
 
 # The services each kind of resource runs on, by the binary its health read names.
 COMPUTE_BINARY = "nova-compute"
 VOLUME_BINARY = "cinder-volume"
+
+# Each quota's name as a summary writes it, and its unit.
+QUOTA_NAMES = {
+    "instances": ("servers", ""),
+    "cores": ("vCPUs", ""),
+    "ram": ("RAM", " MB"),
+    "volumes": ("volumes", ""),
+    "gigabytes": ("volume storage", " GB"),
+}
 
 
 @dataclass(frozen=True)
@@ -32,6 +42,8 @@ class Change:
     target_name: str
     user_name: str
     detail: str
+    user_id: str = ""
+    source_ip: str = ""
 
     @classmethod
     def of(cls, event: dict[str, Any]) -> Change:
@@ -46,6 +58,8 @@ class Change:
             target_name=str(event["target"]["name"]),
             user_name=str(event["initiator"]["name"]),
             detail=str(event.get("detail") or ""),
+            user_id=str(event["initiator"].get("id") or ""),
+            source_ip=str((event["initiator"].get("host") or {}).get("address") or ""),
         )
 
     def free_text(self) -> list[str]:
@@ -68,7 +82,11 @@ class Change:
             "target": self.target_name,
             "user": self.user_name,
             "detail": self.detail,
+            "source_ip": self.source_ip or None,
         }
+
+    def refused_access(self) -> bool:
+        return self.status in ACCESS_STATUSES
 
 
 @dataclass(frozen=True)
@@ -124,6 +142,69 @@ class Account:
     customer: str | None
     tier: str | None
     enabled: bool | None
+
+    def free_text(self) -> list[str]:
+        return []
+
+    def with_free_text(self, texts: list[str]) -> Self:
+        return self
+
+
+@dataclass(frozen=True)
+class ApiKey:
+    """One API key a person made, and when it expires."""
+
+    name: str
+    expires_at: datetime | None
+
+    def free_text(self) -> list[str]:
+        return [self.name]
+
+    def with_free_text(self, texts: list[str]) -> Self:
+        (name,) = texts
+        return replace(self, name=name)
+
+
+@dataclass(frozen=True)
+class Access:
+    """The reporter's cloud user: its id and name, its role in each project, and its API keys."""
+
+    user_id: str
+    user_name: str
+    roles: list[tuple[str, str]]
+    keys: list[ApiKey]
+
+    def free_text(self) -> list[str]:
+        return [k.name for k in self.keys]
+
+    def with_free_text(self, texts: list[str]) -> Self:
+        return replace(self, keys=[replace(k, name=n) for k, n in zip(self.keys, texts)])
+
+
+@dataclass(frozen=True)
+class Quota:
+    """One of a project's limits and how much of it the project uses; a limit of -1 has none."""
+
+    name: str
+    limit: int
+    in_use: int
+
+    def free_text(self) -> list[str]:
+        return []
+
+    def with_free_text(self, texts: list[str]) -> Self:
+        return self
+
+
+@dataclass(frozen=True)
+class Headroom:
+    """What one zone's compute hosts have free, counting only the hosts that are up."""
+
+    zone: str
+    hosts_up: int
+    hosts: int
+    vcpus_free: int
+    ram_free_mb: int
 
     def free_text(self) -> list[str]:
         return []
@@ -293,4 +374,210 @@ def volume_state_finding(
         CueStatus.OK,
         f"{name} is {status}; {backend}",
         {"status": status, "zone": zone, "down": [s.host for s in down]},
+    )
+
+
+# ── access, quotas and security ──
+
+
+def access_finding(
+    access: Access | None, refused: list[Change], now: datetime, minutes: int, clock: Clock
+) -> Finding:
+    """The reporter's roles and API keys, and the requests of theirs the cloud refused."""
+    if access is None:
+        return Finding(CueStatus.EMPTY, "The reporter has no cloud user", {})
+    roles = ", ".join(f"{role} in {project}" for project, role in access.roles) or "no role"
+    expired = [k for k in access.keys if k.expires_at is not None and k.expires_at <= now]
+    parts = [f"{access.user_name} holds {roles}"]
+    if expired:
+        parts.append(
+            f"{len(expired)} of {plural(len(access.keys), 'API key')} expired: "
+            + ", ".join(f"{k.name} on {k.expires_at:%Y-%m-%d}" for k in expired if k.expires_at)
+        )
+    else:
+        parts.append(f"{plural(len(access.keys), 'API key')}, none expired")
+    mine = sorted((c for c in refused if c.user_id == access.user_id), key=lambda c: c.at)
+    if mine:
+        parts.append(
+            f"{plural(len(mine), 'request')} refused in the last {minutes} min: "
+            + "; ".join(
+                f"{c.action} of {c.target_name} ({c.status}) at {clock.at(c.at)}" for c in mine
+            )
+        )
+    else:
+        parts.append(f"no request of theirs refused in the last {minutes} min")
+    return Finding(
+        CueStatus.OK,
+        "; ".join(parts),
+        {
+            "user": access.user_name,
+            "roles": [{"project": p, "role": r} for p, r in access.roles],
+            "keys": [
+                {
+                    "name": k.name,
+                    "expires_at": k.expires_at.isoformat() if k.expires_at else None,
+                    "expired": k in expired,
+                }
+                for k in access.keys
+            ],
+            "refused": [c.row() for c in mine],
+        },
+    )
+
+
+def _quota_text(quota: Quota) -> str:
+    label, unit = QUOTA_NAMES.get(quota.name, (quota.name, ""))
+    return f"{label} {quota.in_use}{unit} of {quota.limit}{unit}"
+
+
+def no_project_finding(name: str) -> Finding:
+    return Finding(CueStatus.EMPTY, f"None of the reporter's projects holds {name}", {})
+
+
+def quota_finding(
+    name: str, quotas: list[Quota], near_ratio: float, headroom: list[Headroom]
+) -> Finding:
+    """The project's limits it is at or near, and what the zone's hosts have free."""
+    limited = [q for q in quotas if q.limit >= 0]
+    at_limit = [q for q in limited if q.in_use >= q.limit]
+    near = [q for q in limited if q not in at_limit and q.in_use >= near_ratio * q.limit]
+    if at_limit:
+        parts = ["At its limit: " + ", ".join(_quota_text(q) for q in at_limit)]
+    else:
+        parts = ["No quota at its limit"]
+    if near:
+        parts.append(f"near it (at least {near_ratio:.0%}): " + ", ".join(map(_quota_text, near)))
+    for zone in headroom:
+        parts.append(
+            f"{zone.zone} has {zone.vcpus_free} vCPUs and {zone.ram_free_mb} MB RAM free "
+            f"on {zone.hosts_up} of {plural(zone.hosts, 'host')} up"
+        )
+    return Finding(
+        CueStatus.OK,
+        f"{name}'s project. " + "; ".join(parts),
+        {
+            "quotas": [
+                {"name": q.name, "limit": q.limit, "in_use": q.in_use, "at_limit": q in at_limit}
+                for q in quotas
+            ],
+            "headroom": [
+                {
+                    "zone": z.zone,
+                    "hosts_up": z.hosts_up,
+                    "hosts": z.hosts,
+                    "vcpus_free": z.vcpus_free,
+                    "ram_free_mb": z.ram_free_mb,
+                }
+                for z in headroom
+            ],
+        },
+    )
+
+
+def security_finding(changes: list[Change], burst: int, minutes: int) -> Finding:
+    """The refused requests in the reporter's projects, by the address they came from, and the
+    addresses that sent at least `burst` of them."""
+    refused = [c for c in changes if c.failed()]
+    if not refused:
+        return Finding(
+            CueStatus.EMPTY,
+            f"No refused requests in the reporter's projects in the last {minutes} min",
+            {"addresses": []},
+        )
+    by_address: dict[str, list[Change]] = {}
+    for c in refused:
+        by_address.setdefault(c.source_ip, []).append(c)
+    ranked = sorted(by_address.items(), key=lambda item: (-len(item[1]), item[0]))
+    rows = [
+        {
+            "address": address or None,
+            "refused": len(found),
+            "users": sorted({c.user_name for c in found}),
+            "burst": len(found) >= burst,
+        }
+        for address, found in ranked
+    ]
+    parts = [
+        f"{len(found)} from {address or 'an unknown address'} "
+        f"by {', '.join(sorted({c.user_name for c in found}))}"
+        + (" (a burst)" if len(found) >= burst else "")
+        for address, found in ranked
+    ]
+    return Finding(
+        CueStatus.OK,
+        f"{plural(len(refused), 'refused request')} in the reporter's projects in the last "
+        f"{minutes} min: " + "; ".join(parts),
+        {"addresses": rows, "burst": burst},
+    )
+
+
+# ── a server's firewall and a network's ports ──
+
+
+def _rule_text(rule: Rule) -> str:
+    protocol = rule.protocol or "any protocol"
+    if rule.port_min is None:
+        ports = "all ports"
+    elif rule.port_min == rule.port_max:
+        ports = f"port {rule.port_min}"
+    else:
+        ports = f"ports {rule.port_min}-{rule.port_max}"
+    return f"{protocol} {ports} from {rule.remote_ip_prefix or 'anywhere'}"
+
+
+def firewall_finding(name: str, groups: list[SecurityGroup]) -> Finding:
+    """What the server's security groups let in."""
+    if not groups:
+        return Finding(CueStatus.EMPTY, f"{name} has no security group", {"groups": []})
+    ingress = [(g, r) for g in groups for r in g.rules if r.direction == "ingress"]
+    allowed = (
+        "lets in " + "; ".join(f"{_rule_text(r)} ({g.name})" for g, r in ingress)
+        if ingress
+        else "lets nothing in"
+    )
+    return Finding(
+        CueStatus.OK,
+        f"{name}'s {plural(len(groups), 'security group')} {allowed}",
+        {
+            "groups": [
+                {
+                    "name": g.name,
+                    "ingress": [
+                        {
+                            "protocol": r.protocol,
+                            "port_min": r.port_min,
+                            "port_max": r.port_max,
+                            "remote": r.remote_ip_prefix,
+                        }
+                        for r in g.rules
+                        if r.direction == "ingress"
+                    ],
+                }
+                for g in groups
+            ]
+        },
+    )
+
+
+def ports_finding(name: str, ports: list[Port]) -> Finding:
+    """How many of the network's ports are in each state, and which are not active."""
+    if not ports:
+        return Finding(CueStatus.EMPTY, f"{name} has no ports", {"ports": []})
+    counts: dict[str, int] = {}
+    for p in ports:
+        counts[p.status] = counts.get(p.status, 0) + 1
+    states = ", ".join(f"{n} {status}" for status, n in sorted(counts.items()))
+    inactive = [p for p in ports if p.status != "ACTIVE"]
+    named = (
+        "; not active: " + ", ".join(f"{p.status} {', '.join(p.ips) or p.id}" for p in inactive)
+        if inactive
+        else ""
+    )
+    return Finding(
+        CueStatus.OK,
+        f"{plural(len(ports), 'port')} on {name}: {states}{named}",
+        {
+            "counts": counts,
+            "inactive": [{"id": p.id, "status": p.status, "ips": p.ips} for p in inactive],
+        },
     )

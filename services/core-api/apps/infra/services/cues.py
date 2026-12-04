@@ -10,7 +10,7 @@ import time
 import uuid
 from collections.abc import Callable
 from functools import partial
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
@@ -34,19 +34,25 @@ from apps.infra.clients.backends import (
 from apps.infra.domain.catalog import Catalog, Surface
 from apps.infra.domain.context import (
     COMPUTE_BINARY,
+    Change,
     Service,
+    access_finding,
     account_finding,
     changes_finding,
     console_finding,
     failed_request_finding,
     fault_finding,
+    firewall_finding,
     health_finding,
     history_finding,
+    no_project_finding,
     placement_finding,
+    ports_finding,
+    quota_finding,
+    security_finding,
     volume_state_finding,
 )
 from apps.infra.domain.cues import (
-    AT_REPORT,
     RANKED,
     TEMPLATES,
     USAGE,
@@ -57,6 +63,8 @@ from apps.infra.domain.cues import (
     Ratios,
     about,
     alerts_finding,
+    at_report,
+    context,
     cut_short,
     error_counts,
     error_lines,
@@ -75,7 +83,13 @@ from apps.infra.domain.cues import (
 from apps.infra.domain.enrichment import Holdings, linked
 from apps.infra.domain.observations import Series
 from apps.infra.domain.queries import MetricQuery, Window
-from apps.infra.domain.vocabulary import CueRunOutcome, InfraError, ResourceKind, ResourceSource
+from apps.infra.domain.vocabulary import (
+    CueRunOutcome,
+    HelpProblem,
+    InfraError,
+    ResourceKind,
+    ResourceSource,
+)
 from apps.infra.models import (
     CueRun,
     HelpRequest,
@@ -274,7 +288,7 @@ class Collector:
 
 class ReportCollector(Collector):
     """Runs a Help Box ticket's report-time cues: its resource's templates and those a
-    report adds, then its context (ADR-0066)."""
+    report adds for the problem filed, then its context (ADR-0066)."""
 
     def __init__(
         self,
@@ -284,16 +298,20 @@ class ReportCollector(Collector):
         observability: Observability,
         clock: Clock,
         context: Context,
+        filed: HelpRequest,
     ) -> None:
         super().__init__(run, log, inventory, observability, clock)
         self.context = context
+        self.filed = filed
+        self.problem = HelpProblem(filed.problem)
         self.limits = settings.THRESHOLDS.enrichment
         self.zone: str | None = None
         self.health: list[Service] | None = None
+        self.recent: list[Change] | None = None
 
     def about(self, resource: TicketResource) -> None:
         super().about(resource)
-        for template in AT_REPORT[ResourceKind(resource.kind)]:
+        for template in at_report(ResourceKind(resource.kind), self.problem):
             self.store(template, resource, partial(self.at_report, template, resource))
 
     def at_report(self, template: CueTemplate, resource: TicketResource) -> Finding:
@@ -311,6 +329,12 @@ class ReportCollector(Collector):
         if template is CueTemplate.SERVER_CONSOLE:
             console = self.context.console(resource.resource_id, self.limits.console_lines)
             return console_finding(resource.name, console)
+        if template is CueTemplate.SERVER_FIREWALL:
+            groups = self.context.security_groups(resource.resource_id)
+            return firewall_finding(resource.name, groups)
+        if template is CueTemplate.NETWORK_PORTS:
+            ports = self.inventory.network(resource.resource_id).ports or []
+            return ports_finding(resource.name, ports)
         status, zone = self.context.volume(resource.resource_id)
         self.zone = zone
         return volume_state_finding(resource.name, status, zone, self.services())
@@ -321,10 +345,16 @@ class ReportCollector(Collector):
             self.health = self.context.services()
         return self.health
 
-    def context_cues(
-        self, ticket: Ticket, filed: HelpRequest, resource: TicketResource | None
-    ) -> None:
-        """Runs the context set: account, health, changes, the failed request and history."""
+    def events(self, since: datetime) -> list[Change]:
+        """Every change in the reporter's projects since `since`, read once per run."""
+        if self.recent is None:
+            self.recent = self.context.events(since, self.limits.max_events)
+        return self.recent
+
+    def context_cues(self, ticket: Ticket, resource: TicketResource | None) -> None:
+        """Runs the context set: account, health, changes, the failed request and history, and
+        access, quotas and refused requests when the problem filed calls for them."""
+        filed = self.filed
         name = resource.name if resource else filed.resource_name or filed.resource_id
         self.store(
             CueTemplate.CONTEXT_ACCOUNT,
@@ -360,6 +390,36 @@ class ReportCollector(Collector):
             None,
             lambda: history_finding(name, HelpRequest.objects.earlier(filed, days), days),
         )
+        since = ticket.created_at - timedelta(minutes=minutes)
+        chosen = context(self.problem, filed.failed_status)
+
+        if CueTemplate.CONTEXT_ACCESS in chosen:
+
+            def access() -> Finding:
+                found = self.context.access(ticket.reporter)
+                refused = [c for c in self.events(since) if c.refused_access()]
+                return access_finding(found, refused, ticket.created_at, minutes, self.clock)
+
+            self.store(CueTemplate.CONTEXT_ACCESS, None, access)
+
+        if CueTemplate.CONTEXT_QUOTA in chosen:
+            project_id = resource.project_id if resource else filed.project_id
+
+            def quota() -> Finding:
+                if project_id is None:
+                    return no_project_finding(name)
+                quotas = self.context.quotas(project_id)
+                headroom = self.context.headroom(self.zone)
+                return quota_finding(name, quotas, self.limits.quota_near_ratio, headroom)
+
+            self.store(CueTemplate.CONTEXT_QUOTA, resource, quota)
+
+        if CueTemplate.CONTEXT_SECURITY in chosen:
+            self.store(
+                CueTemplate.CONTEXT_SECURITY,
+                None,
+                lambda: security_finding(self.events(since), self.limits.failure_burst, minutes),
+            )
 
 
 class Cues:
@@ -477,11 +537,12 @@ class Cues:
             ),
             Clock(Calendar.objects.default_zone()),
             Context(log, scope, cloud),
+            filed,
         )
         resource = self.filed_resource(run, filed, inventory)
         if resource is not None:
             collector.about(resource)
-        collector.context_cues(ticket, filed, resource)
+        collector.context_cues(ticket, resource)
         return CueRunOutcome.DONE
 
     def filed_resource(

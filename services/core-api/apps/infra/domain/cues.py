@@ -14,7 +14,13 @@ from typing import Any
 from apps.infra.domain.observations import Count, LogLine, Series
 from apps.infra.domain.queries import LogCount, LogSearch, MetricQuery, Window
 from apps.infra.domain.resources import Alert, Server
-from apps.infra.domain.vocabulary import CueStatus, InfraError, InfraRefusal, ResourceKind
+from apps.infra.domain.vocabulary import (
+    CueStatus,
+    HelpProblem,
+    InfraError,
+    InfraRefusal,
+    ResourceKind,
+)
 
 
 class CueTemplate(StrEnum):
@@ -47,6 +53,11 @@ class CueTemplate(StrEnum):
     SERVER_FAULT = "server.fault"
     SERVER_CONSOLE = "server.console"
     VOLUME_STATE = "volume.state"
+    CONTEXT_ACCESS = "context.access"
+    CONTEXT_QUOTA = "context.quota"
+    CONTEXT_SECURITY = "context.security"
+    SERVER_FIREWALL = "server.firewall"
+    NETWORK_PORTS = "network.ports"
 
 
 TEMPLATES: dict[ResourceKind, tuple[CueTemplate, ...]] = {
@@ -78,6 +89,10 @@ OVERVIEW = (
     CueTemplate.OVERVIEW_DROPPED,
 )
 
+# The statuses the cloud answers a request it refuses for who sent it, and one over a limit.
+ACCESS_STATUSES = (401, 403)
+OVER_LIMIT_STATUS = 413
+
 # The context a Help Box ticket's report-time run reads before its resource's cues (ADR-0066).
 CONTEXT = (
     CueTemplate.CONTEXT_ACCOUNT,
@@ -95,8 +110,32 @@ AT_REPORT: dict[ResourceKind, tuple[CueTemplate, ...]] = {
         CueTemplate.SERVER_CONSOLE,
     ),
     ResourceKind.VOLUME: (CueTemplate.VOLUME_STATE,),
-    ResourceKind.NETWORK: (),
+    ResourceKind.NETWORK: (CueTemplate.NETWORK_PORTS,),
 }
+
+
+def at_report(kind: ResourceKind, problem: HelpProblem) -> tuple[CueTemplate, ...]:
+    """The templates a report-time run adds about its resource, for the problem filed."""
+    extra = (
+        (CueTemplate.SERVER_FIREWALL,)
+        if kind is ResourceKind.SERVER and problem is HelpProblem.UNREACHABLE
+        else ()
+    )
+    return AT_REPORT[kind] + extra
+
+
+def context(problem: HelpProblem, failed_status: int | None) -> tuple[CueTemplate, ...]:
+    """The context templates a report-time run reads, for the problem filed and the status of
+    the failed request it names."""
+    chosen = list(CONTEXT)
+    if problem is HelpProblem.ACCESS_DENIED or failed_status in ACCESS_STATUSES:
+        chosen.append(CueTemplate.CONTEXT_ACCESS)
+    if problem in (HelpProblem.QUOTA, HelpProblem.WONT_START) or failed_status == OVER_LIMIT_STATUS:
+        chosen.append(CueTemplate.CONTEXT_QUOTA)
+    if problem in (HelpProblem.SECURITY, HelpProblem.ACCESS_DENIED):
+        chosen.append(CueTemplate.CONTEXT_SECURITY)
+    return tuple(chosen)
+
 
 # Each template's source, as a summary names it, and what its cue is about.
 SOURCES: dict[CueTemplate, tuple[str, str]] = {
@@ -129,6 +168,11 @@ SOURCES: dict[CueTemplate, tuple[str, str]] = {
     CueTemplate.SERVER_FAULT: ("the cloud", "fault"),
     CueTemplate.SERVER_CONSOLE: ("the cloud", "console"),
     CueTemplate.VOLUME_STATE: ("the cloud", "volume state"),
+    CueTemplate.CONTEXT_ACCESS: ("the cloud", "access"),
+    CueTemplate.CONTEXT_QUOTA: ("the cloud", "quota"),
+    CueTemplate.CONTEXT_SECURITY: ("the cloud's audit log", "refused request"),
+    CueTemplate.SERVER_FIREWALL: ("the cloud", "security group"),
+    CueTemplate.NETWORK_PORTS: ("the cloud", "port"),
 }
 
 _BACKENDS = {

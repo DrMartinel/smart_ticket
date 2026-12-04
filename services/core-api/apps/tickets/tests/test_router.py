@@ -200,7 +200,13 @@ def make_thresholds(**overrides) -> Thresholds:
         ),
         help_box=HelpBoxThresholds(max_per_hour=10),
         enrichment=EnrichmentThresholds(
-            changes_lookback_minutes=120, max_changes=10, history_days=7, console_lines=50
+            changes_lookback_minutes=120,
+            max_changes=10,
+            history_days=7,
+            console_lines=50,
+            max_events=100,
+            failure_burst=10,
+            quota_near_ratio=0.9,
         ),
         events=EventsThresholds(
             retention_days=90,

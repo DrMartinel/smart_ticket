@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-028"
+version: "CR-2026-029"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 routing:
@@ -392,9 +392,15 @@ enrichment:
   # What a Help Box ticket's report-time cues read (ADR-0066): cloud changes
   # from changes_lookback_minutes before filing, at most max_changes of them;
   # earlier tickets about the same resource or project from history_days back;
-  # and the last console_lines lines of a server's console. 🔧 assumptions,
+  # the last console_lines lines of a server's console; at most max_events
+  # audit events per project for the access and security cues, where
+  # failure_burst refused requests from one address count as a burst; and a
+  # quota counts as near its limit at quota_near_ratio of it. 🔧 assumptions,
   # not measured.
   changes_lookback_minutes: 120
   max_changes: 10
   history_days: 7
   console_lines: 50
+  max_events: 100
+  failure_burst: 10
+  quota_near_ratio: 0.9
