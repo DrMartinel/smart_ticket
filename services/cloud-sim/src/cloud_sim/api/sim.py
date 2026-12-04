@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_sim.api.errors import ApiError
 from cloud_sim.api.identity import cloud_of
@@ -35,6 +35,10 @@ class ChangeIn(BaseModel):
     detail: str
     user: str | None = None
     fault: FaultIn | None = None
+    # 400 or more records a refused request; repeat records it that many times.
+    status: int = Field(default=202, ge=200, le=599)
+    source_ip: str = ""
+    repeat: int = Field(default=1, ge=1, le=100)
 
 
 @router.post("/changes", status_code=201)
@@ -44,9 +48,16 @@ def record_change(request: Request, body: ChangeIn) -> dict[str, Any]:
     director = director_of(request)
     director.abandon()
     try:
-        event = cloud.record_change(
-            body.target_id, body.action, body.detail, body.user, new_request_id()
-        )
+        for _ in range(body.repeat):
+            event = cloud.record_change(
+                body.target_id,
+                body.action,
+                body.detail,
+                body.user,
+                new_request_id(),
+                status=body.status,
+                source_ip=body.source_ip,
+            )
         fault = (
             cloud.add_fault(body.fault.kind, body.fault.target_id, body.fault.params)
             if body.fault

@@ -75,6 +75,10 @@ Every OpenStack answer, a 503 included, names its request in
 | `GET /volume/v3/os-services` | cinder-volume per zone, and the scheduler |
 | `GET /network/v2.0/agents` | an Open vSwitch agent per host (`alive: false` while its host is down), and the network node's |
 | `GET /identity/v3/regions` | the one region |
+| `GET /compute/v2.1/os-quota-sets/{project}/detail` | The project's instances, cores and RAM: limit and in use. saomai-staging is at its limit |
+| `GET /volume/v3/os-quota-sets/{project}?usage=true` | The project's volumes and gigabytes; with `usage`, limit and in use |
+| `GET /compute/v2.1/os-hypervisors/detail` | Each host's vCPUs and RAM, what its servers use, and `down` while the host is |
+| `GET /identity/v3/users/{id}/application_credentials` | A person's API keys and when each expires. lan.nt's `ci-deploy` expired on 2026-11-20 |
 | `POST /compute/v2.1/servers/{id}/action` `{"os-getConsoleOutput": {"length": n}}` | the last `n` lines of the serial console, faults included. Every console holds a password cloud-init printed, for masking to catch |
 
 A change made outside the API, as in the cloud's own console, goes in the log
@@ -87,7 +91,15 @@ curl -X POST localhost:8090/sim/changes -H 'Content-Type: application/json' \
 ```
 
 `user` is a customer user's name, or left out for the cloud's operators;
-`fault` is optional. A reset empties the log.
+`fault` is optional. A reset empties the log. A `status` of 400 or more logs a
+refused request; `source_ip` is where it came from (the event's
+`initiator.host.address`); `repeat` (1–100) logs it that many times, as a burst:
+
+```bash
+curl -X POST localhost:8090/sim/changes -H 'Content-Type: application/json' \
+  -d '{"target_id": "<server id>", "action": "stop", "detail": "", "user": "lan.nt",
+       "status": 403, "source_ip": "203.0.113.9", "repeat": 20}'
+```
 
 ## Faults
 

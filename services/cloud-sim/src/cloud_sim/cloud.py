@@ -84,12 +84,27 @@ class Event:
     # Other resources the change touches, such as the servers a security group guards.
     related_ids: tuple[str, ...] = ()
     status: int | None = None
+    # The address the request came from, when the cloud knows it.
+    source_ip: str = ""
 
 
 @dataclass
 class Host:
     name: str
     zone: str
+    vcpus: int = 48
+    ram_mb: int = 196608
+
+
+# Each project's limits unless its seed sets others: Nova's and Cinder's quota names.
+DEFAULT_QUOTAS = {"instances": 20, "cores": 80, "ram": 262144, "volumes": 20, "gigabytes": 4000}
+
+
+@dataclass(frozen=True)
+class Credential:
+    id: str
+    name: str
+    expires_at: datetime | None
 
 
 @dataclass
@@ -104,6 +119,7 @@ class Project:
     name: str
     domain_id: str
     environment: str
+    quotas: dict[str, int] = field(default_factory=lambda: dict(DEFAULT_QUOTAS))
 
 
 @dataclass
@@ -115,6 +131,7 @@ class User:
     password: str | None = None
     system_admin: bool = False
     role: str = "member"
+    credentials: list[Credential] = field(default_factory=list)
 
 
 @dataclass
@@ -383,12 +400,43 @@ class Cloud:
             ]
         return found[:limit]
 
+    def quota_usage(self, project_id: str) -> dict[str, int]:
+        """What the project uses of each quota."""
+        with self._lock:
+            servers = [s for s in self.servers.values() if s.project_id == project_id]
+            volumes = [v for v in self.volumes.values() if v.project_id == project_id]
+            return {
+                "instances": len(servers),
+                "cores": sum(s.flavor.vcpus for s in servers),
+                "ram": sum(s.flavor.ram_mb for s in servers),
+                "volumes": len(volumes),
+                "gigabytes": sum(v.size_gb for v in volumes),
+            }
+
+    def host_usage(self, host: str) -> tuple[int, int, int]:
+        """The vCPUs and RAM the servers placed on `host` use, and how many there are."""
+        with self._lock:
+            placed = [s for s in self.servers.values() if s.host == host]
+            return (
+                sum(s.flavor.vcpus for s in placed),
+                sum(s.flavor.ram_mb for s in placed),
+                len(placed),
+            )
+
     def record_change(
-        self, target_id: str, action: str, detail: str, user_name: str | None, request_id: str
+        self,
+        target_id: str,
+        action: str,
+        detail: str,
+        user_name: str | None,
+        request_id: str,
+        *,
+        status: int = 202,
+        source_ip: str = "",
     ) -> Event:
         """Records a change made outside the API core-api calls, such as in the cloud's own
         console, to a server, volume, network or security group, by a customer user or, with
-        no name, the cloud's operators."""
+        no name, the cloud's operators; a status of 400 or more records a refused one."""
         with self._lock:
             kind, row = self._target(target_id)
             user = next((u for u in self.users.values() if u.name == user_name), None)
@@ -409,12 +457,13 @@ class Cloud:
                     target_id=target_id,
                     target_name=row.name,
                     action=action,
-                    outcome=Outcome.SUCCESS,
+                    outcome=Outcome.FAILURE if status >= 400 else Outcome.SUCCESS,
                     user_id=user.id if user else "operator",
                     user_name=user.name if user else "cloud operations",
                     detail=detail,
                     related_ids=related,
-                    status=202,
+                    status=status,
+                    source_ip=source_ip,
                 )
             )
 
@@ -657,11 +706,13 @@ class Cloud:
 
     def _load(self, seed: Seed) -> None:
         now = self.now()
-        self.hosts = {h.name: Host(h.name, h.zone) for h in seed.hosts}
+        self.hosts = {h.name: Host(h.name, h.zone, h.vcpus, h.ram_mb) for h in seed.hosts}
         self.domains = {d.id: Domain(d.id, d.name) for d in seed.domains}
         domain_by_name = {d.name: d.id for d in seed.domains}
         self.projects = {
-            p.id: Project(p.id, p.name, domain_by_name[p.domain], p.environment)
+            p.id: Project(
+                p.id, p.name, domain_by_name[p.domain], p.environment, DEFAULT_QUOTAS | p.quotas
+            )
             for p in seed.projects
         }
         project_by_name = {p.name: p.id for p in seed.projects}
@@ -676,7 +727,21 @@ class Cloud:
         self.users = {service.id: service}
         self.members: dict[str, list[str]] = {}
         for u in seed.users:
-            self.users[u.id] = User(u.id, u.name, domain_by_name[u.domain], u.subject, role=u.role)
+            self.users[u.id] = User(
+                u.id,
+                u.name,
+                domain_by_name[u.domain],
+                u.subject,
+                role=u.role,
+                credentials=[
+                    Credential(
+                        c.id,
+                        c.name,
+                        datetime.fromisoformat(c.expires_at) if c.expires_at else None,
+                    )
+                    for c in u.credentials
+                ],
+            )
             self.members[u.id] = [project_by_name[name] for name in u.member_of]
         self.networks = {
             n.id: Network(

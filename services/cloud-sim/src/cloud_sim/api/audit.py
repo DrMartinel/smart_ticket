@@ -111,7 +111,11 @@ def event_view(event: Event) -> dict[str, Any]:
             "id": event.target_id,
             "name": event.target_name,
         },
-        "initiator": {"id": event.user_id, "name": event.user_name},
+        "initiator": {
+            "id": event.user_id,
+            "name": event.user_name,
+            "host": {"address": event.source_ip or None},
+        },
         "detail": event.detail,
         "related_ids": list(event.related_ids),
     }

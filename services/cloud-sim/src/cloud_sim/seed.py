@@ -23,11 +23,23 @@ class ProjectSeed(_Strict):
     name: str
     domain: str
     environment: str
+    # Limits that differ from the cloud's defaults, by quota name.
+    quotas: dict[str, int] = {}
 
 
 class HostSeed(_Strict):
     name: str
     zone: str
+    vcpus: int = 48
+    ram_mb: int = 196608
+
+
+class CredentialSeed(_Strict):
+    """An application credential: an API key a user made for a script."""
+
+    id: str
+    name: str
+    expires_at: str | None = None
 
 
 class UserSeed(_Strict):
@@ -39,6 +51,7 @@ class UserSeed(_Strict):
     member_of: list[str]
     # The Keystone role the person holds in each of their projects.
     role: str = "member"
+    credentials: list[CredentialSeed] = []
 
 
 class NetworkSeed(_Strict):

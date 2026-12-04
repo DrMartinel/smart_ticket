@@ -144,6 +144,27 @@ def get_user(request: Request, user_id: str, _: Admin) -> dict[str, Any]:
             raise keystone_error(404, str(e)) from None
 
 
+@router.get("/users/{user_id}/application_credentials")
+def list_credentials(request: Request, user_id: str, _: Admin) -> dict[str, Any]:
+    """The API keys the user made, with when each expires."""
+    cloud = cloud_of(request)
+    with cloud.reading():
+        user = cloud.users.get(user_id)
+        if user is None:
+            raise keystone_error(404, f"Could not find user: {user_id}.")
+        return {
+            "application_credentials": [
+                {
+                    "id": c.id,
+                    "name": c.name,
+                    "user_id": user.id,
+                    "expires_at": c.expires_at.isoformat() if c.expires_at else None,
+                }
+                for c in user.credentials
+            ]
+        }
+
+
 @router.get("/role_assignments")
 def role_assignments(
     request: Request,

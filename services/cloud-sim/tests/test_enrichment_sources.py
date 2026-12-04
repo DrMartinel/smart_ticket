@@ -324,3 +324,117 @@ def test_the_host_down_scenario_takes_its_host_down(sim: Sim) -> None:
     sim.client.post("/sim/scenarios/host-down")
 
     assert _compute_state(sim, "compute-01") == "down"
+
+
+# --- quotas, hosts, API keys, where requests came from ---
+
+
+def test_compute_quotas_show_the_project_s_limits_and_use(sim: Sim) -> None:
+    staging = sim.id_of("project", "saomai-staging")
+    reply = sim.client.get(f"/compute/v2.1/os-quota-sets/{staging}/detail", headers=sim.headers)
+
+    quotas = reply.json()["quota_set"]
+    assert quotas["instances"] == {"limit": 1, "in_use": 1, "reserved": 0}
+    assert quotas["cores"] == {"limit": 2, "in_use": 1, "reserved": 0}
+    assert quotas["ram"]["in_use"] == 2048
+
+
+def test_volume_quotas_show_use_only_when_asked(sim: Sim) -> None:
+    pnp = sim.id_of("project", "pnp-prod")
+    bare = sim.client.get(f"/volume/v3/os-quota-sets/{pnp}", headers=sim.headers)
+    used = sim.client.get(
+        f"/volume/v3/os-quota-sets/{pnp}", params={"usage": True}, headers=sim.headers
+    )
+
+    assert isinstance(bare.json()["quota_set"]["volumes"], int)
+    assert used.json()["quota_set"]["volumes"]["in_use"] >= 1
+
+
+def test_quotas_of_an_unknown_project_are_404(sim: Sim) -> None:
+    for path in ("/compute/v2.1/os-quota-sets/nope/detail", "/volume/v3/os-quota-sets/nope"):
+        assert sim.client.get(path, headers=sim.headers).status_code == 404
+
+
+def test_quotas_and_hosts_need_the_service_token(sim: Sim) -> None:
+    staging = sim.id_of("project", "saomai-staging")
+    for path in (
+        f"/compute/v2.1/os-quota-sets/{staging}/detail",
+        f"/volume/v3/os-quota-sets/{staging}",
+        "/compute/v2.1/os-hypervisors/detail",
+    ):
+        assert sim.client.get(path).status_code == 401
+
+
+def test_a_hypervisor_counts_what_its_servers_use_and_goes_down_with_its_host(sim: Sim) -> None:
+    _fault(sim, "host_down", "compute-03")
+    reply = sim.client.get("/compute/v2.1/os-hypervisors/detail", headers=sim.headers)
+
+    rows = {h["hypervisor_hostname"]: h for h in reply.json()["hypervisors"]}
+    three = rows["compute-03"]
+    placed = [s for s in sim.cloud.servers.values() if s.host == "compute-03"]
+    assert three["state"] == "down" and rows["compute-01"]["state"] == "up"
+    assert three["running_vms"] == len(placed)
+    assert three["vcpus_used"] == sum(s.flavor.vcpus for s in placed)
+    assert three["vcpus"] == 48
+
+
+def _user_id(sim: Sim, name: str) -> str:
+    return next(u.id for u in sim.cloud.users.values() if u.name == name)
+
+
+def test_a_person_s_api_keys_show_when_each_expires(sim: Sim) -> None:
+    reply = sim.client.get(
+        f"/identity/v3/users/{_user_id(sim, 'lan.nt')}/application_credentials",
+        headers=sim.headers,
+    )
+
+    keys = {c["name"]: c["expires_at"] for c in reply.json()["application_credentials"]}
+    assert keys == {
+        "ci-deploy": "2026-11-20T00:00:00+00:00",
+        "nightly-backup": "2027-06-01T00:00:00+00:00",
+    }
+
+
+def test_api_keys_of_an_unknown_person_are_404(sim: Sim) -> None:
+    reply = sim.client.get("/identity/v3/users/nope/application_credentials", headers=sim.headers)
+
+    assert reply.status_code == 404
+
+
+def test_a_refused_console_request_is_logged_as_a_failure_from_its_address(sim: Sim) -> None:
+    app = sim.id_of("server", "app-01")
+    reply = sim.client.post(
+        "/sim/changes",
+        json={
+            "target_id": app,
+            "action": "stop",
+            "detail": "",
+            "user": "lan.nt",
+            "status": 403,
+            "source_ip": "203.0.113.9",
+            "repeat": 3,
+        },
+    )
+
+    events = _events(sim, target_id=app)
+    assert reply.status_code == 201
+    assert len(events) == 3
+    assert len({e["request_id"] for e in events}) == 3
+    assert {(e["outcome"], e["status"]) for e in events} == {("failure", 403)}
+    assert {e["initiator"]["host"]["address"] for e in events} == {"203.0.113.9"}
+
+
+def test_a_change_without_an_address_shows_none(sim: Sim) -> None:
+    app = sim.id_of("server", "app-01")
+    sim.client.post("/sim/changes", json={"target_id": app, "action": "resize", "detail": ""})
+
+    (event,) = _events(sim, target_id=app)
+    assert event["initiator"]["host"]["address"] is None
+
+
+def test_a_change_repeated_out_of_range_is_refused(sim: Sim) -> None:
+    app = sim.id_of("server", "app-01")
+    for extra in ({"repeat": 0}, {"repeat": 101}, {"status": 199}):
+        body = {"target_id": app, "action": "stop", "detail": "", **extra}
+        assert sim.client.post("/sim/changes", json=body).status_code == 422
+    assert _events(sim) == []

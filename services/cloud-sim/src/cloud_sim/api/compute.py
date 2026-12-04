@@ -199,6 +199,45 @@ def list_services(request: Request, _: Admin) -> dict[str, Any]:
         }
 
 
+@router.get("/os-quota-sets/{project_id}/detail")
+def get_quotas(request: Request, project_id: str, _: Admin) -> dict[str, Any]:
+    """The project's compute limits and what it uses of each."""
+    cloud = cloud_of(request)
+    with cloud.reading():
+        if project_id not in cloud.projects:
+            raise nova_error(404, f"Project {project_id} could not be found.")
+        limits, used = cloud.projects[project_id].quotas, cloud.quota_usage(project_id)
+    quota_set: dict[str, Any] = {"id": project_id}
+    for name in ("instances", "cores", "ram"):
+        quota_set[name] = {"limit": limits[name], "in_use": used[name], "reserved": 0}
+    return {"quota_set": quota_set}
+
+
+@router.get("/os-hypervisors/detail")
+def list_hypervisors(request: Request, _: Admin) -> dict[str, Any]:
+    """Each compute host's capacity and what its servers use."""
+    cloud = cloud_of(request)
+    with cloud.reading():
+        rows = []
+        for i, host in enumerate(cloud.hosts.values(), start=1):
+            vcpus_used, ram_used, running = cloud.host_usage(host.name)
+            rows.append(
+                {
+                    "id": i,
+                    "hypervisor_hostname": host.name,
+                    "state": "up" if cloud.host_is_up(host.name) else "down",
+                    "status": "enabled",
+                    "vcpus": host.vcpus,
+                    "vcpus_used": vcpus_used,
+                    "memory_mb": host.ram_mb,
+                    "memory_mb_used": ram_used,
+                    "running_vms": running,
+                    "service": {"host": host.name},
+                }
+            )
+        return {"hypervisors": rows}
+
+
 def server_view(cloud: Cloud, server: Server) -> dict[str, Any]:
     status = cloud.status_of(server)
     network = cloud.network_of(server)

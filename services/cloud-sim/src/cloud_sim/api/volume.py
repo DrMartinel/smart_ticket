@@ -102,3 +102,19 @@ def volume_view(cloud: Cloud, volume: Volume) -> dict[str, Any]:
         "metadata": {"iops_quota": str(volume.iops_quota)},
         "availability_zone": cloud.volume_zone(volume),
     }
+
+
+@router.get("/os-quota-sets/{project_id}")
+def get_quotas(request: Request, project_id: str, _: Admin, usage: bool = False) -> dict[str, Any]:
+    """The project's storage limits, and with `usage` what it uses of each."""
+    cloud = cloud_of(request)
+    with cloud.reading():
+        if project_id not in cloud.projects:
+            raise nova_error(404, f"Project {project_id} could not be found.")
+        limits, used = cloud.projects[project_id].quotas, cloud.quota_usage(project_id)
+    quota_set: dict[str, Any] = {"id": project_id}
+    for name in ("volumes", "gigabytes"):
+        quota_set[name] = (
+            {"limit": limits[name], "in_use": used[name], "reserved": 0} if usage else limits[name]
+        )
+    return {"quota_set": quota_set}
