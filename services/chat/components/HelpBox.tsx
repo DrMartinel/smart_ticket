@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, infraApi } from "@/lib/api";
-import type { FailedRequestIn, HelpBoxOut, HelpProblem, ResourceKind } from "@/lib/types/generated";
+import type { HelpBoxOut, HelpProblem, ResourceKind } from "@/lib/types/generated";
 
 /** What each problem is called in the Help Box. */
 const PROBLEMS: { value: HelpProblem; label: string; kinds: ResourceKind[] }[] = [
@@ -30,15 +30,19 @@ const REFUSAL: Record<string, string> = {
   help_box_in_progress: "Your earlier request is still being filed. Wait a moment, then send again.",
 };
 
-/** The problem the box starts on: what a failed request's status suggests, else the first. */
-function firstProblem(failed: FailedRequestIn | null): HelpProblem {
-  if (!failed) return "unreachable";
-  if (failed.status === 401 || failed.status === 403) return "access_denied";
-  if (failed.status === 413) return "quota";
+/** The cloud request a failed change named: its ID, sent with the filing, and what the console
+ * saw of it, used only to start the box on a likely problem. */
+export type CloudRequest = { id: string; status: number; action: string };
+
+/** The problem the box starts on: what the request's status suggests, else the first. */
+function firstProblem(request: CloudRequest | null): HelpProblem {
+  if (!request) return "unreachable";
+  if (request.status === 401 || request.status === 403) return "access_denied";
+  if (request.status === 413) return "quota";
   return "other";
 }
 
-export type HelpTarget ={ kind: ResourceKind; id: string; name: string; failed: FailedRequestIn | null };
+export type HelpTarget = { kind: ResourceKind; id: string; name: string; request: CloudRequest | null };
 
 export default function HelpBox({ target, onClose }: { target: HelpTarget | null; onClose: () => void }) {
   return (
@@ -52,8 +56,8 @@ export default function HelpBox({ target, onClose }: { target: HelpTarget | null
 
 function Filing({ target, onClose }: { target: HelpTarget; onClose: () => void }) {
   // One ID per open box, so pressing Send twice, or again after a lost answer, files one ticket.
-  const [requestId] = useState(() => crypto.randomUUID());
-  const [problem, setProblem] = useState<HelpProblem>(() => firstProblem(target.failed));
+  const [filingId] = useState(() => crypto.randomUUID());
+  const [problem, setProblem] = useState<HelpProblem>(() => firstProblem(target.request));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,12 +69,12 @@ function Filing({ target, onClose }: { target: HelpTarget; onClose: () => void }
     try {
       setFiled(
         await infraApi.help({
-          request_id: requestId,
+          filing_id: filingId,
           kind: target.kind,
           resource_id: target.id,
           problem,
           note: note.trim(),
-          failed: target.failed,
+          request_id: target.request?.id ?? null,
         }),
       );
     } catch (e) {
@@ -108,10 +112,10 @@ function Filing({ target, onClose }: { target: HelpTarget; onClose: () => void }
         <DialogTitle>Get help with {target.name}</DialogTitle>
         <DialogDescription>Pick what&apos;s wrong. We&apos;ll attach the details support needs.</DialogDescription>
       </DialogHeader>
-      {target.failed && (
+      {target.request && (
         <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
-          Includes the failed {target.failed.action.replace("_", " ")} ({target.failed.status}),{" "}
-          <span className="font-mono text-xs">{target.failed.request_id}</span>
+          Includes the failed {target.request.action.replace("_", " ")} ({target.request.status}),{" "}
+          <span className="font-mono text-xs">{target.request.id}</span>
         </p>
       )}
       <fieldset className="flex flex-col gap-1.5" disabled={busy}>

@@ -1,13 +1,13 @@
 "use client";
 
 // The cloud console (ADR-0066): the person's own servers, volumes and networks, the server changes
-// they may make, and the Help Box on every resource. A change the cloud refuses offers the Help Box
-// with the failed request attached.
+// they may make, and the Help Box on every resource. A change the cloud refuses opens the Help Box
+// with the cloud request attached.
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Cloud, LifeBuoy } from "lucide-react";
-import HelpBox, { type HelpTarget } from "@/components/HelpBox";
+import HelpBox, { type CloudRequest, type HelpTarget } from "@/components/HelpBox";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,12 +17,12 @@ import { ApiError, infraApi, type ServerAction } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { CHANGE_REFUSAL, serverState } from "@/lib/infra";
 import { HELP_BOX, INFRA_READ_OWN } from "@/lib/session";
-import type { FailedRequestIn, NetworkOut, ResourceKind, ServerOut, VolumeOut } from "@/lib/types/generated";
+import type { NetworkOut, ResourceKind, ServerOut, VolumeOut } from "@/lib/types/generated";
 
 type Holdings = { servers: ServerOut[]; volumes: VolumeOut[]; networks: NetworkOut[] };
 
 /** What a failed change left: what the person sees, and the request the Help Box attaches. */
-type Failure = { message: string; failed: FailedRequestIn | null };
+type Failure = { message: string; request: CloudRequest | null };
 
 const ACTIONS: { action: ServerAction; label: string }[] = [
   { action: "reboot", label: "Restart" },
@@ -36,12 +36,12 @@ function tone(status: string): Tone {
   return "warn";
 }
 
-/** The failed request a refusal names, when the cloud gave one. */
-function failedRequest(error: unknown, action: ServerAction): FailedRequestIn | null {
+/** The cloud request a refusal names, when the cloud gave one. */
+function cloudRequest(error: unknown, action: ServerAction): CloudRequest | null {
   if (!(error instanceof ApiError)) return null;
-  const requestId = error.details?.request_id;
-  if (typeof requestId !== "string") return null;
-  return { request_id: requestId, status: error.status, action, at: new Date().toISOString() };
+  const id = error.details?.request_id;
+  if (typeof id !== "string") return null;
+  return { id, status: error.status, action };
 }
 
 export default function CloudConsolePage() {
@@ -80,14 +80,16 @@ export default function CloudConsolePage() {
     } catch (e) {
       const code = e instanceof ApiError ? e.code : null;
       const message = (code && CHANGE_REFUSAL[code]) ?? "The change didn't go through.";
-      setFailures((all) => ({ ...all, [server.id]: { message, failed: failedRequest(e, action) } }));
+      const request = cloudRequest(e, action);
+      setFailures((all) => ({ ...all, [server.id]: { message, request } }));
+      if (canFile) setHelp({ kind: "server", id: server.id, name: server.name, request });
     } finally {
       setBusy(null);
     }
   };
 
   const ask = (kind: ResourceKind, id: string, name: string) =>
-    setHelp({ kind, id, name, failed: failures[id]?.failed ?? null });
+    setHelp({ kind, id, name, request: failures[id]?.request ?? null });
 
   if (!user) return null;
   return (
