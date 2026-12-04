@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
     dependencies = [
         ("infra", "0006_resource_picks"),
         ("lifecycle", "0016_security_replaces_owner"),
-        ("tickets", "0024_help_box_source"),
+        ("tickets", "0026_help_box_source"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

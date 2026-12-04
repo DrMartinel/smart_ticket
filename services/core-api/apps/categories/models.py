@@ -22,6 +22,14 @@ class CategoryQuerySet(QuerySet["Category"]):
         """Whether `slug` names a security category, active or not."""
         return slug is not None and self.filter(slug=slug, is_security=True).exists()
 
+    def private_slugs(self) -> CategoryQuerySet:
+        """The slugs of the private categories, active or not (ADR-0068)."""
+        return self.filter(is_private=True).values_list("slug", flat=True)  # type: ignore[return-value]
+
+    def is_private(self, slug: str | None) -> bool:
+        """Whether `slug` names a private category, active or not (ADR-0068)."""
+        return slug is not None and self.filter(slug=slug, is_private=True).exists()
+
     def require(self, slug: str) -> Category:
         """The active category `slug`; refuses one that is unknown or inactive."""
         category = self.active().filter(slug=slug).first()
@@ -41,6 +49,7 @@ class Category(BaseModel):
     is_active = models.BooleanField(default=True)
     is_security = models.BooleanField(default=False)
     is_routable = models.BooleanField(default=True)
+    is_private = models.BooleanField(default=False)
     sort_order = models.PositiveSmallIntegerField(default=0)
     version = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)

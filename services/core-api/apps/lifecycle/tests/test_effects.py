@@ -15,7 +15,8 @@ from apps.lifecycle.request_schema import ActionIn, StatusPatch
 from apps.lifecycle.services.config import workflow_config
 from apps.lifecycle.services.engine import lifecycle
 from apps.lifecycle.tests.conftest import put_in
-from apps.teams.models import Team, TeamMembership
+from apps.accounts.models import Department
+from apps.teams.testing import join
 from apps.teams.services.assignment import assignment
 from apps.tickets.domain.masking import NERError
 from apps.tickets.models import Ticket, TicketComment
@@ -95,8 +96,8 @@ def assign_on_entry(status: WorkflowStatus, **params: Any) -> None:
 def test_a_workflow_action_replaces_an_owner_only_when_told_to(
     ticket, strict, technician_user, celery, replace, team
 ):
-    compute = Team.objects.get(slug="compute")
-    TeamMembership.objects.create(team=compute, user=technician_user)
+    compute = Department.objects.get(slug="compute")
+    join(compute, technician_user)
     put_in(ticket, strict.review)
     Ticket.objects.filter(pk=ticket.pk).update(
         team=compute, assigned_team="compute", assigned_to=technician_user
@@ -117,8 +118,10 @@ def test_a_workflow_action_replaces_an_owner_only_when_told_to(
 def test_a_team_action_still_moves_a_ticket_whose_owner_is_away(
     ticket, strict, technician_user, celery
 ):
-    compute = Team.objects.get(slug="compute")
-    TeamMembership.objects.create(team=compute, user=technician_user, is_available=False)
+    compute = Department.objects.get(slug="compute")
+    technician_user.is_available = False
+    technician_user.save(update_fields=["is_available"])
+    join(compute, technician_user)
     put_in(ticket, strict.review)
     Ticket.objects.filter(pk=ticket.pk).update(
         team=compute, assigned_team="compute", assigned_to=technician_user
@@ -181,7 +184,7 @@ def test_security_rules_keep_replacing_the_owner():
 
     migration = import_module("apps.lifecycle.migrations.0016_security_replaces_owner")
     status = Workflow.objects.default().statuses.first()
-    security = Team.objects.get(categories__category="security")
+    security = Department.objects.get(categories__category="security")
     made = [
         WorkflowAction.objects.create(status=status, action="assign_team", params={"team": slug})
         for slug in (security.slug, "network")

@@ -1,7 +1,6 @@
 """Staff ticket endpoints: lists, the board, one ticket's detail, its comments, priority,
 assignment and PII reveals."""
 
-import uuid
 from typing import Any
 
 from django.conf import settings
@@ -11,6 +10,7 @@ from ninja import Query, Router
 from ninja.errors import HttpError
 from ninja.pagination import LimitOffsetPagination, paginate
 
+from apps.tickets.domain.insights import TicketSummary
 from apps.tickets.models import (
     CommentVisibility,
     PiiAccessLog,
@@ -29,6 +29,7 @@ from apps.tickets.response_schema import (
     StaffTicketDetail,
     StaffTicketPage,
     StaffTicketBoard,
+    TicketSummaryOut,
     TicketOut,
 )
 from apps.accounts.domain.catalog import Permission
@@ -62,10 +63,11 @@ def list_tickets(
     priority: str = "",
     step: WorkStep | None = None,
     due_soon: bool = False,
+    owner: str = "",
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=200),
 ) -> TicketPage:
-    narrow = StaffFilter(query=q, team=team, priority=priority, step=step, due_soon=due_soon)
+    narrow = StaffFilter(q, team, priority, step, due_soon, owner)
     return Ticket.objects.page(view, request.auth.user, narrow=narrow, number=page, size=limit)
 
 
@@ -73,11 +75,33 @@ def list_tickets(
 @require(Permission.TICKETS_READ, agent=AgentTier.READ)
 def ticket_board(
     request: AuthedRequest,
-    workflow: uuid.UUID,
+    view: StaffView = StaffView.ALL,
     q: str = "",
+    team: str = "",
+    priority: str = "",
+    step: WorkStep | None = None,
+    due_soon: bool = False,
+    owner: str = "",
     per_column: int = Query(50, ge=1, le=200),
 ) -> TicketBoard:
-    return Ticket.objects.board(workflow, request.auth.user, query=q, per_column=per_column)
+    narrow = StaffFilter(q, team, priority, step, due_soon, owner)
+    return Ticket.objects.board(request.auth.user, view=view, narrow=narrow, per_column=per_column)
+
+
+@router.get("/summary", auth=SessionAuth(), response=TicketSummaryOut)
+@require(Permission.TICKETS_READ, agent=AgentTier.NONE)
+def ticket_summary(
+    request: AuthedRequest,
+    view: StaffView = StaffView.ALL,
+    q: str = "",
+    team: str = "",
+    priority: str = "",
+    step: WorkStep | None = None,
+    due_soon: bool = False,
+    owner: str = "",
+) -> TicketSummary:
+    narrow = StaffFilter(q, team, priority, step, due_soon, owner)
+    return Ticket.objects.summary(view, request.auth.user, narrow)
 
 
 @router.get("/{public_id}/detail", auth=SessionAuth(), response=StaffTicketDetail)

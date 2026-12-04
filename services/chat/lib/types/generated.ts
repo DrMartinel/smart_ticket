@@ -65,6 +65,14 @@ export type Position = "before" | "after" | "both";
 
 export type Stage = "review" | "work" | "resolve";
 
+export type BoardColumn = "review" | "in_progress" | "resolved" | "closed";
+
+export type FindingCode = "at_risk_unowned" | "late" | "backlog_growing" | "backlog_shrinking" | "late_team" | "late_type" | "owner_overloaded" | "aging";
+
+export type FindingTone = "danger" | "warn" | "ok";
+
+export type TeamFindingCode = "nobody_available" | "late" | "unowned" | "away_holding" | "short_staffed" | "backlog_growing" | "backlog_shrinking" | "overloaded";
+
 export type AgentSurface = "chat" | "console";
 
 export type AgentTurnState = "queued" | "running" | "replied" | "awaiting_confirmation" | "handed_off";
@@ -439,9 +447,78 @@ export interface StaffTicketPage {
   counts: Record<string, number>;
 }
 
+export interface BoardCard {
+  public_id: string;
+  subject_masked: string;
+  status: StatusOut;
+  category: string | null;
+  assigned_team: string | null;
+  assignee: string | null;
+  reporter: string;
+  source: string;
+  pii_level: string;
+  created_at: string;
+  sla_due_at: string | null;
+  priority?: string | null;
+  sla?: SlaBadgeOut | null;
+  review: OpenReviewOut | null;
+  stage: Stage;
+  version: number;
+  proposed_handoff_summary?: string | null;
+  reopened_count: number;
+  column: BoardColumn;
+}
+
 export interface StaffTicketBoard {
-  items: StaffTicketRow[];
+  items: BoardCard[];
   counts: Record<string, number>;
+}
+
+export interface ShareOut {
+  key: string;
+  name: string;
+  count: number;
+  late: number;
+  due_soon: number;
+}
+
+export interface FlowDayOut {
+  day: string;
+  opened: number;
+  finished: number;
+  open_at_end: number;
+}
+
+export interface AgeRowOut {
+  step: string;
+  counts: number[];
+}
+
+export interface FindingOut {
+  code: FindingCode;
+  tone: FindingTone;
+  count: number;
+  of: number;
+  key: string;
+  name: string;
+  filters: Record<string, string>;
+}
+
+export interface TicketSummaryOut {
+  total: number;
+  due_soon: number;
+  late: number;
+  at_risk_unowned: number;
+  by_step: Record<string, number>;
+  by_status: ShareOut[];
+  by_priority: ShareOut[];
+  by_team: ShareOut[];
+  by_owner: ShareOut[];
+  by_category: ShareOut[];
+  age_bounds: number[];
+  ages: AgeRowOut[];
+  flow: FlowDayOut[];
+  findings: FindingOut[];
 }
 
 export interface RoutingOut {
@@ -796,6 +873,7 @@ export interface CategoryOut {
   is_active: boolean;
   is_security: boolean;
   is_routable: boolean;
+  is_private?: boolean;
   sort_order: number;
   version: number;
 }
@@ -850,6 +928,8 @@ export interface WorkflowTriggerDeleteIn {
 
 export interface TeamOut {
   slug: string;
+  code?: string;
+  parent?: string | null;
   name: string;
   categories: string[];
   strategy: string;
@@ -901,6 +981,8 @@ export interface BaseRoleIn {
 
 export interface TeamDetailOut {
   slug: string;
+  code?: string;
+  parent?: string | null;
   name: string;
   categories: string[];
   strategy: string;
@@ -913,17 +995,52 @@ export interface TeamDetailOut {
   members: MemberOut[];
 }
 
+export interface TeamLoadOut {
+  slug: string;
+  name: string;
+  parent?: string | null;
+  open: number;
+  late: number;
+  due_soon: number;
+  unowned: number;
+  members: number;
+  available: number;
+  opened: number;
+  finished: number;
+  per_person: number | null;
+}
+
 export interface WorkloadRowOut {
   user: string;
   role: string;
   available: boolean;
   on_leave: boolean;
   open: number;
+  here: number;
+  elsewhere: number;
+  late: number;
+  due_soon: number;
   cap: number | null;
   oldest_due: string | null;
   last_assigned_at: string | null;
   next_pick: boolean;
   flagged: boolean;
+}
+
+export interface TeamFindingOut {
+  code: TeamFindingCode;
+  tone: FindingTone;
+  count: number;
+  of: number;
+  user: string;
+}
+
+export interface TeamWorkloadOut {
+  load: TeamLoadOut;
+  flow: FlowDayOut[];
+  findings: TeamFindingOut[];
+  average: number;
+  members: WorkloadRowOut[];
 }
 
 export interface ReassignmentOut {
@@ -975,31 +1092,13 @@ export interface MyAvailabilityOut {
   leaves: LeaveOut[];
 }
 
-export interface TeamIn {
-  slug: string;
-  name: string;
-  categories?: string[];
-  strategy?: TeamStrategy;
-  max_open_per_member?: number | null;
-  is_fallback?: boolean;
-  move_categories?: boolean;
-  reason?: string;
-}
-
 export interface TeamPatch {
-  name?: string | null;
   categories?: string[] | null;
   strategy?: TeamStrategy | null;
   max_open_per_member?: number | null;
   is_fallback?: boolean | null;
-  is_active?: boolean | null;
   move_categories?: boolean;
   reason?: string;
-}
-
-export interface MemberIn {
-  username: string;
-  role?: "member" | "lead";
 }
 
 export interface TakeIn {
@@ -2698,6 +2797,11 @@ export interface DepartmentOut {
   is_default: boolean;
   archived_at: string | null;
   people: number;
+  slug?: string;
+  categories?: string[];
+  strategy?: string;
+  max_open_per_member?: number | null;
+  is_fallback?: boolean;
 }
 
 export interface ImportRowOut {

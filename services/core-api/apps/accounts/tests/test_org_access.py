@@ -41,8 +41,7 @@ from apps.accounts.services.reviews import CampaignRequest, access_reviews
 from apps.accounts.services.roles import RoleDraft, roles
 from apps.accounts.domain.vocabulary import OrgError, OrgRefusal
 from apps.lifecycle.tests.conftest import make_ticket
-from apps.teams.models import MembershipRole, Team, TeamMembership
-from apps.teams.services.config import team_config
+from apps.teams.testing import join
 from apps.tickets.models import Ticket
 
 JSON = "application/json"
@@ -286,14 +285,14 @@ def test_last_access_admin_cannot_be_removed(boss, glass_user):
 
 def test_a_structural_grant_ends_only_with_its_structure(boss):
     duc = person("duc.tm")
-    network = Team.objects.get(slug="network")
-    team_config.add_member(boss, network, duc, MembershipRole.LEAD)
+    network = Department.objects.get(slug="network")
+    join(network, duc, lead=True)
     row = Assignment.objects.get(user=duc, role__urn=SystemRole.TEAM_LEAD.value)
 
     with refused(OrgRefusal.GRANT_IS_STRUCTURAL):
         grants.end(boss, row.id, "no")
 
-    team_config.add_member(boss, network, duc, MembershipRole.MEMBER)
+    departments.move_headship(boss, network, None)
     row.refresh_from_db()
     assert row.ended_reason == "no_longer_lead"
 
@@ -320,8 +319,8 @@ def test_a_team_scoped_role_reaches_only_that_team(boss):
     give(boss, "vy.nt", role.urn, ScopeKind.TEAM, "network")
     lan = person("lan.nt", "employee")
     network, access = make_ticket(lan), make_ticket(lan)
-    Ticket.objects.filter(pk=network.pk).update(team=Team.objects.get(slug="network"))
-    Ticket.objects.filter(pk=access.pk).update(team=Team.objects.get(slug="access"))
+    Ticket.objects.filter(pk=network.pk).update(team=Department.objects.get(slug="network"))
+    Ticket.objects.filter(pk=access.pk).update(team=Department.objects.get(slug="access"))
 
     assert Reports().team_scope(vy, None) == ["network"]
     with pytest.raises(ReportError):
@@ -436,8 +435,8 @@ def test_a_line_manager_loop_is_refused(boss):
 
 def test_leaver_loses_grants_teams_and_tickets(boss):
     mai = person("mai.bn")
-    network = Team.objects.get(slug="network")
-    team_config.add_member(boss, network, mai, MembershipRole.LEAD)
+    network = Department.objects.get(slug="network")
+    join(network, mai, lead=True)
     give(boss, "mai.bn", SystemRole.KB_EDITOR.value)
     lan = person("lan.nt", "employee")
     held = [make_ticket(lan) for _ in range(3)]
@@ -447,9 +446,10 @@ def test_leaver_loses_grants_teams_and_tickets(boss):
 
     mai.refresh_from_db()
     assert mai.status == PersonStatus.DEACTIVATED.value and not mai.is_active
-    assert not TeamMembership.objects.filter(user=mai).exists()
+    network.refresh_from_db()
+    assert network.head is None and not network.has_member(mai)
     assert not Assignment.objects.active().filter(user=mai).exists()
-    assert Assignment.objects.filter(user=mai).count() == 2
+    assert Assignment.objects.filter(user=mai).count() == 3
     assert not Ticket.objects.filter(assigned_to=mai).exists()
     assert set(
         Ticket.objects.filter(pk__in=[t.pk for t in held]).values_list("team__slug", flat=True)
@@ -655,9 +655,9 @@ def test_a_team_scoped_supervisor_sees_only_that_teams_queue(boss):
     give(boss, "vy.nt", role.urn, ScopeKind.TEAM, "network")
     vy = User.objects.get(username="vy.nt")
 
-    team_people.check_member_or_manager(vy, Team.objects.get(slug="network"))
+    team_people.check_member_or_manager(vy, Department.objects.get(slug="network"))
     with pytest.raises(TeamError):
-        team_people.check_member_or_manager(vy, Team.objects.get(slug="access"))
+        team_people.check_member_or_manager(vy, Department.objects.get(slug="access"))
 
 
 SERVICES = Path(__file__).resolve().parents[2]

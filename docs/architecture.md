@@ -269,34 +269,30 @@ TrustSignals ──► trust_scorer.score()      ← in core-api, NOT ai-engine
      injection            ──► BLOCK    + alert security
      pii_level = critical ──► BLOCK    + alert security
      mass_incident        ──► ESCALATE   (before any duplicate logic)
-     pii_level = mask_fail──► HITL       (queue: mask_failed, priority 1)
-     agent_handoff_reason ──► HITL       (the agent's reason, F15; queue:
-                                          low_confidence, priority 2), except
-                                          agent_needs_staff / agent_unresolved,
-                                          which the person confirmed and are
-                                          routed like any ticket (ADR-0060)
-     category set unusable,
-     or Jev's choice not in it
-                          ──► HITL       (category_set_invalid, ADR-0049: no
-                                          security category, a blank
-                                          description, or a slug no row has)
-     retrieval < floor    ──► HITL       (before the schema gate: no LLM ran,
-                                          so "no proposal" is a consequence,
-                                          not the cause)
-     no/invalid proposal  ──► HITL       (schema_invalid)
-     insufficient_context ──► HITL       (retrieval_below_floor)
+     pii_level = mask_fail──► BLOCK    + alert security (ADR-0066)
+     agent saw an attack,
+     or a masking problem ──► BLOCK    + alert security (the agent's reason)
 
-   The ticket's category is Jev's choice (signals.classification, ADR-0017),
-   never the LLM's (proposals carry none since propose.v8).
+   RunbookProposal        ──► HITL, always (ADR-0006), with Jev's category's team
+   a proposal kind with no branch ──► HITL (schema_invalid)
 
-   TRUST-BASED (ADR-0060 removed AUTO_REPLY and CLARIFY)
-     RunbookProposal:                   ──► HITL, always. No exceptions.
+   EVERYTHING ELSE        ──► AUTO_ROUTE to Jev's category (ADR-0017); to the
+                              fallback team when there is none to use, or it
+                              is not is_routable
 
-     RouteProposal:
-        Jev's category is_routable? no ──► HITL / category_not_routable
-        Jev's confidence ≥ min?     no ──► HITL / category_low_confidence
-        trust ≥ t_route?            no ──► HITL / trust_below_route
-                                    yes ──► AUTO_ROUTE (to Jev's category)
+   The first doubt that applies is recorded as the reason and changes
+   nothing else (ADR-0066):
+     a failed agent hand-off        its agent_* reason
+     category set unusable, or Jev's choice not in it
+                                    category_set_invalid (ADR-0049)
+     retrieval < floor              retrieval_below_floor (before the schema
+                                    check: no LLM ran)
+     no/invalid proposal            schema_invalid
+     insufficient_context           retrieval_below_floor
+     category not is_routable       category_not_routable
+     Jev's confidence < min         category_low_confidence
+     trust < t_route                trust_below_route_threshold
+     none                           all_checks_passed
 ```
 
 `Router` is built from thresholds passed in, rather than importing them. That is what makes every branch testable without a database, a model, or a network — and it lets the exact thresholds in force be snapshotted into `routing_decisions.thresholds_used`, so a post-incident analysis months later can recover what the bar actually was at the time.
@@ -405,15 +401,15 @@ Every degradation resolves toward a human. A user waiting longer is acceptable; 
 | Failure | Response |
 |---|---|
 | LLM unreachable, timed out or erroring | No retry → HITL, `all_llm_down` |
-| Embedding unavailable | HITL, `embedding_unavailable` |
+| Embedding unavailable | The fallback team, `embedding_unavailable` |
 | The customer lookup fails (Keystone down, or any other error) | No customer and no tier floor: `customer_lookup = unavailable`, audited `customer_lookup_failed`, shown on the ticket page. Triage goes on; routing never reads the customer (ADR-0048 decision 11) |
-| Retrieval query, cross-encoder or Jev fails (reranking or the category) | ai-engine raises, answers 500 → HITL, `ai_engine_unavailable`. No fallback to another score scale or to the LLM's category |
-| ai-engine down | Tickets still accepted; all to HITL — **fail open toward people** |
+| Retrieval query, cross-encoder or Jev fails (reranking or the category) | ai-engine raises, answers 500 → the fallback team, `ai_engine_unavailable`. No fallback to another score scale or to the LLM's category |
+| ai-engine down | Tickets still accepted; all to the fallback team, or to security when masking failed too — **fail open toward people** |
 | Worker dies mid-task | `acks_late` + idempotency key; redelivery cannot double-send |
-| Daily cost ceiling exceeded (core-api) | AI off for the day; everything to HITL |
-| The active categories are unusable (no security category, or a blank description) | ai-engine is not called; the router's earlier gates still decide, else HITL `category_set_invalid` (ADR-0049) |
+| Daily cost ceiling exceeded (core-api) | AI off for the day; everything to the fallback team |
+| The active categories are unusable (no security category, or a blank description) | ai-engine is not called; the router's earlier gates still decide, else the fallback team, `category_set_invalid` (ADR-0049) |
 
-On every row that reaches a decision the router's hard gates decide first, on the ticket's own PII level and agent hand-off reason (`Router.degraded`): a critical-PII ticket is still blocked with a security alert, a mask-failed one still goes to the `mask_failed` queue, and a hand-off keeps its reason. The row's reason code applies only when no gate fails. A mass-incident short-circuit is routed on the same signals, so a critical-PII ticket in an incident is blocked too; a mask-failed or hand-off one escalates with the incident, in the gates' order.
+On every row that reaches a decision the router's hard gates decide first, on the ticket's own PII level and agent hand-off reason (`Router.degraded`): a critical-PII ticket is still blocked with a security alert, a mask-failed one is blocked too, and a hand-off keeps its reason. The row's reason code applies only when no gate fails. A mass-incident short-circuit is routed on the same signals, so a critical-PII ticket in an incident is blocked too; a mask-failed or hand-off one escalates with the incident, in the gates' order.
 
 Two timeout budgets exist per model call, and the distinction matters: **connect** is short (3s) because an unreachable provider is knowable immediately, while **read** is long (120s) because a cold model load legitimately takes 15–20s. Collapsing them means an unreachable provider burns the full read budget — which, since masking is inline, is a user watching a spinner.
 

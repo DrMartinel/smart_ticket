@@ -1,4 +1,4 @@
-"""The cloud reads a Help Box ticket's report-time cues make about its context (ADR-0066): the
+"""The cloud reads a Help Box ticket's report-time cues make about its context (ADR-0069): the
 audit log, service health, the reporter's account and access, a project's quotas and the hosts'
 room, and a server's placement, console and security groups, each within the reporter's own
 projects and recorded as one `infra_queries` row."""

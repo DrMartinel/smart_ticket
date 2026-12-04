@@ -17,7 +17,7 @@ from apps.accounts.models import User
 from apps.lifecycle.domain.vocabulary import PipelineStatus
 from apps.lifecycle.services.engine import lifecycle
 from apps.review.models import ReviewItem
-from apps.teams.models import MembershipRole, Team, TeamMembership
+from apps.accounts.models import Department
 from apps.tickets.domain.patterns import PIILevel
 from apps.tickets.domain.router import ReviewQueue
 from apps.tickets.models import CommentAuthorKind, CommentVisibility, Ticket, TicketComment
@@ -127,18 +127,19 @@ def tear_down() -> None:
         )
 
 
-def technician() -> tuple[User, Team]:
+def technician() -> tuple[User, Department]:
     user = User.objects.filter(username="duc.eval").first() or User.objects.create_user(
         username="duc.eval", password=None, role="technician"
     )
-    team, _ = Team.objects.get_or_create(slug="eval-desk", defaults={"name": "Eval desk"})
-    TeamMembership.objects.get_or_create(
-        team=team, user=user, defaults={"role": MembershipRole.MEMBER.value}
+    team, _ = Department.objects.get_or_create(
+        slug="eval-desk", defaults={"code": "EVAL-DESK", "name": "Eval desk"}
     )
+    user.department = team
+    user.save(update_fields=["department"])
     return user, team
 
 
-def ticket(spec: dict[str, Any], team: Team) -> Ticket:
+def ticket(spec: dict[str, Any], team: Department) -> Ticket:
     made = Ticket.objects.create(
         public_id=spec["public_id"],
         reporter=User.objects.get(username=spec["reporter"]),

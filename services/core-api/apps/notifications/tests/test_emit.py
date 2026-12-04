@@ -24,7 +24,7 @@ from apps.notifications.domain.vocabulary import (
     NotificationEvent,
 )
 from apps.notifications.models import WebhookSubscription
-from apps.teams.models import TeamMembership
+from apps.accounts.models import User
 from apps.tickets.models import PiiQuarantine
 from apps.tickets.utils.crypto import build_quarantine_entries
 
@@ -170,7 +170,7 @@ def test_reassigning_tells_the_new_and_previous_assignee_and_the_team_lead(peopl
 
 def test_a_ticket_nobody_can_take_tells_the_team_lead(people, ticket):
     assign_to(ticket, people["duc"], people["huy"])
-    TeamMembership.objects.filter(team=ticket.team).update(is_available=False)
+    User.objects.filter(department=ticket.team).update(is_available=False)
     Message.objects.all().delete()
 
     assign_to(ticket, None, people["huy"])

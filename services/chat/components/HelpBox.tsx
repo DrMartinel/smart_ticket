@@ -1,6 +1,6 @@
 "use client";
 
-// The Help Box (ADR-0066): files a ticket about one cloud resource in one step. The person picks the
+// The Help Box (ADR-0069): files a ticket about one cloud resource in one step. The person picks the
 // problem and may add a note; core-api checks the resource, writes the ticket and gathers the rest.
 
 import Link from "next/link";

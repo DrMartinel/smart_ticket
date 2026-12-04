@@ -5,20 +5,15 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import {
-  AlarmClock,
   BarChart3,
   Bell,
   BookOpen,
   Briefcase,
   Building2,
   CalendarClock,
-  CheckCheck,
-  ChevronDown,
   CircleHelp,
   ClipboardCheck,
   Clock,
-  Columns3,
-  Ellipsis,
   FileLock2,
   GitBranch,
   Inbox,
@@ -30,6 +25,7 @@ import {
   Pin,
   PinOff,
   Server,
+  Settings,
   Shield,
   ShieldAlert,
   Siren,
@@ -43,6 +39,7 @@ import {
 import { useAuth, type CurrentUser } from "@/lib/auth";
 import { adminGroups, areaOf, isActive, type AdminLink } from "@/lib/areas";
 import { P, can } from "@/lib/permissions";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import AgentPanel from "./AgentPanel";
@@ -77,8 +74,6 @@ function adminIconFor(link: AdminLink): LucideIcon {
   if (link.href.startsWith("/admin/settings/runbooks")) return Terminal;
   return Layers;
 }
-
-const MORE_PREFIXES = ["/board", "/incidents", "/teams", "/kb", "/infra", "/security", "/guides", "/me"];
 
 const HOVER_OPEN_MS = 80;
 const HOVER_CLOSE_MS = 180;
@@ -125,7 +120,6 @@ export default function AppShell({ children }: { children: ReactNode }) {
       user={user}
       pathname={pathname}
       collapsed={false}
-      tourRunning={expandSidebar}
     />
   );
 
@@ -221,7 +215,6 @@ export default function AppShell({ children }: { children: ReactNode }) {
           user={user}
           pathname={pathname}
           collapsed={collapsed}
-          tourRunning={expandSidebar}
           onBellOpenChange={setBellOpen}
           onDialogOpenChange={setDialogOpen}
         />
@@ -255,48 +248,68 @@ function Navigation({
   user,
   pathname,
   collapsed,
-  tourRunning,
   onBellOpenChange,
   onDialogOpenChange,
 }: {
   user: CurrentUser;
   pathname: string;
   collapsed: boolean;
-  tourRunning: boolean;
   onBellOpenChange?: (open: boolean) => void;
   onDialogOpenChange?: (open: boolean) => void;
 }) {
   const { logout } = useAuth();
+  const [youOpen, setYouOpen] = useState(false);
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
   const area = areaOf(pathname);
   const admin = adminGroups(user);
-  const [moreOpen, setMoreOpen] = useState<boolean | null>(null);
-  const inMore = MORE_PREFIXES.some((p) => pathname.startsWith(p));
-  const moreIsOpen = tourRunning || (moreOpen ?? inMore);
   const allTeams = can(user, P.teamsManage);
 
   const youItems = (
-    <>
-      <NavItem href="/guides" icon={CircleHelp} label="Guides" collapsed={collapsed} active={pathname === "/guides"} quiet tour="guides-link">
+    <ul className="flex flex-col gap-0.5 text-[13px]" onClick={() => setYou(false)}>
+      <NavItem href="/guides" icon={CircleHelp} label="Guides" collapsed={false} active={pathname === "/guides"} quiet>
         Guides
       </NavItem>
-      <NavItem href="/me/notifications" icon={Bell} label="My notifications" collapsed={collapsed} active={pathname === "/me/notifications"} quiet>
+      <NavItem href="/me/notifications" icon={Bell} label="My notifications" collapsed={false} active={pathname === "/me/notifications"} quiet>
         My notifications
       </NavItem>
       {can(user, P.availabilityOwn) && (
-        <NavItem href="/me/availability" icon={CalendarClock} label="My availability" collapsed={collapsed} active={pathname === "/me/availability"} quiet>
+        <NavItem href="/me/availability" icon={CalendarClock} label="My availability" collapsed={false} active={pathname === "/me/availability"} quiet>
           My availability
         </NavItem>
       )}
-      <NavItem href="/me/access" icon={KeyRound} label="My access" collapsed={collapsed} active={pathname === "/me/access"} quiet>
+      <NavItem href="/me/access" icon={KeyRound} label="My access" collapsed={false} active={pathname === "/me/access"} quiet>
         My access
       </NavItem>
       {can(user, P.reviewRespond) && (
-        <NavItem href="/me/access-reviews" icon={ClipboardCheck} label="Access reviews" collapsed={collapsed} active={pathname === "/me/access-reviews"} quiet>
+        <NavItem href="/me/access-reviews" icon={ClipboardCheck} label="Access reviews" collapsed={false} active={pathname === "/me/access-reviews"} quiet>
           Access reviews
         </NavItem>
       )}
-    </>
+    </ul>
+  );
+
+  const setYou = (open: boolean) => {
+    setYouOpen(open);
+    onDialogOpenChange?.(open);
+  };
+
+  const youMenu = (
+    <Popover open={youOpen} onOpenChange={setYou}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          title="Your settings"
+          aria-label="Your settings"
+          data-tour="guides-link"
+          className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground"
+        >
+          <Settings className="size-4" aria-hidden />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side="right" align="end" sideOffset={8} collisionPadding={8} className="w-56 p-2" aria-label="Your settings">
+        {youItems}
+      </PopoverContent>
+    </Popover>
   );
 
   const setConfirm = (open: boolean) => {
@@ -352,56 +365,16 @@ function Navigation({
           ))
         ) : (
           <>
-            <ul className="mb-1" data-tour="nav-tickets">
+            <ul className={cn("flex flex-col gap-0.5", collapsed ? "mb-3" : "mb-5")} data-tour="nav-tickets">
               <NavItem href="/tickets" icon={Inbox} label="Work" collapsed={collapsed} active={pathname.startsWith("/tickets")}>
                 Work
               </NavItem>
+              {can(user, P.incidentsRead) && (
+                <NavItem href="/incidents" icon={Siren} label="Incidents" collapsed={collapsed} active={pathname.startsWith("/incidents")}>
+                  Incidents
+                </NavItem>
+              )}
             </ul>
-            <div className={collapsed ? "mb-3" : "mb-5"}>
-              <button
-                type="button"
-                data-slot="nav-item"
-                aria-expanded={moreIsOpen}
-                title={collapsed ? "More" : undefined}
-                aria-label={collapsed ? "More" : undefined}
-                onClick={() => setMoreOpen(!moreIsOpen)}
-                className={cn(
-                  "flex items-center rounded-md transition-colors duration-150 hover:bg-muted",
-                  collapsed ? "mx-auto size-9 justify-center" : "w-full gap-2.5 px-2 py-1.5",
-                )}
-              >
-                <Ellipsis className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                {!collapsed && <span className="min-w-0 flex-1 truncate text-left">More</span>}
-                {!collapsed && (
-                  <ChevronDown
-                    className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-150", moreIsOpen && "rotate-180")}
-                    aria-hidden
-                  />
-                )}
-              </button>
-            </div>
-            {moreIsOpen && (
-              <>
-                <Group label="Lists" collapsed={collapsed}>
-                  <NavItem href="/tickets?view=resolved" icon={CheckCheck} label="Finished tickets" collapsed={collapsed} active={false}>
-                    Finished tickets
-                  </NavItem>
-                  {can(user, P.ticketsAllCategories) && (
-                    <NavItem href="/board" icon={Columns3} label="Board" collapsed={collapsed} active={pathname.startsWith("/board")}>
-                      Board
-                    </NavItem>
-                  )}
-                  {can(user, P.slaRead) && (
-                    <NavItem href="/tickets?view=open&due_soon=true" icon={AlarmClock} label="Late or due soon" collapsed={collapsed} active={false}>
-                      Late or due soon
-                    </NavItem>
-                  )}
-                  {can(user, P.incidentsRead) && (
-                    <NavItem href="/incidents" icon={Siren} label="Incidents" collapsed={collapsed} active={pathname.startsWith("/incidents")}>
-                      Incidents
-                    </NavItem>
-                  )}
-                </Group>
             {can(user, P.teamsRead) && ((user.teams ?? []).length > 0 || allTeams) && (
               <Group label="Teams" collapsed={collapsed}>
                 {(user.teams ?? []).map((t) => (
@@ -417,8 +390,8 @@ function Navigation({
                     {t.role === "lead" && <span className="ml-1.5 text-xs font-normal text-muted-foreground">lead</span>}
                   </NavItem>
                 ))}
-                {allTeams && (user.teams ?? []).length === 0 && (
-                  <NavItem href="/teams" icon={Users} label="All teams" collapsed={collapsed} active={pathname.startsWith("/teams")}>
+                {allTeams && (
+                  <NavItem href="/teams" icon={Users} label="All teams" collapsed={collapsed} active={pathname.startsWith("/teams") && !(user.teams ?? []).some((t) => pathname.startsWith(`/teams/${t.team}/`))}>
                     All teams
                   </NavItem>
                 )}
@@ -450,11 +423,6 @@ function Navigation({
                 )}
               </Group>
             )}
-                <Group label="You" collapsed={collapsed}>
-                  {youItems}
-                </Group>
-              </>
-            )}
           </>
         )}
       </nav>
@@ -472,6 +440,7 @@ function Navigation({
             >
               {user.username.slice(0, 2)}
             </span>
+            {youMenu}
             <button
               type="button"
               data-slot="nav-item"
@@ -489,13 +458,13 @@ function Navigation({
               <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-xs font-medium uppercase">
                 {user.username.slice(0, 2)}
               </span>
-              <span className="min-w-0">
+              <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{user.username}</span>
                 <span className="block text-xs capitalize text-muted-foreground">{user.role}</span>
               </span>
+              {youMenu}
             </div>
             <ul className="flex flex-col gap-0.5 text-[13px]">
-              {area === "admin" && youItems}
               <li>
                 <button
                   data-slot="nav-item"

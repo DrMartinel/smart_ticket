@@ -46,8 +46,8 @@ simplifying:** they record what breaks without it. Code comments don't (see
    constant, not a default argument. Timeouts, connect budgets and other
    operational settings go in the root `.env.example` (below), never as a
    default in settings code or docker-compose.yml.
-3. **Degrade toward humans.** Every new failure path routes to HITL with a
-   specific `ReasonCode` (add it to the enum — the dashboard is built on the
+3. **Degrade toward humans.** Every new failure path reaches a person (HITL, a
+   team, or security's hold, ADR-0066) with a specific `ReasonCode` (add it to the enum — the dashboard is built on the
    enum, free text is invisible to it). Never toward "assume it's fine."
    `mask_failed` resolving toward "no PII found" is the single worst regression
    possible here.
@@ -174,7 +174,7 @@ Ports: web 3000, core-api 8000, ai-engine 8001, **Postgres 5434**, **Redis 6380*
 | Domain event bus: durable `domain_events` log, in-transaction and after-commit subscribers (F19, ADR-0063) | [apps/events/](services/core-api/apps/events/), the bus in [bus.py](services/core-api/apps/events/services/bus.py), registrations in [subscribers.py](services/core-api/apps/events/subscribers.py) |
 | Ticket categories: the set, the read and rename routes (ADR-0049) | [apps/categories/](services/core-api/apps/categories/), the service in [categories.py](services/core-api/apps/categories/services/categories.py) |
 | SLA clocks, calendars and policies (F1, ADR-0030); business time in [business_time.py](services/core-api/apps/sla/domain/business_time.py) | [apps/sla/](services/core-api/apps/sla/), the clocks in [clocks.py](services/core-api/apps/sla/services/clocks.py) |
-| Teams, assignment at handoff, take and reassign (F2, ADR-0031) | [apps/teams/](services/core-api/apps/teams/), the service in [assignment.py](services/core-api/apps/teams/services/assignment.py) |
+| Teams, assignment at handoff, take and reassign (F2, ADR-0031); a team is a department, `acc_departments` (ADR-0067) | [apps/teams/](services/core-api/apps/teams/), the service in [assignment.py](services/core-api/apps/teams/services/assignment.py) |
 | Chat conversations and the earlier masked turns a question carries (F3, ADR-0034) | [conversations.py](services/core-api/apps/chat/services/conversations.py) |
 | The agent's knowledge-base search: the query masked, the helpdesk's retrieval run in ai-engine, authorized pages only, no ticket (ADR-0053) | [search.py](services/core-api/apps/kb/services/search.py); ai-engine [graph/search.py](services/ai-engine/src/ai_engine/graph/search.py) |
 | A requester's tickets: list, thread, reply, reopen, rating, the stale-wait sweep (F3) | [apps/requester/](services/core-api/apps/requester/), the service in [tickets.py](services/core-api/apps/requester/services/tickets.py); comments in [comments.py](services/core-api/apps/tickets/services/comments.py) |
@@ -237,15 +237,15 @@ read it before adding a module, class or helper in core-api.
 | Which area a console page sits in | Daily work in the Workspace (`components/AppShell.tsx`); figures, authority, rollout, thresholds and settings in Admin under `/admin/*` (`lib/areas.ts`, ADR-0039). Old paths redirect in `next.config.mjs` |
 | Whether a branch acts live | Admin → Rollout (F9 flags; every flag starts on, ADR-0051); never a code path around `Rollout.is_live`, and "held back" only through `RoutingDecision.was_held_back()` / `objects.held_back()` |
 | Sign-in, token lifetimes | `apps/accounts/services/sessions.py` (sessions), `SessionAuth` in `apps/accounts/permissions.py`, `AUTH_*` in `.env.example` (ADR-0029); the frontends' `lib/session.ts`, never `localStorage` |
-| Who may call what | A route's `require(Permission.…)`; a new permission is a `Permission` URN with its metadata in `apps/accounts/domain/data.py`, never a check on a role name (ADR-0045). A new route goes in `ADDED_SINCE_SNAPSHOT` in `test_access_equivalence.py`. Every route also declares `agent=AgentTier.…` (ADR-0046): `NONE` unless the F15 tier table (06-F15 §h.3) names it. Frontends read `user.permissions` through `can()` in `lib/permissions.ts` |
+| Who may call what | A route's `require(Permission.…)`; a new permission is a `Permission` URN with its metadata in `apps/accounts/domain/data.py`, never a check on a role name (ADR-0045). A new route goes in `ADDED_SINCE_SNAPSHOT` in `test_access_equivalence.py`. Every route also declares `agent=AgentTier.…` (ADR-0046): `NONE` unless the F15 tier table (06-F15 §h.3) names it. Frontends read `user.permissions` through `can()` in `lib/permissions.ts`. Which tickets a person reads: `Access.ticket_filter` / `covers_ticket` (the handling department, private categories, ADR-0068), never a filter of its own |
 | Someone's access | Admin → People & access: a grant (`grants.grant`), a custom role (`roles`), a department head (`departments.set_head`), a person's status (`people`); never an `Assignment` row written directly. Each takes a reason and ends the person's sessions |
 | What a ticket's page shows | `Ticket.stage()` (review, work or resolve), which core-api chooses; while it is review, staff moves and public replies are refused (`ticket_in_review`). Admin-console `app/tickets/[id]/` and `components/ticket/` only show it |
 | A ticket's status | `lifecycle.system_move` from pipeline code, `lifecycle.move` for a person: never `ticket.status = …` (ADR-0028) |
 | What a workflow action can do | `apps/lifecycle/services/actions.py` (a handler and an `ActionCode`); rules and events in `domain/rules.py` |
 | SLA targets, hours, holidays | Data: `/admin/settings/sla` (a workflow admin or manager drafts and activates a policy, ADR-0043), calendars and holidays; percentages in `thresholds.yaml` `sla`. Clocks change only through `sla_clocks`, called by the engine after a status change |
 | A customer company or its tier | Admin → Settings → Customers (a manager, with a reason, ADR-0048 decision 11); what each tier raises the starting priority to is `sla.tier_floor` in `thresholds.yaml`. Membership stays in Keystone; the router never reads the customer |
-| Who gets a ticket | `assignment.assign_after_handoff` after the decision is carried out (pipeline, review decisions), `take` / `reassign` for people; never `ticket.assigned_to = …` in new code. Team ownership of categories is data (`team_categories`) |
-| The category set | Rows in `ticket_categories` (ADR-0049): name and order in Admin → Settings → Categories; description and `is_routable` there too, by a manager with a reason (`categories:define`), since a description is what Jev reads; `is_security`, `is_active` and a new row by pull request. Jev is offered the active rows (`category.v3` holds only the instructions); security is the `is_security` flag, never the slug |
+| Who gets a ticket | `assignment.assign_after_handoff` after the decision is carried out (pipeline, review decisions), `take` / `reassign` for people; never `ticket.assigned_to = …` in new code. Team ownership of categories is data (`team_categories`). A team is a department (ADR-0067): its active support staff take its tickets, its head leads it; who is in it is `departments.place`, never a membership row |
+| The category set | Rows in `ticket_categories` (ADR-0049): name and order in Admin → Settings → Categories; description and `is_routable` there too, by a manager with a reason (`categories:define`), since a description is what Jev reads; `is_security`, `is_private`, `is_active` and a new row by pull request. Jev is offered the active rows (`category.v3` holds only the instructions); security is the `is_security` flag, never the slug |
 | The workflow a ticket enters at handoff | The workflow's triggers, on its diagram (Admin → Settings → Workflows › a workflow, `workflows:manage`, a reason on every change, ADR-0058): the most specific active trigger matching the category, the latest routing decision's branch and the priority wins; else the default. A change that leaves two workflows tied on a ticket is refused. Blocked and escalated tickets enter theirs too; the Security, Mass incident, High priority and Human-reviewed workflows and their triggers are seeded by `lifecycle/0011` (ADR-0061). The choice is `select_workflow` in `apps/lifecycle/domain/selection.py`, the move `lifecycle.enter_handoff_workflow` at handoff, never a `workflow_status` write |
 | A comment on a ticket | `comments.add` (or `by_staff`), which masks inline and holds a mask-failed one for review; never `TicketComment.objects.create` with raw text |
 | What a chat question tells the model about earlier turns | `Conversations.prior_turns` (which turns count) and `requester:` in `thresholds.yaml`; ai-engine's `TicketMasked.earlier_turns()` (how they read) and `propose.v*` / `hyde_draft.v*`. Never the router or a signal (ADR-0034) |
@@ -339,18 +339,19 @@ copies that directory — a new SQL file that isn't copied fails at container st
   the cross-encoder's `rerank_top1`: another reason P3 waits. Every ticket's
   *masked* text goes to Jev's API.
 - **Jev also chooses the category** (ADR-0017): `classify_category`
-  asks it one choice question after reranking; the router routes auto-route
-  on that choice and sends it to a human below
-  `classification.min_confidence` (0.65 🔧) as `category_low_confidence`.
+  asks it one choice question after reranking; the router routes to that
+  choice's team whatever its confidence, recording a doubt as the reason
+  (`classification.min_confidence` and `t_route` only label, ADR-0066).
   The LLM no longer proposes a category (`propose.v8`). A Jev failure, reranking or
-  category, is a 500 → HITL `ai_engine_unavailable`, never a fallback.
+  category, is a 500 → the fallback team, `ai_engine_unavailable`, never another classifier.
 - **Triage routes; the agent answers** (ADR-0060): the router has four
   branches (`block`, `escalate`, `hitl`, `auto_route`) and the LLM proposes
   `route_to_team`, `runbook` or `insufficient_context` (`propose.v11`). Every
   ticket comes from the chat agent (ADR-0059) or a late reopen; there is no
   submit route. A hand-off the person confirmed (`agent_needs_staff`,
   `agent_unresolved`) is routed like any ticket; every other `agent_*` reason
-  goes to HITL with that reason. Chat tickets are never held for the requester.
+  routes with that reason recorded, except the attack and personal-data ones,
+  which security holds, as it does a mask-failed ticket (ADR-0066). Chat tickets are never held for the requester.
 - **Chat memory** (phase 2 F3, ADR-0034, accepted 2026-10-26): a chat question
   carries up to 6 earlier *decided* turns of the same conversation and
   requester, masked, to the draft and proposal prompts only
@@ -445,6 +446,6 @@ that it is a visible decision, not a quiet one.
 this early, the codebase is dense with it) · [development.md](docs/development.md) ·
 [testing.md](docs/testing.md) · [status.md](docs/status.md) (what is *verified
 working* vs. merely has code) · [TODO.md](docs/TODO.md) ·
-[runbooks/on-call.md](docs/runbooks/on-call.md) · [adr/](docs/adr/) (sixty-three
+[runbooks/on-call.md](docs/runbooks/on-call.md) · [adr/](docs/adr/) (sixty-eight
 decisions, each written to survive being re-litigated — 0001 and 0003 at minimum;
 0030–0038 come from the phase 2 pack, all accepted).

@@ -3,7 +3,7 @@ sent and how it ended (F17, ADR-0048 §9); the customer companies, each a Keysto
 with a tier (F17 §o, ADR-0048 decision 11); a ticket's cue runs, the resources each
 linked and the cues each collected (F17 §o.8, ADR-0048 decision 10); and the resources a
 person picked from a choice card in the chat (F17 BR-F17-26); and the requests a person filed
-from the cloud console's Help Box (ADR-0066)."""
+from the cloud console's Help Box (ADR-0069)."""
 
 from __future__ import annotations
 

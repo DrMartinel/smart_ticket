@@ -9,7 +9,7 @@ Hard gates run in a specific order (spec §8, table §8.1) and that order is
 load-bearing: mass_incident is checked BEFORE anything duplicate-related,
 because 40 identical tickets in 10 minutes is an outage, not spam to
 dedupe. Runbook proposals always resolve to HITL with no trust threshold
-that can skip it (ADR-0006).
+that can skip it (ADR-0006). Doubts are recorded, never change the team (ADR-0066).
 """
 
 from __future__ import annotations
@@ -133,6 +133,25 @@ AGENT_ROUTABLE_HANDOFFS = frozenset({ReasonCode.AGENT_NEEDS_STAFF, ReasonCode.AG
 """The hand-offs the person confirmed with nothing gone wrong, which are routed like any ticket
 (ADR-0060)."""
 
+AGENT_SECURITY_HANDOFFS = frozenset(
+    {
+        ReasonCode.AGENT_INJECTION_DETECTED,
+        ReasonCode.AGENT_INJECTION_IN_RESULT,
+        ReasonCode.AGENT_MASK_FAILED,
+        ReasonCode.AGENT_PII_CRITICAL,
+    }
+)
+"""The hand-offs security holds (ADR-0066)."""
+
+INJECTION_REASONS = frozenset(
+    {
+        ReasonCode.INJECTION_DETECTED,
+        ReasonCode.AGENT_INJECTION_DETECTED,
+        ReasonCode.AGENT_INJECTION_IN_RESULT,
+    }
+)
+"""The block reasons security reviews as an attack; the others are about personal data."""
+
 
 class ReviewQueue(StrEnum):
     PII_VERIFY = "pii_verify"
@@ -227,6 +246,7 @@ class RoutingDecision(BaseModel):
         priority: int = 3,
         draft_payload: dict[str, Any] | None = None,
         gate_failed: str | None = None,
+        category: str | None = None,
     ) -> RoutingDecision:
         """Builds a HITL decision for `queue`."""
 
@@ -238,6 +258,28 @@ class RoutingDecision(BaseModel):
             queue=ReviewQueue(queue),
             priority=priority,
             draft_payload=draft_payload,
+            category=category,
+        )
+
+    @classmethod
+    def auto_route(
+        cls,
+        reason_code: ReasonCode,
+        category: str | None,
+        *,
+        detail: str = "",
+        trust: float | None = None,
+        gate_failed: str | None = None,
+    ) -> RoutingDecision:
+        """Builds an AUTO_ROUTE decision to the team of `category`, or the fallback team."""
+
+        return cls(
+            branch=Branch.AUTO_ROUTE,
+            reason_code=reason_code,
+            reason_detail=detail or reason_code.value,
+            gate_failed=gate_failed,
+            category=category,
+            trust=trust,
         )
 
 
@@ -253,95 +295,104 @@ class Router:
         proposal: LLMProposalEnvelope | None,
         categories: CategorySet,
     ) -> RoutingDecision:
-        """Chooses the branch for one ticket, against the active `categories`."""
-
-        th = self.thresholds
+        """Chooses the branch for one ticket, against the active `categories` (ADR-0066)."""
 
         gated = self.hard_gate(signals)
         if gated is not None:
             return gated
 
-        # A set with no security category or a blank description, or Jev's choice outside it
-        # (ADR-0049).
-        chosen = signals.classification.category_choice
-        if not categories.is_usable() or (chosen is not None and categories.get(chosen) is None):
-            return RoutingDecision.hitl(
-                ReasonCode.CATEGORY_SET_INVALID, queue=ReviewQueue.LOW_CONFIDENCE.value, priority=2
-            )
-
-        # Retrieval floor is checked BEFORE the schema gate, because when the
-        # graph refuses before ever calling the LLM (spec §6.2's
-        # refuse-before-LLM edge) there is no proposal to validate — so the
-        # schema gate would fire first and label the ticket SCHEMA_INVALID for
-        # what was really "the KB had nothing close enough". Both land in the
-        # same HITL queue, so this changes no behavior; what it fixes is the
-        # reason_code, and reason_code is the entire basis for "which reason
-        # sent the most tickets to review this week" (spec §4.1). A gate that
-        # reports the wrong cause is worse than no gate, because the dashboard
-        # built on it quietly lies.
-        # retrieval.floor is on Jev's passages' total (ADR-0026).
-        if (
-            signals.retrieval.rerank_total < th.retrieval_floor
-            or signals.retrieval.rerank_chose_none
-        ):
-            return RoutingDecision.hitl(
-                ReasonCode.RETRIEVAL_FLOOR, queue=ReviewQueue.LOW_CONFIDENCE.value
-            )
-
-        # No proposal: the LLM's reply did not parse into one (or no LLM ran).
-        if proposal is None:
-            return RoutingDecision.hitl(
-                ReasonCode.SCHEMA_INVALID, queue=ReviewQueue.LOW_CONFIDENCE.value
-            )
-
-        if isinstance(proposal.root, InsufficientContext):
-            return RoutingDecision.hitl(
-                ReasonCode.RETRIEVAL_FLOOR, queue=ReviewQueue.LOW_CONFIDENCE.value
-            )
+        evidence = self.evidence_doubt(signals, categories)
+        category = self.team_category(signals, categories)
 
         # ── Runbook: ALWAYS through HITL, no exceptions (ADR-0006) ──
-        if isinstance(proposal.root, RunbookProposal):
+        if proposal is not None and isinstance(proposal.root, RunbookProposal):
             # No trust comparison in this branch, ever. This is a write to a
             # real system; no threshold is high enough to skip a human here.
+            if evidence is not None:
+                return RoutingDecision.hitl(
+                    evidence, queue=ReviewQueue.LOW_CONFIDENCE.value, category=category
+                )
             return RoutingDecision.hitl(
                 ReasonCode.ALL_CHECKS_PASSED,
                 queue=ReviewQueue.RUNBOOK_APPROVAL.value,
                 detail="runbook proposals always require human approval",
                 draft_payload=proposal.root.draft_payload,
+                category=category,
             )
 
         # A proposal kind the router has no branch for reaches a person.
-        if not isinstance(proposal.root, RouteProposal):
+        if proposal is not None and not isinstance(
+            proposal.root, (RouteProposal, InsufficientContext)
+        ):
             return RoutingDecision.hitl(
                 ReasonCode.SCHEMA_INVALID, queue=ReviewQueue.LOW_CONFIDENCE.value
             )
 
         # ── Auto-route ──
-        # The ticket's category is Jev's, never the LLM's `proposed_category`
-        # (ADR-0017).
-        category = self._confident_category(signals)
-        if category is None:
-            return RoutingDecision.hitl(
-                ReasonCode.CATEGORY_LOW_CONFIDENCE, queue=ReviewQueue.LOW_CONFIDENCE.value
-            )
-        route_meta = categories.get(category)
-        if route_meta is None or not route_meta.is_routable:
-            return RoutingDecision.hitl(
-                ReasonCode.CATEGORY_NOT_ROUTABLE, queue=ReviewQueue.LOW_CONFIDENCE.value
-            )
-        trust = compute_trust(signals).value
-        if trust < th.t_route:
-            return RoutingDecision.hitl(
-                ReasonCode.TRUST_BELOW_ROUTE, queue=ReviewQueue.LOW_CONFIDENCE.value
-            )
-
-        return RoutingDecision(
-            branch=Branch.AUTO_ROUTE,
-            reason_code=ReasonCode.ALL_CHECKS_PASSED,
-            reason_detail="all auto-route checks passed",
-            category=category,
-            trust=trust,
+        # The ticket's category is Jev's, never the LLM's (ADR-0017). A doubt is
+        # recorded as the reason and never changes the team (ADR-0066).
+        doubt = evidence or self.proposal_doubt(signals, proposal, categories)
+        if doubt is not None:
+            return RoutingDecision.auto_route(doubt, category)
+        return RoutingDecision.auto_route(
+            ReasonCode.ALL_CHECKS_PASSED,
+            category,
+            detail="all auto-route checks passed",
+            trust=compute_trust(signals).value,
         )
+
+    def evidence_doubt(self, signals: TrustSignals, categories: CategorySet) -> ReasonCode | None:
+        """The first doubt about what a ticket's run had to go on, or None."""
+
+        handoff = signals.policy.agent_handoff_reason
+        if handoff is not None and ReasonCode(handoff) not in AGENT_ROUTABLE_HANDOFFS:
+            return ReasonCode(handoff)
+
+        # A set with no security category or a blank description, or Jev's choice outside it
+        # (ADR-0049).
+        chosen = signals.classification.category_choice
+        if not categories.is_usable() or (chosen is not None and categories.get(chosen) is None):
+            return ReasonCode.CATEGORY_SET_INVALID
+
+        # Before the schema check: a run refused before the LLM has no proposal, and its reason is
+        # the floor. The floor is on Jev's passages' total (ADR-0026).
+        if (
+            signals.retrieval.rerank_total < self.thresholds.retrieval_floor
+            or signals.retrieval.rerank_chose_none
+        ):
+            return ReasonCode.RETRIEVAL_FLOOR
+        return None
+
+    def proposal_doubt(
+        self,
+        signals: TrustSignals,
+        proposal: LLMProposalEnvelope | None,
+        categories: CategorySet,
+    ) -> ReasonCode | None:
+        """The first doubt about a ticket's proposal, category or trust, or None."""
+
+        # No proposal: the LLM's reply did not parse into one.
+        if proposal is None:
+            return ReasonCode.SCHEMA_INVALID
+        if isinstance(proposal.root, InsufficientContext):
+            return ReasonCode.RETRIEVAL_FLOOR
+        c = signals.classification
+        chosen = categories.get(c.category_choice)
+        if chosen is not None and not chosen.is_routable:
+            return ReasonCode.CATEGORY_NOT_ROUTABLE
+        if chosen is None or c.category_confidence < self.thresholds.classification.min_confidence:
+            return ReasonCode.CATEGORY_LOW_CONFIDENCE
+        if compute_trust(signals).value < self.thresholds.t_route:
+            return ReasonCode.TRUST_BELOW_ROUTE
+        return None
+
+    def team_category(self, signals: TrustSignals, categories: CategorySet) -> str | None:
+        """Jev's category when its team may be given tickets automatically, else None for the
+        fallback team (ADR-0066)."""
+        chosen = categories.get(signals.classification.category_choice)
+        if not categories.is_usable() or chosen is None or not chosen.is_routable:
+            return None
+        return chosen.slug
 
     def hard_gate(self, signals: TrustSignals) -> RoutingDecision | None:
         """The decision of the first hard gate the signals' policy fails, in order, or None."""
@@ -358,44 +409,34 @@ class Router:
             return RoutingDecision.escalate(ReasonCode.MASS_INCIDENT)
 
         if p.pii_level is PIILevel.MASK_FAILED:
-            return RoutingDecision.hitl(
-                ReasonCode.PII_MASK_FAILED, queue=ReviewQueue.MASK_FAILED.value, priority=1
-            )
+            return RoutingDecision.block(ReasonCode.PII_MASK_FAILED, alert_security=True)
 
         if (
             p.agent_handoff_reason is not None
-            and ReasonCode(p.agent_handoff_reason) not in AGENT_ROUTABLE_HANDOFFS
+            and ReasonCode(p.agent_handoff_reason) in AGENT_SECURITY_HANDOFFS
         ):
-            return RoutingDecision.hitl(
-                ReasonCode(p.agent_handoff_reason),
-                queue=ReviewQueue.LOW_CONFIDENCE.value,
-                priority=2,
-            )
+            return RoutingDecision.block(ReasonCode(p.agent_handoff_reason), alert_security=True)
 
         return None
 
-    def degraded(self, signals: TrustSignals, reason_code: ReasonCode) -> RoutingDecision:
+    def degraded(
+        self, signals: TrustSignals, reason_code: ReasonCode, categories: CategorySet
+    ) -> RoutingDecision:
         """The decision for a run that skipped ai-engine's proposal: the first hard gate the
-        signals fail, else HITL for `reason_code`."""
+        signals fail, else a route to the team of any category Jev chose, or the fallback team,
+        for the agent's hand-off failure or `reason_code`."""
 
-        return self.hard_gate(signals) or RoutingDecision.hitl(
-            reason_code,
-            queue=ReviewQueue.LOW_CONFIDENCE.value,
+        gated = self.hard_gate(signals)
+        if gated is not None:
+            return gated
+        handoff = signals.policy.agent_handoff_reason
+        if handoff is not None and ReasonCode(handoff) not in AGENT_ROUTABLE_HANDOFFS:
+            reason = ReasonCode(handoff)
+        else:
+            reason = reason_code
+        return RoutingDecision.auto_route(
+            reason,
+            self.team_category(signals, categories),
             detail=f"degraded: {reason_code.value}",
-            priority=2,
             gate_failed=reason_code.value,
         )
-
-    def _confident_category(self, signals: TrustSignals) -> str | None:
-        """Jev's category, when it chose one with at least
-        `classification.min_confidence` (ADR-0017). The LLM's
-        `proposed_category` is never a fallback: it is log-only, and a silent
-        switch of classifier would route on a category nobody calibrated."""
-
-        c = signals.classification
-        if (
-            c.category_choice is None
-            or c.category_confidence < self.thresholds.classification.min_confidence
-        ):
-            return None
-        return c.category_choice

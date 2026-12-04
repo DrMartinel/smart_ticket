@@ -68,10 +68,10 @@ working is exactly the failure ADR-0013 was written after.
 ## Embedding provider unavailable (`degraded_reason="embedding_unavailable"`)
 
 **What this means:** core-api could not embed the ticket, so incident and
-duplicate detection could not run. The ticket routes to HITL with
+duplicate detection could not run. The ticket goes to the fallback team with
 `ReasonCode.EMBEDDING_UNAVAILABLE` (spec §10.3 — degrade toward a human),
 unless a hard gate fails first: a critical-PII ticket is still blocked, a
-mask-failed one goes to the `mask_failed` queue as `pii_mask_failed`, and an
+mask-failed one is held by security as `pii_mask_failed`, and an
 agent hand-off keeps its reason. With ai-engine down entirely, NER fails
 too, so most tickets arrive as `pii_mask_failed` while
 `ai_runs.degraded_reason` still says `embedding_unavailable`: the same
@@ -101,7 +101,7 @@ core-api embeds through ai-engine (ADR-0012), so either can be the cause.
    collapses, so *everything* lands in HITL — acceptable for a short
    outage, not as a standing configuration.
 
-## `MASK_FAILED` flood — every ticket lands in the mask_failed queue
+## `MASK_FAILED` flood — security holds every ticket
 
 **What this means:** tier-2 NER (ai-engine's `/v1/pii/detect`, on vLLM) is failing for every ticket, and
 masking is correctly refusing to treat "I couldn't check" as "it's clean"

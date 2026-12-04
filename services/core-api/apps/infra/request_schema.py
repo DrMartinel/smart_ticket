@@ -1,7 +1,7 @@
 """Request shapes for the infra queries (F17 §h.1), whose catalog and caps are checked when the
 query compiles, or for raw PromQL when Prometheus has parsed it, the customer routes' bodies
 (F17 §o.9), the changes' bodies (F17 §h.1), the resource a person links to a ticket's cues and
-the resource a person picks in the chat (F17 §o.9), and a Help Box filing (ADR-0066)."""
+the resource a person picks in the chat (F17 §o.9), and a Help Box filing (ADR-0069)."""
 
 from __future__ import annotations
 

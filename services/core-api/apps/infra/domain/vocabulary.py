@@ -113,7 +113,7 @@ class ResourceSource(StrEnum):
 
 
 class HelpProblem(StrEnum):
-    """What a person says is wrong when they file from the Help Box (ADR-0066)."""
+    """What a person says is wrong when they file from the Help Box (ADR-0069)."""
 
     UNREACHABLE = "unreachable"
     SLOW = "slow"

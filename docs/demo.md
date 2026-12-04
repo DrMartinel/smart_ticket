@@ -76,7 +76,7 @@ should find nothing she can see: that shows the customer scope.
 
 Open **Cloud** in the chat (port 3001). Each resource has a **Get help** button.
 It files a ticket in one step, and support's Cues panel shows what was read
-when it was filed (ADR-0066).
+when it was filed (ADR-0069).
 
 | Scenario | What breaks | What to do | What the cues should show |
 |---|---|---|---|

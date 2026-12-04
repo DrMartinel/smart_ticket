@@ -18,7 +18,7 @@ from apps.rollout.domain.vocabulary import FlagBranch
 from apps.rollout.services.rollout import rollout
 from apps.rollout.testing import flags_off
 from apps.sla.services.clocks import initial_priority
-from apps.teams.models import Team
+from apps.accounts.models import Department
 from apps.tickets.domain.router import Branch, ReasonCode
 from apps.tickets.domain.router import RoutingDecision as Decision
 from apps.tickets.models import RoutingDecision, Ticket
@@ -181,7 +181,7 @@ def test_a_failing_selection_is_skipped_audited_and_the_ticket_keeps_its_team(
 
     assert reload(ticket).workflow_status == status_of(Workflow.objects.default(), "auto_routed")
     assert [(p["reason"], p["error"]) for p in skipped()] == [("error", "RuntimeError")]
-    team = Team.objects.owning("network")
+    team = Department.objects.owning("network")
     assert team is not None
     assert reload(ticket).team == team
 

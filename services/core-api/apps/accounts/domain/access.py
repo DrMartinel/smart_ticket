@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.categories.models import Category
 from apps.accounts.models import Assignment, Department, Role, RolePermission, User, UserRole
 from apps.accounts.domain.catalog import (
     BASE_ROLES,
@@ -32,16 +33,18 @@ class Scope:
     everywhere: bool = False
     team_ids: frozenset[uuid.UUID] = frozenset()
     department_ids: frozenset[uuid.UUID] = frozenset()
+    teamless: bool = False
 
     def merged(self, other: Scope) -> Scope:
         return Scope(
             self.everywhere or other.everywhere,
             self.team_ids | other.team_ids,
             self.department_ids | other.department_ids,
+            self.teamless or other.teamless,
         )
 
     def covers(self, *, team_id: uuid.UUID | None, department_id: uuid.UUID | None) -> bool:
-        if self.everywhere:
+        if self.everywhere or (self.teamless and team_id is None):
             return True
         return (team_id is not None and team_id in self.team_ids) or (
             department_id is not None and department_id in self.department_ids
@@ -87,7 +90,17 @@ class Access:
     def build(cls, user: User) -> Access:
         access = cls(user)
         base = BASE_ROLES[UserRole(user.role)]
+        handled = handled_by(user)
         for permission in SYSTEM_ROLE_PERMISSIONS[base]:
+            by_team = ScopeKind.TEAM in permission.scopes and user.is_support_staff
+            if by_team:
+                access.add(
+                    permission,
+                    handled,
+                    Source(base.value, SYSTEM_ROLE_NAMES[base], "team", None, None, None, None),
+                )
+            if by_team and base == SystemRole.TECHNICIAN:
+                continue
             access.add(
                 permission,
                 Scope(everywhere=True),
@@ -158,23 +171,46 @@ class Access:
         scope = self.scopes.get(permission)
         if scope is None:
             return False
+        if Category.objects.is_private(ticket.category):
+            return ticket.team_id is not None and ticket.team_id in scope.team_ids
         if scope.everywhere:
+            return True
+        review = ticket.open_review()
+        if review is not None and review.may_be_decided_by(self.user):
             return True
         requester = ticket.reporter
         return scope.covers(
             team_id=ticket.team_id, department_id=requester.department_id if requester else None
         )
 
-    def ticket_filter(self, permission: Permission, prefix: str = "") -> Q | None:
-        """The tickets `permission` reaches as a filter; None for every ticket."""
+    def ticket_filter(self, permission: Permission, prefix: str = "") -> Q:
+        """The tickets `permission` reaches as a filter."""
         scope = self.scopes.get(permission)
         if scope is None:
             return Q(pk__in=[])
+        handled = Q(**{f"{prefix}team_id__in": scope.team_ids})
+        if scope.teamless:
+            handled |= Q(**{f"{prefix}team_id__isnull": True}) & ~Q(
+                **{f"{prefix}category__in": Category.objects.private_slugs()}
+            )
+        private = Q(**{f"{prefix}category__in": Category.objects.private_slugs()})
         if scope.everywhere:
-            return None
-        return Q(**{f"{prefix}team_id__in": scope.team_ids}) | Q(
-            **{f"{prefix}reporter__department_id__in": scope.department_ids}
-        )
+            return ~private | handled
+        asked = Q(**{f"{prefix}reporter__department_id__in": scope.department_ids})
+        return handled | ((asked | self.reviewable(prefix)) & ~private)
+
+    def reviewable(self, prefix: str = "") -> Q:
+        """The tickets with an open review this person may decide (ADR-0065, ADR-0068)."""
+        from apps.review.models import SECURITY_QUEUES, ReviewItem, ReviewQueue
+
+        if not self.holds(Permission.REVIEW_QUEUE_WORK):
+            return Q(pk__in=[])
+        queues = ReviewItem.objects.filter(state__in=ReviewItem.OPEN_STATES, comment__isnull=True)
+        if not self.holds(Permission.SECURITY_QUEUE_WORK):
+            queues = queues.exclude(queue__in=SECURITY_QUEUES)
+        if not self.holds(Permission.RUNBOOKS_EXECUTE):
+            queues = queues.exclude(queue=ReviewQueue.RUNBOOK_APPROVAL.value)
+        return Q(**{f"{prefix}pk__in": queues.values("ticket_id")})
 
     def team_ids(self, permission: Permission) -> frozenset[uuid.UUID] | None:
         """The teams `permission` reaches; None for every team."""
@@ -223,6 +259,17 @@ def department_subtrees() -> dict[uuid.UUID, frozenset[uuid.UUID]]:
         for dept_id in dept_ids:
             walk(dept_id)
     return subtrees
+
+
+def handled_by(user: User) -> Scope:
+    """The tickets a support person works: their department's and those under it, and any no team
+    has yet."""
+    if not user.is_support_staff:
+        return Scope()
+    if user.department_id is None:
+        return Scope(teamless=True)
+    subtree = department_subtrees().get(user.department_id, frozenset({user.department_id}))
+    return Scope(team_ids=subtree, teamless=True)
 
 
 def scope_of(row: Assignment, subtrees: dict[uuid.UUID, frozenset[uuid.UUID]]) -> Scope:
@@ -286,11 +333,11 @@ def role_scopes(permissions: frozenset[Permission]) -> list[ScopeKind]:
 
 def scope_names(scope: Scope) -> dict[str, Any]:
     """A scope with team slugs and department codes in place of ids."""
-    from apps.teams.models import Team
-
     return {
         "everywhere": scope.everywhere,
-        "teams": sorted(Team.objects.filter(id__in=scope.team_ids).values_list("slug", flat=True)),
+        "teams": sorted(
+            Department.objects.filter(id__in=scope.team_ids).values_list("slug", flat=True)
+        ),
         "departments": sorted(
             Department.objects.filter(id__in=scope.department_ids).values_list("code", flat=True)
         ),

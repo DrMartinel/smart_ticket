@@ -1,4 +1,4 @@
-# ADR-0066: The Help Box files a ticket directly, and its cues are read when it is filed
+# ADR-0069: The Help Box files a ticket directly, and its cues are read when it is filed
 
 **Status:** Accepted (2026-12-04). The owner chose direct filing and the six changes to the
 enrichment spec that day.

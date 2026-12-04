@@ -506,7 +506,7 @@ class Cues:
         collector.collect(resources, lambda: (holdings, servers_read))
         return CueRunOutcome.DONE if resources else CueRunOutcome.OVERVIEW
 
-    # ── when a ticket is filed from the Help Box (ADR-0066) ──
+    # ── when a ticket is filed from the Help Box (ADR-0069) ──
 
     def on_report(self, ticket: Ticket) -> None:
         """Queues the ticket's report-time cues on commit while `ticket_cues` is live."""

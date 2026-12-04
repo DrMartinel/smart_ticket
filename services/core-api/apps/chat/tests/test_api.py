@@ -7,7 +7,6 @@ import pytest
 
 from apps.chat.services.conversations import conversations
 from apps.chat.services.turns import subject_of
-from apps.review.models import ReviewItem
 from apps.tickets.models import Ticket, TicketSource
 from apps.tickets.request_schema import TicketIn
 from apps.tickets.services.intake import ticket_intake
@@ -78,7 +77,7 @@ def test_a_chat_ticket_goes_to_support_without_waiting_for_the_requester(
 
     assert client.get(f"/api/chat/tickets/{public_id}").json()["state"] == "with_support"
     assert Ticket.objects.get(public_id=public_id).status != "awaiting_requester"
-    assert ReviewItem.objects.filter(ticket__public_id=public_id).count() == 1
+    assert Ticket.objects.get(public_id=public_id).team is not None
 
 
 @pytest.mark.django_db

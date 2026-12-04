@@ -11,12 +11,12 @@ from django.db.models import QuerySet
 from django.utils import timezone
 
 from apps.core.models import BaseModel
-from apps.tickets.domain.router import ReviewQueue
+from apps.tickets.domain.router import Branch, ReviewQueue
 from apps.accounts.domain.access import Access
 from apps.accounts.domain.catalog import Permission
 from apps.accounts.models import User
 from apps.kb.models import KbArticle
-from apps.tickets.models import AiRun, Ticket
+from apps.tickets.models import AiRun, RoutingDecision, Ticket
 
 
 class ReviewAction(StrEnum):
@@ -59,6 +59,31 @@ class ReviewItemManager(models.Manager["ReviewItem"]):
     def open_security(self) -> QuerySet[ReviewItem]:
         """The items still open in a security queue (F8)."""
         return self.filter(queue__in=SECURITY_QUEUES, state__in=ReviewItem.OPEN_STATES)
+
+    def waiting_to_route(self) -> QuerySet[ReviewItem]:
+        """The unclaimed `low_confidence` reviews of unowned tickets whose latest decision sent
+        them to review and whose only open review this is (ADR-0066)."""
+        latest = RoutingDecision.objects.filter(ticket=models.OuterRef("ticket")).order_by(
+            "-decided_at"
+        )
+        others = ReviewItem.objects.filter(
+            ticket=models.OuterRef("ticket"), state__in=ReviewItem.OPEN_STATES
+        ).exclude(pk=models.OuterRef("pk"))
+        return (
+            self.select_related("ai_run")
+            .annotate(latest_branch=models.Subquery(latest.values("branch")[:1]))
+            .filter(
+                ~models.Exists(others),
+                queue=ReviewQueue.LOW_CONFIDENCE.value,
+                state="pending",
+                comment__isnull=True,
+                ai_run__isnull=False,
+                ticket__status="pending_review",
+                ticket__assigned_to__isnull=True,
+                latest_branch=Branch.HITL.value,
+            )
+            .order_by("created_at")
+        )
 
 
 class ReviewItem(BaseModel):

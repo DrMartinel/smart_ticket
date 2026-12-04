@@ -10,12 +10,12 @@ from typing import Any
 import pytest
 from django.core.mail.backends.base import BaseEmailBackend
 
-from apps.accounts.services.grants import grants
 from apps.accounts.models import Capability, User, UserRole
 
 from apps.accounts.testing import grant_capability
 from apps.notifications import tasks
-from apps.teams.models import MembershipRole, Team, TeamMembership
+from apps.accounts.models import Department
+from apps.teams.testing import join
 from apps.teams.services.assignment import ReassignRequest, assignment
 from apps.teams.domain.vocabulary import ReassignReason
 from apps.tickets.models import Ticket
@@ -52,11 +52,10 @@ def people(db) -> dict[str, User]:
 def ticket(people) -> Ticket:
     """TKT-2026-000412, its body masked, in team "network", where the technicians are members
     and huy.pq leads."""
-    network = Team.objects.get(slug="network")
+    network = Department.objects.get(slug="network")
     for key in ("duc", "ha", "mai", "tu"):
-        TeamMembership.objects.create(team=network, user=people[key])
-    TeamMembership.objects.create(team=network, user=people["huy"], role=MembershipRole.LEAD.value)
-    grants.set_team_lead(None, network, people["huy"], lead=True)
+        join(network, people[key])
+    join(network, people["huy"], lead=True)
     return Ticket.objects.create(
         public_id="TKT-2026-000412",
         reporter=people["lan"],

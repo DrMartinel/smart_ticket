@@ -19,7 +19,8 @@ from apps.accounts.clients.oidc import Identities, Keycloak, oidc_sign_in
 from apps.audit.models import AuditLog
 from apps.notifications.models import Message
 from apps.core.testing import api_client_with
-from apps.teams.models import Team, TeamMembership
+from apps.accounts.models import Department
+from apps.teams.testing import join
 
 pytestmark = pytest.mark.django_db
 
@@ -45,7 +46,9 @@ def realm(monkeypatch) -> FakeKeycloak:
 @pytest.fixture
 def teams() -> None:
     for slug in ("network", "compute", "access"):
-        Team.objects.get_or_create(slug=slug, defaults={"name": slug.title()})
+        Department.objects.get_or_create(
+            slug=slug, defaults={"code": slug.upper(), "name": slug.title()}
+        )
 
 
 def exchange(code: str, *, client: str = "chat", nonce: str = "nonce-1", **body: Any):
@@ -408,7 +411,8 @@ class TestLeavers:
         )
         access = sign_in(realm, mai).json()["access"]
         user = User.objects.get(external_id=mai.sub)
-        TeamMembership.objects.create(team=Team.objects.get(slug="access"), user=user)
+        User.objects.filter(pk=user.pk).update(role="technician")
+        join(Department.objects.get(slug="access"), user)
         mai.groups = ["/it/hardware"]
 
         sync(realm)

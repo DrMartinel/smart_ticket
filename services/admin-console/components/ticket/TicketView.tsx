@@ -1,6 +1,6 @@
 "use client";
 
-// One ticket: the problem, the one thing to do next and the replies, with everything else under Details.
+// One ticket: the problem, the one thing to do next and the replies, with its facts beside them.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -20,8 +20,10 @@ import { useVisibleTeams } from "@/components/TeamPicker";
 import StatusChip from "@/components/StatusChip";
 import TicketFieldsPanel from "@/components/TicketFieldsPanel";
 import AgentChat from "@/components/ticket/AgentChat";
+import AiExplanation from "@/components/ticket/AiExplanation";
 import Activity from "@/components/ticket/Activity";
 import Fold from "@/components/ticket/Fold";
+import IncidentSummary from "@/components/ticket/IncidentSummary";
 import LinkIncidentDialog from "@/components/ticket/LinkIncidentDialog";
 import MoveDialog from "@/components/ticket/MoveDialog";
 import Reopened from "@/components/ticket/Reopened";
@@ -51,8 +53,8 @@ import {
   type TicketMove,
   type TicketTransfer,
   WAITING_ON_REQUESTER,
-  fieldsOf,
   moveName,
+  needsForm,
 } from "@/lib/lifecycle";
 import { ownerText, statusText, teamText } from "@/lib/next-step";
 import { P, can } from "@/lib/permissions";
@@ -70,11 +72,19 @@ const FULL_FORM_ACTIONS = new Set(["reject", "escalate"]);
 export default function TicketView({
   id,
   back = false,
+  moveTo = null,
+  changes = 0,
+  onMoveShown,
   onChanged,
   onOpen,
 }: {
   id: string;
   back?: boolean;
+  // The status to open the move form for.
+  moveTo?: string | null;
+  // Changes when the ticket should be read again.
+  changes?: number;
+  onMoveShown?: () => void;
   onChanged?: () => void;
   // Opens another ticket in place of this one.
   onOpen?: (id: string) => void;
@@ -100,6 +110,7 @@ export default function TicketView({
   const [priorityOpen, setPriorityOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [reassignOpen, setReassignOpen] = useState(false);
+  const [wrongTeam, setWrongTeam] = useState(false);
   const [reassign, setReassign] = useState<ReassignOptionsOut | null>(null);
   // The status a move popup or the last stage is open for.
   const [popupTo, setPopupTo] = useState<string | null>(null);
@@ -179,7 +190,16 @@ export default function TicketView({
 
   useEffect(() => {
     if (user) void load();
-  }, [user, load]);
+  }, [user, load, changes]);
+
+  useEffect(() => {
+    if (!moveTo || !detail || !lifecycle) return;
+    onMoveShown?.();
+    const move = moves.find((m) => m.status.id === moveTo);
+    if (!move) toast.error("This ticket can't make that move any more.");
+    else if (move.status.kind === "completed" && detail.stage === "work") setResolvingTo(moveTo);
+    else setPopupTo(moveTo);
+  }, [moveTo, detail, lifecycle, moves, onMoveShown, toast]);
 
   const moveRunning = lifecycle?.waiting_transform ?? false;
   useEffect(() => {
@@ -415,8 +435,7 @@ export default function TicketView({
   const startMove = (move: TicketMove) => {
     if (!lifecycle) return;
     if (move.status.kind === "completed" && !resolved) return setResolvingTo(move.status.id);
-    const asks = canReply && !move.waits && move.status.key === WAITING_ON_REQUESTER;
-    if (asks || move.effects?.length || fieldsOf(move, lifecycle.fields, "unmet").length > 0) return setPopupTo(move.status.id);
+    if (needsForm(move, canReply)) return setPopupTo(move.status.id);
     setBusy(true);
     void api
       .post<{ waiting_transform: boolean }>(`/api/lifecycle/tickets/${id}/move`, {
@@ -469,6 +488,9 @@ export default function TicketView({
   const teamName = detail.assigned_team ? teamText(detail.assigned_team, teams) : null;
   const usual = moves.find((m) => m.is_usual);
   const mine = detail.assignee === user.username;
+  // Routed by the AI while one of its checks had a doubt.
+  const unsure = decision?.branch === "auto_route" && decision.reason_code !== "all_checks_passed" && detail.stage === "work" ? decision : null;
+  const sendsAway = mine && !resolved && reassign?.teams.some((t) => t.slug !== detail.assigned_team);
   const waitingForReply = detail.status.key === WAITING_ON_REQUESTER;
   const usualOnTop = stage === "work" && mine && !lifecycle?.waiting_transform ? usual : undefined;
 
@@ -531,6 +553,18 @@ export default function TicketView({
         detail={waitingForReply ? "You can continue when they answer" : !mine && !detail.may_take ? "You can still reply or add a note" : undefined}
       >
         {detail.may_take && takeOrPutBack}
+        {sendsAway && (
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              setWrongTeam(true);
+              setReassignOpen(true);
+            }}
+          >
+            Wrong team?
+          </Button>
+        )}
         {usualOnTop && (
           <Button disabled={busy} title={`Moves to ${usualOnTop.status.name}`} onClick={() => startMove(usualOnTop)}>
             {moveName(usualOnTop)}
@@ -549,7 +583,7 @@ export default function TicketView({
   );
 
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className="@container flex min-w-0 flex-col gap-5">
       <header className="flex flex-col gap-2">
         {back && (
           <Link href="/tickets" className="inline-flex min-h-8 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
@@ -559,32 +593,45 @@ export default function TicketView({
         )}
         <h1 className="font-display text-xl leading-7 font-semibold tracking-tight text-balance">{detail.subject_masked}</h1>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-          <Deadline badge={detail.sla} />
-          {detail.priority === "P1" && <span className="font-semibold text-foreground">Urgent</span>}
-          <span>{ownerText(detail, user.username)}</span>
+          <span className="contents @[640px]:hidden">
+            <Deadline badge={detail.sla} />
+            {detail.priority === "P1" && <span className="font-semibold text-foreground">Urgent</span>}
+            <span>{ownerText(detail, user.username)}</span>
+          </span>
           <span className="num text-xs">{detail.public_id}</span>
         </p>
       </header>
 
+      <div className="grid min-w-0 gap-x-6 gap-y-5 @[640px]:grid-cols-[minmax(0,1fr)_236px] @[840px]:grid-cols-[minmax(0,1fr)_270px]">
+      <div className="flex min-w-0 flex-col gap-5">
       {nextStepBar()}
 
-      {detail.incident && !resolved && (
-        <Alert>
+      {unsure && (
+        <Alert variant="warn">
           <AlertDescription>
             <p>
-              Part of incident{" "}
-              {can(user, P.incidentsRead) ? (
-                <Link href={`/incidents/${detail.incident.public_id}`} className="font-medium underline">
-                  {detail.incident.title}
-                </Link>
-              ) : (
-                <strong>{detail.incident.title}</strong>
-              )}{" "}
-              ({detail.incident.status})
+              <strong>The AI was unsure.</strong> {reasonText(unsure.reason_code)} If this is not your team&apos;s, send it to the right one.
             </p>
           </AlertDescription>
         </Alert>
       )}
+
+      {detail.incident &&
+        (can(user, P.incidentsRead) ? (
+          <Fold title={`Part of incident: ${detail.incident.title}`} note={detail.incident.status}>
+            <IncidentSummary publicId={detail.incident.public_id} />
+          </Fold>
+        ) : (
+          !resolved && (
+            <Alert>
+              <AlertDescription>
+                <p>
+                  Part of incident <strong>{detail.incident.title}</strong> ({detail.incident.status})
+                </p>
+              </AlertDescription>
+            </Alert>
+          )
+        ))}
 
       {detail.reopened_count > 0 && !resolved && (
         <Reopened publicId={detail.public_id} times={detail.reopened_count} version={detail.version} />
@@ -732,9 +779,22 @@ export default function TicketView({
             hideWhenEmpty={detail.stage === "review"}
             onChanged={() => void reload()}
           />
-      <Fold title="Details" tour="ticket-details" open={touring}>
-        <div className="flex flex-col gap-6">
-              <Facts termWidth="92px">
+      {lifecycle && (
+        <Fold title={lifecycle.workflow_name ?? "Workflow"} open={touring}>
+          <WorkflowMap lifecycle={lifecycle} moves={moves} transfers={transfers} />
+        </Fold>
+      )}
+      <Fold title="How the AI got here" tour="ticket-what-the-ai-concluded" open={touring}>
+        <AiExplanation detail={detail} canSeeScores={reviews} />
+      </Fold>
+      </div>
+
+      <aside
+        aria-label="Details"
+        data-tour="ticket-details"
+        className="flex min-w-0 flex-col gap-6 border-t border-border pt-5 @[640px]:sticky @[640px]:top-0 @[640px]:max-h-[calc(100dvh-5rem)] @[640px]:self-start @[640px]:overflow-y-auto @[640px]:border-t-0 @[640px]:border-l @[640px]:pt-3 @[640px]:pl-5"
+      >
+              <Facts termWidth="76px" className="[&_*]:whitespace-normal">
                 <dt className="text-muted-foreground">Status</dt>
                 <dd>
                   <StatusChip name={detail.status.name} color={detail.status.color} />
@@ -742,7 +802,7 @@ export default function TicketView({
                 <dt className="text-muted-foreground">Type</dt>
                 <dd>{categoryName(detail.category) ?? "Not set"}</dd>
                 <dt className="text-muted-foreground">Priority</dt>
-                <dd className="flex items-center gap-2">
+                <dd className="flex flex-wrap items-center gap-x-2">
                   <PriorityChip priority={detail.priority} />
                   {can(user, P.ticketsPriority) && (
                     <Button variant="link" size="inline" onClick={() => setPriorityOpen(true)}>
@@ -753,13 +813,22 @@ export default function TicketView({
                 <dt className="text-muted-foreground">Owner</dt>
                 <dd data-tour="ticket-owner">
                   {ownerText(detail, user.username)}
-                  {detail.assigned_team && <span className="text-muted-foreground"> · team {teamName}</span>}
-                  {mine && <span className="ml-2">{putBackButton}</span>}
+                  {mine && can(user, P.ticketsTake) && !resolved && (
+                    <Button variant="link" size="inline" className="ml-2" disabled={busy} title="Nobody has it then, and others can take it" onClick={putBack}>
+                      Put back
+                    </Button>
+                  )}
                   {givesAway && (
                     <Button variant="link" size="inline" className="ml-2" onClick={() => setReassignOpen(true)}>
                       Give to someone else
                     </Button>
                   )}
+                </dd>
+                <dt className="text-muted-foreground">Team</dt>
+                <dd>{teamName ?? "None"}</dd>
+                <dt className="text-muted-foreground">Deadline</dt>
+                <dd>
+                  {!detail.sla ? "None" : detail.sla.level === "paused" ? "Paused" : detail.sla.level === "met" ? "Met" : <Deadline badge={detail.sla} />}
                 </dd>
                 <dt className="text-muted-foreground">Customer</dt>
                 <dd>
@@ -779,13 +848,7 @@ export default function TicketView({
                     <dt className="text-muted-foreground">Incident</dt>
                     <dd>
                       {detail.incident ? (
-                        can(user, P.incidentsRead) ? (
-                          <Link href={`/incidents/${detail.incident.public_id}`} className="text-primary hover:underline">
-                            {detail.incident.title}
-                          </Link>
-                        ) : (
-                          detail.incident.title
-                        )
+                        detail.incident.title
                       ) : (
                         <Button variant="link" size="inline" onClick={() => setLinkOpen(true)}>
                           Link to an incident
@@ -819,14 +882,8 @@ export default function TicketView({
               />
           ), "ticket-fields")}
           {runsRunbooks && unfinished.length === 0 && (executions.length > 0 || (stage === "work" && owned)) && block("Runbooks", manualRunbooks)}
-          {lifecycle && block(lifecycle.workflow_name ?? "Workflow", (
-            <WorkflowMap lifecycle={lifecycle} moves={moves} transfers={transfers} />
-          ))}
-          <Link href={`/tickets/${detail.public_id}/ai`} data-tour="ticket-what-the-ai-concluded" className="text-sm text-primary hover:underline">
-            How the AI got here
-          </Link>
-        </div>
-      </Fold>
+      </aside>
+      </div>
 
       <LinkIncidentDialog
         publicId={detail.public_id}
@@ -857,10 +914,15 @@ export default function TicketView({
       <ReassignDialog
         open={reassignOpen}
         options={reassign}
+        wrongTeam={wrongTeam}
         takesOver={heldByOther && reassign.may_take_over ? user.username : null}
-        onClose={() => setReassignOpen(false)}
+        onClose={() => {
+          setReassignOpen(false);
+          setWrongTeam(false);
+        }}
         onDone={() => {
           setReassignOpen(false);
+          setWrongTeam(false);
           void reload();
         }}
         ticket={{

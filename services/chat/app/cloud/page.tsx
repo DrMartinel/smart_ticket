@@ -1,6 +1,6 @@
 "use client";
 
-// The cloud console (ADR-0066): the person's own servers, volumes and networks, the server changes
+// The cloud console (ADR-0069): the person's own servers, volumes and networks, the server changes
 // they may make, and the Help Box on every resource. A change the cloud refuses opens the Help Box
 // with the cloud request attached.
 

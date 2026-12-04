@@ -50,7 +50,6 @@ export default function PeoplePage() {
   const [roleFilter, setRoleFilter] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [rights, setRights] = useState<RightsDraft | null>(null);
-  const [joining, setJoining] = useState({ team: "", role: "member" });
   const [error, setError] = useState<string | null>(null);
   const [departments, setDepartments] = useState<DepartmentOut[]>([]);
   const [statusFilter, setStatusFilter] = useState("");
@@ -88,14 +87,12 @@ export default function PeoplePage() {
 
   if (!user) return null;
   const mayGrant = can(user, P.accessGrant);
-  const canEditTeams = can(user, P.teamsManage);
   const person = people?.find((p) => p.username === open) ?? null;
   const counts = Object.fromEntries(ROLES.map((r) => [r.value, (people ?? []).filter((p) => p.role === r.value).length]));
 
   const openPerson = (p: AccountOut) => {
     setOpen(p.username);
     setRights({ role: p.role as UserRole, reason: "" });
-    setJoining({ team: "", role: "member" });
     setError(null);
   };
 
@@ -108,18 +105,6 @@ export default function PeoplePage() {
       setRights({ ...rights, reason: "" });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't change the role.");
-    }
-  };
-
-  const setMembership = async (team: string, role: string) => {
-    if (!person) return;
-    setError(null);
-    try {
-      await api.post(`/api/teams/${team}/members`, { username: person.username, role });
-      setJoining({ team: "", role: "member" });
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't change the team.");
     }
   };
 
@@ -136,17 +121,6 @@ export default function PeoplePage() {
     }
   };
 
-  const leave = async (team: string) => {
-    if (!person) return;
-    setError(null);
-    try {
-      await api.delete(`/api/teams/${team}/members/${encodeURIComponent(person.username)}`);
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't remove them from the team.");
-    }
-  };
-
   const self = person?.username === user.username;
   const rightsLocked = !mayGrant || self || !person;
   const changed = !!person && !!rights && rights.role !== person.role;
@@ -160,7 +134,7 @@ export default function PeoplePage() {
         className="mb-2"
         eyebrow="Admin / People & access"
         title="People"
-        description={<>Company sign-in proves who someone is; their department, base role and teams are set here. Open a person to grant add-on roles and see what they can do.</>}
+        description={<>Company sign-in proves who someone is; their department and base role are set here, and the department is the team whose tickets they take. Open a person to grant add-on roles and see what they can do.</>}
         actions={
       <>
       <div className="flex flex-wrap items-center gap-2">
@@ -324,7 +298,7 @@ export default function PeoplePage() {
                 <div className="flex flex-col gap-2 rounded-md border border-border bg-background p-3">
                   {rights.role === "employee" && (person.teams.length > 0 || person.capabilities.length > 0) && (
                     <p className="text-xs text-warn">
-                      As an employee they leave every team and lose their add-on roles
+                      As an employee they stop taking tickets and lose their add-on roles
                       {person.teams.length > 0 ? `: ${person.teams.map((t) => t.team).join(", ")}` : ""}.
                     </p>
                   )}
@@ -347,67 +321,16 @@ export default function PeoplePage() {
 
             <section className="flex flex-col gap-2 border-t border-border pt-4">
               <h2 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Teams</h2>
-              {person.teams.length === 0 && <p className="text-muted-foreground">Not in any team.</p>}
+              {person.teams.length === 0 && <p className="text-muted-foreground">Takes no tickets.</p>}
               <ul className="flex flex-col gap-1.5">
                 {person.teams.map((t) => (
                   <li key={t.team} className="flex items-center justify-between gap-3">
                     <span>{teamName.get(t.team) ?? t.team}</span>
-                    <span className="flex items-center gap-3">
-                      {canEditTeams ? (
-                        <NativeSelect
-                          size="sm"
-                          wrapperClassName="w-28"
-                          aria-label={`Role in ${t.team}`}
-                          value={t.role}
-                          onChange={(e) => void setMembership(t.team, e.target.value)}
-                        >
-                          <option value="member">Member</option>
-                          <option value="lead">Lead</option>
-                        </NativeSelect>
-                      ) : (
-                        <span className="capitalize">{t.role}</span>
-                      )}
-                      {canEditTeams && (
-                        <Button variant="link" size="inline" className="text-xs text-danger" onClick={() => void leave(t.team)}>
-                          Remove
-                        </Button>
-                      )}
-                    </span>
+                    <span className="capitalize">{t.role === "lead" ? "Lead (department head)" : "Member"}</span>
                   </li>
                 ))}
               </ul>
-              {canEditTeams && isStaff(person.role) && person.is_active && (
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <NativeSelect
-                    wrapperClassName="min-w-[200px] flex-1"
-                    aria-label="Team to join"
-                    value={joining.team}
-                    onChange={(e) => setJoining({ ...joining, team: e.target.value })}
-                  >
-                    <option value="">Add to a team…</option>
-                    {teams
-                      .filter((t) => t.is_active && !person.teams.some((m) => m.team === t.slug))
-                      .map((t) => (
-                        <option key={t.slug} value={t.slug}>
-                          {t.name}
-                        </option>
-                      ))}
-                  </NativeSelect>
-                  <NativeSelect
-                    wrapperClassName="w-28"
-                    aria-label="Role in the team"
-                    value={joining.role}
-                    onChange={(e) => setJoining({ ...joining, role: e.target.value })}
-                  >
-                    <option value="member">Member</option>
-                    <option value="lead">Lead</option>
-                  </NativeSelect>
-                  <Button variant="outline" disabled={!joining.team} onClick={() => void setMembership(joining.team, joining.role)}>
-                    Add
-                  </Button>
-                </div>
-              )}
-              {!isStaff(person.role) && <p className="text-xs text-muted-foreground">Employees aren't in teams; give them a staff role first.</p>}
+              {!isStaff(person.role) && <p className="text-xs text-muted-foreground">Employees don't take tickets; give them a staff role first.</p>}
             </section>
 
             {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-danger">{error}</p>}

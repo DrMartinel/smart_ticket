@@ -60,7 +60,13 @@ MODELS = [
     "OpenReviewOut",
     "StaffTicketRow",
     "StaffTicketPage",
+    "BoardCard",
     "StaffTicketBoard",
+    "ShareOut",
+    "FlowDayOut",
+    "AgeRowOut",
+    "FindingOut",
+    "TicketSummaryOut",
     "RoutingOut",
     "AiSummaryOut",
     "PlaceholderOut",
@@ -115,7 +121,10 @@ MODELS = [
     "AccountOut",
     "BaseRoleIn",
     "TeamDetailOut",
+    "TeamLoadOut",
     "WorkloadRowOut",
+    "TeamFindingOut",
+    "TeamWorkloadOut",
     "ReassignmentOut",
     "AssignedTicketOut",
     "ReassignTeamOut",
@@ -123,9 +132,7 @@ MODELS = [
     "MembershipOut",
     "LeaveOut",
     "MyAvailabilityOut",
-    "TeamIn",
     "TeamPatch",
-    "MemberIn",
     "TakeIn",
     "ReassignIn",
     "AvailabilityIn",
@@ -573,12 +580,19 @@ def main() -> None:
     from apps.accounts.models import Language
     from apps.agent import models as agent_models
     from apps.lifecycle.domain.vocabulary import ActionCode, Position, Stage
+    from apps.teams.domain.workload import TeamFindingCode
+    from apps.tickets.domain.insights import FindingCode, FindingTone
+    from apps.tickets.models import BoardColumn
 
     for enum in (
         Language,
         ActionCode,
         Position,
         Stage,
+        BoardColumn,
+        FindingCode,
+        FindingTone,
+        TeamFindingCode,
         agent_models.AgentSurface,
         agent_models.AgentTurnState,
         agent_models.AgentStepOutcome,

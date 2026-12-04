@@ -1,4 +1,4 @@
-"""What a Help Box ticket's report-time cues read about its context (ADR-0066): the cloud's
+"""What a Help Box ticket's report-time cues read about its context (ADR-0069): the cloud's
 recent changes, the cloud request the ticket names, service health, the account, earlier
 tickets, access, quotas and refused requests, a server's placement, fault, console and firewall,
 and a network's ports; and the summary code writes from each, in numbers and names."""

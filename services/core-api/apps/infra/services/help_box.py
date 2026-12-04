@@ -1,4 +1,4 @@
-"""Filing a ticket from the cloud console's Help Box (ADR-0066): the person's resource checked
+"""Filing a ticket from the cloud console's Help Box (ADR-0069): the person's resource checked
 against their own projects, the ticket's text written by code from what they chose, the ticket
 opened through intake, and its report-time cues queued."""
 

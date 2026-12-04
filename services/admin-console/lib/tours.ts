@@ -59,8 +59,8 @@ export const TOURS: Tour[] = [
         target: '[data-tour="nav-tickets"]',
         side: "right",
         body: w(
-          "Danh sách phiếu duy nhất bạn cần: My work là phiếu của bạn và phiếu của nhóm chưa ai nhận, Review là phiếu chờ duyệt, All là mọi phiếu đang mở. Phiếu gấp nhất nằm trên cùng.\n\nNhững phần còn lại nằm trong More: bảng kéo thả, phiếu sắp trễ hạn, sự cố, trang trợ giúp, Cloud và bảo mật.",
-          "The one list you need: My work is your tickets and your teams' tickets nobody has taken, Review is those waiting for review, All is every open ticket. The most urgent come first.\n\nEverything else is under More: the board, late tickets, incidents, help pages, cloud and security.",
+          "Danh sách phiếu duy nhất bạn cần: My work là phiếu của bạn và phiếu của nhóm chưa ai nhận, Review là phiếu chờ duyệt, All là mọi phiếu đang mở, Finished là phiếu đã xong. Phiếu gấp nhất nằm trên cùng.\n\nNhững phần còn lại nằm ngay bên dưới: sự cố, trang trợ giúp, Cloud và bảo mật.",
+          "The one list you need: My work is your tickets and your teams' tickets nobody has taken, Review is those waiting for review, All is every open ticket, Finished is those done. The most urgent come first.\n\nEverything else is right below: incidents, help pages, cloud and security.",
         ),
       },
       {
@@ -158,8 +158,8 @@ export const TOURS: Tour[] = [
         target: '[data-tour="account"]',
         side: "right",
         body: w(
-          "• My notifications: chọn ngôn ngữ và kênh nhận thông báo.\n• My availability: báo nghỉ để tạm dừng giao phiếu mới.\n• My access: xem toàn bộ quyền hiện tại của bạn và nguồn cấp.\n• My access reviews: giữ lại hoặc thu hồi quyền đang chờ bạn rà soát.",
-          "• My notifications: choose your language and channels.\n• My availability: mark yourself away so new tickets skip you.\n• My access: inspect every permission you hold and where it comes from.\n• My access reviews: keep or revoke grants awaiting your review.",
+          "Bấm bánh răng cạnh tên bạn:\n• My notifications: chọn ngôn ngữ và kênh nhận thông báo.\n• My availability: báo nghỉ để tạm dừng giao phiếu mới.\n• My access: xem toàn bộ quyền hiện tại của bạn và nguồn cấp.\n• My access reviews: giữ lại hoặc thu hồi quyền đang chờ bạn rà soát.",
+          "Press the gear beside your name:\n• My notifications: choose your language and channels.\n• My availability: mark yourself away so new tickets skip you.\n• My access: inspect every permission you hold and where it comes from.\n• My access reviews: keep or revoke grants awaiting your review.",
         ),
       },
       {
@@ -167,8 +167,8 @@ export const TOURS: Tour[] = [
         target: '[data-tour="guides-link"]',
         side: "right",
         body: w(
-          "Mỗi tính năng có một hướng dẫn từng bước như thế này. Mở Hướng dẫn bất cứ lúc nào để xem lại hoặc học tính năng mới. Nên bắt đầu với \"Duyệt phiếu\".",
-          "Every feature has a step-by-step guide like this one. Open Guides any time to replay one or learn a new feature. \"Review a ticket\" is a good next one.",
+          "Mỗi tính năng có một hướng dẫn từng bước như thế này. Bấm bánh răng này rồi mở Guides bất cứ lúc nào để xem lại hoặc học tính năng mới. Nên bắt đầu với \"Duyệt phiếu\".",
+          "Every feature has a step-by-step guide like this one. Press this gear and open Guides any time to replay one or learn a new feature. \"Review a ticket\" is a good next one.",
         ),
       },
     ],
@@ -205,8 +205,8 @@ export const TOURS: Tour[] = [
         target: WORK_LIST,
         side: "top",
         body: w(
-          "Mỗi dòng cho biết bước tiếp theo, tiêu đề, thời gian còn lại và người giữ. Bấm vào dòng để mở phiếu.",
-          "Each line shows the next step, the subject, the time left and who has it. Click a line to open the ticket.",
+          "Mỗi dòng cho biết phiếu, bước tiếp theo, trạng thái, độ ưu tiên, người giữ và thời gian còn lại. Đổi trạng thái, độ ưu tiên hoặc người giữ ngay trên dòng; bấm tiêu đề để mở phiếu.",
+          "Each row shows a ticket, its next step, status, priority, owner and time left. Change the status, priority or owner right in the row; click the subject to open the ticket.",
         ),
       },
       {
@@ -230,8 +230,8 @@ export const TOURS: Tour[] = [
         mockPhase: "pending",
         side: "left",
         body: w(
-          "Mở trang riêng: hệ thống đã quyết định gì, AI đề xuất gì và điểm số, trợ lý đã kiểm tra gì, cuộc trò chuyện trước đó và lịch sử phiếu.",
-          "Opens its own page: what the system decided, what the AI suggested and its scores, what the assistant checked, the chat before the ticket, and its history.",
+          "Mở ra ngay trong phiếu: hệ thống đã quyết định gì, AI đề xuất gì và điểm số, và trợ lý đã kiểm tra gì.",
+          "Opens inside the ticket: what the system decided, what the AI suggested and its scores, and what the assistant checked.",
         ),
       },
       {
@@ -307,8 +307,8 @@ export const TOURS: Tour[] = [
         demoHref: `/tickets/${DEMO_IDS.workTicket}`,
         side: "left",
         body: w(
-          "Mở Details. \"Change\" bên cạnh Priority đổi độ ưu tiên kèm lý do; hạn SLA được tính lại theo chính sách mới. Nếu người gửi thuộc một khách hàng Cloud, hạng khách hàng (standard / business / enterprise) hiện ngay ở đây và nâng sàn ưu tiên ban đầu của phiếu.",
-          "Open Details. \"Change\" beside Priority changes it with a reason; the SLA deadline recalculates from the new policy. If the requester belongs to a cloud customer, their tier (standard / business / enterprise) appears here and raises the ticket's starting priority floor.",
+          "\"Change\" bên cạnh Priority đổi độ ưu tiên kèm lý do; hạn SLA được tính lại theo chính sách mới. Nếu người gửi thuộc một khách hàng Cloud, hạng khách hàng (standard / business / enterprise) hiện ngay ở đây và nâng sàn ưu tiên ban đầu của phiếu.",
+          "\"Change\" beside Priority changes it with a reason; the SLA deadline recalculates from the new policy. If the requester belongs to a cloud customer, their tier (standard / business / enterprise) appears here and raises the ticket's starting priority floor.",
         ),
       },
       {
@@ -362,34 +362,26 @@ export const TOURS: Tour[] = [
     id: "board",
     title: w("Bảng kéo thả", "The board"),
     summary: w(
-      "Xem phiếu theo cột trạng thái và kéo thả để chuyển trạng thái.",
-      "See tickets as columns by status and drag them to move.",
+      "Xem phiếu theo bốn cột và kéo thả để chuyển.",
+      "See tickets in four columns and drag them to move.",
     ),
     audience: has(P.ticketsAllCategories),
     steps: [
       {
         title: w("Bảng", "The board"),
-        href: "/board",
+        href: "/tickets?view=open&layout=board",
         target: HEADER,
         body: w(
-          "Mỗi cột là một trạng thái của quy trình, mỗi thẻ là một phiếu. Kéo thẻ sang cột khác để chuyển trạng thái; cột không chuyển được sẽ mờ đi khi bạn kéo.",
-          "Each column is a workflow status and each card a ticket. Drag a card to another column to move it; columns it can't move to fade while you drag.",
-        ),
-      },
-      {
-        title: w("Chọn quy trình", "Pick a workflow"),
-        target: '[aria-label="Workflow"]',
-        body: w(
-          "Mỗi danh mục có thể dùng một quy trình riêng. Chọn quy trình để xem các cột của nó.",
-          "Each category can use its own workflow. Pick one to see its columns.",
+          "Bốn cột: chờ duyệt, đang xử lý, đã giải quyết và đã đóng, gồm phiếu của mọi quy trình. Nhãn trên thẻ cho biết trạng thái chính xác. Kéo thẻ sang cột khác để chuyển; cột không chuyển được sẽ mờ đi khi bạn kéo.",
+          "Four columns: Review, In progress, Resolved and Closed, with the tickets of every workflow. A label on the card gives its exact status. Drag a card to another column to move it; columns it can't move to fade while you drag.",
         ),
       },
       {
         title: w("Lọc", "Filter"),
-        target: '[aria-label="Filter tickets"]',
+        target: '[aria-label^="Search tickets"]',
         body: w(
-          "Gõ để chỉ hiện thẻ khớp mã hoặc tiêu đề. \"Hide empty triage columns\" ẩn các cột phân loại trống.",
-          "Type to show only cards matching an id or subject. \"Hide empty triage columns\" hides empty triage columns.",
+          "Tìm theo mã hoặc tiêu đề rồi nhấn Enter; bộ lọc nhóm, ưu tiên, bước tiếp theo và thời hạn dùng chung với danh sách.",
+          "Search by id or subject and press Enter. The team, priority, next step and deadline filters are the same as the list's.",
         ),
       },
       {
@@ -397,18 +389,8 @@ export const TOURS: Tour[] = [
         target: "main section",
         side: "right",
         body: w(
-          "Kéo một thẻ sang cột sáng. Nếu bước chuyển cần thêm thông tin (như ghi chú giải quyết), một hộp thoại hỏi bạn trước khi chuyển. Bấm tiêu đề thẻ để mở phiếu.",
-          "Drag a card onto a lit column. If the move needs more (a resolution note, say), a dialog asks before moving. Click a card's subject to open the ticket.",
-        ),
-      },
-      {
-        title: w("Sửa quy trình", "Edit the workflow"),
-        target: "main header a, main header button",
-        text: "Edit workflow",
-        when: has(P.workflowsManage),
-        body: w(
-          "Quản lý có thể mở trình sửa quy trình ngay từ đây. Xem hướng dẫn \"Quy trình\".",
-          "Managers can open the workflow editor from here. See the \"Workflows\" guide.",
+          "Kéo một thẻ sang cột sáng. Nếu cột có nhiều trạng thái, bạn chọn một. Thẻ ở cột chờ duyệt không kéo được: cần có người duyệt. Nếu bước chuyển cần thêm thông tin (như ghi chú giải quyết), phiếu mở ra ở bên phải với biểu mẫu cần điền. Bấm tiêu đề thẻ để mở phiếu.",
+          "Drag a card onto a lit column; if several statuses fit, you choose one. Cards in Review stay until someone reviews them. If the move needs more (a resolution note, say), the ticket opens on the right with the form to fill in. Click a card's subject to open the ticket.",
         ),
       },
     ],
@@ -895,7 +877,7 @@ export const TOURS: Tour[] = [
       },
       {
         title: w("Khối lượng việc", "Workload"),
-        target: TABLE,
+        target: '[data-tour="team-load"]',
         side: "top",
         path: "^/teams/[^/]+/workload$",
         demoHref: (u) => `/teams/${u.teams?.[0]?.team ?? DEMO_IDS.teamFallback}/workload`,
@@ -904,8 +886,8 @@ export const TOURS: Tour[] = [
           "Open your team under Teams in the sidebar, or press \"Open sample\" to go on.",
         ),
         body: w(
-          "Mỗi người trong nhóm đang giữ bao nhiêu phiếu, có đang nghỉ không, và giới hạn phiếu mở mỗi người.",
-          "How many tickets each member holds, who's away, and the per-member open limit.",
+          "Điều nổi bật của nhóm, hàng chờ có đang dài ra không, và mỗi người đang giữ bao nhiêu phiếu so với mức trung bình. Bấm một người để mở phiếu của họ.",
+          "What stands out, whether the queue is growing, and how much each person has against the average. Click a person to open their tickets.",
         ),
       },
       {
@@ -1091,8 +1073,8 @@ export const TOURS: Tour[] = [
         path: "^/admin/settings/workflows/[^/]+$",
         side: "bottom",
         body: w(
-          "• Add entry rule: tạo quy tắc đưa phiếu vào quy trình này (có thể tắt Active để giữ dạng nháp; luôn yêu cầu ghi lý do).\n• Add status: thêm trạng thái mới, chọn màu, Counts as và hành động On enter.\n• Add transition: tạo bước chuyển 1 chiều hoặc 2 chiều (↔) bằng biểu mẫu.\n• Reorder: sắp xếp thứ tự cột sẽ hiển thị trên Bảng kéo thả (Board).\n• Show/Hide unused triage: ẩn bớt các trạng thái phân loại chưa dùng cho sơ đồ gọn.",
-          "• Add entry rule: define which tickets enter this workflow (toggle Active off to draft; always requires a reason).\n• Add status: create a status with color, Counts as, and On-enter actions.\n• Add transition: create one-way or bidirectional (↔) moves via form.\n• Reorder: sets left-to-right column order on the Kanban Board.\n• Show/Hide unused triage: keep unused triage statuses out of the way.",
+          "• Add entry rule: tạo quy tắc đưa phiếu vào quy trình này (có thể tắt Active để giữ dạng nháp; luôn yêu cầu ghi lý do).\n• Add status: thêm trạng thái mới, chọn màu, Counts as và hành động On enter.\n• Add transition: tạo bước chuyển 1 chiều hoặc 2 chiều (↔) bằng biểu mẫu.\n• Reorder: sắp xếp thứ tự các trạng thái.\n• Show/Hide unused triage: ẩn bớt các trạng thái phân loại chưa dùng cho sơ đồ gọn.",
+          "• Add entry rule: define which tickets enter this workflow (toggle Active off to draft; always requires a reason).\n• Add status: create a status with color, Counts as, and On-enter actions.\n• Add transition: create one-way or bidirectional (↔) moves via form.\n• Reorder: sets the order of the statuses.\n• Show/Hide unused triage: keep unused triage statuses out of the way.",
         ),
       },
       {
@@ -1118,14 +1100,14 @@ export const TOURS: Tour[] = [
         ),
       },
       {
-        title: w("Chính sách chuyển, Mặc định & Kiểm tra trên Board", "Move policy, Default & test on Board"),
+        title: w("Chính sách chuyển & Mặc định", "Move policy & default"),
         href: `/admin/settings/workflows/${DEMO_IDS.workflow}?tab=diagram`,
         target: '[data-tour="wf-header-actions"]',
         path: "^/admin/settings/workflows/[^/]+$",
         side: "bottom",
         body: w(
-          "• Chuyển nhanh giữa \"Only the drawn transitions\" (chặt chẽ) và \"Any status to any status\" (mở) mà không mất các mũi tên đã vẽ.\n• Make default đặt quy trình làm mặc định cho phiếu không khớp quy tắc riêng.\n• Open board mở ngay Bảng kéo thả theo quy trình này để kiểm chứng thứ tự cột, các cột bị làm mờ khi kéo, và hộp thoại Checks.",
-          "• Toggle between \"Only the drawn transitions\" (strict) and \"Any status to any status\" (open) without losing your drawn arrows.\n• Make default sets this workflow as the fallback for unmatched tickets.\n• Open board launches this workflow's Kanban board so you can verify column order, allowed targets, and check dialogs live.",
+          "• Chuyển nhanh giữa \"Only the drawn transitions\" (chặt chẽ) và \"Any status to any status\" (mở) mà không mất các mũi tên đã vẽ.\n• Make default đặt quy trình làm mặc định cho phiếu không khớp quy tắc riêng.",
+          "• Toggle between \"Only the drawn transitions\" (strict) and \"Any status to any status\" (open) without losing your drawn arrows.\n• Make default sets this workflow as the fallback for unmatched tickets.",
         ),
       },
       {
@@ -1386,8 +1368,8 @@ export const TOURS: Tour[] = [
         href: "/me/access",
         target: HEADER,
         body: w(
-          "Mọi nhân viên đều có thể mở \"My access\" ở cuối thanh bên để xem toàn bộ quyền hiện có, phạm vi áp dụng và vai trò nào cấp chúng. Nếu bạn được giao rà soát quyền cho người khác, hãy mở \"My access reviews\" để bấm Keep hoặc Revoke.",
-          "Every staff member can open \"My access\" at the bottom of the sidebar to see all effective permissions, scopes and sources. If you're assigned grants to review, open \"My access reviews\" to Keep or Revoke them.",
+          "Mọi nhân viên đều có thể mở \"My access\" trong nút bánh răng cạnh tên bạn để xem toàn bộ quyền hiện có, phạm vi áp dụng và vai trò nào cấp chúng. Nếu bạn được giao rà soát quyền cho người khác, hãy mở \"My access reviews\" để bấm Keep hoặc Revoke.",
+          "Every staff member can open \"My access\" from the gear beside your name to see all effective permissions, scopes and sources. If you're assigned grants to review, open \"My access reviews\" to Keep or Revoke them.",
         ),
       },
     ],

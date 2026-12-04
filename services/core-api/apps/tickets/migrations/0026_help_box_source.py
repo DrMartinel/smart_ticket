@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("tickets", "0023_drop_clarifications"),
+        ("tickets", "0025_ticket_team_is_a_department"),
     ]
 
     operations = [

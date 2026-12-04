@@ -434,7 +434,7 @@ ADR-0026 is accepted or superseded on a full run, and no Jev-scale threshold is 
 1. ~~Accept or reject ADR-0028.~~ Accepted 2026-10-17, with ADR-0029 (phase 2 PRE-2).
 2. ~~An admin-console page for workflows (statuses, transitions, fields) and
    the ticket's moves, fields and transfer log~~ (`/settings/workflows`,
-   `/board`, `/tickets/[id]`; stages folded into each status's kind by ADR-0040). Still missing: an
+   the Board tab of `/tickets`, `/tickets/[id]`; stages folded into each status's kind by ADR-0040). Still missing: an
    approvals screen for `GET /api/lifecycle/approvals/mine`.
 3. ~~Notify approvers when `require_approval` asks them~~ (done by phase 2
    F4, 2026-10-26: a mandatory in-app notice and an email, linking to the approval).
@@ -996,9 +996,35 @@ A review decided with `reject` or `escalate` is not in `review_decisions._HANDOF
 
 Every review decision leaves the ticket with a team, or with a stated reason it has none, and a test covers each.
 
-## 40. Help Box: what ADR-0066 leaves (ADR-0066)
+## 40. Finish ADR-0066 (straight to the AI's category)
 
-**Priority:** Medium · **Builds on:** ADR-0066, F17 §o
+**Priority:** High · **Builds on:** [ADR-0066](adr/0066-route-straight-to-the-ais-category.md)
+
+### Done when
+
+1. Golden cases that expect `hitl` for a doubt are relabelled by a reviewer other than the author, and a full eval run is recorded.
+2. `route_waiting_reviews --dry-run` has been read by the owner, and the command run on the dev database.
+3. The ticket page's "Wrong team?" button and its "The AI was unsure" notice have been checked in a browser.
+
+## 41. Check the one Work screen on the running stack
+
+**Priority:** Medium · **Builds on:** ADR-0065, TODO 14
+
+### Done when
+
+The Summary, List and Board tabs, a move made from a row, a card dragged without a form, a sent move form, and the two workload pages (as a manager, a lead and a member) have been checked against the running stack.
+
+## 42. Finish ADR-0067 (a department is a team)
+
+- Accept the ADR, or change it, after the owner reads it.
+- Run the merge on the real dev database: `manage.py plan_department_merge` first, then `migrate`.
+- Check the Departments and Teams pages in a browser.
+- ADR-0068 (who reads which tickets): accept or change it.
+- HR and other sections on the helpdesk are set aside (2026-12-04): the focus is cloud vendor tickets.
+
+## 43. Help Box: what ADR-0069 leaves (ADR-0069)
+
+**Priority:** Medium · **Builds on:** [ADR-0069](adr/0069-help-box-filing-and-report-time-cues.md), F17 §o
 
 ### Problem
 

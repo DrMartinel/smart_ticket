@@ -14,7 +14,6 @@ import numpy as np
 import pytest
 from django.utils import timezone
 
-from apps.accounts.services.grants import grants
 from apps.accounts.models import Capability, User, UserRole
 
 from apps.accounts.testing import grant_capability
@@ -32,7 +31,9 @@ from apps.rollout.services.gates import rollout_metrics
 from apps.security.models import SecurityAlert
 from apps.sla.models import Calendar, Clock, Policy
 from apps.sla.services.clocks import snapshot_of
-from apps.teams.models import Reassignment, Team, TeamMembership
+from apps.accounts.models import Department
+from apps.teams.testing import join
+from apps.teams.models import Reassignment
 from apps.tickets.models import (
     AiRun,
     Incident,
@@ -60,9 +61,8 @@ def person(username: str, role: UserRole, *caps: Capability) -> User:
 
 
 def member(user: User, slug: str, role: str = "member") -> None:
-    team = Team.objects.get(slug=slug)
-    TeamMembership.objects.create(team=team, user=user, role=role)
-    grants.set_team_lead(None, team, user, lead=role == "lead")
+    team = Department.objects.get(slug=slug)
+    join(team, user, lead=role == "lead")
 
 
 def ticket(reporter: User, team: str = "access", **fields: Any) -> Ticket:
@@ -72,7 +72,7 @@ def ticket(reporter: User, team: str = "access", **fields: Any) -> Ticket:
         subject_masked="VPN không kết nối",
         body_masked="VPN báo lỗi 809",
         pii_level="routine",
-        team=Team.objects.get(slug=team),
+        team=Department.objects.get(slug=team),
         assigned_team=team,
         **fields,
     )
@@ -383,8 +383,8 @@ def test_team_report_counts_workload_and_cross_team_reassignment(api_as, staff):
         ticket=moved,
         from_user=staff["ha"],
         to_user=staff["mai"],
-        from_team=Team.objects.get(slug="network"),
-        to_team=Team.objects.get(slug="access"),
+        from_team=Department.objects.get(slug="network"),
+        to_team=Department.objects.get(slug="access"),
         reason_code="wrong_team",
         note_masked="sai nhóm",
         actor=staff["ha"],
@@ -621,8 +621,8 @@ def test_facts_build_is_idempotent(staff):
         )
     Reassignment.objects.create(
         ticket=t,
-        from_team=Team.objects.get(slug="network"),
-        to_team=Team.objects.get(slug="access"),
+        from_team=Department.objects.get(slug="network"),
+        to_team=Department.objects.get(slug="access"),
         reason_code="wrong_team",
         note_masked="sai nhóm",
         actor=staff["ha"],

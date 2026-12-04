@@ -1,6 +1,8 @@
+"use client";
+
 // A titled section the person can open and close.
 
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { ChevronRight } from "lucide-react";
 
 export default function Fold({
@@ -16,14 +18,15 @@ export default function Fold({
   tour?: string;
   children: ReactNode;
 }) {
+  const [opened, setOpened] = useState(open);
   return (
-    <details open={open} data-tour={tour} className="group rounded-md border border-border bg-card">
+    <details open={open} onToggle={(e) => e.currentTarget.open && setOpened(true)} data-tour={tour} className="group rounded-md border border-border bg-card">
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-90" aria-hidden />
         {title}
         {note && <span className="ml-auto min-w-0 truncate text-xs font-normal text-muted-foreground">{note}</span>}
       </summary>
-      <div className="px-4 pb-4">{children}</div>
+      {(open || opened) && <div className="px-4 pb-4">{children}</div>}
     </details>
   );
 }

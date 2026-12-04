@@ -17,10 +17,11 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-029"
+version: "CR-2026-030"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 routing:
+  # Below it a routed ticket is only labelled `trust_below_route_threshold` (ADR-0066).
   t_route: 0.72      # 🔧 calibrate: auto-route precision >= 0.85
 
 retrieval:
@@ -81,8 +82,8 @@ alerts:
 
 classification:
   # 🔧 Jev's confidence in its category choice (ADR-0017), below which a
-  # route proposal goes to a human as `category_low_confidence`
-  # instead of being routed on a category Jev was unsure of. Confidence is
+  # routed ticket is labelled `category_low_confidence`; it still goes to that
+  # category's team (ADR-0066). Confidence is
   # low when Jev's probability is spread over several categories. On the
   # 2026-10-04 probe (83 golden tickets, evals/HISTORY.md 2026-10-04 (5)),
   # below 0.65 held 4 tickets, 2 of them misclassified. Chosen from that one
@@ -255,6 +256,13 @@ reports:
   window_days: 30
   kb_weeks: 8
   rollout_days: 14
+  # The Work summary: days of its opened-against-finished chart, the ages in
+  # days that split its age chart, how many tickets a finding needs, and how
+  # many times the usual figure stands out. 🔧 assumptions, not measured.
+  insight_flow_days: 14
+  insight_age_days: [1, 3, 7]
+  insight_min_tickets: 5
+  insight_factor: 1.5
 
 access:
   # Levels a department tree may have below the root, the root counted as 1
@@ -383,13 +391,13 @@ cues:
   overview_points: 12
 
 help_box:
-  # Help Box filing (ADR-0066): the most tickets one person may file from the
+  # Help Box filing (ADR-0069): the most tickets one person may file from the
   # cloud console's Help Box in an hour; past it, filing is refused with
   # help_box_limit. 🔧 assumption, not measured.
   max_per_hour: 10
 
 enrichment:
-  # What a Help Box ticket's report-time cues read (ADR-0066): cloud changes
+  # What a Help Box ticket's report-time cues read (ADR-0069): cloud changes
   # from changes_lookback_minutes before filing, at most max_changes of them;
   # earlier tickets about the same resource or project from history_days back;
   # the last console_lines lines of a server's console; at most max_events

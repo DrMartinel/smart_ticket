@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from apps.incidents.services.incidents import incidents
+from apps.accounts.models import Department
 from apps.tickets.domain.router import Branch, ReasonCode
 from apps.tickets.domain.patterns import PIILevel
 
@@ -19,6 +20,13 @@ from apps.tickets.models import Ticket
 from apps.tickets.tasks import process_ticket
 from apps.tickets.testing import nothing_found
 from infrastructure.ai_engine import ai_engine
+
+
+def assert_with_the_fallback_team(ticket: Ticket) -> None:
+    """Checks that a ticket with no category to route on reached people, not nothing."""
+    ticket.refresh_from_db()
+    assert ticket.team is not None and ticket.team == Department.objects.fallback()
+    assert (ticket.status, ticket.category) == ("auto_routed", None)
 
 
 def make_ticket(reporter) -> Ticket:
@@ -32,8 +40,8 @@ def make_ticket(reporter) -> Ticket:
 
 
 @pytest.mark.django_db
-class TestEmbeddingFailureFailsOpenToHitl:
-    def test_connect_timeout_produces_hitl_routing_decision(self, employee_user, serve_ai_engine):
+class TestEmbeddingFailureFailsOpenToAPerson:
+    def test_connect_timeout_reaches_the_fallback_team(self, employee_user, serve_ai_engine):
         ticket = make_ticket(employee_user)
 
         def raise_timeout(request):
@@ -43,16 +51,15 @@ class TestEmbeddingFailureFailsOpenToHitl:
 
         result = process_ticket.apply(args=(ticket.id,)).get()
 
-        assert result["branch"] == Branch.HITL.value
+        assert result["branch"] == Branch.AUTO_ROUTE.value
 
         ticket.refresh_from_db()
         decision = ticket.routing_decisions.order_by("-id").first()
         assert decision is not None
-        assert decision.branch == Branch.HITL.value
+        assert decision.branch == Branch.AUTO_ROUTE.value
         assert decision.reason_code == ReasonCode.EMBEDDING_UNAVAILABLE.value
 
-        review_item = ticket.review_items.order_by("-id").first()
-        assert review_item is not None, "ticket must land in a review queue, not vanish silently"
+        assert_with_the_fallback_team(ticket)
 
     def test_ticket_never_left_stuck_at_new_status(self, employee_user, serve_ai_engine):
         ticket = make_ticket(employee_user)
@@ -87,7 +94,7 @@ class TestLlmFailureKeepsItsReasonCode:
     router, which sees only proposal=None and labelled it SCHEMA_INVALID —
     indistinguishable on the dashboard from "the model returned bad JSON"."""
 
-    def test_llm_failure_reaches_hitl_as_all_llm_down(self, employee_user, monkeypatch):
+    def test_llm_failure_reaches_a_team_as_all_llm_down(self, employee_user, monkeypatch):
         reason = ReasonCode.ALL_LLM_DOWN
         from apps.tickets.models import IncidentVerdict
 
@@ -104,11 +111,11 @@ class TestLlmFailureKeepsItsReasonCode:
 
         result = process_ticket.apply(args=(ticket.id,)).get()
 
-        assert result["branch"] == Branch.HITL.value
+        assert result["branch"] == Branch.AUTO_ROUTE.value
         decision = ticket.routing_decisions.order_by("-id").first()
         assert decision is not None
         assert decision.reason_code == reason.value
-        assert ticket.review_items.exists(), "must land in a review queue"
+        assert_with_the_fallback_team(ticket)
         ai_run = ticket.ai_runs.order_by("-id").first()
         assert ai_run is not None
         assert ai_run.degraded_reason == reason.value
@@ -164,20 +171,20 @@ class TestCategorySet:
         result = process_ticket.apply(args=(ticket.id,)).get()
 
         assert sent == []
-        assert result["branch"] == Branch.HITL.value
+        assert result["branch"] == Branch.AUTO_ROUTE.value
         decision = ticket.routing_decisions.get()
         assert decision.reason_code == ReasonCode.CATEGORY_SET_INVALID.value
         assert ticket.ai_runs.get().degraded_reason == "category_set_invalid"
-        assert ticket.review_items.exists(), "must land in a review queue"
+        assert_with_the_fallback_team(ticket)
 
     @pytest.mark.parametrize(
         "fields, branch, reason",
         [
             ({"pii_level": PIILevel.CRITICAL.value}, Branch.BLOCK, ReasonCode.PII_CRITICAL),
-            ({"pii_level": PIILevel.MASK_FAILED.value}, Branch.HITL, ReasonCode.PII_MASK_FAILED),
+            ({"pii_level": PIILevel.MASK_FAILED.value}, Branch.BLOCK, ReasonCode.PII_MASK_FAILED),
             (
                 {"agent_handoff_reason": ReasonCode.AGENT_STEP_LIMIT.value},
-                Branch.HITL,
+                Branch.AUTO_ROUTE,
                 ReasonCode.AGENT_STEP_LIMIT,
             ),
         ],
@@ -228,15 +235,15 @@ _TICKET_GATES = pytest.mark.parametrize(
         ),
         (
             {"pii_level": PIILevel.MASK_FAILED.value},
-            Branch.HITL,
+            Branch.BLOCK,
             ReasonCode.PII_MASK_FAILED,
-            "mask_failed",
+            "pii_verify",
         ),
         (
             {"agent_handoff_reason": ReasonCode.AGENT_STEP_LIMIT.value},
-            Branch.HITL,
+            Branch.AUTO_ROUTE,
             ReasonCode.AGENT_STEP_LIMIT,
-            "low_confidence",
+            None,
         ),
     ],
     ids=["pii_critical", "mask_failed", "agent_handoff"],
@@ -268,9 +275,11 @@ class TestShortCircuitsMeetTheHardGates:
 
         decision = ticket.routing_decisions.get()
         assert (decision.branch, decision.reason_code) == (branch.value, reason.value)
-        assert list(ticket.review_items.values_list("queue", flat=True)) == [queue]
+        assert list(ticket.review_items.values_list("queue", flat=True)) == (
+            [queue] if queue else []
+        )
         alerts = SecurityAlert.objects.filter(ticket=ticket)
-        assert alerts.exists() is (reason is ReasonCode.PII_CRITICAL)
+        assert alerts.exists() is (branch is Branch.BLOCK)
         policy = ticket.ai_runs.get().trust_signals["policy"]
         assert policy["pii_level"] == ticket.pii_level
         assert policy["agent_handoff_reason"] == ticket.agent_handoff_reason

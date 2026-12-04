@@ -15,6 +15,8 @@ const nextConfig = {
       .map((source) => ({ source, destination: `/admin${source}`, permanent: true }))
       .concat(
         { source: "/admin/settings/stages", destination: "/admin/settings/workflows", permanent: true },
+        { source: "/board", destination: "/tickets?view=open&layout=board", permanent: true },
+        { source: "/tickets/:id/ai", destination: "/tickets/:id", permanent: true },
         { source: "/sla", destination: "/tickets?view=open&due_soon=true", permanent: true },
         { source: "/teams/:slug", destination: "/tickets?view=open&team=:slug", permanent: true },
       );

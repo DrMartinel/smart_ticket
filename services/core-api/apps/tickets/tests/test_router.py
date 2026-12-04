@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from apps.tickets.domain.router import (
     AGENT_HANDOFF_REASONS,
     AGENT_ROUTABLE_HANDOFFS,
+    AGENT_SECURITY_HANDOFFS,
     Branch,
     CategoryMeta,
     CategorySet,
@@ -148,6 +149,10 @@ def make_thresholds(**overrides) -> Thresholds:
             window_days=30,
             kb_weeks=8,
             rollout_days=14,
+            insight_flow_days=14,
+            insight_age_days=[1, 3, 7],
+            insight_min_tickets=5,
+            insight_factor=1.5,
         ),
         access=AccessThresholds(
             department_max_depth=6,
@@ -309,25 +314,40 @@ def test_mass_incident_escalates_before_mask_failed_check():
     assert d.reason_code is ReasonCode.MASS_INCIDENT
 
 
-def test_mask_failed_goes_to_mask_failed_queue_priority_1():
+def test_security_holds_a_mask_failed_ticket():
+    """ADR-0066: perfect signals never route text whose masking failed."""
     signals = good_signals(**{"policy.pii_level": PIILevel.MASK_FAILED})
     d = Router(TH).route(signals, route_proposal(), CATEGORIES)
-    assert d.branch is Branch.HITL
-    assert d.reason_code is ReasonCode.PII_MASK_FAILED
-    assert d.queue is not None
-    assert d.queue.value == "mask_failed"
-    assert d.priority == 1
+    assert (d.branch, d.reason_code) == (Branch.BLOCK, ReasonCode.PII_MASK_FAILED)
+    assert d.alert_security is True
 
 
-@pytest.mark.parametrize("reason", sorted(AGENT_HANDOFF_REASONS - AGENT_ROUTABLE_HANDOFFS))
-def test_router_sends_agent_handoff_to_hitl_with_its_reason(reason):
-    """FR-F15-017: perfect signals and a perfect proposal still go to a person."""
+@pytest.mark.parametrize("reason", sorted(AGENT_SECURITY_HANDOFFS))
+def test_security_holds_every_unsafe_handoff(reason):
+    signals = good_signals(**{"policy.agent_handoff_reason": reason.value})
+    for d in (
+        Router(TH).route(signals, route_proposal(), CATEGORIES),
+        Router(TH).degraded(signals, ReasonCode.ALL_LLM_DOWN, CATEGORIES),
+    ):
+        assert (d.branch, d.reason_code, d.alert_security) == (Branch.BLOCK, reason, True)
+
+
+def test_the_unsafe_handoffs_are_every_attack_and_masking_reason():
+    """A new attack or personal-data reason must not route to a team by omission."""
+    unsafe = {
+        r for r in AGENT_HANDOFF_REASONS if any(w in r.value for w in ("injection", "mask", "pii"))
+    }
+    assert AGENT_SECURITY_HANDOFFS == unsafe
+
+
+@pytest.mark.parametrize(
+    "reason",
+    sorted(AGENT_HANDOFF_REASONS - AGENT_ROUTABLE_HANDOFFS - AGENT_SECURITY_HANDOFFS),
+)
+def test_a_failed_handoff_routes_with_its_reason(reason):
     signals = good_signals(**{"policy.agent_handoff_reason": reason.value})
     d = Router(TH).route(signals, route_proposal(), CATEGORIES)
-    assert d.branch is Branch.HITL
-    assert d.reason_code is reason
-    assert d.queue is not None
-    assert d.queue.value == "low_confidence"
+    assert (d.branch, d.reason_code, d.category) == (Branch.AUTO_ROUTE, reason, "network")
 
 
 @pytest.mark.parametrize(
@@ -336,7 +356,7 @@ def test_router_sends_agent_handoff_to_hitl_with_its_reason(reason):
         ({"policy.injection_detected": True}, Branch.BLOCK, ReasonCode.INJECTION_DETECTED),
         ({"policy.pii_level": PIILevel.CRITICAL}, Branch.BLOCK, ReasonCode.PII_CRITICAL),
         ({"policy.mass_incident": True}, Branch.ESCALATE, ReasonCode.MASS_INCIDENT),
-        ({"policy.pii_level": PIILevel.MASK_FAILED}, Branch.HITL, ReasonCode.PII_MASK_FAILED),
+        ({"policy.pii_level": PIILevel.MASK_FAILED}, Branch.BLOCK, ReasonCode.PII_MASK_FAILED),
     ],
 )
 def test_each_earlier_gate_still_wins_over_an_agent_handoff(policy, branch, reason):
@@ -370,7 +390,7 @@ def test_a_confirmed_agent_handoff_routes_like_any_ticket(reason):
 
 
 @pytest.mark.parametrize("reason", sorted(AGENT_ROUTABLE_HANDOFFS))
-def test_a_confirmed_agent_handoff_still_needs_a_confident_category(reason):
+def test_a_confirmed_agent_handoff_records_an_unsure_category(reason):
     signals = good_signals(
         **{
             "policy.agent_handoff_reason": reason.value,
@@ -378,7 +398,7 @@ def test_a_confirmed_agent_handoff_still_needs_a_confident_category(reason):
         }
     )
     d = Router(TH).route(signals, route_proposal(), CATEGORIES)
-    assert (d.branch, d.reason_code) == (Branch.HITL, ReasonCode.CATEGORY_LOW_CONFIDENCE)
+    assert (d.branch, d.reason_code) == (Branch.AUTO_ROUTE, ReasonCode.CATEGORY_LOW_CONFIDENCE)
 
 
 @pytest.mark.parametrize("reason", sorted(AGENT_ROUTABLE_HANDOFFS))
@@ -388,8 +408,8 @@ def test_a_confirmed_agent_handoff_proposing_a_runbook_goes_to_a_person(reason):
     assert d.queue is ReviewQueue.RUNBOOK_APPROVAL
 
 
-def test_every_failure_handoff_is_held_for_a_person():
-    """Checks that only the two confirmed hand-offs are routable (ADR-0060)."""
+def test_only_the_confirmed_handoffs_count_as_nothing_gone_wrong():
+    """Checks that only the two confirmed hand-offs carry no doubt (ADR-0060)."""
     assert AGENT_ROUTABLE_HANDOFFS == {ReasonCode.AGENT_NEEDS_STAFF, ReasonCode.AGENT_UNRESOLVED}
     assert AGENT_ROUTABLE_HANDOFFS < AGENT_HANDOFF_REASONS
 
@@ -415,7 +435,7 @@ def test_an_unknown_handoff_reason_is_refused_when_the_signals_are_built():
 
 def test_no_proposal_is_schema_invalid():
     d = Router(TH).route(good_signals(), None, CATEGORIES)
-    assert d.branch is Branch.HITL
+    assert (d.branch, d.category) == (Branch.AUTO_ROUTE, "network")
     assert d.reason_code is ReasonCode.SCHEMA_INVALID
 
 
@@ -424,14 +444,14 @@ def test_insufficient_context_is_retrieval_floor():
         root=InsufficientContext(proposed_intent="insufficient_context", missing_information="x")
     )
     d = Router(TH).route(good_signals(), proposal, CATEGORIES)
-    assert d.branch is Branch.HITL
+    assert (d.branch, d.category) == (Branch.AUTO_ROUTE, "network")
     assert d.reason_code is ReasonCode.RETRIEVAL_FLOOR
 
 
 def test_below_retrieval_floor():
     signals = good_signals(**{"retrieval.rerank_total": 0.2})
     d = Router(TH).route(signals, route_proposal(), CATEGORIES)
-    assert d.branch is Branch.HITL
+    assert (d.branch, d.category) == (Branch.AUTO_ROUTE, "network")
     assert d.reason_code is ReasonCode.RETRIEVAL_FLOOR
 
 
@@ -459,7 +479,7 @@ def test_jev_choosing_none_is_retrieval_floor_not_schema_invalid():
 
     signals = good_signals(**{"retrieval.rerank_chose_none": True})
     d = Router(TH).route(signals, None, CATEGORIES)
-    assert d.branch is Branch.HITL
+    assert (d.branch, d.category) == (Branch.AUTO_ROUTE, "network")
     assert d.reason_code is ReasonCode.RETRIEVAL_FLOOR
 
 
@@ -503,20 +523,20 @@ def test_runbook_hitl_even_with_no_kb_at_all():
 # ── Auto-route branch ────────────────────────────────────────────────────
 
 
-def test_auto_route_without_a_jev_category_goes_to_a_human():
+def test_auto_route_without_a_jev_category_goes_to_the_fallback_team():
     """A run where Jev was never asked (refused at the injection guard, or
     degraded) has no category to route on. The LLM's is not a fallback."""
     signals = good_signals()
     signals.classification = ClassificationSignals(category_choice=None, category_confidence=0.0)
     d = Router(TH).route(signals, route_proposal(), CATEGORIES)
-    assert d.branch is Branch.HITL
+    assert (d.branch, d.category) == (Branch.AUTO_ROUTE, None)
     assert d.reason_code is ReasonCode.CATEGORY_LOW_CONFIDENCE
 
 
-def test_auto_route_below_min_confidence_goes_to_a_human():
+def test_auto_route_below_min_confidence_still_routes():
     signals = good_signals(**{"classification.category_confidence": 0.64})
     d = Router(TH).route(signals, route_proposal(), CATEGORIES)
-    assert d.branch is Branch.HITL
+    assert (d.branch, d.category) == (Branch.AUTO_ROUTE, "network")
     assert d.reason_code is ReasonCode.CATEGORY_LOW_CONFIDENCE
 
 
@@ -536,7 +556,7 @@ def test_auto_route_goes_to_jevs_category():
     assert d.category == "compute"
 
 
-def test_auto_route_trust_below_route_threshold():
+def test_a_low_trust_ticket_routes_with_the_reason():
     # Retrieval at its weakest above the floor.
     signals = good_signals(
         **{
@@ -546,7 +566,30 @@ def test_auto_route_trust_below_route_threshold():
         }
     )
     d = Router(TH).route(signals, route_proposal(), CATEGORIES)
+    assert (d.branch, d.category) == (Branch.AUTO_ROUTE, "network")
     assert d.reason_code is ReasonCode.TRUST_BELOW_ROUTE
+
+
+def test_a_degraded_run_keeps_a_failed_handoffs_reason_and_jevs_category():
+    signals = good_signals(**{"policy.agent_handoff_reason": "agent_step_limit"})
+    d = Router(TH).degraded(signals, ReasonCode.ALL_LLM_DOWN, CATEGORIES)
+    assert (d.branch, d.category) == (Branch.AUTO_ROUTE, "network")
+    assert (d.reason_code, d.gate_failed) == (ReasonCode.AGENT_STEP_LIMIT, "all_llm_down")
+
+
+@pytest.mark.parametrize(
+    ("doubt", "queue"),
+    [
+        ({}, ReviewQueue.RUNBOOK_APPROVAL),
+        ({"classification.category_confidence": 0.0}, ReviewQueue.RUNBOOK_APPROVAL),
+        ({"retrieval.rerank_total": 0.0}, ReviewQueue.LOW_CONFIDENCE),
+        ({"policy.agent_handoff_reason": "agent_tool_failed"}, ReviewQueue.LOW_CONFIDENCE),
+    ],
+)
+def test_no_doubt_lets_a_runbook_skip_a_person(doubt, queue):
+    """ADR-0006: a doubt routes every other ticket, never one with a runbook proposal."""
+    d = Router(TH).route(good_signals(**doubt), runbook_proposal(), CATEGORIES)
+    assert (d.branch, d.queue, d.category) == (Branch.HITL, queue, "network")
 
 
 def test_auto_route_all_checks_pass():
@@ -568,18 +611,18 @@ def test_auto_route_all_checks_pass():
     ],
     ids=["empty", "no_security_category", "a_blank_description"],
 )
-def test_an_unusable_set_goes_to_a_human(categories):
+def test_an_unusable_set_goes_to_the_fallback_team(categories):
     """A set with no security category, or a category Jev is told nothing about, is unusable."""
     d = Router(TH).route(good_signals(), route_proposal(), categories)
-    assert d.branch is Branch.HITL
+    assert (d.branch, d.category) == (Branch.AUTO_ROUTE, None)
     assert d.reason_code is ReasonCode.CATEGORY_SET_INVALID
 
 
-def test_a_choice_outside_the_set_goes_to_a_human():
+def test_a_choice_outside_the_set_goes_to_the_fallback_team():
     """A category no row describes has no team, no rule and no flags."""
     signals = good_signals(**{"classification.category_choice": "facilities"})
     d = Router(TH).route(signals, route_proposal(), CATEGORIES)
-    assert d.branch is Branch.HITL
+    assert (d.branch, d.category) == (Branch.AUTO_ROUTE, None)
     assert d.reason_code is ReasonCode.CATEGORY_SET_INVALID
 
 
@@ -589,10 +632,10 @@ def test_a_choice_outside_the_set_goes_to_a_human():
         ({"policy.injection_detected": True}, Branch.BLOCK, ReasonCode.INJECTION_DETECTED),
         ({"policy.pii_level": PIILevel.CRITICAL}, Branch.BLOCK, ReasonCode.PII_CRITICAL),
         ({"policy.mass_incident": True}, Branch.ESCALATE, ReasonCode.MASS_INCIDENT),
-        ({"policy.pii_level": PIILevel.MASK_FAILED}, Branch.HITL, ReasonCode.PII_MASK_FAILED),
+        ({"policy.pii_level": PIILevel.MASK_FAILED}, Branch.BLOCK, ReasonCode.PII_MASK_FAILED),
         (
             {"policy.agent_handoff_reason": "agent_step_limit"},
-            Branch.HITL,
+            Branch.AUTO_ROUTE,
             ReasonCode.AGENT_STEP_LIMIT,
         ),
     ],
@@ -605,11 +648,10 @@ def test_an_unusable_set_still_lets_the_hard_gates_decide_first(policy, branch, 
 
 
 def test_a_degraded_run_with_no_gate_failed_keeps_its_own_reason():
-    d = Router(TH).degraded(good_signals(), ReasonCode.EMBEDDING_UNAVAILABLE)
-    assert d.branch is Branch.HITL
+    d = Router(TH).degraded(good_signals(), ReasonCode.EMBEDDING_UNAVAILABLE, CATEGORIES)
+    assert (d.branch, d.category) == (Branch.AUTO_ROUTE, "network")
     assert d.reason_code is ReasonCode.EMBEDDING_UNAVAILABLE
     assert d.gate_failed == ReasonCode.EMBEDDING_UNAVAILABLE.value
-    assert d.queue is ReviewQueue.LOW_CONFIDENCE
 
 
 @pytest.mark.parametrize(
@@ -618,28 +660,28 @@ def test_a_degraded_run_with_no_gate_failed_keeps_its_own_reason():
         ({"policy.injection_detected": True}, Branch.BLOCK, ReasonCode.INJECTION_DETECTED),
         ({"policy.pii_level": PIILevel.CRITICAL}, Branch.BLOCK, ReasonCode.PII_CRITICAL),
         ({"policy.mass_incident": True}, Branch.ESCALATE, ReasonCode.MASS_INCIDENT),
-        ({"policy.pii_level": PIILevel.MASK_FAILED}, Branch.HITL, ReasonCode.PII_MASK_FAILED),
+        ({"policy.pii_level": PIILevel.MASK_FAILED}, Branch.BLOCK, ReasonCode.PII_MASK_FAILED),
         (
             {"policy.agent_handoff_reason": "agent_step_limit"},
-            Branch.HITL,
+            Branch.AUTO_ROUTE,
             ReasonCode.AGENT_STEP_LIMIT,
         ),
     ],
     ids=["injection", "pii_critical", "mass_incident", "mask_failed", "agent_handoff"],
 )
 def test_a_degraded_run_does_not_hide_a_hard_gate(policy, branch, reason):
-    d = Router(TH).degraded(good_signals(**policy), ReasonCode.AI_ENGINE_UNAVAILABLE)
+    d = Router(TH).degraded(good_signals(**policy), ReasonCode.AI_ENGINE_UNAVAILABLE, CATEGORIES)
     assert d.branch is branch
     assert d.reason_code is reason
     assert d.alert_security is (branch is Branch.BLOCK)
 
 
-def test_a_route_into_a_category_not_routable_goes_to_a_human():
+def test_a_route_into_a_category_not_routable_goes_to_the_fallback_team():
     categories = CategorySet(
         categories=tuple(category(s, is_routable=s != "network") for s in SEEDED)
     )
     d = Router(TH).route(good_signals(), route_proposal(), categories)
-    assert d.branch is Branch.HITL
+    assert (d.branch, d.category) == (Branch.AUTO_ROUTE, None)
     assert d.reason_code is ReasonCode.CATEGORY_NOT_ROUTABLE
 
 
@@ -693,7 +735,7 @@ def test_refuse_before_llm_reports_retrieval_floor_not_schema_invalid():
     gate that misreports its cause makes that dashboard quietly wrong."""
     signals = good_signals(**{"retrieval.rerank_total": 0.10})
     d = Router(TH).route(signals, None, CATEGORIES)
-    assert d.branch is Branch.HITL
+    assert (d.branch, d.category) == (Branch.AUTO_ROUTE, "network")
     assert d.reason_code is ReasonCode.RETRIEVAL_FLOOR
 
 

@@ -10,7 +10,25 @@ import TicketView from "@/components/ticket/TicketView";
 
 const ICON = "inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground";
 
-export default function TicketPanel({ id, onClose, onChanged, onOpen }: { id: string | null; onClose: () => void; onChanged: () => void; onOpen: (id: string) => void }) {
+export default function TicketPanel({
+  id,
+  moveTo,
+  changes,
+  onMoveShown,
+  onClose,
+  onChanged,
+  onOpen,
+}: {
+  id: string | null;
+  // The status to open the ticket's move form for.
+  moveTo: string | null;
+  // Changes when the ticket should be read again.
+  changes: number;
+  onMoveShown: () => void;
+  onClose: () => void;
+  onChanged: () => void;
+  onOpen: (id: string) => void;
+}) {
   const panel = useRef<HTMLDivElement>(null);
   const shown = useRef<string | null>(null);
 
@@ -36,7 +54,7 @@ export default function TicketPanel({ id, onClose, onChanged, onOpen }: { id: st
             e.preventDefault();
             document.querySelector<HTMLElement>(`[data-ticket="${shown.current}"]`)?.focus();
           }}
-          className="fixed inset-y-0 right-0 z-40 flex w-[min(600px,100vw)] flex-col border-l border-border bg-background shadow-float outline-none"
+          className="fixed inset-y-0 right-0 z-40 flex w-full xl:w-[min(56vw,960px)] flex-col border-l border-border bg-background shadow-float outline-none"
         >
           <DialogPrimitive.Title className="sr-only">Ticket {id}</DialogPrimitive.Title>
           <div className="flex shrink-0 justify-end gap-1 px-3 pt-3">
@@ -50,7 +68,7 @@ export default function TicketPanel({ id, onClose, onChanged, onOpen }: { id: st
             </DialogPrimitive.Close>
           </div>
           <div className="flex-1 overflow-y-auto px-5 pb-8 sm:px-6">
-            {id && <TicketView key={id} id={id} onChanged={onChanged} onOpen={onOpen} />}
+            {id && <TicketView key={id} id={id} moveTo={moveTo} changes={changes} onMoveShown={onMoveShown} onChanged={onChanged} onOpen={onOpen} />}
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

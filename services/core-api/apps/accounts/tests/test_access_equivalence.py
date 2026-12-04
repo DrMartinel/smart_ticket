@@ -25,9 +25,14 @@ WITHDRAWN_SINCE_SNAPSHOT = {
     "POST /api/chat/tickets/{public_id}/clarify",
     "POST /api/chat/tickets/{public_id}/create-ticket",
     "POST /api/tickets/submit",
+    "POST /api/teams",
+    "POST /api/teams/{slug}/members",
+    "DELETE /api/teams/{slug}/members/{username}",
 }
 
 ADDED_SINCE_SNAPSHOT: dict[str, Permission] = {
+    "GET /api/teams/workload": Permission.TEAMS_READ,
+    "GET /api/tickets/summary": Permission.TICKETS_READ,
     "POST /api/tickets/{public_id}/put-back": Permission.TICKETS_TAKE,
     "GET /api/tickets/{public_id}/reassign-options": Permission.TICKETS_REASSIGN,
     "GET /api/itsm/tickets/{public_id}/runbooks": Permission.RUNBOOKS_EXECUTE,

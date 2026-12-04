@@ -518,6 +518,20 @@ class ReportsThresholds(BaseModel):
     window_days: int = Field(ge=1)
     kb_weeks: int = Field(ge=1)
     rollout_days: int = Field(ge=1)
+    # The Work summary: days of its flow chart, the ages (days) that split its age chart, the
+    # tickets a finding needs, and how many times the usual figure stands out.
+    insight_flow_days: int = Field(ge=2)
+    insight_age_days: list[int] = Field(min_length=1)
+    insight_min_tickets: int = Field(ge=1)
+    insight_factor: float = Field(gt=1)
+
+    @field_validator("insight_age_days")
+    @classmethod
+    def rising_ages(cls, value: list[int]) -> list[int]:
+        """Positive ages, each above the one before."""
+        if min(value) < 1 or value != sorted(set(value)):
+            raise ValueError("needs positive ages in rising order")
+        return value
 
 
 class KbGapsThresholds(BaseModel):
@@ -611,12 +625,12 @@ class CuesThresholds(BaseModel):
 
 
 class HelpBoxThresholds(BaseModel):
-    # The most Help Box tickets one person may file in an hour (ADR-0066).
+    # The most Help Box tickets one person may file in an hour (ADR-0069).
     max_per_hour: int = Field(ge=1)
 
 
 class EnrichmentThresholds(BaseModel):
-    # What a Help Box ticket's report-time cues read (ADR-0066).
+    # What a Help Box ticket's report-time cues read (ADR-0069).
     changes_lookback_minutes: int = Field(ge=1)
     max_changes: int = Field(ge=1)
     history_days: int = Field(ge=1)

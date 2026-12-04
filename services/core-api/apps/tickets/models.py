@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import uuid
 
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from functools import reduce
 from operator import or_
@@ -20,13 +20,14 @@ from django.conf import settings
 from django.db import connection, models
 from django.db.models import F, QuerySet, Window
 from django.db.models import Max
-from django.db.models.functions import Coalesce, Greatest, RowNumber
+from django.db.models.functions import Coalesce, Greatest, RowNumber, TruncDate
 from django.utils import timezone
 from pgvector.django import CosineDistance, VectorField
 
 from apps.core.models import BaseModel
 from apps.rollout.domain.vocabulary import BRANCH_FLAG, FlagState
 from apps.infra.models import CustomerLookup
+from apps.tickets.domain.insights import AgeRow, FlowDay, Share, TicketSummary, findings_of
 from apps.tickets.domain.patterns import PIILevel
 from apps.lifecycle.domain.vocabulary import PipelineStatus, Stage
 from apps.tickets.domain.router import AGENT_HANDOFF_REASONS, Branch, ReasonCode
@@ -37,6 +38,11 @@ from apps.tickets.utils.crypto import QuarantineEntry
 
 # The status key of a ticket waiting for its requester.
 WAITING_ON_REQUESTER = "waiting_on_requester"
+# Tickets past a deadline, and those warned about one, among `TicketManager.dated` ones.
+LATE = models.Q(is_late=True)
+WARNED = models.Q(is_late=False, is_warned=True)
+# The status key of a ticket finished for good.
+CLOSED = "closed"
 
 _WITHHELD_PII = frozenset({PIILevel.MASK_FAILED.value, PIILevel.CRITICAL.value})
 
@@ -172,10 +178,19 @@ class TicketPage:
 
 @dataclass(frozen=True)
 class TicketBoard:
-    """A workflow's tickets by status: the newest of each, and how many each holds."""
+    """Tickets by board column: the newest of each, and how many each holds."""
 
     items: list[Ticket]
     counts: dict[str, int]
+
+
+class BoardColumn(StrEnum):
+    """The columns of the staff board, over every workflow."""
+
+    REVIEW = "review"
+    IN_PROGRESS = "in_progress"
+    RESOLVED = "resolved"
+    CLOSED = "closed"
 
 
 class StaffView(StrEnum):
@@ -207,21 +222,21 @@ class StaffFilter:
     priority: str = ""
     step: WorkStep | None = None
     due_soon: bool = False
+    owner: str = ""
 
 
 # Review item states that still wait for a person.
 class TicketManager(models.Manager["Ticket"]):
     def visible_to(self, user: User) -> QuerySet[Ticket]:
         """The tickets `user` may read as staff, and the ones they reported (FR-F14-004)."""
-        reach = self.reach(user)
-        return self.all() if reach is None else self.filter(reach | models.Q(reporter=user))
+        return self.filter(self.reach(user) | models.Q(reporter=user))
 
-    def reach(self, user: User) -> models.Q | None:
-        """The tickets `user`'s ticket-read grants cover; None for every ticket."""
+    def reach(self, user: User) -> models.Q:
+        """The tickets `user`'s ticket-read grants cover, and the ones they own."""
         from apps.accounts.domain.access import Access
         from apps.accounts.domain.catalog import Permission
 
-        return Access.of(user).ticket_filter(Permission.TICKETS_READ)
+        return Access.of(user).ticket_filter(Permission.TICKETS_READ) | models.Q(assigned_to=user)
 
     def without_a_team(self) -> QuerySet[Ticket]:
         """Open tickets triage has decided that no team has."""
@@ -235,14 +250,18 @@ class TicketManager(models.Manager["Ticket"]):
         )
 
     def in_department_of(self, user: User) -> QuerySet[Ticket]:
-        """Tickets raised by people in the departments `user` heads, subtrees included."""
+        """Tickets raised by people in the departments `user` heads, subtrees included; never a
+        private category's (ADR-0068)."""
         from apps.accounts.domain.access import Access
         from apps.accounts.domain.catalog import Permission
 
+        from apps.categories.models import Category
+
         departments = Access.of(user).department_ids(Permission.REQUESTER_DEPARTMENT_READ)
+        tickets = self.exclude(category__in=Category.objects.private_slugs())
         if departments is None:
-            return self.all()
-        return self.filter(reporter__department_id__in=departments)
+            return tickets
+        return tickets.filter(reporter__department_id__in=departments)
 
     def for_requester(self, user: User) -> QuerySet[Ticket]:
         """Tickets `user` reported, form and chat, with when each last changed (BR-F3-04)."""
@@ -267,9 +286,7 @@ class TicketManager(models.Manager["Ticket"]):
         tickets = self.select_related(
             "reporter", "assigned_to", "workflow_status"
         ).prefetch_related("review_items", "sla_clocks")
-        reach = self.reach(user)
-        if reach is not None:
-            tickets = tickets.filter(reach)
+        tickets = tickets.filter(self.reach(user))
         match view:
             case StaffView.WORK:
                 tickets = self.work_of(tickets, user)
@@ -301,15 +318,18 @@ class TicketManager(models.Manager["Ticket"]):
         return waiting
 
     def work_of(self, tickets: QuerySet[Ticket], user: User) -> QuerySet[Ticket]:
-        """Open tickets `user` owns, and those of their teams nobody owns; security's only for its
+        """The open tickets on `user`'s desk."""
+        return self.desk_of(tickets.filter(resolved_at__isnull=True), user)
+
+    def desk_of(self, tickets: QuerySet[Ticket], user: User) -> QuerySet[Ticket]:
+        """Tickets `user` owns, and those of their teams nobody owns; security's only for its
         members."""
         from apps.accounts.domain.access import Access
         from apps.accounts.domain.catalog import Permission
         from apps.review.models import ReviewItem
-        from apps.teams.models import TeamMembership
 
-        teams = TeamMembership.objects.filter(user=user).values("team")
-        tickets = tickets.filter(resolved_at__isnull=True).filter(
+        teams = [user.department_id] if user.is_support_staff and user.department_id else []
+        tickets = tickets.filter(
             models.Q(assigned_to=user) | models.Q(assigned_to__isnull=True, team__in=teams)
         )
         if not Access.of(user).holds(Permission.SECURITY_QUEUE_WORK):
@@ -330,6 +350,8 @@ class TicketManager(models.Manager["Ticket"]):
             )
         if narrow.team:
             tickets = tickets.filter(team__slug=narrow.team)
+        if narrow.owner:
+            tickets = tickets.filter(assigned_to__username=narrow.owner)
         if narrow.priority:
             tickets = tickets.filter(priority=narrow.priority)
         if narrow.due_soon:
@@ -418,27 +440,39 @@ class TicketManager(models.Manager["Ticket"]):
         )
 
     def board(
-        self, workflow_id: uuid.UUID, user: User, *, query: str, per_column: int
+        self, user: User, *, view: StaffView, narrow: StaffFilter, per_column: int
     ) -> TicketBoard:
-        """The newest `per_column` tickets of each status in `workflow_id` `user` may read, and
-        every status's count."""
-        tickets = self.filter(workflow_status__workflow_id=workflow_id)
-        reach = self.reach(user)
-        if reach is not None:
-            tickets = tickets.filter(reach)
-        query = query.strip()
-        if query:
-            tickets = tickets.filter(
-                models.Q(public_id__icontains=query) | models.Q(subject_masked__icontains=query)
+        """The newest `per_column` tickets of each column that `view` shows `user`, narrowed, with
+        finished ones beside a person's work, and every column's count."""
+        from apps.review.models import ReviewItem
+
+        if view == StaffView.WORK:
+            desk = self.filter(self.reach(user))
+            shown = self.narrowed(self.desk_of(desk, user), narrow)
+        else:
+            shown = self.in_view(view, user, narrow)
+        waiting = ReviewItem.objects.filter(
+            ticket=models.OuterRef("pk"),
+            state__in=ReviewItem.OPEN_STATES,
+            comment__isnull=True,
+        )
+        unscreened = (PipelineStatus.NEW.value, PipelineStatus.BLOCKED.value)
+        tickets = self.filter(pk__in=shown.order_by().values("pk")).annotate(
+            column=models.Case(
+                models.When(
+                    resolved_at__isnull=False, status=CLOSED, then=models.Value(BoardColumn.CLOSED)
+                ),
+                models.When(resolved_at__isnull=False, then=models.Value(BoardColumn.RESOLVED)),
+                models.When(status__in=unscreened, then=models.Value(BoardColumn.REVIEW)),
+                models.When(models.Exists(waiting), then=models.Value(BoardColumn.REVIEW)),
+                default=models.Value(BoardColumn.IN_PROGRESS),
+                output_field=models.CharField(),
             )
-        counts = dict(tickets.values_list("status").annotate(n=models.Count("id")).order_by())
+        )
+        counts = dict(tickets.values_list("column").annotate(n=models.Count("id")).order_by())
         newest = (
             tickets.annotate(
-                rank=Window(
-                    RowNumber(),
-                    partition_by=F("workflow_status_id"),
-                    order_by=F("created_at").desc(),
-                )
+                rank=Window(RowNumber(), partition_by=F("column"), order_by=F("created_at").desc())
             )
             .filter(rank__lte=per_column)
             .select_related("reporter", "assigned_to", "workflow_status")
@@ -458,6 +492,103 @@ class TicketManager(models.Manager["Ticket"]):
             total=tickets.count(),
             counts=self.view_counts(user),
         )
+
+    def dated(self, tickets: QuerySet[Ticket]) -> QuerySet[Ticket]:
+        """The tickets with what `LATE` and `WARNED` read."""
+        from apps.sla.models import Clock
+
+        clocks = Clock.objects.open().filter(ticket=models.OuterRef("pk"))
+        return tickets.annotate(
+            is_late=models.Exists(clocks.filter(breached_at__isnull=False)),
+            is_warned=models.Exists(clocks.filter(warned_at__isnull=False)),
+        )
+
+    def summary(self, view: StaffView, user: User, narrow: StaffFilter) -> TicketSummary:
+        """The figures of the tickets `view` shows `user`, narrowed, and what they show."""
+        th = settings.THRESHOLDS.reports
+        tickets = self.filter(pk__in=self.in_view(view, user, narrow).order_by().values("pk"))
+        dated = self.dated(tickets)
+
+        def shares(key: str, name: str) -> list[Share]:
+            rows = dated.values_list(key, name).annotate(
+                n=models.Count("pk", distinct=True),
+                n_late=models.Count("pk", distinct=True, filter=LATE),
+                n_soon=models.Count("pk", distinct=True, filter=WARNED),
+            )
+            return [Share(k or "", label or "", *n) for k, label, *n in rows.order_by("-n", key)]
+
+        now = timezone.now()
+        edges = [None, *(now - timedelta(days=d) for d in th.insight_age_days), None]
+
+        def ages(step: WorkStep) -> AgeRow:
+            buckets = {}
+            for i, (newest, oldest) in enumerate(zip(edges, edges[1:], strict=False)):
+                within = models.Q()
+                if newest is not None:
+                    within &= models.Q(created_at__lte=newest)
+                if oldest is not None:
+                    within &= models.Q(created_at__gt=oldest)
+                buckets[f"b{i}"] = models.Count("pk", filter=within)
+            row = self.narrowed(tickets, StaffFilter(step=step)).aggregate(**buckets)
+            return AgeRow(step.value, [row[name] for name in buckets])
+
+        at_risk = StaffFilter(step=WorkStep.TAKE, due_soon=True)
+        figures = TicketSummary(
+            total=tickets.count(),
+            due_soon=self.narrowed(tickets, StaffFilter(due_soon=True)).count(),
+            late=dated.filter(LATE).count(),
+            at_risk_unowned=self.narrowed(tickets, at_risk).count(),
+            by_step={
+                step.value: self.narrowed(tickets, StaffFilter(step=step)).count()
+                for step in WorkStep
+            },
+            by_status=shares("status", "workflow_status__name"),
+            by_priority=shares("priority", "priority"),
+            by_team=shares("team__slug", "team__name"),
+            by_owner=shares("assigned_to__username", "assigned_to__username"),
+            by_category=shares("category", "category"),
+            age_bounds=list(th.insight_age_days),
+            ages=[ages(step) for step in WorkStep],
+            flow=self.flow(view, user, narrow, th.insight_flow_days),
+        )
+        return replace(figures, findings=findings_of(figures, th))
+
+    def flow(self, view: StaffView, user: User, narrow: StaffFilter, days: int) -> list[FlowDay]:
+        """The last `days` days of the tickets `view` would show `user`, open or not; empty when
+        `view` or `narrow` holds only open tickets in one state."""
+        if view in (StaffView.REVIEW, StaffView.RESOLVED) or narrow.step or narrow.due_soon:
+            return []
+        tickets = self.filter(self.reach(user))
+        match view:
+            case StaffView.WORK:
+                tickets = self.desk_of(tickets, user)
+            case StaffView.MINE:
+                tickets = tickets.filter(assigned_to=user)
+        return self.daily_flow(self.narrowed(tickets, narrow), days)
+
+    def daily_flow(self, tickets: QuerySet[Ticket], days: int) -> list[FlowDay]:
+        """How many of `tickets` were opened, finished and left open on each of the last `days`."""
+        tickets = self.filter(pk__in=tickets.order_by().values("pk"))
+        today = timezone.localdate()
+        first = today - timedelta(days=days - 1)
+
+        def per_day(when: str) -> dict[date, int]:
+            rows = tickets.filter(**{f"{when}__date__gte": first}).values_list(TruncDate(when))
+            return dict(rows.annotate(n=models.Count("pk")).order_by())
+
+        opened, finished = per_day("created_at"), per_day("resolved_at")
+        still_open = (
+            tickets.filter(created_at__date__lt=first)
+            .filter(models.Q(resolved_at__isnull=True) | models.Q(resolved_at__date__gte=first))
+            .count()
+        )
+        flow = []
+        for n in range(days):
+            day = first + timedelta(days=n)
+            came, went = opened.get(day, 0), finished.get(day, 0)
+            still_open += came - went
+            flow.append(FlowDay(day, came, went, still_open))
+        return flow
 
     def view_counts(self, user: User) -> dict[str, int]:
         """How many tickets each staff view holds for `user`."""
@@ -546,7 +677,11 @@ class Ticket(BaseModel):
     # The team's slug, kept equal to `team` for existing readers (FR-F2-013).
     assigned_team = models.CharField(max_length=50, null=True, blank=True)
     team = models.ForeignKey(
-        "teams.Team", on_delete=models.PROTECT, null=True, blank=True, related_name="tickets"
+        "accounts.Department",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="tickets",
     )
     assigned_to = models.ForeignKey(
         settings.AUTH_USER_MODEL,

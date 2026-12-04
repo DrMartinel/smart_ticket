@@ -83,9 +83,9 @@ def reported(reporter: User, **fields: Any) -> Ticket:
 
 def with_support(reporter: User, assignee: User | None = None, **fields: Any) -> Ticket:
     """A Network ticket handed to support, optionally assigned."""
-    from apps.teams.models import Team
+    from apps.accounts.models import Department
 
-    team = Team.objects.get(slug="network")
+    team = Department.objects.get(slug="network")
     ticket = reported(reporter, category="network", **fields)
     lifecycle.system_move(ticket, PipelineStatus.PENDING_REVIEW)
     Ticket.objects.filter(pk=ticket.pk).update(

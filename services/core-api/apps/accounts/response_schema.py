@@ -31,6 +31,14 @@ class StaffOut(Schema):
     role: str
 
 
+def teams_of(user: User) -> list[UserTeamOut]:
+    """The user's department when they take its tickets, else nothing."""
+    team = user.department
+    if team is None or not team.has_member(user):
+        return []
+    return [UserTeamOut(team=team.slug, role="lead" if team.is_lead(user) else "member")]
+
+
 class DepartmentRefOut(Schema):
     code: str
     name: str
@@ -71,10 +79,7 @@ class AccountOut(Schema):
 
     @staticmethod
     def resolve_teams(user: User) -> list[UserTeamOut]:
-        return sorted(
-            (UserTeamOut(team=m.team.slug, role=m.role) for m in user.team_memberships.all()),
-            key=lambda t: t.team,
-        )
+        return teams_of(user)
 
 
 class UserOut(Schema):
@@ -124,10 +129,7 @@ class UserOut(Schema):
 
     @staticmethod
     def resolve_teams(user: User) -> list[UserTeamOut]:
-        return [
-            UserTeamOut(team=m.team.slug, role=m.role)
-            for m in user.team_memberships.select_related("team").order_by("team__slug")
-        ]
+        return teams_of(user)
 
 
 class OidcConfigOut(Schema):
@@ -315,10 +317,21 @@ class DepartmentOut(Schema):
     is_default: bool
     archived_at: datetime | None
     people: int
+    # The slug its tickets, reports and workflow conditions use.
+    slug: str = ""
+    categories: list[str] = []
+    strategy: str = "least_loaded"
+    max_open_per_member: int | None = None
+    is_fallback: bool = False
 
     @classmethod
     def of(cls, department: Department, people: int = 0) -> DepartmentOut:
         return cls(
+            slug=department.slug,
+            categories=sorted(c.category for c in department.categories.all()),
+            strategy=department.strategy,
+            max_open_per_member=department.max_open_per_member,
+            is_fallback=department.is_fallback,
             code=department.code,
             name=department.name,
             parent=department.parent.code if department.parent else None,

@@ -12,5 +12,6 @@ class CategoryOut(Schema):
     is_active: bool
     is_security: bool
     is_routable: bool
+    is_private: bool = False
     sort_order: int
     version: int
