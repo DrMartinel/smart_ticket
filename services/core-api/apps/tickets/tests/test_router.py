@@ -94,7 +94,7 @@ def make_thresholds(**overrides) -> Thresholds:
             trust_score_std_min=0.08,
         ),
         classification=ClassificationThresholds(min_confidence=0.65),
-        masking=MaskingThresholds(ner_max_share=0.5),
+        masking=MaskingThresholds(ner_max_share=0.5, batch_max_texts=10, batch_max_chars=4000),
         lifecycle=LifecycleThresholds(
             max_chain_depth=5, action_max_attempts=3, idle_sweep_minutes=5
         ),

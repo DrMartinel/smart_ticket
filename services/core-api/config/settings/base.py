@@ -405,6 +405,9 @@ class MaskingThresholds(BaseModel):
     # Above this share of a ticket's text, NER's spans (beyond the regex
     # hits) make the ticket MASK_FAILED instead of passing it on over-masked.
     ner_max_share: float = Field(gt=0, le=1)
+    # The most texts, and characters, one NER call reads of the cloud's free text.
+    batch_max_texts: int = Field(ge=1)
+    batch_max_chars: int = Field(ge=1)
 
 
 class LifecycleThresholds(BaseModel):

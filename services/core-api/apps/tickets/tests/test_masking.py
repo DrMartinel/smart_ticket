@@ -20,6 +20,7 @@ from apps.tickets.domain.masking import (
     _apply,
     _spans_to_hits,
     mask,
+    mask_all,
     mask_regex_tier,
     mask_reply,
     llm_ner,
@@ -595,3 +596,102 @@ class TestPlaceholderLevel:
     )
     def test_an_unknown_or_malformed_label_is_critical(self, placeholder):
         assert placeholder_level(placeholder) is PIILevel.CRITICAL
+
+
+class TestSecretsWithoutAKeyword:
+    @pytest.mark.parametrize(
+        "text, secret",
+        [
+            ("Authorization: Bearer abc123def456ghi789", "abc123def456ghi789"),
+            ("sent eyJhbGciOi.eyJzdWIiOi.c2ln_-x to the API", "eyJzdWIiOi"),
+            ("unsigned eyJhbGciOi.eyJzdWIiOi. token", "eyJzdWIiOi"),
+            ("cannot reach postgres://app:s3cret@db-01:5432/orders", "s3cret"),
+            ("redis://:hunter2@cache-01:6379/0", "hunter2"),
+            ("amqp://u:p@ss/w0rd@mq", "w0rd"),
+            ("mysql://root:12345@db", "12345"),
+        ],
+    )
+    def test_a_secret_is_critical_and_masked(self, text, secret):
+        masked, level = mask_regex_tier(text)
+        assert level is PIILevel.CRITICAL
+        assert secret not in masked
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "the bearer authentication-mechanism is not supported",
+            "http://shop-api-01:8080/orders/a@b returned 502",
+            "https://example.com/path?at=12:30",
+            "postgres://app@db-01:5432/orders",
+            "postgres://user:<password>@host/db",
+            "ssh://host:22",
+        ],
+    )
+    def test_ordinary_text_is_not_a_secret(self, text):
+        assert mask_regex_tier(text)[1] is not PIILevel.CRITICAL
+
+    @pytest.mark.parametrize("label", ["BEARER_TOKEN", "JWT", "URL_CREDENTIALS"])
+    def test_their_placeholders_stay_critical(self, label):
+        assert placeholder_level(f"[{label}_1]") is PIILevel.CRITICAL
+
+
+class TestMaskAll:
+    def run(self, monkeypatch, texts, detect, max_texts=10, max_chars=1000):
+        asked: list[str] = []
+
+        async def ner(text):
+            asked.append(text)
+            return detect(text)
+
+        monkeypatch.setattr("apps.tickets.domain.masking.llm_ner", ner)
+        return async_to_sync(mask_all)(texts, NER_MAX_SHARE, max_texts, max_chars), asked
+
+    @pytest.mark.parametrize("error", [TimeoutError("t"), NERError("e")])
+    def test_a_failed_batch_fails_its_own_texts_only(self, monkeypatch, error):
+        def detect(text):
+            if "bad" in text:
+                raise error
+            return []
+
+        replies, _ = self.run(monkeypatch, ["bad a", "b", "c"], detect, max_texts=2)
+        assert [r.pii_level for r in replies] == [
+            PIILevel.MASK_FAILED,
+            PIILevel.MASK_FAILED,
+            PIILevel.ROUTINE,
+        ]
+
+    def test_a_span_across_two_texts_is_never_shown_as_clean(self, monkeypatch):
+        replies, _ = self.run(monkeypatch, ["call Nguyen", "Lan now"], lambda t: ["Nguyen\nLan"])
+        assert {r.pii_level for r in replies} == {PIILevel.MASK_FAILED}
+
+    def test_a_critical_text_reaches_no_model_and_keeps_its_place(self, monkeypatch):
+        texts = ["first", "password: hunter2", "last"]
+        replies, asked = self.run(monkeypatch, texts, lambda t: [])
+        assert asked == ["first\nlast"]
+        assert [r.pii_level for r in replies] == [
+            PIILevel.ROUTINE,
+            PIILevel.CRITICAL,
+            PIILevel.ROUTINE,
+        ]
+        assert (replies[0].text_masked, replies[2].text_masked) == ("first", "last")
+        assert "hunter2" not in replies[1].text_masked
+
+    def test_a_span_is_masked_in_every_text_of_the_batch(self, monkeypatch):
+        texts = ["login by Nguyen Lan at noon", "Nguyen Lan logged out at one"]
+        replies, asked = self.run(monkeypatch, texts, lambda t: ["Nguyen Lan"])
+        assert len(asked) == 1
+        assert all("Nguyen Lan" not in r.text_masked for r in replies)
+
+    def test_over_masking_fails_only_the_text_it_covers(self, monkeypatch):
+        texts = ["Nguyen Lan", "Nguyen Lan has been logged out of the portal"]
+        replies, _ = self.run(monkeypatch, texts, lambda t: ["Nguyen Lan"])
+        assert [r.pii_level for r in replies] == [PIILevel.MASK_FAILED, PIILevel.ROUTINE]
+
+    def test_batches_stay_within_both_caps(self, monkeypatch):
+        texts = ["a" * 4, "b" * 4, "c" * 30, "d"]
+        replies, asked = self.run(monkeypatch, texts, lambda t: [], max_texts=2, max_chars=10)
+        assert asked == ["aaaa\nbbbb", "c" * 30, "d"]
+        assert [r.text_masked for r in replies] == texts
+
+    def test_no_texts_ask_nothing(self, monkeypatch):
+        assert self.run(monkeypatch, [], lambda t: []) == ([], [])

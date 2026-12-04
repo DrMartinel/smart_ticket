@@ -38,6 +38,12 @@ CRITICAL_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     "AWS_KEY": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     "GENERIC_SECRET_ASSIGN": re.compile(r"(?i)\b(secret|otp|mã\s*otp|ma\s*otp)\s*[:=]\s*\S+"),
+    "BEARER_TOKEN": re.compile(r"(?i)\bbearer\s+(?=\S*\d)[a-z0-9._~+/=-]{16,}"),
+    "JWT": re.compile(r"(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"),
+    "URL_CREDENTIALS": re.compile(
+        r"(?i)\b[a-z][a-z0-9+.-]{0,30}://[^\s:/?#@<>\"']{0,128}"
+        r":(?!\d{1,5}[/?#])[^\s<>\"']{1,2048}@[^\s<>\"'/?#]+"
+    ),
 }
 
 SENSITIVE_PATTERNS: dict[str, re.Pattern[str]] = {
