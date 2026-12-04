@@ -393,3 +393,16 @@ def test_a_rebuild_does_not_send_a_breach_again(clock, people):
 
     breaches = Message.objects.filter(user=people["mai"], event="sla.breached", channel="in_app")
     assert breaches.count() == 2  # one per clock: response and resolution
+
+
+def test_an_sla_event_names_its_clock_as_kind(clock, people):
+    """An event rule's `{{event.kind}}` and a `data.kind` condition read the clock."""
+    from apps.events.models import DomainEvent
+
+    clock.set(2026, 10, 26, 8, 0)
+    handed_off(people["lan"], category="security", assigned_to=people["mai"])
+    clock.set(2026, 10, 27, 9, 0)
+    sla_clocks.sweep()
+
+    kinds = {e.data.get("kind") for e in DomainEvent.objects.filter(name="sla.breached")}
+    assert kinds == {"response", "resolution"}

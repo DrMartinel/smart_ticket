@@ -649,7 +649,7 @@ class SlaClocks:
             Notice(
                 reason=clock.kind,
                 detail=due.astimezone(zone).strftime("%d/%m %H:%M") if due else "",
-                data={"target": clock.kind, "due_at": due.isoformat() if due else None},
+                data={"kind": clock.kind, "due_at": due.isoformat() if due else None},
             ),
             event_id=uuid.uuid5(
                 _SLA_NAMESPACE,
