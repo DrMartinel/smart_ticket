@@ -228,15 +228,14 @@ class StaffFilter:
 class TicketManager(models.Manager["Ticket"]):
     def visible_to(self, user: User) -> QuerySet[Ticket]:
         """The tickets `user` may read as staff, and the ones they reported (FR-F14-004)."""
-        reach = self.reach(user)
-        return self.all() if reach is None else self.filter(reach | models.Q(reporter=user))
+        return self.filter(self.reach(user) | models.Q(reporter=user))
 
-    def reach(self, user: User) -> models.Q | None:
-        """The tickets `user`'s ticket-read grants cover; None for every ticket."""
+    def reach(self, user: User) -> models.Q:
+        """The tickets `user`'s ticket-read grants cover, and the ones they own."""
         from apps.accounts.domain.access import Access
         from apps.accounts.domain.catalog import Permission
 
-        return Access.of(user).ticket_filter(Permission.TICKETS_READ)
+        return Access.of(user).ticket_filter(Permission.TICKETS_READ) | models.Q(assigned_to=user)
 
     def without_a_team(self) -> QuerySet[Ticket]:
         """Open tickets triage has decided that no team has."""
@@ -250,14 +249,18 @@ class TicketManager(models.Manager["Ticket"]):
         )
 
     def in_department_of(self, user: User) -> QuerySet[Ticket]:
-        """Tickets raised by people in the departments `user` heads, subtrees included."""
+        """Tickets raised by people in the departments `user` heads, subtrees included; never a
+        private category's (ADR-0068)."""
         from apps.accounts.domain.access import Access
         from apps.accounts.domain.catalog import Permission
 
+        from apps.categories.models import Category
+
         departments = Access.of(user).department_ids(Permission.REQUESTER_DEPARTMENT_READ)
+        tickets = self.exclude(category__in=Category.objects.private_slugs())
         if departments is None:
-            return self.all()
-        return self.filter(reporter__department_id__in=departments)
+            return tickets
+        return tickets.filter(reporter__department_id__in=departments)
 
     def for_requester(self, user: User) -> QuerySet[Ticket]:
         """Tickets `user` reported, form and chat, with when each last changed (BR-F3-04)."""
@@ -282,9 +285,7 @@ class TicketManager(models.Manager["Ticket"]):
         tickets = self.select_related(
             "reporter", "assigned_to", "workflow_status"
         ).prefetch_related("review_items", "sla_clocks")
-        reach = self.reach(user)
-        if reach is not None:
-            tickets = tickets.filter(reach)
+        tickets = tickets.filter(self.reach(user))
         match view:
             case StaffView.WORK:
                 tickets = self.work_of(tickets, user)
@@ -445,8 +446,7 @@ class TicketManager(models.Manager["Ticket"]):
         from apps.review.models import ReviewItem
 
         if view == StaffView.WORK:
-            reach = self.reach(user)
-            desk = self.all() if reach is None else self.filter(reach)
+            desk = self.filter(self.reach(user))
             shown = self.narrowed(self.desk_of(desk, user), narrow)
         else:
             shown = self.in_view(view, user, narrow)
@@ -557,10 +557,7 @@ class TicketManager(models.Manager["Ticket"]):
         `view` or `narrow` holds only open tickets in one state."""
         if view in (StaffView.REVIEW, StaffView.RESOLVED) or narrow.step or narrow.due_soon:
             return []
-        tickets = self.all()
-        reach = self.reach(user)
-        if reach is not None:
-            tickets = tickets.filter(reach)
+        tickets = self.filter(self.reach(user))
         match view:
             case StaffView.WORK:
                 tickets = self.desk_of(tickets, user)

@@ -440,7 +440,7 @@ def test_someone_outside_the_team_cannot_take(network, api_as):
     )
 
     assert response.status_code == 403
-    assert response.json()["code"] == "not_a_member"
+    assert response.json()["code"] == "permission_missing"
 
 
 def test_a_ticket_held_by_someone_unavailable_can_be_taken(network, api_as):
@@ -790,7 +790,8 @@ def test_reassign_offers_only_what_the_server_accepts(network, api_as):
 
     owner = offered(api_as(network.people["khoa"]), ticket)
     assert owner["access"]["categories"] == ["access"]
-    assert offered(api_as(network.people["ha"]), ticket) == {}
+    outsider = api_as(network.people["ha"]).get(f"/api/tickets/{ticket.public_id}/reassign-options")
+    assert outsider.status_code == 403
     lead = offered(api_as(network.people["duc"]), ticket)
     assert lead["network"]["categories"] == []
     assert lead["access"]["categories"] == ["access"]

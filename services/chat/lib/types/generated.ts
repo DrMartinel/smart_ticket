@@ -871,6 +871,7 @@ export interface CategoryOut {
   is_active: boolean;
   is_security: boolean;
   is_routable: boolean;
+  is_private?: boolean;
   sort_order: number;
   version: number;
 }
