@@ -19,7 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 const ROLES: { value: UserRole; label: string; hint: string }[] = [
@@ -139,22 +139,32 @@ export default function PeoplePage() {
       <>
       <div className="flex flex-wrap items-center gap-2">
         <Input className="w-64" placeholder="Search name, username or email" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <NativeSelect wrapperClassName="w-44" aria-label="Filter by role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
-          <option value="">All roles ({people?.length ?? 0})</option>
-          {ROLES.map((r) => (
-            <option key={r.value} value={r.value}>
-              {r.label} ({counts[r.value] ?? 0})
-            </option>
-          ))}
-        </NativeSelect>
-        <NativeSelect wrapperClassName="w-40" aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-          <option value="">Any status</option>
-          {["invited", "active", "suspended", "deactivated"].map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </NativeSelect>
+        <Select value={roleFilter} onValueChange={(v) => setRoleFilter(v)}>
+          <SelectTrigger className="w-44" aria-label="Filter by role">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">All roles ({people?.length ?? 0})</SelectItem>
+            {ROLES.map((r) => (
+              <SelectItem key={r.value} value={r.value}>
+                {r.label} ({counts[r.value] ?? 0})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v)}>
+          <SelectTrigger className="w-40" aria-label="Filter by status">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">Any status</SelectItem>
+            {["invited", "active", "suspended", "deactivated"].map((s) => (
+              <SelectItem key={s} value={s}>
+                {s}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         {can(user, P.peopleManage) && (
           <Button
             onClick={() => {
@@ -365,14 +375,19 @@ export default function PeoplePage() {
               <Input value={invite.last_name} onChange={(e) => setInvite({ ...invite, last_name: e.target.value })} />
             </Labeled>
             <Labeled label="Department">
-              <NativeSelect value={invite.department} onChange={(e) => setInvite({ ...invite, department: e.target.value })}>
-                <option value="">Default department</option>
-                {departments.map((d) => (
-                  <option key={d.code} value={d.code}>
-                    {d.name} ({d.code})
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={invite.department} onValueChange={(v) => setInvite({ ...invite, department: v })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">Default department</SelectItem>
+                  {departments.map((d) => (
+                    <SelectItem key={d.code} value={d.code}>
+                      {d.name} ({d.code})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Labeled>
             <Labeled label="Job title">
               <Input value={invite.job_title} onChange={(e) => setInvite({ ...invite, job_title: e.target.value })} />

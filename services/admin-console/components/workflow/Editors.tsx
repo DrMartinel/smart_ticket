@@ -4,7 +4,7 @@
 
 import type { Action, Catalog, Field, Rule, Status } from "@/lib/lifecycle";
 import { humanize } from "@/lib/format";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
@@ -57,24 +57,31 @@ export function ActionsEditor({
           <div key={i} className="rounded-lg border border-border bg-muted p-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="w-5 text-xs text-muted-foreground">{i + 1}.</span>
-              <NativeSelect wrapperClassName="min-w-0 flex-1"
-                value={a.action}
-                onChange={(e) => update(i, { action: e.target.value, params: {}, position: defaultPosition(catalog, e.target.value) })}
-              >
-                {available.map((s) => (
-                  <option key={s.code} value={s.code}>
-                    {s.name}
-                  </option>
-                ))}
-              </NativeSelect>
-              {where === "transition" && (
-                <NativeSelect wrapperClassName="w-44" value={a.position} onChange={(e) => update(i, { position: e.target.value as Action["position"] })}>
-                  {positions.map((p) => (
-                    <option key={p} value={p}>
-                      {p === "before" ? "Before the move" : p === "after" ? "After the move" : "Before and after"}
-                    </option>
+              <Select value={a.action} onValueChange={(v) => update(i, { action: v, params: {}, position: defaultPosition(catalog, v) })}>
+                <SelectTrigger className="min-w-0 flex-1">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {available.map((s) => (
+                    <SelectItem key={s.code} value={s.code}>
+                      {s.name}
+                    </SelectItem>
                   ))}
-                </NativeSelect>
+                </SelectContent>
+              </Select>
+              {where === "transition" && (
+                <Select value={a.position} onValueChange={(v) => update(i, { position: v as Action["position"] })}>
+                  <SelectTrigger className="w-44">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {positions.map((p) => (
+                      <SelectItem key={p} value={p}>
+                        {p === "before" ? "Before the move" : p === "after" ? "After the move" : "Before and after"}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               )}
               <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Checkbox checked={a.is_active} onCheckedChange={(checked) => update(i, { is_active: checked === true })} />
@@ -169,38 +176,53 @@ function ParamInput({
     input = <Textarea className="min-h-20 font-mono text-[13px]" value={value} onChange={(e) => onChange(e.target.value)} />;
   } else if (param.type === "customfield") {
     input = (
-      <NativeSelect value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Choose a field…</option>
-        {context.fields.map((f) => (
-          <option key={f.id} value={f.name}>
-            {f.name}
-          </option>
-        ))}
-      </NativeSelect>
+      <Select value={value} onValueChange={(v) => onChange(v)}>
+        <SelectTrigger>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="">Choose a field…</SelectItem>
+          {context.fields.map((f) => (
+            <SelectItem key={f.id} value={f.name}>
+              {f.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     );
   } else if (param.type === "workflowstatus" && actionCode !== "change_workflow") {
     input = (
-      <NativeSelect value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Choose a status…</option>
-        {context.statuses
-          .filter((s) => !s.is_pipeline)
-          .map((s) => (
-            <option key={s.id} value={s.key}>
-              {s.name}
-            </option>
-          ))}
-      </NativeSelect>
+      <Select value={value} onValueChange={(v) => onChange(v)}>
+        <SelectTrigger>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="">Choose a status…</SelectItem>
+          {context.statuses
+            .filter((s) => !s.is_pipeline)
+            .map((s) => (
+              <SelectItem key={s.id} value={s.key}>
+                {s.name}
+              </SelectItem>
+            ))}
+        </SelectContent>
+      </Select>
     );
   } else if (param.type === "workflow") {
     input = (
-      <NativeSelect value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Choose a workflow…</option>
-        {context.workflows.map((w) => (
-          <option key={w.id} value={w.name}>
-            {w.name}
-          </option>
-        ))}
-      </NativeSelect>
+      <Select value={value} onValueChange={(v) => onChange(v)}>
+        <SelectTrigger>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="">Choose a workflow…</SelectItem>
+          {context.workflows.map((w) => (
+            <SelectItem key={w.id} value={w.name}>
+              {w.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     );
   } else {
     input = <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder={param.type === "user" ? "username" : param.type === "team" ? "team slug, e.g. network" : undefined} />;
@@ -265,27 +287,34 @@ export function RulesEditor({
         return (
           <div key={i} className="rounded-lg border border-border bg-muted p-3">
             <div className="flex flex-wrap items-center gap-2">
-              <NativeSelect wrapperClassName="min-w-0 flex-1"
-                value={r.field_id}
-                onChange={(e) => {
-                  const f = fields.find((x) => x.id === e.target.value);
+              <Select value={r.field_id} onValueChange={(v) => {
+                  const f = fields.find((x) => x.id === v);
                   const ok = catalog.rules.find((s) => s.code === r.rule)?.field_types.includes(f?.field_type ?? "");
-                  update(i, { field_id: e.target.value, ...(ok ? {} : { rule: "required", params: {} }) });
-                }}
-              >
-                {fields.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                  </option>
-                ))}
-              </NativeSelect>
-              <NativeSelect wrapperClassName="min-w-0 flex-1" value={r.rule} onChange={(e) => update(i, { rule: e.target.value, params: {} })}>
-                {choices.map((s) => (
-                  <option key={s.code} value={s.code}>
-                    {s.name}
-                  </option>
-                ))}
-              </NativeSelect>
+                  update(i, { field_id: v, ...(ok ? {} : { rule: "required", params: {} }) });
+                }}>
+                <SelectTrigger className="min-w-0 flex-1">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {fields.map((f) => (
+                    <SelectItem key={f.id} value={f.id}>
+                      {f.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={r.rule} onValueChange={(v) => update(i, { rule: v, params: {} })}>
+                <SelectTrigger className="min-w-0 flex-1">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {choices.map((s) => (
+                    <SelectItem key={s.code} value={s.code}>
+                      {s.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {spec?.params.map((p) => (
                 <Input
                   key={p}

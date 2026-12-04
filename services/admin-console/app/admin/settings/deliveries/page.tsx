@@ -10,7 +10,7 @@ import { ApiError, api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import { deliveryStateTone, deliveryStateLabel } from "@/lib/badges";
 import type { DeliveryOut, RetryOut } from "@/lib/types/generated";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -77,13 +77,18 @@ export default function DeliveryLogPage() {
   const select = (label: string, value: string, options: string[], onChange: (v: string) => void) => (
     <label className="flex w-[140px] flex-col gap-1">
       <span className="text-xs font-medium text-foreground/80">{label}</span>
-      <NativeSelect value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map((o) => (
-          <option key={o} value={o}>
-            {o || "All"}
-          </option>
-        ))}
-      </NativeSelect>
+      <Select value={value} onValueChange={(v) => onChange(v)}>
+        <SelectTrigger>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((o) => (
+            <SelectItem key={o} value={o}>
+              {o || "All"}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </label>
   );
 

@@ -9,7 +9,7 @@ import { STAGES, fromLocal } from "@/components/incidents/chips";
 import { ApiError, api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import type { IncidentDetailOut } from "@/lib/types/generated";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -104,7 +104,7 @@ export default function DeclareIncidentPage() {
                   value={category}
                   blank="Choose a category…"
                   aria-invalid={!!categoryError}
-                  onChange={(e) => setCategory(e.target.value)}
+                  onValueChange={(v) => setCategory(v)}
                 />
               </Labeled>
               <Labeled label="Affected service">
@@ -120,11 +120,16 @@ export default function DeclareIncidentPage() {
           <div className="flex flex-col gap-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
               <Labeled label="Stage">
-                <NativeSelect value={stage} onChange={(e) => setStage(e.target.value)}>
-                  {STAGES.filter((s) => s !== "resolved").map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </NativeSelect>
+                <Select value={stage} onValueChange={(v) => setStage(v)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {STAGES.filter((s) => s !== "resolved").map((s) => (
+                      <SelectItem key={s} value={s}>{s}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Labeled>
               <Labeled label="Expected fix (ICT, +07)">
                 <Input type="datetime-local" value={etaAt} disabled={etaUnknown} onChange={(e) => setEtaAt(e.target.value)} />

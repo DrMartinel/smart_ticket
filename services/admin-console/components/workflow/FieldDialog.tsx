@@ -9,7 +9,7 @@ import { api, ApiError } from "@/lib/api";
 import { humanize } from "@/lib/format";
 import type { Catalog, Field, FieldEvent, Rule, WorkflowDetail } from "@/lib/lifecycle";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 
@@ -107,13 +107,18 @@ export default function FieldDialog({
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Resolution note" autoFocus />
           </Labeled>
           <Labeled label="Type" hint={field ? "The type can't change once tickets may hold values." : undefined}>
-            <NativeSelect value={type} onChange={(e) => setType(e.target.value)} disabled={!!field}>
-              {catalog.field_types.map((t) => (
-                <option key={t} value={t}>
-                  {humanize(t)}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select value={type} onValueChange={(v) => setType(v)} disabled={!!field}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {catalog.field_types.map((t) => (
+                  <SelectItem key={t} value={t}>
+                    {humanize(t)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </Labeled>
           {type === "select" && (
             <Labeled label="Options" hint="Comma-separated.">
@@ -130,13 +135,18 @@ export default function FieldDialog({
             const update = (patch: Partial<FieldRule>) => setRules(rules.map((x, j) => (j === i ? { ...x, ...patch } : x)));
             return (
               <div key={i} className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted p-3">
-                <NativeSelect wrapperClassName="min-w-0 flex-1" value={r.rule} onChange={(e) => update({ rule: e.target.value, params: {} })}>
-                  {ruleChoices.map((s) => (
-                    <option key={s.code} value={s.code}>
-                      {s.name}
-                    </option>
-                  ))}
-                </NativeSelect>
+                <Select value={r.rule} onValueChange={(v) => update({ rule: v, params: {} })}>
+                  <SelectTrigger className="min-w-0 flex-1">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ruleChoices.map((s) => (
+                      <SelectItem key={s.code} value={s.code}>
+                        {s.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 {spec?.params.map((p) => (
                   <Input
                     key={p}
@@ -173,13 +183,18 @@ export default function FieldDialog({
               <div key={i} className="rounded-lg border border-border p-3">
                 <div className="mb-3 flex flex-wrap items-center gap-2">
                   <span className="text-sm">When</span>
-                  <NativeSelect wrapperClassName="w-48" value={ev.event} onChange={(e) => update({ event: e.target.value, params: {} })}>
-                    {catalog.events.map((s) => (
-                      <option key={s.code} value={s.code}>
-                        {s.name.toLowerCase()}
-                      </option>
-                    ))}
-                  </NativeSelect>
+                  <Select value={ev.event} onValueChange={(v) => update({ event: v, params: {} })}>
+                    <SelectTrigger className="w-48">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {catalog.events.map((s) => (
+                        <SelectItem key={s.code} value={s.code}>
+                          {s.name.toLowerCase()}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   {spec?.params.map((p) => (
                     <Input key={p} className="w-40" placeholder={p} value={ev.params[p] ?? ""} onChange={(e) => update({ params: { ...ev.params, [p]: e.target.value } })} />
                   ))}

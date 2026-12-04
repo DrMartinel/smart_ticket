@@ -12,7 +12,7 @@ import type { RunbookExecutionOut, RunbookOut, RunbookPanelOut, TicketRunbooksOu
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 
 const STATE_LABEL: Record<string, { label: string; tone: Tone }> = {
@@ -77,14 +77,19 @@ function PayloadField({
         )}
       </span>
       {allowedGroups.length > 0 ? (
-        <NativeSelect className="font-mono text-xs" value={value} onChange={(e) => onChange(e.target.value)}>
-          <option value="">Select a group…</option>
-          {allowedGroups.map((g) => (
-            <option key={g} value={g}>
-              {g}
-            </option>
-          ))}
-        </NativeSelect>
+        <Select value={value} onValueChange={(v) => onChange(v)}>
+          <SelectTrigger className="font-mono text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">Select a group…</SelectItem>
+            {allowedGroups.map((g) => (
+              <SelectItem key={g} value={g}>
+                {g}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       ) : (
         <Input className="font-mono" value={value} onChange={(e) => onChange(e.target.value)} />
       )}
@@ -372,20 +377,19 @@ export function ManualRunbooks({
             {data.catalog.length === 0 ? (
               <span className="text-xs text-muted-foreground">No enabled runbooks in the catalog.</span>
             ) : (
-              <NativeSelect
-                id="manual-runbook-select"
-                className="max-w-sm text-sm"
-                value={selectedCode}
-                onChange={(e) => choose(e.target.value)}
-                disabled={busy}
-              >
-                <option value="">Choose a runbook…</option>
-                {data.catalog.map((r) => (
-                  <option key={r.code} value={r.code}>
-                    {r.code} — {r.title}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={selectedCode} onValueChange={(v) => choose(v)} disabled={busy}>
+                <SelectTrigger className="max-w-sm text-sm" id="manual-runbook-select">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">Choose a runbook…</SelectItem>
+                  {data.catalog.map((r) => (
+                    <SelectItem key={r.code} value={r.code}>
+                      {r.code} — {r.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             )}
           </div>
           {selected && (

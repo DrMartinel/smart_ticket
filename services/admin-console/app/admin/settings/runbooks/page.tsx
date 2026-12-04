@@ -12,7 +12,7 @@ import { dateTime } from "@/lib/format";
 import type { RunbookOut } from "@/lib/types/generated";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -192,11 +192,16 @@ export default function RunbooksPage() {
             </label>
             <label className="flex flex-col gap-1">
               <span className="text-xs text-muted-foreground">Executor</span>
-              <NativeSelect value={form.executor} onChange={(e) => setForm({ ...form, executor: e.target.value })}>
-                <option value="keycloak">keycloak</option>
-                <option value="n8n">n8n</option>
-                <option value="mock">mock (testing only)</option>
-              </NativeSelect>
+              <Select value={form.executor} onValueChange={(v) => setForm({ ...form, executor: v })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="keycloak">keycloak</SelectItem>
+                  <SelectItem value="n8n">n8n</SelectItem>
+                  <SelectItem value="mock">mock (testing only)</SelectItem>
+                </SelectContent>
+              </Select>
             </label>
             <label className="flex flex-col gap-1">
               <span className="text-xs text-muted-foreground">Required fields (comma-separated)</span>
@@ -208,17 +213,27 @@ export default function RunbooksPage() {
             </label>
             <label className="flex flex-col gap-1">
               <span className="text-xs text-muted-foreground">Who it can target</span>
-              <NativeSelect value={form.target_rule} onChange={(e) => setForm({ ...form, target_rule: e.target.value })}>
-                <option value="reporter">Only the requester</option>
-                <option value="any">Anyone</option>
-              </NativeSelect>
+              <Select value={form.target_rule} onValueChange={(v) => setForm({ ...form, target_rule: v })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="reporter">Only the requester</SelectItem>
+                  <SelectItem value="any">Anyone</SelectItem>
+                </SelectContent>
+              </Select>
             </label>
             <label className="flex flex-col gap-1">
               <span className="text-xs text-muted-foreground">Risk</span>
-              <NativeSelect value={form.risk} onChange={(e) => setForm({ ...form, risk: e.target.value })}>
-                <option value="low">Low</option>
-                <option value="high">High</option>
-              </NativeSelect>
+              <Select value={form.risk} onValueChange={(v) => setForm({ ...form, risk: v })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="low">Low</SelectItem>
+                  <SelectItem value="high">High</SelectItem>
+                </SelectContent>
+              </Select>
             </label>
             <label className="flex items-center gap-2">
               <Checkbox checked={form.is_active} onCheckedChange={(checked) => setForm({ ...form, is_active: checked === true })} />

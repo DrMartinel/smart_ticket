@@ -127,10 +127,10 @@ export default function ReviewForm({
         />
         {categoryVerdict === "wrong" && (
           <CategorySelect
-            wrapperClassName="w-56"
+            className="w-56"
             value={correctedCategory}
             blank="Choose the right category…"
-            onChange={(e) => setCorrectedCategory(e.target.value)}
+            onValueChange={(v) => setCorrectedCategory(v)}
             aria-label="Correct category"
           />
         )}

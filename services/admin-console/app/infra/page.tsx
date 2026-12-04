@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { Labeled, Tabs } from "@/components/Modal";
 import { SeverityBadge, StatusBadge, useProjects } from "@/components/infra/shared";
 import { Card } from "@/components/ui/card";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Page, PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, TableStatus } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -110,14 +110,19 @@ export default function InfraPage() {
         description="What the cloud runs in the projects you can reach, and what is alerting. Open a resource for its state, metrics and the assistant's changes to it."
         actions={
           <Labeled label="Project" className="w-full sm:w-56">
-            <NativeSelect value={project} onChange={(e) => setProject(e.target.value)}>
-              <option value="">All projects</option>
-              {Object.entries(projects).map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select value={project} onValueChange={(v) => setProject(v)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">All projects</SelectItem>
+                {Object.entries(projects).map(([id, name]) => (
+                  <SelectItem key={id} value={id}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </Labeled>
         }
       />

@@ -10,7 +10,7 @@ import Switch from "@/components/Switch";
 import { ApiError, api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import type { LanguageOut, PreferenceIn, PreferenceOut } from "@/lib/types/generated";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
@@ -118,10 +118,15 @@ export default function MyNotificationsPage() {
       <>
       <label className="flex w-[200px] flex-col gap-1">
         <span className="text-xs font-medium text-foreground/80">Language of my notices</span>
-        <NativeSelect value={language} onChange={(e) => void changeLanguage(e.target.value)}>
-          <option value="vi">Tiếng Việt</option>
-          <option value="en">English</option>
-        </NativeSelect>
+        <Select value={language} onValueChange={(v) => void changeLanguage(v)}>
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="vi">Tiếng Việt</SelectItem>
+            <SelectItem value="en">English</SelectItem>
+          </SelectContent>
+        </Select>
       </label>
       </>
       }

@@ -12,7 +12,7 @@ import { vnTime } from "@/components/security/badges";
 import { api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import type { DraftOut } from "@/lib/types/generated";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -60,13 +60,18 @@ export default function DraftsPage() {
           <Checkbox checked={mine} onCheckedChange={(checked) => setMine(checked === true)} />
           Mine
         </label>
-        <NativeSelect aria-label="State" value={state} onChange={(e) => setState(e.target.value)}>
-          {STATES.map((s) => (
-            <option key={s} value={s}>
-              {s ? (DRAFT_STATE_VI[s] ?? s) : "All"}
-            </option>
-          ))}
-        </NativeSelect>
+        <Select value={state} onValueChange={(v) => setState(v)}>
+          <SelectTrigger aria-label="State">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {STATES.map((s) => (
+              <SelectItem key={s} value={s}>
+                {s ? (DRAFT_STATE_VI[s] ?? s) : "All"}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Button asChild>
           <Link href="/kb/drafts/new">
             New page

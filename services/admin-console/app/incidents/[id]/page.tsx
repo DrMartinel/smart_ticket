@@ -14,7 +14,7 @@ import { useRequireAuth } from "@/lib/auth";
 import type { BroadcastOut, CloseResultOut, IncidentDetailOut } from "@/lib/types/generated";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -234,11 +234,16 @@ export default function IncidentPage() {
           <div className="flex flex-col gap-4">
             <div className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-[1fr_1fr_auto] sm:items-end">
               <Labeled label="Stage">
-                <NativeSelect value={stage} onChange={(e) => setStage(e.target.value)}>
-                  {STAGES.filter((s) => s !== "resolved").map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </NativeSelect>
+                <Select value={stage} onValueChange={(v) => setStage(v)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {STAGES.filter((s) => s !== "resolved").map((s) => (
+                      <SelectItem key={s} value={s}>{s}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Labeled>
               <Labeled label="Expected fix (ICT, +07)">
                 <Input
@@ -405,7 +410,7 @@ export default function IncidentPage() {
             <Input value={title} onChange={(e) => setTitle(e.target.value)} />
           </Labeled>
           <Labeled label="Category" required>
-            <CategorySelect value={category} blank="Choose a category…" onChange={(e) => setCategory(e.target.value)} />
+            <CategorySelect value={category} blank="Choose a category…" onValueChange={(v) => setCategory(v)} />
           </Labeled>
           <Labeled label="Affected service">
             <Input value={service} onChange={(e) => setService(e.target.value)} />

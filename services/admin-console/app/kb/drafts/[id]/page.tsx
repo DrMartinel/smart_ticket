@@ -17,7 +17,7 @@ import { useRequireAuth } from "@/lib/auth";
 import type { DraftDiffOut, DraftOut, GapReportOut } from "@/lib/types/generated";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -191,15 +191,20 @@ export default function DraftPage() {
                 <div className="flex flex-wrap gap-3">
                   <label className="flex flex-col gap-1">
                     <span className="text-xs text-muted-foreground">Category</span>
-                    <CategorySelect wrapperClassName="w-44" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
+                    <CategorySelect className="w-44" value={form.category} onValueChange={(v) => setForm({ ...form, category: v })} />
                   </label>
                   <label className="flex flex-col gap-1">
                     <span className="text-xs text-muted-foreground">Proposed risk tier</span>
-                    <NativeSelect wrapperClassName="w-44" value={form.proposed_risk_tier} onChange={(e) => setForm({ ...form, proposed_risk_tier: e.target.value })}>
-                      {TIERS.map((t) => (
-                        <option key={t}>{t}</option>
-                      ))}
-                    </NativeSelect>
+                    <Select value={form.proposed_risk_tier} onValueChange={(v) => setForm({ ...form, proposed_risk_tier: v })}>
+                      <SelectTrigger className="w-44">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {TIERS.map((t) => (
+                          <SelectItem key={t} value={t}>{t}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </label>
                 </div>
                 <label className="flex flex-col gap-1">

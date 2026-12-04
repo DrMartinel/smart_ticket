@@ -11,7 +11,7 @@ import { SeverityChip, StateChip, vnTime } from "@/components/security/badges";
 import { api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import type { AlertRowOut } from "@/lib/types/generated";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -73,25 +73,35 @@ export default function SecurityInboxPage() {
       <div className="flex flex-wrap gap-3 text-sm">
         <label className="flex flex-col gap-1">
           <span className="text-xs text-muted-foreground">State</span>
-          <NativeSelect value={state} onChange={(e) => setState(e.target.value)}>
-            <option value="open">open</option>
-            <option value="new">new</option>
-            <option value="acknowledged">acknowledged</option>
-            <option value="investigating">investigating</option>
-            <option value="closed">closed</option>
-            <option value="">all</option>
-          </NativeSelect>
+          <Select value={state} onValueChange={(v) => setState(v)}>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="open">open</SelectItem>
+              <SelectItem value="new">new</SelectItem>
+              <SelectItem value="acknowledged">acknowledged</SelectItem>
+              <SelectItem value="investigating">investigating</SelectItem>
+              <SelectItem value="closed">closed</SelectItem>
+              <SelectItem value="">all</SelectItem>
+            </SelectContent>
+          </Select>
         </label>
         <label className="flex flex-col gap-1">
           <span className="text-xs text-muted-foreground">Kind</span>
-          <NativeSelect value={kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="">all</option>
-            {KINDS.map((k) => (
-              <option key={k} value={k}>
-                {k}
-              </option>
-            ))}
-          </NativeSelect>
+          <Select value={kind} onValueChange={(v) => setKind(v)}>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="">all</SelectItem>
+              {KINDS.map((k) => (
+                <SelectItem key={k} value={k}>
+                  {k}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </label>
         <label className="flex flex-col gap-1">
           <span className="text-xs text-muted-foreground">Assignee</span>

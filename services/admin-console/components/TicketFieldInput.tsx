@@ -5,7 +5,7 @@
 import type { TicketField } from "@/lib/lifecycle";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
 export type FieldDraft = string | boolean;
@@ -120,14 +120,19 @@ export function TicketFieldInput({
       {field.field_type === "textarea" ? (
         <Textarea rows={3} {...shared} />
       ) : field.field_type === "select" ? (
-        <NativeSelect {...shared}>
-          <option value="">Choose one</option>
-          {field.options.map((opt) => (
-            <option key={opt} value={opt}>
-              {opt}
-            </option>
-          ))}
-        </NativeSelect>
+        <Select value={String(value)} onValueChange={onChange} disabled={disabled}>
+          <SelectTrigger id={id} aria-invalid={shared["aria-invalid"]} aria-describedby={shared["aria-describedby"]}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">Choose one</SelectItem>
+            {field.options.map((opt) => (
+              <SelectItem key={opt} value={opt}>
+                {opt}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       ) : (
         <Input
           {...shared}

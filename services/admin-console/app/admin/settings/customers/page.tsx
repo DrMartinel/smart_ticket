@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Page, PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, TableStatus } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -196,13 +196,18 @@ export default function CustomersPage() {
               <Input value={draft.name} maxLength={120} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
             </Labeled>
             <Labeled label="Tier" required hint="A tier can raise the starting priority of its tickets, never lower it.">
-              <NativeSelect value={draft.tier} onChange={(e) => setDraft({ ...draft, tier: e.target.value as CustomerTier })}>
-                {TIERS.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={draft.tier} onValueChange={(v) => setDraft({ ...draft, tier: v as CustomerTier })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {TIERS.map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {t}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Labeled>
             <Labeled label="Reason" required>
               <Textarea value={draft.reason} maxLength={500} onChange={(e) => setDraft({ ...draft, reason: e.target.value })} />

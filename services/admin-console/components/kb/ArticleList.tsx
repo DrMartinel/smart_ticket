@@ -125,12 +125,12 @@ export function ArticleList({ user, manage }: { user: CurrentUser; manage: boole
           }}
         />
         <CategorySelect
-          wrapperClassName="w-full sm:w-48"
+          className="w-full sm:w-48"
           aria-label="Category"
           value={category}
           blank="All categories"
-          onChange={(e) => {
-            setCategory(e.target.value);
+          onValueChange={(v) => {
+            setCategory(v);
             setOffset(0);
           }}
         />

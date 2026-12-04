@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ErrorState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, api } from "@/lib/api";
@@ -115,39 +115,50 @@ function KeyPickers({
   return (
     <>
       <Labeled label="Category">
-        <NativeSelect
-          value={keys.category}
-          aria-invalid={categoryError ? true : undefined}
-          onChange={(e) => onChange({ ...keys, category: e.target.value })}
-        >
-          <option value="">Any category</option>
-          {categories.map((c) => (
-            <option key={c.slug} value={c.slug}>
-              {c.name}
-            </option>
-          ))}
-        </NativeSelect>
+        <Select value={keys.category} onValueChange={(v) => onChange({ ...keys, category: v })}>
+          <SelectTrigger aria-invalid={categoryError ? true : undefined}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">Any category</SelectItem>
+            {categories.map((c) => (
+              <SelectItem key={c.slug} value={c.slug}>
+                {c.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         {categoryError && <CategoryReadError error={categoryError} onRetry={onRetryCategories} />}
       </Labeled>
       <Labeled label="How it was handed off">
-        <NativeSelect value={keys.branch} onChange={(e) => onChange({ ...keys, branch: e.target.value })}>
-          <option value="">Any way</option>
-          {BRANCHES.map((b) => (
-            <option key={b} value={b}>
-              {BRANCH_LABEL[b] ?? b}
-            </option>
-          ))}
-        </NativeSelect>
+        <Select value={keys.branch} onValueChange={(v) => onChange({ ...keys, branch: v })}>
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">Any way</SelectItem>
+            {BRANCHES.map((b) => (
+              <SelectItem key={b} value={b}>
+                {BRANCH_LABEL[b] ?? b}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </Labeled>
       <Labeled label="Priority">
-        <NativeSelect value={keys.priority} onChange={(e) => onChange({ ...keys, priority: e.target.value })}>
-          <option value="">Any priority</option>
-          {PRIORITIES.map((p) => (
-            <option key={p} value={p}>
-              {p}
-            </option>
-          ))}
-        </NativeSelect>
+        <Select value={keys.priority} onValueChange={(v) => onChange({ ...keys, priority: v })}>
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">Any priority</SelectItem>
+            {PRIORITIES.map((p) => (
+              <SelectItem key={p} value={p}>
+                {p}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </Labeled>
     </>
   );

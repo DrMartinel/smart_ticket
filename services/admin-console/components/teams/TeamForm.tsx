@@ -5,7 +5,7 @@
 import type { TeamOut, TeamStrategy } from "@/lib/types/generated";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CategoryReadError } from "@/components/CategorySelect";
 import { useCategories } from "@/lib/categories";
 
@@ -66,17 +66,18 @@ export function TeamForm({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1">
           <span className="text-xs text-muted-foreground">Who gets the next ticket</span>
-          <NativeSelect
-            value={d.strategy}
-            disabled={disabled}
-            onChange={(e) => onChange({ strategy: e.target.value as TeamStrategy })}
-          >
-            {Object.entries(STRATEGY_LABEL).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </NativeSelect>
+          <Select value={d.strategy} disabled={disabled} onValueChange={(v) => onChange({ strategy: v as TeamStrategy })}>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(STRATEGY_LABEL).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </label>
         <label className="flex flex-col gap-1">
           <span className="text-xs text-muted-foreground">Open tickets per member (cap)</span>

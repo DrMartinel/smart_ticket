@@ -11,7 +11,7 @@ import { SectionTabs } from "@/components/TabNav";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Page, PageHeader } from "@/components/ui/page-header";
 import { Panel } from "@/components/ui/panel";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
@@ -473,14 +473,19 @@ export default function DepartmentsPage() {
                 </Labeled>
                 {manageEverywhere && (
                 <Labeled label="Head" hint="The head is granted the department-head role over this department and everything under it.">
-                  <NativeSelect value={draft.head} onChange={(e) => setDraft({ ...draft, head: e.target.value })}>
-                    <option value="">No head</option>
-                    {people.map((p) => (
-                      <option key={p.username} value={p.username}>
-                        {p.username}
-                      </option>
-                    ))}
-                  </NativeSelect>
+                  <Select value={draft.head} onValueChange={(v) => setDraft({ ...draft, head: v })}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="">No head</SelectItem>
+                      {people.map((p) => (
+                        <SelectItem key={p.username} value={p.username}>
+                          {p.username}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </Labeled>
                 )}
                 <Labeled label="Cost centre">
@@ -490,16 +495,21 @@ export default function DepartmentsPage() {
             )}
             {(draft.mode === "create" || draft.mode === "move") && (
               <Labeled label="Parent">
-                <NativeSelect value={draft.parent} onChange={(e) => setDraft({ ...draft, parent: e.target.value })}>
-                  <option value="">Top level</option>
-                  {(rows ?? [])
-                    .filter((d) => draft.mode === "create" || !descendants(draft.code).has(d.code))
-                    .map((d) => (
-                      <option key={d.code} value={d.code}>
-                        {d.name} ({d.code})
-                      </option>
-                    ))}
-                </NativeSelect>
+                <Select value={draft.parent} onValueChange={(v) => setDraft({ ...draft, parent: v })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="">Top level</SelectItem>
+                    {(rows ?? [])
+                      .filter((d) => draft.mode === "create" || !descendants(draft.code).has(d.code))
+                      .map((d) => (
+                        <SelectItem key={d.code} value={d.code}>
+                          {d.name} ({d.code})
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
               </Labeled>
             )}
             {draft.mode === "archive" && (
@@ -582,28 +592,38 @@ export default function DepartmentsPage() {
           <div className="flex flex-col gap-3 text-sm">
             <Labeled label="Person" required>
               {members ? (
-                <NativeSelect value={delegating.username} onChange={(e) => setDelegating({ ...delegating, username: e.target.value })}>
-                  <option value="">Pick someone…</option>
-                  {members
-                    .filter((m) => m.is_active && m.username !== user.username)
-                    .map((m) => (
-                      <option key={m.username} value={m.username}>
-                        {m.username}
-                      </option>
-                    ))}
-                </NativeSelect>
+                <Select value={delegating.username} onValueChange={(v) => setDelegating({ ...delegating, username: v })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="">Pick someone…</SelectItem>
+                    {members
+                      .filter((m) => m.is_active && m.username !== user.username)
+                      .map((m) => (
+                        <SelectItem key={m.username} value={m.username}>
+                          {m.username}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
               ) : (
                 <Input value={delegating.username} onChange={(e) => setDelegating({ ...delegating, username: e.target.value })} />
               )}
             </Labeled>
             <Labeled label="Role" required>
-              <NativeSelect value={delegating.role} onChange={(e) => setDelegating({ ...delegating, role: e.target.value })}>
-                {delegable.map((r) => (
-                  <option key={r.urn} value={r.urn}>
-                    {r.name}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={delegating.role} onValueChange={(v) => setDelegating({ ...delegating, role: v })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {delegable.map((r) => (
+                    <SelectItem key={r.urn} value={r.urn}>
+                      {r.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Labeled>
             <Labeled label="Ends" hint="Leave empty for no end date; the access review still asks about it.">
               <Input type="date" value={delegating.ends_at} onChange={(e) => setDelegating({ ...delegating, ends_at: e.target.value })} />

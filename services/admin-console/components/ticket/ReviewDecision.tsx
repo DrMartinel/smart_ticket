@@ -113,7 +113,7 @@ export default function ReviewDecision({
       {(!category || answer === "no") && (
         <label className="flex flex-col gap-1.5 text-sm font-medium">
           What type is it?
-          <CategorySelect value={corrected} blank="Choose one" onChange={(e) => setCorrected(e.target.value)} />
+          <CategorySelect value={corrected} blank="Choose one" onValueChange={(v) => setCorrected(v)} />
         </label>
       )}
       {answer === "no" && (

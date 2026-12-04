@@ -12,7 +12,7 @@ import { vnTime } from "@/components/security/badges";
 import { api, download } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import type { AuthorityLogOut } from "@/lib/types/generated";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -105,11 +105,16 @@ export default function AuthorityLogPage() {
         {input("actor", "Actor", "w-40")}
         <label className="flex w-44 flex-col gap-1">
           <span className="text-xs font-medium text-foreground/80">Field</span>
-          <NativeSelect value={filters.field} onChange={(e) => setFilters({ ...filters, field: e.target.value })}>
-            <option value="">all</option>
-            <option value="auto_reply_allowed">auto_reply_allowed</option>
-            <option value="risk_tier">risk_tier</option>
-          </NativeSelect>
+          <Select value={filters.field} onValueChange={(v) => setFilters({ ...filters, field: v })}>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="">all</SelectItem>
+              <SelectItem value="auto_reply_allowed">auto_reply_allowed</SelectItem>
+              <SelectItem value="risk_tier">risk_tier</SelectItem>
+            </SelectContent>
+          </Select>
         </label>
         {input("from", "From", "w-40", "date")}
         {input("to", "To", "w-40", "date")}

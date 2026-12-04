@@ -13,7 +13,7 @@ import { vnTime } from "@/components/security/badges";
 import { api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import type { IncidentRowOut } from "@/lib/types/generated";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -54,14 +54,19 @@ export default function IncidentsPage() {
         actions={
         <div className="flex w-full flex-wrap items-end gap-3 sm:w-auto">
           <Labeled label="Status" className="w-full sm:w-44">
-            <NativeSelect value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="">Open and resolved</option>
-              <option value="proposed">proposed</option>
-              <option value="confirmed">confirmed</option>
-              <option value="resolved">resolved</option>
-              <option value="dismissed">dismissed</option>
-              <option value="closed">closed</option>
-            </NativeSelect>
+            <Select value={status} onValueChange={(v) => setStatus(v)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">Open and resolved</SelectItem>
+                <SelectItem value="proposed">proposed</SelectItem>
+                <SelectItem value="confirmed">confirmed</SelectItem>
+                <SelectItem value="resolved">resolved</SelectItem>
+                <SelectItem value="dismissed">dismissed</SelectItem>
+                <SelectItem value="closed">closed</SelectItem>
+              </SelectContent>
+            </Select>
           </Labeled>
           {isManager && (
             <Button asChild>

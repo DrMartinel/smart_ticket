@@ -10,7 +10,7 @@ import { api, ApiError } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -84,10 +84,15 @@ export default function WorkflowsPage() {
             </label>
             <label className="flex flex-col gap-1 text-sm">
               <span className="text-xs text-muted-foreground">Moves</span>
-              <NativeSelect wrapperClassName="w-72" value={policy} onChange={(e) => setPolicy(e.target.value as "strict" | "open")}>
-                <option value="strict">Only the transitions you define</option>
-                <option value="open">Any status to any status</option>
-              </NativeSelect>
+              <Select value={policy} onValueChange={(v) => setPolicy(v as "strict" | "open")}>
+                <SelectTrigger className="w-72">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="strict">Only the transitions you define</SelectItem>
+                  <SelectItem value="open">Any status to any status</SelectItem>
+                </SelectContent>
+              </Select>
             </label>
             <Button type="submit">
               Create

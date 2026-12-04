@@ -37,7 +37,7 @@ import {
   thisMonth,
   useReport,
 } from "./shared";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card } from "@/components/ui/card";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -72,12 +72,17 @@ function TeamPicker({ user, value, onChange, allowAll }: { user: CurrentUser; va
   const teams = useTeams(user);
   return (
     <Field label="Team">
-      <NativeSelect wrapperClassName="w-40" value={value} onChange={(e) => onChange(e.target.value)}>
-        {allowAll && <option value="">all</option>}
-        {teams.map((t) => (
-          <option key={t}>{t}</option>
-        ))}
-      </NativeSelect>
+      <Select value={value} onValueChange={(v) => onChange(v)}>
+        <SelectTrigger className="w-40">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {allowAll && <SelectItem value="">all</SelectItem>}
+          {teams.map((t) => (
+            <SelectItem key={t} value={t}>{t}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </Field>
   );
 }
@@ -191,11 +196,16 @@ export function ReviewersReport() {
     <>
       <Header title="Reviewers" note="Flagged when the approval rate is high and reading time short, once there are enough decisions to tell.">
         <Field label="Days">
-          <NativeSelect wrapperClassName="w-28" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-            {[7, 30, 90].map((d) => (
-              <option key={d}>{d}</option>
-            ))}
-          </NativeSelect>
+          <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
+            <SelectTrigger className="w-28">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[7, 30, 90].map((d) => (
+                <SelectItem key={d} value={String(d)}>{d}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </Field>
         <ExportButton path={`/api/reports/reviewers.csv?days=${days}`} filename="reviewers.csv" />
       </Header>
@@ -502,11 +512,16 @@ export function NotificationsReport() {
     <>
       <Header title="Notifications" note="p95 delay from creation to sending, and failures by channel.">
         <Field label="Days">
-          <NativeSelect wrapperClassName="w-28" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-            {[1, 7, 30].map((d) => (
-              <option key={d}>{d}</option>
-            ))}
-          </NativeSelect>
+          <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
+            <SelectTrigger className="w-28">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[1, 7, 30].map((d) => (
+                <SelectItem key={d} value={String(d)}>{d}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </Field>
         <ExportButton path={`/api/reports/notifications.csv?days=${days}`} filename="notifications.csv" />
       </Header>

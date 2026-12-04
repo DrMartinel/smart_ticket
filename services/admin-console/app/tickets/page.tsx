@@ -16,7 +16,7 @@ import { useTours } from "@/components/tour/TourProvider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api } from "@/lib/api";
@@ -428,14 +428,19 @@ function Choice({
   onChange: (value: string) => void;
 }) {
   return (
-    <NativeSelect size="sm" aria-label={label} wrapperClassName="w-auto" value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">{any}</option>
-      {value && !options.some((o) => o.key === value) && <option value={value}>{value}</option>}
-      {options.map((o) => (
-        <option key={o.key} value={o.key}>
-          {o.label}
-        </option>
-      ))}
-    </NativeSelect>
+    <Select value={value} onValueChange={(v) => onChange(v)}>
+      <SelectTrigger className="w-auto" size="sm" aria-label={label}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="">{any}</SelectItem>
+        {value && !options.some((o) => o.key === value) && <SelectItem value={value}>{value}</SelectItem>}
+        {options.map((o) => (
+          <SelectItem key={o.key} value={o.key}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }

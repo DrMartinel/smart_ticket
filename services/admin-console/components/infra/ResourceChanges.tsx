@@ -16,7 +16,7 @@ import type { AgentActionOut, InfraResource, RuleOut, SecurityRuleIn } from "@/l
 import { Labeled } from "@/components/Modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Panel } from "@/components/ui/panel";
 import { useToast } from "@/components/ui/toast";
 
@@ -226,24 +226,39 @@ function RuleFields({ body, set }: { body: Partial<SecurityRuleIn>; set: (field:
   return (
     <>
       <Labeled label="Direction">
-        <NativeSelect value={body.direction ?? "ingress"} onChange={(e) => set("direction", e.target.value)}>
-          <option value="ingress">ingress</option>
-          <option value="egress">egress</option>
-        </NativeSelect>
+        <Select value={body.direction ?? "ingress"} onValueChange={(v) => set("direction", v)}>
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ingress">ingress</SelectItem>
+            <SelectItem value="egress">egress</SelectItem>
+          </SelectContent>
+        </Select>
       </Labeled>
       <Labeled label="Ether type">
-        <NativeSelect value={body.ethertype ?? "IPv4"} onChange={(e) => set("ethertype", e.target.value)}>
-          <option value="IPv4">IPv4</option>
-          <option value="IPv6">IPv6</option>
-        </NativeSelect>
+        <Select value={body.ethertype ?? "IPv4"} onValueChange={(v) => set("ethertype", v)}>
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="IPv4">IPv4</SelectItem>
+            <SelectItem value="IPv6">IPv6</SelectItem>
+          </SelectContent>
+        </Select>
       </Labeled>
       <Labeled label="Protocol">
-        <NativeSelect value={body.protocol ?? ""} onChange={(e) => set("protocol", e.target.value || null)}>
-          <option value="">any</option>
-          <option value="tcp">tcp</option>
-          <option value="udp">udp</option>
-          <option value="icmp">icmp</option>
-        </NativeSelect>
+        <Select value={body.protocol ?? ""} onValueChange={(v) => set("protocol", v || null)}>
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">any</SelectItem>
+            <SelectItem value="tcp">tcp</SelectItem>
+            <SelectItem value="udp">udp</SelectItem>
+            <SelectItem value="icmp">icmp</SelectItem>
+          </SelectContent>
+        </Select>
       </Labeled>
       <Labeled label="Remote prefix" hint="Empty means anywhere.">
         <Input value={body.remote_ip_prefix ?? ""} onChange={(e) => set("remote_ip_prefix", e.target.value.trim() || null)} placeholder="10.10.0.0/24" />

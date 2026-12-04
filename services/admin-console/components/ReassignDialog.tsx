@@ -8,7 +8,7 @@ import { ApiError, api } from "@/lib/api";
 import { useCategories } from "@/lib/categories";
 import type { AssignedTicketOut, ReassignIn, ReassignOptionsOut, ReassignReason } from "@/lib/types/generated";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
@@ -142,39 +142,54 @@ export default function ReassignDialog({
         {!takesOver && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">To team</span>
-            <NativeSelect value={toTeam} onChange={(e) => setToTeam(e.target.value)}>
-              {(wrongTeam || !teams.some((t) => t.slug === ticket.team)) && <option value="">Choose a team…</option>}
-              {teams.map((t) => (
-                <option key={t.slug} value={t.slug}>
-                  {t.name}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select value={toTeam} onValueChange={(v) => setToTeam(v)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(wrongTeam || !teams.some((t) => t.slug === ticket.team)) && <SelectItem value="">Choose a team…</SelectItem>}
+                {teams.map((t) => (
+                  <SelectItem key={t.slug} value={t.slug}>
+                    {t.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
           <label className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">To person</span>
-            <NativeSelect value={toUser} onChange={(e) => setToUser(e.target.value)}>
-              <option value="">Next free person in the team</option>
-              {(target?.members ?? []).map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select value={toUser} onValueChange={(v) => setToUser(v)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">Next free person in the team</SelectItem>
+                {(target?.members ?? []).map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {m}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
         </div>}
 
         {!takesOver && categoryChoices.length > 1 && (
           <label className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">New type</span>
-            <NativeSelect value={toCategory} onChange={(e) => setToCategory(e.target.value)}>
-              <option value="">Choose…</option>
-              {categoryChoices.map((c) => (
-                <option key={c} value={c}>
-                  {categoryName(c)}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select value={toCategory} onValueChange={(v) => setToCategory(v)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">Choose…</SelectItem>
+                {categoryChoices.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {categoryName(c)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
         )}
 

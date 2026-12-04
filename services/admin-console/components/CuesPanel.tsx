@@ -17,7 +17,7 @@ import type {
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 
@@ -226,13 +226,18 @@ export default function CuesPanel({ publicId, customer }: { publicId: string; cu
       <details className="text-sm">
         <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Check another resource</summary>
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <NativeSelect aria-label="Resource kind" value={kind} onChange={(e) => setKind(e.target.value as ResourceKind)}>
-            {KINDS.map((k) => (
-              <option key={k} value={k}>
-                {k}
-              </option>
-            ))}
-          </NativeSelect>
+          <Select value={kind} onValueChange={(v) => setKind(v as ResourceKind)}>
+            <SelectTrigger aria-label="Resource kind">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {KINDS.map((k) => (
+                <SelectItem key={k} value={k}>
+                  {k}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Input
             aria-label="Resource ID"
             placeholder="Resource ID"

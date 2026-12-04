@@ -90,7 +90,7 @@ export default function NewDraftPage() {
                   value={category}
                   blank="Choose a category…"
                   aria-invalid={tried && !category}
-                  onChange={(e) => setCategory(e.target.value)}
+                  onValueChange={(v) => setCategory(v)}
                 />
               </Labeled>
             </>

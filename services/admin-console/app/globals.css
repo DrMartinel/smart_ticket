@@ -165,7 +165,7 @@
     button[data-slot="button"]:not([data-size="inline"]),
     a[data-slot="button"]:not([data-size="inline"]),
     input[data-slot="input"],
-    select[data-slot="native-select"],
+    button[data-slot="select-trigger"],
     [data-slot="nav-item"] {
       min-height: 44px;
     }

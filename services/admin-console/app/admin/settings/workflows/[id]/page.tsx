@@ -25,7 +25,7 @@ import {
 import { KIND_LABEL, type Action, type Catalog, type Field, type Status, type Transition, type Workflow, type WorkflowDetail } from "@/lib/lifecycle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { P, can } from "@/lib/permissions";
@@ -169,14 +169,15 @@ export default function WorkflowEditorPage() {
         <div className="flex flex-wrap items-center gap-2 text-sm" data-tour="wf-header-actions">
           {canEdit && (
             <>
-              <NativeSelect wrapperClassName="w-full sm:w-60"
-                value={wf.transition_policy}
-                onChange={(e) => void patchWorkflow({ transition_policy: e.target.value })}
-                aria-label="Which moves are allowed"
-              >
-                <option value="strict">Only the drawn transitions</option>
-                <option value="open">Any status to any status</option>
-              </NativeSelect>
+              <Select value={wf.transition_policy} onValueChange={(v) => void patchWorkflow({ transition_policy: v })}>
+                <SelectTrigger className="w-full sm:w-60" aria-label="Which moves are allowed">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="strict">Only the drawn transitions</SelectItem>
+                  <SelectItem value="open">Any status to any status</SelectItem>
+                </SelectContent>
+              </Select>
               {!wf.is_default && (
                 <Button variant="outline" onClick={() => void patchWorkflow({ is_default: true })}>
                   Make default

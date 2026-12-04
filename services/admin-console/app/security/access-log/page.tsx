@@ -14,7 +14,7 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface AccessLogRow {
   id: string;
@@ -138,14 +138,19 @@ export default function AccessLogPage() {
         {field("actor", "Actor", "w-[160px]")}
         <label className="flex w-[200px] flex-col gap-1">
           <span className="text-xs font-medium text-foreground/80">Reason code</span>
-          <NativeSelect value={filters.reason_code} onChange={(e) => setFilters({ ...filters, reason_code: e.target.value })}>
-            <option value="">any</option>
-            {REASON_CODES.map((code) => (
-              <option key={code} value={code}>
-                {code}
-              </option>
-            ))}
-          </NativeSelect>
+          <Select value={filters.reason_code} onValueChange={(v) => setFilters({ ...filters, reason_code: v })}>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="">any</SelectItem>
+              {REASON_CODES.map((code) => (
+                <SelectItem key={code} value={code}>
+                  {code}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </label>
         {field("from", "From", "w-[150px]", "date")}
         {field("to", "To", "w-[150px]", "date")}

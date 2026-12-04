@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge, type Tone } from "@/components/ui/badge";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SectionTabs } from "@/components/TabNav";
@@ -224,21 +224,23 @@ export default function SlaPoliciesPage() {
               <CategorySelect
                 value={preview.input.category}
                 blank="none"
-                onChange={(e) => setPreview({ ...preview, input: { ...preview.input, category: e.target.value || null } })}
+                onValueChange={(v) => setPreview({ ...preview, input: { ...preview.input, category: v || null } })}
               />
             </label>
             <label className="flex flex-col gap-1">
               <span className="text-xs font-medium text-foreground/80">Priority</span>
-              <NativeSelect
-                value={preview.input.priority}
-                onChange={(e) => setPreview({ ...preview, input: { ...preview.input, priority: e.target.value as Priority } })}
-              >
-                {PRIORITIES.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={preview.input.priority} onValueChange={(v) => setPreview({ ...preview, input: { ...preview.input, priority: v as Priority } })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PRIORITIES.map((p) => (
+                    <SelectItem key={p} value={p}>
+                      {p}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             <label className="flex flex-col gap-1">
               <span className="text-xs font-medium text-foreground/80">Handoff at (+07)</span>
@@ -320,30 +322,40 @@ export default function SlaPoliciesPage() {
               <CategorySelect
                 value={draft.category}
                 blank="any"
-                onChange={(e) => setDraft({ ...draft, category: e.target.value || null })}
+                onValueChange={(v) => setDraft({ ...draft, category: v || null })}
               />
             </label>
             <label className="flex flex-col gap-1">
               <span className="text-xs text-muted-foreground">Priority</span>
-              <NativeSelect value={draft.priority ?? ""} onChange={(e) => setDraft({ ...draft, priority: (e.target.value || null) as Priority | null })}>
-                <option value="">any</option>
-                {PRIORITIES.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={draft.priority ?? ""} onValueChange={(v) => setDraft({ ...draft, priority: (v || null) as Priority | null })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">any</SelectItem>
+                  {PRIORITIES.map((p) => (
+                    <SelectItem key={p} value={p}>
+                      {p}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             <label className="flex flex-col gap-1">
               <span className="text-xs text-muted-foreground">Calendar</span>
-              <NativeSelect value={draft.calendar_id ?? ""} onChange={(e) => setDraft({ ...draft, calendar_id: e.target.value || null })}>
-                <option value="">team&apos;s, else default</option>
-                {calendars.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={draft.calendar_id ?? ""} onValueChange={(v) => setDraft({ ...draft, calendar_id: v || null })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">team&apos;s, else default</SelectItem>
+                  {calendars.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             <label className="flex flex-col gap-1">
               <span className="text-xs text-muted-foreground">Response (business minutes)</span>

@@ -7,7 +7,7 @@ import Modal, { Labeled } from "@/components/Modal";
 import { ApiError, api } from "@/lib/api";
 import type { IncidentRowOut } from "@/lib/types/generated";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const REFUSAL: Record<string, string> = {
   already_linked: "This ticket is already linked to another incident.",
@@ -78,14 +78,19 @@ export default function LinkIncidentDialog({
           <p>No incident is open.</p>
         ) : (
           <Labeled label="Incident" required>
-            <NativeSelect value={chosen} onChange={(e) => setChosen(e.target.value)}>
-              <option value="">Choose…</option>
-              {incidents?.map((i) => (
-                <option key={i.public_id} value={i.public_id}>
-                  {i.public_id} · {i.title}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select value={chosen} onValueChange={(v) => setChosen(v)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">Choose…</SelectItem>
+                {incidents?.map((i) => (
+                  <SelectItem key={i.public_id} value={i.public_id}>
+                    {i.public_id} · {i.title}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </Labeled>
         )}
         {incident?.status === "confirmed" && (

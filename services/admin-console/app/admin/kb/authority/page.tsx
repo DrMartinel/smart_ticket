@@ -16,7 +16,7 @@ import type { AuthorityQueueItemOut, BulkAllowedOut } from "@/lib/types/generate
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -181,11 +181,16 @@ export default function AuthorityQueuePage() {
                           <DiffLines lines={[...i.title_diff, ...i.body_diff]} />
                           {confirmBox}
                           <div className="flex flex-wrap items-end justify-end gap-2">
-                            <NativeSelect wrapperClassName="w-32" aria-label="Risk tier" value={tier} onChange={(e) => setTier(e.target.value)}>
-                              {["low", "medium", "high"].map((t) => (
-                                <option key={t}>{t}</option>
-                              ))}
-                            </NativeSelect>
+                            <Select value={tier} onValueChange={(v) => setTier(v)}>
+                              <SelectTrigger className="w-32" aria-label="Risk tier">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {["low", "medium", "high"].map((t) => (
+                                  <SelectItem key={t} value={t}>{t}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
                             <Button variant="outline" disabled={tier === i.article.risk_tier} onClick={() => void retier(slug)}>
                               Change risk tier
                             </Button>

@@ -10,7 +10,7 @@ import { dateTime } from "@/lib/format";
 import { queryRefusal, windowOf } from "@/lib/infra";
 import type { MetricAnswerOut, MetricQueryIn, PromQLIn, SeriesOut } from "@/lib/types/generated";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Panel } from "@/components/ui/panel";
 import { LoadingState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
@@ -98,21 +98,21 @@ export default function MetricsPanel({ presets, projectId }: { presets: MetricPr
     <Panel
       title="Metrics"
       aside={
-        <NativeSelect
-          aria-label="Time window"
-          value={hours}
-          disabled={running}
-          onChange={(e) => {
-            setHours(Number(e.target.value));
+        <Select value={String(hours)} disabled={running} onValueChange={(v) => {
+            setHours(Number(v));
             setOwn(null);
-          }}
-        >
-          {WINDOWS.map((w) => (
-            <option key={w.hours} value={w.hours}>
-              {w.label}
-            </option>
-          ))}
-        </NativeSelect>
+          }}>
+          <SelectTrigger aria-label="Time window">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {WINDOWS.map((w) => (
+              <SelectItem key={w.hours} value={String(w.hours)}>
+                {w.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       }
     >
       <div className="flex flex-col gap-4">

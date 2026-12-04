@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { dateTime, relativeTime } from "@/lib/format";
@@ -239,24 +239,34 @@ export function EventRuleDialog({
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-sm">
             <span className="font-medium">When event fires</span>
-            <NativeSelect value={event} onChange={(e) => setEvent(e.target.value)}>
-              {conditionCatalog.events.map((ev) => (
-                <option key={ev.code} value={ev.code}>
-                  {ev.code} — {ev.label_en}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select value={event} onValueChange={(v) => setEvent(v)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {conditionCatalog.events.map((ev) => (
+                  <SelectItem key={ev.code} value={ev.code}>
+                    {ev.code} — {ev.label_en}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
           <label className="flex flex-col gap-1 text-sm">
             <span className="font-medium">At status</span>
-            <NativeSelect value={statusId} onChange={(e) => setStatusId(e.target.value)}>
-              <option value="">Any status (non-triage)</option>
-              {nonTriageStatuses.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.key})
-                </option>
-              ))}
-            </NativeSelect>
+            <Select value={statusId} onValueChange={(v) => setStatusId(v)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">Any status (non-triage)</SelectItem>
+                {nonTriageStatuses.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.name} ({s.key})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
         </div>
 
@@ -282,30 +292,32 @@ export function EventRuleDialog({
           )}
           {clauses.map((c, idx) => (
             <div key={idx} className="grid grid-cols-[1fr_110px_1fr_auto] items-center gap-2">
-              <NativeSelect
-                value={c.path}
-                onChange={(e) =>
-                  setClauses((prev) => prev.map((item, i) => (i === idx ? { ...item, path: e.target.value } : item)))
-                }
-              >
-                {allPaths.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    {p.value}
-                  </option>
-                ))}
-              </NativeSelect>
-              <NativeSelect
-                value={c.op}
-                onChange={(e) =>
-                  setClauses((prev) => prev.map((item, i) => (i === idx ? { ...item, op: e.target.value } : item)))
-                }
-              >
-                {conditionCatalog.operators.map((op) => (
-                  <option key={op} value={op}>
-                    {op}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={c.path} onValueChange={(v) =>
+                  setClauses((prev) => prev.map((item, i) => (i === idx ? { ...item, path: v } : item)))}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {allPaths.map((p) => (
+                    <SelectItem key={p.value} value={p.value}>
+                      {p.value}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={c.op} onValueChange={(v) =>
+                  setClauses((prev) => prev.map((item, i) => (i === idx ? { ...item, op: v } : item)))}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {conditionCatalog.operators.map((op) => (
+                    <SelectItem key={op} value={op}>
+                      {op}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {UNARY_OPS.has(c.op) ? (
                 <span className="text-xs text-muted-foreground">—</span>
               ) : (
@@ -434,13 +446,18 @@ export function IdleTimerDialog({
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-sm">
             <span className="font-medium">Status</span>
-            <NativeSelect value={statusKey} onChange={(e) => setStatusKey(e.target.value)}>
-              {eligible.map((s) => (
-                <option key={s.id} value={s.key}>
-                  {s.name} ({s.key})
-                </option>
-              ))}
-            </NativeSelect>
+            <Select value={statusKey} onValueChange={(v) => setStatusKey(v)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {eligible.map((s) => (
+                  <SelectItem key={s.id} value={s.key}>
+                    {s.name} ({s.key})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
           <label className="flex flex-col gap-1 text-sm">
             <span className="font-medium">Business minutes</span>
@@ -563,20 +580,20 @@ export function AutomationWorkspace({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {rules.length > 0 && (
-              <NativeSelect
-                wrapperClassName="w-44"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                aria-label="Filter event rules by status"
-              >
-                <option value="all">All scopes ({rules.length})</option>
-                <option value="any">Any status ({rules.filter((r) => !r.status_id).length})</option>
-                {usedStatusKeys.map((key) => (
-                  <option key={key} value={key}>
-                    {statusNameByKey[key] ?? key}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v)}>
+                <SelectTrigger className="w-44" aria-label="Filter event rules by status">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All scopes ({rules.length})</SelectItem>
+                  <SelectItem value="any">Any status ({rules.filter((r) => !r.status_id).length})</SelectItem>
+                  {usedStatusKeys.map((key) => (
+                    <SelectItem key={key} value={key}>
+                      {statusNameByKey[key] ?? key}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             )}
             {canEdit && (
               <Button size="sm" onClick={() => onAddRule()}>

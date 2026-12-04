@@ -9,7 +9,7 @@ import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Page, PageHeader } from "@/components/ui/page-header";
 import { Panel } from "@/components/ui/panel";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
@@ -461,48 +461,68 @@ export default function PersonPage() {
         {grantDraft && (
           <div className="flex flex-col gap-3 text-sm">
             <Labeled label="Role" required>
-              <NativeSelect value={grantDraft.role} onChange={(e) => setGrantDraft({ ...grantDraft, role: e.target.value, scope_kind: "global", scope: "" })}>
-                <option value="">Choose a role…</option>
-                {grantable.map((r) => (
-                  <option key={r.urn} value={r.urn}>
-                    {r.name} {r.is_system ? "" : "(custom)"}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={grantDraft.role} onValueChange={(v) => setGrantDraft({ ...grantDraft, role: v, scope_kind: "global", scope: "" })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">Choose a role…</SelectItem>
+                  {grantable.map((r) => (
+                    <SelectItem key={r.urn} value={r.urn}>
+                      {r.name} {r.is_system ? "" : "(custom)"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Labeled>
             {chosen && (
               <Labeled label="Scope" required hint={chosen.scopes.length === 1 ? "This role is granted everywhere only." : undefined}>
-                <NativeSelect value={grantDraft.scope_kind} onChange={(e) => setGrantDraft({ ...grantDraft, scope_kind: e.target.value, scope: "" })}>
-                  {chosen.scopes.map((s) => (
-                    <option key={s} value={s}>
-                      {SCOPE_LABEL[s] ?? s}
-                    </option>
-                  ))}
-                </NativeSelect>
+                <Select value={grantDraft.scope_kind} onValueChange={(v) => setGrantDraft({ ...grantDraft, scope_kind: v, scope: "" })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {chosen.scopes.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {SCOPE_LABEL[s] ?? s}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Labeled>
             )}
             {grantDraft.scope_kind === "team" && (
               <Labeled label="Team" required>
-                <NativeSelect value={grantDraft.scope} onChange={(e) => setGrantDraft({ ...grantDraft, scope: e.target.value })}>
-                  <option value="">Choose a team…</option>
-                  {teams.filter((t) => t.is_active).map((t) => (
-                    <option key={t.slug} value={t.slug}>
-                      {t.name}
-                    </option>
-                  ))}
-                </NativeSelect>
+                <Select value={grantDraft.scope} onValueChange={(v) => setGrantDraft({ ...grantDraft, scope: v })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="">Choose a team…</SelectItem>
+                    {teams.filter((t) => t.is_active).map((t) => (
+                      <SelectItem key={t.slug} value={t.slug}>
+                        {t.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Labeled>
             )}
             {grantDraft.scope_kind === "department" && (
               <Labeled label="Department" required>
-                <NativeSelect value={grantDraft.scope} onChange={(e) => setGrantDraft({ ...grantDraft, scope: e.target.value })}>
-                  <option value="">Choose a department…</option>
-                  {departments.map((d) => (
-                    <option key={d.code} value={d.code}>
-                      {d.name} ({d.code})
-                    </option>
-                  ))}
-                </NativeSelect>
+                <Select value={grantDraft.scope} onValueChange={(v) => setGrantDraft({ ...grantDraft, scope: v })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="">Choose a department…</SelectItem>
+                    {departments.map((d) => (
+                      <SelectItem key={d.code} value={d.code}>
+                        {d.name} ({d.code})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Labeled>
             )}
             <Labeled label="Ends" hint="Leave empty for no end date. Cover for a holiday ends on its own.">
@@ -576,25 +596,35 @@ export default function PersonPage() {
               </Labeled>
             ))}
             <Labeled label="Department" hint="A move flags their department-scoped grants for review.">
-              <NativeSelect value={profile.department} onChange={(e) => setProfile({ ...profile, department: e.target.value })}>
-                {departments.map((d) => (
-                  <option key={d.code} value={d.code}>
-                    {d.name} ({d.code})
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={profile.department} onValueChange={(v) => setProfile({ ...profile, department: v })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {departments.map((d) => (
+                    <SelectItem key={d.code} value={d.code}>
+                      {d.name} ({d.code})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Labeled>
             <Labeled label="Line manager">
-              <NativeSelect value={profile.line_manager} onChange={(e) => setProfile({ ...profile, line_manager: e.target.value })}>
-                <option value="">None</option>
-                {people
-                  .filter((p) => p.username !== username && p.is_active)
-                  .map((p) => (
-                    <option key={p.username} value={p.username}>
-                      {p.username}
-                    </option>
-                  ))}
-              </NativeSelect>
+              <Select value={profile.line_manager} onValueChange={(v) => setProfile({ ...profile, line_manager: v })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">None</SelectItem>
+                  {people
+                    .filter((p) => p.username !== username && p.is_active)
+                    .map((p) => (
+                      <SelectItem key={p.username} value={p.username}>
+                        {p.username}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
             </Labeled>
             <Labeled label="Reason" required className="sm:col-span-2">
               <Input value={profile.reason} maxLength={500} onChange={(e) => setProfile({ ...profile, reason: e.target.value })} />

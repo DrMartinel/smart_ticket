@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Page, PageHeader } from "@/components/ui/page-header";
 import { Card } from "@/components/ui/card";
 import { ErrorState, TableStatus } from "@/components/ui/states";
@@ -239,39 +239,59 @@ export default function AccessReviewsPage() {
               <Input value={draft.name} placeholder="Q4 editors" onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
             </Labeled>
             <Labeled label="Role" hint="Empty for every manual grant.">
-              <NativeSelect value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value })}>
-                <option value="">All roles</option>
-                {roles.filter((r) => !UNGRANTABLE_ROLES.has(r.urn)).map((r) => (
-                  <option key={r.urn} value={r.urn}>
-                    {r.name}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={draft.role} onValueChange={(v) => setDraft({ ...draft, role: v })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">All roles</SelectItem>
+                  {roles.filter((r) => !UNGRANTABLE_ROLES.has(r.urn)).map((r) => (
+                    <SelectItem key={r.urn} value={r.urn}>
+                      {r.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Labeled>
             <Labeled label="Department" hint="People in it and below.">
-              <NativeSelect value={draft.department} onChange={(e) => setDraft({ ...draft, department: e.target.value })}>
-                <option value="">All departments</option>
-                {departments.map((d) => (
-                  <option key={d.code} value={d.code}>
-                    {d.name} ({d.code})
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={draft.department} onValueChange={(v) => setDraft({ ...draft, department: v })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">All departments</SelectItem>
+                  {departments.map((d) => (
+                    <SelectItem key={d.code} value={d.code}>
+                      {d.name} ({d.code})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Labeled>
             <Labeled label="Fallback reviewer" required hint="Answers grants nobody else can.">
-              <NativeSelect value={draft.fallback_reviewer} onChange={(e) => setDraft({ ...draft, fallback_reviewer: e.target.value })}>
-                {people.map((p) => (
-                  <option key={p.username} value={p.username}>
-                    {p.username}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={draft.fallback_reviewer} onValueChange={(v) => setDraft({ ...draft, fallback_reviewer: v })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {people.map((p) => (
+                    <SelectItem key={p.username} value={p.username}>
+                      {p.username}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Labeled>
             <Labeled label="Unanswered at close">
-              <NativeSelect value={draft.on_no_answer} onChange={(e) => setDraft({ ...draft, on_no_answer: e.target.value as Draft["on_no_answer"] })}>
-                <option value="flag">Flag for review</option>
-                <option value="revoke">Revoke</option>
-              </NativeSelect>
+              <Select value={draft.on_no_answer} onValueChange={(v) => setDraft({ ...draft, on_no_answer: v as Draft["on_no_answer"] })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="flag">Flag for review</SelectItem>
+                  <SelectItem value="revoke">Revoke</SelectItem>
+                </SelectContent>
+              </Select>
             </Labeled>
             <Labeled label="Closes" hint="Empty for the default period.">
               <Input type="date" value={draft.closes_at} onChange={(e) => setDraft({ ...draft, closes_at: e.target.value })} />

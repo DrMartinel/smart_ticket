@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { SessionUser } from "@/lib/session";
 import type { TeamOut } from "@/lib/types/generated";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { P, canEverywhere } from "@/lib/permissions";
 
 export function useVisibleTeams(user: SessionUser | null): TeamOut[] {
@@ -41,14 +41,19 @@ export default function TeamPicker({
   return (
     <label className="flex w-full flex-col gap-1.5 sm:w-[200px]">
       <span className="text-xs font-medium text-foreground/80">Team</span>
-      <NativeSelect value={value} onChange={(e) => onChange(e.target.value)}>
-        {!teams.some((t) => t.slug === value) && <option value={value}>{value}</option>}
-        {teams.map((t) => (
-          <option key={t.slug} value={t.slug}>
-            {t.name}
-          </option>
-        ))}
-      </NativeSelect>
+      <Select value={value} onValueChange={(v) => onChange(v)}>
+        <SelectTrigger>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {!teams.some((t) => t.slug === value) && <SelectItem value={value}>{value}</SelectItem>}
+          {teams.map((t) => (
+            <SelectItem key={t.slug} value={t.slug}>
+              {t.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </label>
   );
 }

@@ -24,7 +24,7 @@ import {
   type WorkflowDetail,
 } from "@/lib/lifecycle";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -298,26 +298,36 @@ export function TransitionDialog({
           </Labeled>
           <div className="grid gap-4 sm:grid-cols-2">
             <Labeled label="From">
-              <NativeSelect value={from} onChange={(e) => setFrom(e.target.value)} disabled={!!transition}>
-                <option value="">Choose…</option>
-                {statuses.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={from} onValueChange={(v) => setFrom(v)} disabled={!!transition}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">Choose…</SelectItem>
+                  {statuses.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>
+                      {s.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Labeled>
             <Labeled label="To">
-              <NativeSelect value={to} onChange={(e) => setTo(e.target.value)} disabled={!!transition}>
-                <option value="">Choose…</option>
-                {statuses
-                  .filter((s) => !s.is_pipeline && s.id !== from)
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-              </NativeSelect>
+              <Select value={to} onValueChange={(v) => setTo(v)} disabled={!!transition}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">Choose…</SelectItem>
+                  {statuses
+                    .filter((s) => !s.is_pipeline && s.id !== from)
+                    .map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
             </Labeled>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -528,14 +538,19 @@ export function DeleteDialog({
               : "No transitions use this status."}
           </p>
           <Labeled label="Move its tickets to" hint="Required if any ticket is in this status now.">
-            <NativeSelect value={migrateTo} onChange={(e) => setMigrateTo(e.target.value)}>
-              <option value="">No tickets to move</option>
-              {targets.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select value={migrateTo} onValueChange={(v) => setMigrateTo(v)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">No tickets to move</SelectItem>
+                {targets.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </Labeled>
         </div>
       ) : (
