@@ -168,8 +168,6 @@ interface MockTicketEntry {
       policy: { pii_level: string; injection_detected: boolean; mass_incident: boolean };
       classification: { category_choice: string | null; category_confidence: number };
     };
-    trust_score: number;
-    trust_contributions: Record<string, number>;
     routing_decisions: {
       branch: string;
       reason_code: string;
@@ -685,18 +683,17 @@ function buildTickets(user: CurrentUser, teamSlug: string, runbooks: RunbookOut[
     reopened_count: 0,
     routing: [
       {
-        branch: "hitl",
-        reason_code: "trust_below_route_threshold",
-        reason_detail: "Trust score 0.64 is below the auto-route threshold (0.75).",
+        branch: "auto_route",
+        reason_code: "insufficient_context",
+        reason_detail: "The AI said the ticket did not give it enough to suggest an action.",
         held_back: false,
         decided_at: isoOffset(-37),
       },
     ],
     ai: {
-      proposed_intent: "route_team",
+      proposed_intent: "insufficient_context",
       category: "network",
       category_confidence: 0.89,
-      trust_score: 0.64,
       degraded_reason: null,
       injection_detected: false,
     },
@@ -741,18 +738,12 @@ function buildTickets(user: CurrentUser, teamSlug: string, runbooks: RunbookOut[
         policy: { pii_level: "sensitive", injection_detected: false, mass_incident: false },
         classification: { category_choice: "network", category_confidence: 0.89 },
       },
-      trust_score: 0.64,
-      trust_contributions: {
-        rerank_top1: 0.34,
-        rerank_margin: 0.08,
-        category_confidence: 0.22,
-      },
       routing_decisions: [
         {
-          branch: "hitl",
-          reason_code: "trust_below_route_threshold",
-          reason_detail: "Trust score 0.64 is below the auto-route threshold (0.75).",
-          gate_failed: "trust_score >= 0.75",
+          branch: "auto_route",
+          reason_code: "insufficient_context",
+          reason_detail: "The AI said the ticket did not give it enough to suggest an action.",
+          gate_failed: null,
           held_back: false,
         },
       ],
@@ -808,7 +799,6 @@ function buildTickets(user: CurrentUser, teamSlug: string, runbooks: RunbookOut[
       proposed_intent: "runbook",
       category: "access",
       category_confidence: 0.96,
-      trust_score: 0.88,
       degraded_reason: null,
       injection_detected: false,
     },
@@ -946,10 +936,9 @@ function buildTickets(user: CurrentUser, teamSlug: string, runbooks: RunbookOut[
       },
     ],
     ai: {
-      proposed_intent: "route_team",
+      proposed_intent: "no_runbook",
       category: "access",
       category_confidence: 0.93,
-      trust_score: 0.86,
       degraded_reason: null,
       injection_detected: false,
     },
@@ -1012,10 +1001,9 @@ function buildTickets(user: CurrentUser, teamSlug: string, runbooks: RunbookOut[
       },
     ],
     ai: {
-      proposed_intent: "route_team",
+      proposed_intent: "no_runbook",
       category: "compute",
       category_confidence: 0.91,
-      trust_score: 0.84,
       degraded_reason: null,
       injection_detected: false,
     },
@@ -1741,7 +1729,7 @@ function buildSession(user: CurrentUser, tourId: string, phase: string): MockSes
     thresholds: {
       version: "v1.4.0-demo",
       sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      yaml: "version: v1.4.0-demo\nrouting:\n  auto_route_min_trust: 0.75\n  category_min_confidence: 0.70\nretrieval:\n  min_rerank_confidence: 0.65\n",
+      yaml: "version: v1.4.0-demo\nclassification:\n  min_confidence: 0.70\nretrieval:\n  min_rerank_confidence: 0.65\n",
     },
     securitySummary: {
       days: 30,

@@ -18,6 +18,7 @@ export const REASON_TEXT: Record<ReasonCode, string> = {
   mass_incident: "Many similar tickets arrived at once: this looks like an incident affecting many people.",
   retrieval_below_floor: "No knowledge-base page matched the question well enough to answer it.",
   trust_below_route_threshold: "Confidence was too low to route automatically.",
+  insufficient_context: "The AI said the ticket did not give it enough to suggest an action.",
   category_low_confidence: "The AI was not sure which category this belongs to.",
   category_set_invalid: "The category list has no security category, or the AI chose a category not on it.",
   category_not_routable: "Its category is not yet routed automatically; a person routes it.",
@@ -49,6 +50,7 @@ export const REASON_TEXT: Record<ReasonCode, string> = {
 };
 
 export const INTENT_LABEL: Record<string, string> = {
+  no_runbook: "No runbook fits; the team handles it",
   route_to_team: "Route to a team",
   runbook: "Run a runbook (needs approval)",
   insufficient_context: "Not enough information to act",

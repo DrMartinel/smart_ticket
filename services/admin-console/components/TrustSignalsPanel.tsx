@@ -33,8 +33,6 @@ interface TrustSignals {
 
 export interface TrustSignalsPanelProps {
   trustSignals: TrustSignals | null;
-  trustScore: number | null;
-  trustContributions: Record<string, number> | null;
   routingDecision: RoutingDecision | null;
 }
 
@@ -50,15 +48,10 @@ function Bar({ value, max = 1 }: { value: number; max?: number }) {
 
 /**
  * Shows WHY a ticket landed where it did — reason code, the specific
- * gate that failed (if any), retrieval and category signals, and the
- * trust-score contribution breakdown. A bare number teaches a reviewer
- * nothing (spec §4.4); this exists so "why did this only score 0.62" has
- * an answer on screen, not just in a database column.
+ * gate that failed (if any), and the retrieval and category signals.
  */
 export default function TrustSignalsPanel({
   trustSignals,
-  trustScore,
-  trustContributions,
   routingDecision,
 }: TrustSignalsPanelProps) {
   if (!trustSignals || !routingDecision) {
@@ -83,12 +76,6 @@ export default function TrustSignalsPanel({
             </Badge>
           )}
         </div>
-        {trustScore !== null && (
-          <div className="text-right">
-            <div className="text-2xl font-semibold tabular-nums">{trustScore.toFixed(2)}</div>
-            <div className="text-xs text-muted-foreground">trust score</div>
-          </div>
-        )}
       </div>
 
       <div>
@@ -100,27 +87,6 @@ export default function TrustSignalsPanel({
           </div>
         )}
       </div>
-
-      {trustContributions && Object.keys(trustContributions).length > 0 && (
-        <div>
-          <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Trust score contributions
-          </div>
-          <div className="flex flex-col gap-1.5">
-            {Object.entries(trustContributions)
-              .sort((a, b) => b[1] - a[1])
-              .map(([feature, contribution]) => (
-                <div key={feature} className="flex items-center gap-2 text-xs">
-                  <span className="w-44 shrink-0 truncate text-muted-foreground">{feature}</span>
-                  <span className={`w-14 shrink-0 text-right tabular-nums ${contribution < 0 ? "text-danger" : ""}`}>
-                    {contribution >= 0 ? "+" : ""}
-                    {contribution.toFixed(3)}
-                  </span>
-                </div>
-              ))}
-          </div>
-        </div>
-      )}
 
       <div>
         <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Retrieval</div>

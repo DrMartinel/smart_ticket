@@ -55,7 +55,7 @@ export type TargetRule = "reporter" | "any";
 
 export type RunbookRisk = "low" | "high";
 
-export type ReasonCode = "injection_detected" | "pii_critical" | "pii_mask_failed" | "schema_invalid" | "mass_incident" | "retrieval_below_floor" | "trust_below_route_threshold" | "category_low_confidence" | "category_set_invalid" | "category_not_routable" | "ai_engine_unavailable" | "embedding_unavailable" | "budget_exceeded" | "all_llm_down" | "circuit_open" | "all_checks_passed" | "agent_step_limit" | "agent_tool_limit" | "agent_budget_exceeded" | "agent_tool_failed" | "agent_tool_outcome_unknown" | "agent_injection_detected" | "agent_injection_in_result" | "agent_model_unavailable" | "agent_schema_invalid" | "agent_token_refused" | "agent_off" | "agent_conversation_ended" | "agent_mask_failed" | "agent_pii_critical" | "agent_engine_unavailable" | "agent_needs_staff" | "agent_decision_low_confidence" | "agent_unresolved" | "agent_guard_unmet";
+export type ReasonCode = "injection_detected" | "pii_critical" | "pii_mask_failed" | "schema_invalid" | "mass_incident" | "retrieval_below_floor" | "insufficient_context" | "trust_below_route_threshold" | "category_low_confidence" | "category_set_invalid" | "category_not_routable" | "ai_engine_unavailable" | "embedding_unavailable" | "budget_exceeded" | "all_llm_down" | "circuit_open" | "all_checks_passed" | "agent_step_limit" | "agent_tool_limit" | "agent_budget_exceeded" | "agent_tool_failed" | "agent_tool_outcome_unknown" | "agent_injection_detected" | "agent_injection_in_result" | "agent_model_unavailable" | "agent_schema_invalid" | "agent_token_refused" | "agent_off" | "agent_conversation_ended" | "agent_mask_failed" | "agent_pii_critical" | "agent_engine_unavailable" | "agent_needs_staff" | "agent_decision_low_confidence" | "agent_unresolved" | "agent_guard_unmet";
 
 export type Language = "vi" | "en";
 
@@ -134,17 +134,15 @@ export interface PriorTurn {
   question_masked: string;
 }
 
-export interface RouteProposal {
-  proposed_intent: "route_to_team";
+export interface NoRunbookProposal {
+  proposed_intent: "no_runbook";
   rationale: string;
-  self_confidence: number;
 }
 
 export interface RunbookProposal {
   proposed_intent: "runbook";
   runbook_id: string;
   draft_payload: Record<string, unknown>;
-  self_confidence: number;
 }
 
 export interface InsufficientContext {
@@ -178,20 +176,12 @@ export interface EngineSignals {
   retrieval: RetrievalSignals;
   classification: ClassificationSignals;
   injection_detected: boolean;
-  llm_self_confidence?: number | null;
 }
 
 export interface TrustSignals {
   retrieval: RetrievalSignals;
   policy: PolicySignals;
   classification: ClassificationSignals;
-  llm_self_confidence?: number | null;
-}
-
-export interface TrustScore {
-  value: number;
-  model_version: string;
-  contributions?: Record<string, number>;
 }
 
 export interface RoutingDecision {
@@ -199,7 +189,6 @@ export interface RoutingDecision {
   reason_code: ReasonCode;
   reason_detail?: string;
   gate_failed?: string | null;
-  trust?: number | null;
   category?: string | null;
   queue?: ReviewQueue | null;
   priority?: number;
@@ -533,7 +522,6 @@ export interface AiSummaryOut {
   proposed_intent: string | null;
   category: string | null;
   category_confidence: number | null;
-  trust_score: number | null;
   degraded_reason: string | null;
   injection_detected: boolean;
 }
@@ -3020,7 +3008,7 @@ export interface DecideIn {
 }
 
 export type LLMProposal =
-  | RouteProposal
+  | NoRunbookProposal
   | RunbookProposal
   | InsufficientContext;
 

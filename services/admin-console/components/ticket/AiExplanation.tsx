@@ -17,8 +17,6 @@ import type { StaffTicketDetail } from "@/lib/types/generated";
 
 interface ReviewScores {
   trust_signals: TrustSignalsPanelProps["trustSignals"];
-  trust_score: number | null;
-  trust_contributions: Record<string, number> | null;
   routing_decisions: TrustSignalsPanelProps["routingDecision"][];
 }
 
@@ -82,12 +80,6 @@ export default function AiExplanation({ detail, canSeeScores }: { detail: StaffT
                             </span>
                           )}
                         </dd>
-                        {detail.ai.trust_score !== null && (
-                          <>
-                            <dt className="text-muted-foreground">Trust score</dt>
-                            <dd className="num">{detail.ai.trust_score.toFixed(2)}</dd>
-                          </>
-                        )}
                         {detail.ai.degraded_reason && (
                           <>
                             <dt className="text-muted-foreground">Problem</dt>
@@ -105,8 +97,6 @@ export default function AiExplanation({ detail, canSeeScores }: { detail: StaffT
                       <div className="mt-3">
                         <TrustSignalsPanel
                           trustSignals={reviewItem.trust_signals}
-                          trustScore={reviewItem.trust_score}
-                          trustContributions={reviewItem.trust_contributions}
                           routingDecision={reviewItem.routing_decisions[0] ?? null}
                         />
                       </div>
