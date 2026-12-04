@@ -1,6 +1,6 @@
-// A ticket's workflow as a small graph: the main line left to right, side statuses under the step they branch from, and the next statuses as buttons.
+// A ticket's workflow as a small graph, top to bottom: the main line, side statuses under the step they branch from, and the next statuses as buttons.
 
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { type StatusBrief, type TicketLifecycle, type TicketMove, type TicketTransfer, moveName } from "@/lib/lifecycle";
 
 type Place = "now" | "next" | "past" | "later";
@@ -14,7 +14,7 @@ const STYLE: Record<Place, string> = {
 
 const WORD: Record<Place, string> = { now: "now", next: "next", past: "been there", later: "later" };
 
-const NODE = "inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[13px]";
+const NODE = "inline-flex min-h-8 max-w-full items-center rounded-md border px-2.5 text-left text-[13px]";
 
 function hint(move: TicketMove): string {
   const parts = [moveName(move)];
@@ -29,6 +29,7 @@ export default function WorkflowMap({
   transfers,
   onMove,
   busy = false,
+  actions,
 }: {
   lifecycle: TicketLifecycle;
   moves: TicketMove[];
@@ -36,6 +37,8 @@ export default function WorkflowMap({
   /** Given, a next status is a button that starts that move. */
   onMove?: (move: TicketMove) => void;
   busy?: boolean;
+  /** Buttons under the graph. */
+  actions?: ReactNode;
 }) {
   const here = lifecycle.workflow_status;
   const byStatus = new Map(moves.map((m) => [m.status.id, m]));
@@ -70,39 +73,44 @@ export default function WorkflowMap({
   };
 
   const notStarted = !here || here.is_pipeline;
+  const step = "border-l-2 border-border pb-2.5 pl-3 last:pb-0";
 
   return (
-    <nav aria-label={`${lifecycle.workflow_name ?? "Workflow"} statuses`} data-tour="ticket-status" className="flex flex-wrap items-start gap-y-2">
-      {notStarted && (
-        <span className="flex items-center">
-          <span aria-current="step" className={`${NODE} ${STYLE.now}`}>
-            Not started
-          </span>
-          <span aria-hidden className="h-px w-5 bg-border-strong" />
-        </span>
-      )}
-      {lifecycle.map.map((step, i) => (
-        <span key={step.status.id} className="flex flex-col items-stretch">
-          <span className="flex items-center">
-            {node(step.status)}
-            {i < lifecycle.map.length - 1 && <span aria-hidden className="h-px min-w-5 flex-1 bg-border-strong" />}
-          </span>
-            {step.side.length > 0 && (
-              <span className="mr-5 ml-3 flex flex-col items-start gap-1.5 border-l border-dashed border-border-strong pt-1.5 pl-2.5">
-                {step.side.map((s) => (
-                  <Fragment key={s.id}>{node(s)}</Fragment>
+    <section aria-label="Status" data-tour="ticket-status" className="flex flex-col gap-2.5">
+      <div>
+        <h2 className="text-sm font-semibold">Status</h2>
+        {lifecycle.workflow_name && <p className="text-xs text-muted-foreground">{lifecycle.workflow_name} workflow</p>}
+      </div>
+      <ol aria-label={`${lifecycle.workflow_name ?? "Workflow"} statuses`} className="flex flex-col">
+        {notStarted && (
+          <li className={step}>
+            <span aria-current="step" className={`${NODE} ${STYLE.now}`}>
+              Not started
+            </span>
+          </li>
+        )}
+        {lifecycle.map.map((s) => (
+          <li key={s.status.id} className={step}>
+            {node(s.status)}
+            {s.side.length > 0 && (
+              <ul className="mt-1.5 ml-3 flex flex-col items-start gap-1.5 border-l border-dashed border-border-strong pl-2.5">
+                {s.side.map((x) => (
+                  <li key={x.id}>{node(x)}</li>
                 ))}
-              </span>
+              </ul>
             )}
-        </span>
-      ))}
+          </li>
+        ))}
+      </ol>
       {offMap.length > 0 && (
-        <span className="ml-4 flex flex-wrap items-center gap-1.5 border-l border-border pl-4">
+        <div className="flex flex-wrap gap-1.5">
           {offMap.map((m) => (
             <Fragment key={m.status.id}>{node(m.status)}</Fragment>
           ))}
-        </span>
+        </div>
       )}
-    </nav>
+      {onMove && moves.length > 0 && <p className="text-xs text-muted-foreground">Click an outlined step to move the ticket.</p>}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </section>
   );
 }

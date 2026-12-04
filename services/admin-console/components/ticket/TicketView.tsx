@@ -22,6 +22,7 @@ import AgentChat from "@/components/ticket/AgentChat";
 import AiExplanation from "@/components/ticket/AiExplanation";
 import Activity from "@/components/ticket/Activity";
 import Fold from "@/components/ticket/Fold";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import IncidentSummary from "@/components/ticket/IncidentSummary";
 import LinkIncidentDialog from "@/components/ticket/LinkIncidentDialog";
 import MoveDialog from "@/components/ticket/MoveDialog";
@@ -112,6 +113,7 @@ export default function TicketView({
   const [reassign, setReassign] = useState<ReassignOptionsOut | null>(null);
   // The status a move popup or the last stage is open for.
   const [popupTo, setPopupTo] = useState<string | null>(null);
+  const [tab, setTab] = useState("activity");
   const [resolvingTo, setResolvingTo] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<AgentActionOut[]>([]);
   const [draftsFailed, setDraftsFailed] = useState(false);
@@ -484,13 +486,11 @@ export default function TicketView({
   );
 
   const teamName = detail.assigned_team ? teamText(detail.assigned_team, teams) : null;
-  const usual = moves.find((m) => m.is_usual);
   const mine = detail.assignee === user.username;
   // Routed by the AI while one of its checks had a doubt.
   const unsure = decision?.branch === "auto_route" && decision.reason_code !== "all_checks_passed" && detail.stage === "work" ? decision : null;
   const sendsAway = mine && !resolved && reassign?.teams.some((t) => t.slug !== detail.assigned_team);
   const waitingForReply = detail.status.key === WAITING_ON_REQUESTER;
-  const usualOnTop = stage === "work" && mine && !lifecycle?.waiting_transform ? usual : undefined;
 
   const putBackButton = mine && can(user, P.ticketsTake) && !resolved && (
     <Button variant="ghost" disabled={busy} title="Nobody has it then, and others can take it" onClick={putBack}>
@@ -503,6 +503,26 @@ export default function TicketView({
     </Button>
   ) : (
     putBackButton
+  );
+
+  const showsGraph = Boolean(lifecycle && lifecycle.map.length > 0 && !resolving);
+  const showsCues = !resolved && !resolving && can(user, P.infraRead);
+  const showsRunbooks =
+    Boolean(runbookItem && can(user, P.runbooksExecute)) ||
+    Boolean(runsRunbooks && (unfinished.length > 0 || executions.length > 0 || (stage === "work" && owned)));
+  const runbookCount = unfinished.length + (runbookItem && can(user, P.runbooksExecute) ? 1 : 0);
+  const wrongTeamButton = sendsAway && (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={busy}
+      onClick={() => {
+        setWrongTeam(true);
+        setReassignOpen(true);
+      }}
+    >
+      Wrong team?
+    </Button>
   );
 
   const nextStepBar = () => {
@@ -545,39 +565,18 @@ export default function TicketView({
         </NextStepBar>
       );
     if (lifecycle?.waiting_transform) return <NextStepBar title="A move is running" detail="You can continue when it finishes" />;
+    if (mine && !waitingForReply && showsGraph) return null;
     return (
       <NextStepBar
         title={waitingForReply ? "Waiting for their reply" : mine ? "Work on this ticket" : `${detail.assignee} is working on it`}
         detail={waitingForReply ? "You can continue when they answer" : !mine && !detail.may_take ? "You can still reply or add a note" : undefined}
       >
         {detail.may_take && takeOrPutBack}
-        {sendsAway && (
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => {
-              setWrongTeam(true);
-              setReassignOpen(true);
-            }}
-          >
-            Wrong team?
-          </Button>
-        )}
-        {usualOnTop && (
-          <Button disabled={busy} title={`Moves to ${usualOnTop.status.name}`} onClick={() => startMove(usualOnTop)}>
-            {moveName(usualOnTop)}
-          </Button>
-        )}
+        {wrongTeamButton}
       </NextStepBar>
     );
   };
 
-  const block = (title: string, children: ReactNode, tour?: string) => (
-    <section className="flex flex-col gap-2" data-tour={tour}>
-      <h3 className="text-sm font-semibold">{title}</h3>
-      {children}
-    </section>
-  );
 
   return (
     <div className="@container flex min-w-0 flex-col gap-5">
@@ -602,15 +601,6 @@ export default function TicketView({
       <div className="grid min-w-0 gap-x-6 gap-y-5 @[640px]:grid-cols-[minmax(0,1fr)_236px] @[840px]:grid-cols-[minmax(0,1fr)_270px]">
       <div className="flex min-w-0 flex-col gap-5">
       {nextStepBar()}
-      {lifecycle && lifecycle.map.length > 0 && !resolving && (
-        <WorkflowMap
-          lifecycle={lifecycle}
-          moves={moves}
-          transfers={transfers}
-          busy={busy}
-          onMove={owned && !resolved && stage !== "review" && !lifecycle.waiting_transform ? startMove : undefined}
-        />
-      )}
 
       {unsure && (
         <Alert variant="warn">
@@ -704,12 +694,6 @@ export default function TicketView({
             )}
           </section>
 
-      {!resolved && !resolving && can(user, P.infraRead) && (
-        <Fold title="What we know" note="What the system read about this customer's cloud" tour="ticket-cues" open={touring}>
-          <CuesPanel publicId={detail.public_id} customer={detail.customer?.name ?? null} />
-        </Fold>
-      )}
-
       {whyHere}
       {decisionPanel}
 
@@ -767,41 +751,111 @@ export default function TicketView({
             </Panel>
           )}
 
-      {runbookItem && can(user, P.runbooksExecute) && (
-        <Panel title="Automatic fix" data-tour="ticket-runbook">
-                {runbookItem && (
-                  <RunbookPanel key={`${runbookItem.id}:${runbookItem.state}`} itemId={runbookItem.id} onChanged={() => void reload()} />
-                )}
-        </Panel>
-      )}
-
-      {runsRunbooks && unfinished.length > 0 && <Panel title="Runbooks not finished">{manualRunbooks}</Panel>}
-
+      <Tabs value={tab} onValueChange={setTab} className="gap-4">
+        <TabsList variant="line" className="h-10 w-full justify-start gap-1 overflow-x-auto rounded-none border-b border-border p-0 [&>button]:flex-none [&>button]:px-3">
+          <TabsTrigger value="activity">Activity</TabsTrigger>
+          {showsCues && <TabsTrigger value="cloud">What we know</TabsTrigger>}
+          {showsRunbooks && (
+            <TabsTrigger value="runbooks">
+              Runbooks
+              {runbookCount > 0 && <span className="num rounded-sm bg-warn/25 px-1 text-[11px] leading-4 text-warn">{runbookCount}</span>}
+            </TabsTrigger>
+          )}
+          <TabsTrigger value="details">Details</TabsTrigger>
+          <TabsTrigger value="ai">How the AI got here</TabsTrigger>
+        </TabsList>
+        <TabsContent value="activity">
           <Activity
             publicId={detail.public_id}
             version={detail.version}
             events={events}
             canWrite={canReply && stage === "work" && owned}
             hideWhenEmpty={detail.stage === "review"}
+            title={false}
             onChanged={() => void reload()}
           />
-      <Fold title="How the AI got here" tour="ticket-what-the-ai-concluded" open={touring}>
-        <AiExplanation detail={detail} canSeeScores={reviews} />
-      </Fold>
+        </TabsContent>
+        {showsCues && (
+          <TabsContent value="cloud" data-tour="ticket-cues">
+            <CuesPanel publicId={detail.public_id} customer={detail.customer?.name ?? null} />
+          </TabsContent>
+        )}
+        {showsRunbooks && (
+          <TabsContent value="runbooks" className="flex flex-col gap-5">
+            {runbookItem && can(user, P.runbooksExecute) && (
+              <Panel title="Automatic fix" data-tour="ticket-runbook">
+                <RunbookPanel key={`${runbookItem.id}:${runbookItem.state}`} itemId={runbookItem.id} onChanged={() => void reload()} />
+              </Panel>
+            )}
+            {runsRunbooks && manualRunbooks}
+          </TabsContent>
+        )}
+        <TabsContent value="details">
+          <Facts termWidth="120px" className="[&_*]:whitespace-normal">
+            <dt className="text-muted-foreground">Status</dt>
+            <dd>
+              <StatusChip name={detail.status.name} color={detail.status.color} />
+            </dd>
+            <dt className="text-muted-foreground">Type</dt>
+            <dd>{categoryName(detail.category) ?? "Not set"}</dd>
+            <dt className="text-muted-foreground">Team</dt>
+            <dd>{teamName ?? "None"}</dd>
+            {(detail.incident || (can(user, P.incidentsManage) && !resolved)) && (
+              <>
+                <dt className="text-muted-foreground">Incident</dt>
+                <dd>
+                  {detail.incident ? (
+                    detail.incident.title
+                  ) : (
+                    <Button variant="link" size="inline" onClick={() => setLinkOpen(true)}>
+                      Link to an incident
+                    </Button>
+                  )}
+                </dd>
+              </>
+            )}
+            <dt className="text-muted-foreground">Opened</dt>
+            <dd title={dateTime(detail.created_at)}>{relativeTime(detail.created_at)}</dd>
+            <dt className="text-muted-foreground">Requester</dt>
+            <dd className="break-words">{detail.reporter_person.email || detail.reporter_person.username}</dd>
+            {lifecycle?.workflow_name && (
+              <>
+                <dt className="text-muted-foreground">Workflow</dt>
+                <dd>{lifecycle.workflow_name}</dd>
+              </>
+            )}
+            {lifecycle?.field_values
+              .filter((v) => v.value !== null && v.value !== "" && v.value !== false)
+              .map((v) => (
+                <div key={v.field_id} className="contents">
+                  <dt className="text-muted-foreground">{v.field_name}</dt>
+                  <dd className="break-words whitespace-pre-wrap">{v.value === true ? "Yes" : String(v.value)}</dd>
+                </div>
+              ))}
+          </Facts>
+        </TabsContent>
+        <TabsContent value="ai" data-tour="ticket-what-the-ai-concluded">
+          <AiExplanation detail={detail} canSeeScores={reviews} />
+        </TabsContent>
+      </Tabs>
       </div>
 
       <aside
         aria-label="Details"
         data-tour="ticket-details"
-        className="flex min-w-0 flex-col gap-6 border-t border-border pt-5 @[640px]:sticky @[640px]:top-0 @[640px]:max-h-[calc(100dvh-5rem)] @[640px]:self-start @[640px]:overflow-y-auto @[640px]:border-t-0 @[640px]:border-l @[640px]:pt-3 @[640px]:pl-5"
+        className="order-first flex min-w-0 flex-col gap-6 border-b border-border pb-5 @[640px]:order-none @[640px]:border-b-0 @[640px]:pb-0 @[640px]:sticky @[640px]:top-0 @[640px]:max-h-[calc(100dvh-5rem)] @[640px]:self-start @[640px]:overflow-y-auto @[640px]:border-t-0 @[640px]:border-l @[640px]:pt-3 @[640px]:pl-5"
       >
+          {lifecycle && showsGraph && (
+            <WorkflowMap
+              actions={mine && !waitingForReply ? wrongTeamButton : undefined}
+              lifecycle={lifecycle}
+              moves={moves}
+              transfers={transfers}
+              busy={busy}
+              onMove={owned && !resolved && stage !== "review" && !lifecycle.waiting_transform ? startMove : undefined}
+            />
+          )}
               <Facts termWidth="76px" className="[&_*]:whitespace-normal">
-                <dt className="text-muted-foreground">Status</dt>
-                <dd>
-                  <StatusChip name={detail.status.name} color={detail.status.color} />
-                </dd>
-                <dt className="text-muted-foreground">Type</dt>
-                <dd>{categoryName(detail.category) ?? "Not set"}</dd>
                 <dt className="text-muted-foreground">Priority</dt>
                 <dd className="flex flex-wrap items-center gap-x-2">
                   <PriorityChip priority={detail.priority} />
@@ -810,6 +864,10 @@ export default function TicketView({
                       Change
                     </Button>
                   )}
+                </dd>
+                <dt className="text-muted-foreground">Deadline</dt>
+                <dd>
+                  {!detail.sla ? "None" : detail.sla.level === "paused" ? "Paused" : detail.sla.level === "met" ? "Met" : <Deadline badge={detail.sla} />}
                 </dd>
                 <dt className="text-muted-foreground">Owner</dt>
                 <dd data-tour="ticket-owner">
@@ -825,12 +883,6 @@ export default function TicketView({
                     </Button>
                   )}
                 </dd>
-                <dt className="text-muted-foreground">Team</dt>
-                <dd>{teamName ?? "None"}</dd>
-                <dt className="text-muted-foreground">Deadline</dt>
-                <dd>
-                  {!detail.sla ? "None" : detail.sla.level === "paused" ? "Paused" : detail.sla.level === "met" ? "Met" : <Deadline badge={detail.sla} />}
-                </dd>
                 <dt className="text-muted-foreground">Customer</dt>
                 <dd>
                   {detail.customer ? (
@@ -844,26 +896,7 @@ export default function TicketView({
                     "None"
                   )}
                 </dd>
-                {(detail.incident || (can(user, P.incidentsManage) && !resolved)) && (
-                  <>
-                    <dt className="text-muted-foreground">Incident</dt>
-                    <dd>
-                      {detail.incident ? (
-                        detail.incident.title
-                      ) : (
-                        <Button variant="link" size="inline" onClick={() => setLinkOpen(true)}>
-                          Link to an incident
-                        </Button>
-                      )}
-                    </dd>
-                  </>
-                )}
-                <dt className="text-muted-foreground">Opened</dt>
-                <dd title={dateTime(detail.created_at)}>{relativeTime(detail.created_at)}</dd>
-                <dt className="text-muted-foreground">Requester</dt>
-                <dd className="break-words">{detail.reporter_person.email || detail.reporter_person.username}</dd>
               </Facts>
-          {runsRunbooks && unfinished.length === 0 && (executions.length > 0 || (stage === "work" && owned)) && block("Runbooks", manualRunbooks)}
       </aside>
       </div>
 

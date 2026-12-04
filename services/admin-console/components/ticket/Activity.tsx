@@ -60,6 +60,7 @@ export default function Activity({
   events,
   canWrite,
   hideWhenEmpty = false,
+  title = true,
   onChanged,
 }: {
   publicId: string;
@@ -69,6 +70,8 @@ export default function Activity({
   canWrite: boolean;
   // Messages only, and nothing at all when there are none.
   hideWhenEmpty?: boolean;
+  /** Shows the section heading. */
+  title?: boolean;
   onChanged: () => void;
 }) {
   const [comments, setComments] = useState<CommentOut[]>([]);
@@ -141,7 +144,7 @@ export default function Activity({
 
   return (
     <section className="flex flex-col gap-3" data-tour="ticket-comments">
-      <h2 className="text-base font-semibold">{hideWhenEmpty ? "Messages so far" : "Activity"}</h2>
+      {title && <h2 className="text-base font-semibold">{hideWhenEmpty ? "Messages so far" : "Activity"}</h2>}
       {!hideWhenEmpty && (
         <div className="flex flex-wrap gap-1.5" data-tour="ticket-history">
           {FILTERS.map((f) => (
