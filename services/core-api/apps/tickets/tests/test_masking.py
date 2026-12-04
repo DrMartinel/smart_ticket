@@ -609,6 +609,22 @@ class TestSecretsWithoutAKeyword:
             ("redis://:hunter2@cache-01:6379/0", "hunter2"),
             ("amqp://u:p@ss/w0rd@mq", "w0rd"),
             ("mysql://root:12345@db", "12345"),
+            ('{"password": "hunter2x"}', "hunter2x"),
+            ("{'token':'abc123'}", "abc123"),
+            ('{"token":"abc"}', "abc"),
+            ("DB_PASSWORD=s3cr3t-value", "s3cr3t-value"),
+            ("export MYSQL_ROOT_PASSWORD: rootpw9", "rootpw9"),
+            ("AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI", "wJalrXUtnFEMI"),
+            ("client_secret=Zm9vYmFy", "Zm9vYmFy"),
+            (
+                "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA1\nqzX9\n-----END RSA PRIVATE KEY-----",
+                "MIIEpAIBAAKCAQEA1",
+            ),
+            ("-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk cut off", "b3BlbnNzaC1rZXk"),
+            (
+                "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADAN\n-----END PRIVATE KEY-----",
+                "MIIEvQIBADAN",
+            ),
         ],
     )
     def test_a_secret_is_critical_and_masked(self, text, secret):
@@ -625,6 +641,13 @@ class TestSecretsWithoutAKeyword:
             "postgres://app@db-01:5432/orders",
             "postgres://user:<password>@host/db",
             "ssh://host:22",
+            '{"password": ""}',
+            '{"password": null}',
+            '"nextForwardToken": "f/34783877304859518393868359594929986069206639495"',
+            "password_reset_url sent to the user",
+            "the token expired, please sign in again",
+            "-----BEGIN CERTIFICATE-----",
+            "-----BEGIN PUBLIC KEY-----",
         ],
     )
     def test_ordinary_text_is_not_a_secret(self, text):

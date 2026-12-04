@@ -44,6 +44,15 @@ CRITICAL_PATTERNS: dict[str, re.Pattern[str]] = {
         r"(?i)\b[a-z][a-z0-9+.-]{0,30}://[^\s:/?#@<>\"']{0,128}"
         r":(?!\d{1,5}[/?#])[^\s<>\"']{1,2048}@[^\s<>\"'/?#]+"
     ),
+    "KEYED_SECRET": re.compile(
+        r"(?i)(?<![a-z0-9_.-])[\"']?(?:[a-z0-9_.-]{0,40}[_.-])?"
+        r"(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)"
+        r"[\"']?\s*[:=]\s*[\"']?(?!(?:null|true|false|none)\b)[^\s\"',}]+"
+    ),
+    "PRIVATE_KEY": re.compile(
+        r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----"
+        r"(?:[\s\S]*?-----END [A-Z ]{0,40}PRIVATE KEY-----|[\s\S]*)"
+    ),
 }
 
 SENSITIVE_PATTERNS: dict[str, re.Pattern[str]] = {

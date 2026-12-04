@@ -88,7 +88,7 @@ No ticket status changes. A `pii_quarantine` row is read, never changed.
 | ID | Rule | Rationale | Enforced where |
 |---|---|---|---|
 | BR-F5-01 | A technician may reveal only on a ticket where they hold the claim on a review item (state `claimed`, v0.6.2), or are `assigned_to` | Need-to-know: the claim or the assignment is the reason they are looking (`TODO.md` item 1) | Reveal service, before decrypt |
-| BR-F5-02 | Critical labels (`PASSWORD`, `TOKEN`, `AWS_KEY`, `GENERIC_SECRET_ASSIGN`, `BEARER_TOKEN`, `JWT`, `URL_CREDENTIALS`) only for `security` | A leaked credential is an incident, not a support detail | Reveal service |
+| BR-F5-02 | Critical labels (`PASSWORD`, `TOKEN`, `AWS_KEY`, `GENERIC_SECRET_ASSIGN`, `BEARER_TOKEN`, `JWT`, `URL_CREDENTIALS`, `KEYED_SECRET`, `PRIVATE_KEY`) only for `security` | A leaked credential is an incident, not a support detail | Reveal service |
 | BR-F5-03 | Reason code from a fixed list **and** reason text of 10–500 characters | Spec §3.1: reason mandatory, non-empty | Request schema + service |
 | BR-F5-04 | Reason text is masked by the regex tier (`patterns.py`) only, not NER. A critical hit in the reason refuses the reveal | BR-X-06, without making reveals depend on ai-engine being up. Documented exception | Reveal service |
 | BR-F5-05 | Log row, decrypt and audit row are in one transaction. If the log insert fails, no plaintext leaves the function | Spec §3.1, CLAUDE.md "Current state" | `PiiReveal.reveal()`; test with a forced insert failure |
