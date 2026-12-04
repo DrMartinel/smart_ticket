@@ -35,6 +35,8 @@ ADDED_SINCE_SNAPSHOT: dict[str, Permission] = {
     "GET /api/teams/overview": Permission.TEAMS_READ,
     "GET /api/tickets/summary": Permission.TICKETS_READ,
     "POST /api/tickets/{public_id}/put-back": Permission.TICKETS_TAKE,
+    "POST /api/tickets/{public_id}/accept": Permission.TICKETS_TAKE,
+    "GET /api/tickets/scopes": Permission.TICKETS_READ,
     "GET /api/tickets/{public_id}/reassign-options": Permission.TICKETS_REASSIGN,
     "GET /api/itsm/tickets/{public_id}/runbooks": Permission.RUNBOOKS_EXECUTE,
     "POST /api/itsm/tickets/{public_id}/runbooks/{code}/execute": Permission.RUNBOOKS_EXECUTE,

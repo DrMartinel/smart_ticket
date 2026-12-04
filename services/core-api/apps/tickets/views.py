@@ -14,7 +14,10 @@ from apps.tickets.domain.insights import TicketSummary
 from apps.tickets.models import (
     CommentVisibility,
     PiiAccessLog,
+    ScopeKind,
+    ScopeTab,
     StaffFilter,
+    StaffScope,
     StaffView,
     Ticket,
     TicketBoard,
@@ -29,6 +32,7 @@ from apps.tickets.response_schema import (
     StaffTicketDetail,
     StaffTicketPage,
     StaffTicketBoard,
+    ScopeTabOut,
     TicketSummaryOut,
     TicketOut,
 )
@@ -53,11 +57,27 @@ router = Router(tags=["tickets"])
 pii_router = Router(tags=["pii"])
 
 
+def _scope(key: str) -> StaffScope | None:
+    if not key:
+        return None
+    scope = StaffScope.parse(key)
+    if scope is None:
+        raise HttpError(422, f"unknown scope {key!r}")
+    return scope
+
+
+@router.get("/scopes", auth=SessionAuth(), response=list[ScopeTabOut])
+@require(Permission.TICKETS_READ, agent=AgentTier.NONE)
+def ticket_scopes(request: AuthedRequest) -> list[ScopeTab]:
+    return Ticket.objects.scope_tabs(request.auth.user)
+
+
 @router.get("", auth=SessionAuth(), response=StaffTicketPage)
 @require(Permission.TICKETS_READ, agent=AgentTier.READ)
 def list_tickets(
     request: AuthedRequest,
     view: StaffView = StaffView.ALL,
+    scope: str = "",
     q: str = "",
     team: str = "",
     priority: str = "",
@@ -68,14 +88,16 @@ def list_tickets(
     limit: int = Query(50, ge=1, le=200),
 ) -> TicketPage:
     narrow = StaffFilter(q, team, priority, step, due_soon, owner)
-    return Ticket.objects.page(view, request.auth.user, narrow=narrow, number=page, size=limit)
+    return Ticket.objects.page(
+        view, request.auth.user, narrow=narrow, number=page, size=limit, scope=_scope(scope)
+    )
 
 
 @router.get("/board", auth=SessionAuth(), response=StaffTicketBoard)
 @require(Permission.TICKETS_READ, agent=AgentTier.READ)
 def ticket_board(
     request: AuthedRequest,
-    view: StaffView = StaffView.ALL,
+    scope: str = ScopeKind.MINE.value,
     q: str = "",
     team: str = "",
     priority: str = "",
@@ -85,7 +107,10 @@ def ticket_board(
     per_column: int = Query(50, ge=1, le=200),
 ) -> TicketBoard:
     narrow = StaffFilter(q, team, priority, step, due_soon, owner)
-    return Ticket.objects.board(request.auth.user, view=view, narrow=narrow, per_column=per_column)
+    shown = _scope(scope) or StaffScope(ScopeKind.MINE)
+    return Ticket.objects.board(
+        request.auth.user, scope=shown, narrow=narrow, per_column=per_column
+    )
 
 
 @router.get("/summary", auth=SessionAuth(), response=TicketSummaryOut)
@@ -93,6 +118,7 @@ def ticket_board(
 def ticket_summary(
     request: AuthedRequest,
     view: StaffView = StaffView.ALL,
+    scope: str = "",
     q: str = "",
     team: str = "",
     priority: str = "",
@@ -101,7 +127,7 @@ def ticket_summary(
     owner: str = "",
 ) -> TicketSummary:
     narrow = StaffFilter(q, team, priority, step, due_soon, owner)
-    return Ticket.objects.summary(view, request.auth.user, narrow)
+    return Ticket.objects.summary(view, request.auth.user, narrow, _scope(scope))
 
 
 @router.get("/{public_id}/detail", auth=SessionAuth(), response=StaffTicketDetail)
@@ -129,6 +155,13 @@ def get_ticket(request: AuthedRequest, public_id: str) -> Ticket:
 def take(request: AuthedRequest, public_id: str, payload: TakeIn) -> Ticket:
     _staff_ticket(request, public_id, Permission.TICKETS_TAKE)
     return assignment.take(public_id, request.auth.user, payload.expected_version)
+
+
+@router.post("/{public_id}/accept", auth=SessionAuth(), response=AssignedTicketOut)
+@require(Permission.TICKETS_TAKE, agent=AgentTier.NONE)
+def accept(request: AuthedRequest, public_id: str, payload: TakeIn) -> Ticket:
+    _staff_ticket(request, public_id, Permission.TICKETS_TAKE)
+    return assignment.accept(public_id, request.auth.user, payload.expected_version)
 
 
 @router.post("/{public_id}/put-back", auth=SessionAuth(), response=AssignedTicketOut)

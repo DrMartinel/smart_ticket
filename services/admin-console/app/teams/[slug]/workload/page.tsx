@@ -54,7 +54,7 @@ export default function WorkloadPage() {
 
   const team = teams.find((t) => t.slug === slug);
   const canEdit = supervises(user, slug);
-  const tickets = (more: Record<string, string>) => `/tickets?${new URLSearchParams({ view: "open", ...more })}`;
+  const tickets = (more: Record<string, string>) => `/tickets?${new URLSearchParams({ scope: `team:${slug}`, ...more })}`;
 
   const setAvailable = async (member: string, available: boolean) => {
     let refused = false;

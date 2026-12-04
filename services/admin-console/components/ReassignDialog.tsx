@@ -125,7 +125,7 @@ export default function ReassignDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title={takesOver ? "Take over this ticket" : wrongTeam ? "Send to the right team" : "Give to someone else"}
+      title={takesOver ? "Take over this ticket" : wrongTeam ? "Send to the right team" : "Reassign"}
       subtitle={`${ticket.subject} · now: ${ticket.team ?? "no team"} / ${ticket.assignee ?? "nobody yet"}`}
       footer={
         <>
@@ -133,7 +133,7 @@ export default function ReassignDialog({
             Cancel
           </Button>
           <Button disabled={busy || note.trim().length < noteMin || (wrongTeam && !moving) || (!takesOver && (!target || (categoryChoices.length > 1 && !toCategory)))} onClick={() => void submit()}>
-            {takesOver ? "Take over" : "Give"}
+            {takesOver ? "Take over" : "Reassign"}
           </Button>
         </>
       }

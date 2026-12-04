@@ -991,3 +991,74 @@ def test_the_detail_names_who_holds_the_review_and_who_may_take_it(network, api_
         .get(f"/api/tickets/{item.ticket.public_id}/reassign-options")
         .json()["may_take_over"]
     )
+
+
+# ── accepting ──
+
+
+def accept(client, ticket: Ticket):
+    ticket.refresh_from_db()
+    return post(
+        client, f"/api/tickets/{ticket.public_id}/accept", {"expected_version": ticket.version}
+    )
+
+
+def test_an_auto_routed_ticket_waits_for_its_owner_to_accept_it(network, api_as):
+    ticket = assigned(network)
+    assert ticket.accepted_at is None
+
+    assert accept(api_as(network.people["khoa"]), ticket).status_code == 200
+
+    ticket.refresh_from_db()
+    assert ticket.accepted_at is not None
+    assert AuditLog.objects.filter(event="ticket_accepted", ticket_id=ticket.id).count() == 1
+
+
+def test_only_its_owner_accepts_a_ticket(network, api_as):
+    ticket = assigned(network)
+
+    assert accept(api_as(network.people["duc"]), ticket).status_code == 403
+    ticket.refresh_from_db()
+    assert ticket.accepted_at is None
+
+
+def test_accepting_twice_changes_nothing(network, api_as):
+    ticket = assigned(network)
+    client = api_as(network.people["khoa"])
+    accept(client, ticket)
+    ticket.refresh_from_db()
+    first = (ticket.accepted_at, ticket.version)
+
+    assert accept(client, ticket).status_code == 200
+    ticket.refresh_from_db()
+    assert (ticket.accepted_at, ticket.version) == first
+
+
+def test_a_reassigned_ticket_waits_for_its_new_owner(network, api_as):
+    ticket = assigned(network)
+    client = api_as(network.people["khoa"])
+    accept(client, ticket)
+
+    response = reassign(
+        client, ticket, to_team="compute", reason_code="wrong_team", note="Phải là phần cứng"
+    )
+
+    assert response.status_code == 200, response.json()
+    ticket.refresh_from_db()
+    assert ticket.assigned_to != network.people["khoa"]
+    assert ticket.accepted_at is None
+
+
+def test_a_put_back_ticket_is_accepted_by_whoever_takes_it(network, api_as):
+    ticket = assigned(network)
+    khoa = api_as(network.people["khoa"])
+    accept(khoa, ticket)
+    ticket.refresh_from_db()
+    post(khoa, f"/api/tickets/{ticket.public_id}/put-back", {"expected_version": ticket.version})
+    ticket.refresh_from_db()
+    assert ticket.accepted_at is None
+
+    assert take(api_as(network.people["duc"]), ticket).status_code == 200
+
+    ticket.refresh_from_db()
+    assert (ticket.assigned_to, ticket.accepted_at is not None) == (network.people["duc"], True)

@@ -54,7 +54,8 @@ export default function TeamsPage() {
   const total = (k: "open" | "late" | "due_soon" | "available" | "members") => (teams ?? []).reduce((n, t) => n + t[k], 0);
   const findings = data?.findings ?? [];
   const shownFindings = allFindings ? findings : findings.slice(0, FINDINGS_SHOWN);
-  const tickets = (more: Record<string, string>) => `/tickets?${new URLSearchParams({ view: "open", ...more })}`;
+  const tickets = (more: Record<string, string>) =>
+    `/tickets?${new URLSearchParams({ scope: more.team ? `team:${more.team}` : "everyone", ...more })}`;
 
   return (
     <Page className="flex flex-col gap-4">

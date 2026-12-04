@@ -119,6 +119,33 @@ def test_the_detail_summarises_the_latest_ai_run(api_as, employee_user, technici
     assert ai["injection_detected"] is True
 
 
+def test_the_detail_shows_the_ai_s_runbook_as_a_suggestion(api_as, employee_user, technician_user):
+    from apps.tickets.models import AiRun
+
+    ticket = make_ticket(employee_user)
+    AiRun.objects.create(
+        ticket=ticket,
+        idempotency_key=f"{ticket.id}:1",
+        prompt_version="t",
+        model="t",
+        graph_version="t",
+        proposed_draft={
+            "proposed_intent": "runbook",
+            "runbook_id": "RB-RESET-PASSWORD",
+            "draft_payload": {"target_username": "lan.nt"},
+        },
+        trust_signals={},
+    )
+
+    ai = api_as(technician_user).get(f"/api/tickets/{ticket.public_id}/detail").json()["ai"]
+
+    assert ai["proposed_runbook"] == {
+        "proposed_runbook_id": "RB-RESET-PASSWORD",
+        "proposed_payload": {"target_username": "lan.nt"},
+    }
+    assert ticket.review_items.count() == 0
+
+
 def test_a_requester_cannot_read_the_detail_or_assign(api_as, employee_user):
     ticket = make_ticket(employee_user)
     client = api_as(employee_user)
@@ -143,35 +170,36 @@ def test_security_can_list_open_and_board_tickets(api_as, employee_user, securit
     assert client.get("/api/tickets/board").status_code == 200
 
 
-def test_the_board_shows_only_what_the_list_s_view_and_filters_show(
+def test_the_board_shows_only_what_the_list_s_scope_and_filters_show(
     api_as, employee_user, technician_user
 ):
     mine, urgent = make_ticket(employee_user), make_ticket(employee_user)
-    Ticket.objects.filter(pk=mine.pk).update(assigned_to=technician_user, priority="P3")
+    Ticket.objects.filter(pk__in=[mine.pk, urgent.pk]).update(assigned_to=technician_user)
+    Ticket.objects.filter(pk=mine.pk).update(priority="P3")
     Ticket.objects.filter(pk=urgent.pk).update(priority="P1")
     client = api_as(technician_user)
 
     def board(narrow: str) -> tuple[list[str], int]:
-        body = client.get(f"/api/tickets/board?{narrow}").json()
+        body = client.get(f"/api/tickets/board?scope=mine&{narrow}").json()
         return [r["public_id"] for r in body["items"]], sum(body["counts"].values())
 
-    assert board("view=all")[1] == 2
-    assert board("view=mine") == ([mine.public_id], 1)
+    assert board("")[1] == 2
     assert board("priority=P1") == ([urgent.public_id], 1)
-    assert board("step=take") == ([urgent.public_id], 1)
     assert board("team=no-such-team") == ([], 0)
+    listed = client.get("/api/tickets?scope=mine&priority=P1").json()
+    assert [r["public_id"] for r in listed["items"]] == [urgent.public_id]
 
 
-def test_the_board_s_work_view_hides_a_security_held_ticket_from_others(
+def test_the_board_hides_a_security_held_ticket_from_its_owner(
     api_as, employee_user, technician_user
 ):
     held = make_ticket(employee_user)
     Ticket.objects.filter(pk=held.pk).update(assigned_to=technician_user)
     ReviewItem.objects.create(ticket=held, queue="injection", priority=1)
 
-    board = api_as(technician_user).get("/api/tickets/board?view=work")
+    board = api_as(technician_user).get("/api/tickets/board?scope=mine")
 
-    assert board.json()["items"] == []
+    assert [card["public_id"] for card in board.json()["items"]] == []
 
 
 def test_the_summary_counts_exactly_what_the_list_shows(api_as, employee_user, technician_user):
@@ -344,13 +372,13 @@ def test_only_security_is_told_it_may_decide_a_security_review(
     assert may_decide(security_user) is True
 
 
-def test_security_is_not_told_it_may_decide_a_runbook(api_as, employee_user, security_user):
+def test_a_runbook_suggestion_is_not_shown_as_a_review(api_as, employee_user, security_user):
     ticket = make_ticket(employee_user)
     ReviewItem.objects.create(ticket=ticket, queue="runbook_approval", priority=2)
 
     [row] = api_as(security_user).get("/api/tickets").json()["items"]
 
-    assert row["review"]["may_decide"] is False
+    assert row["review"] is None
 
 
 def listed(client, query: str) -> list[str]:

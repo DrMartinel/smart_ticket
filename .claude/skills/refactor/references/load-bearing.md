@@ -60,8 +60,9 @@ guard and that comment is later trimmed, the entry is the record.
   comments in `masking.py`.*
 - **No router input carries the LLM's self-confidence.** *ADR-0003, ADR-0071;
   `test_router.py::test_no_router_input_carries_the_llms_self_confidence`.*
-- **`RunbookProposal` always goes to HITL**, with no threshold and no flag. *ADR-0006;
-  `test_router.py::test_runbook_always_hitl_even_with_perfect_signals`.*
+- **A runbook proposal's decision carries nothing to run.** The runbook is advice
+  shown to the resolver; only a person's press of Run executes one. *ADR-0072;
+  `test_router.py::test_a_runbook_proposal_never_carries_a_payload_to_run`.*
 - **Hard-gate order in `router.py`.** `mass_incident` comes before the duplicate and
   mask checks. *`test_router.py::test_mass_incident_escalates_before_mask_failed_check`.*
   A failed agent hand-off is the first doubt (`Router.evidence_doubt`, ADR-0066), before

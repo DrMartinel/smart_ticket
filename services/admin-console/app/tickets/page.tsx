@@ -1,6 +1,7 @@
 "use client";
 
-// Work: the tickets as figures, a list or a board, with the ticket open in a panel beside them.
+// Work: the tickets of one tab (mine, a team's, security's holds, everyone's) as a board, a list
+// or figures, with the ticket open in a panel beside them.
 
 import Link from "next/link";
 import { ChartNoAxesColumn, Columns3, List } from "lucide-react";
@@ -24,39 +25,19 @@ import { ApiError, api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import { nextStep } from "@/lib/next-step";
 import { P, can } from "@/lib/permissions";
-import type { StaffTicketPage, StaffTicketRow } from "@/lib/types/generated";
+import type { ScopeTabOut, StaffTicketPage, StaffTicketRow } from "@/lib/types/generated";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 50;
 // The width from which the panel leaves room for the list (Tailwind's xl).
 const PANEL_FITS = "(min-width: 1280px)";
 
-const TABS = [
-  { key: "work", label: "My work" },
-  { key: "review", label: "Review" },
-  { key: "open", label: "All" },
-  { key: "resolved", label: "Finished" },
-];
 const LAYOUTS = [
-  { key: "summary", label: "Summary", icon: ChartNoAxesColumn },
-  { key: "list", label: "List", icon: List },
   { key: "board", label: "Board", icon: Columns3 },
+  { key: "list", label: "List", icon: List },
+  { key: "summary", label: "Summary", icon: ChartNoAxesColumn },
 ];
-const TITLE: Record<string, string> = { all: "Every ticket" };
-const EMPTY: Record<string, string> = {
-  review: "Nothing is waiting for review.",
-  open: "No open tickets.",
-  resolved: "No finished tickets.",
-};
-// Addresses of the lists this page replaced.
-const OLD_VIEW: Record<string, string> = { mine: "work", team: "work" };
-
-const STEPS = [
-  { key: "review", label: "Review" },
-  { key: "take", label: "Take" },
-  { key: "work", label: "Being worked on" },
-  { key: "waiting", label: "Waiting for a reply" },
-];
+const MINE: ScopeTabOut = { key: "mine", label: "Mine", count: 0 };
 const PRIORITIES = [
   { key: "P1", label: "Urgent" },
   { key: "P2", label: "High" },
@@ -80,15 +61,14 @@ function Work() {
   const toast = useToast();
   const { active: touring } = useTours();
   const teams = useVisibleTeams(user);
-  const asked = search.get("view") ?? "work";
-  const view = OLD_VIEW[asked] ?? asked;
+  const scope = search.get("scope") ?? "mine";
   const open = search.get("ticket");
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [page, setPage] = useState(1);
-  // The pages read so far, by what was asked for, and the newest totals.
+  // The pages read so far, by what was asked for.
   const [pagesRead, setPagesRead] = useState<Record<string, StaffTicketPage>>({});
-  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [scopes, setScopes] = useState<ScopeTabOut[] | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [wide, setWide] = useState<boolean | null>(null);
@@ -97,12 +77,10 @@ function Work() {
   const [moveAsked, setMoveAsked] = useState<{ ticket: string; status: string } | null>(null);
   const [boardMoves, setBoardMoves] = useState(0);
 
-  const finished = view === "resolved" || view === "all";
-  const chosen = LAYOUTS.find((l) => l.key === search.get("layout"))?.key ?? "list";
-  const layout = finished ? "list" : chosen;
+  const layout = LAYOUTS.find((l) => l.key === search.get("layout"))?.key ?? "board";
   const board = layout === "board";
   const filters = new URLSearchParams(FILTERS.flatMap((key) => (search.get(key) ? [[key, search.get(key)!]] : [])));
-  const narrowed = finished ? "" : filters.toString();
+  const narrowed = filters.toString();
 
   useEffect(() => {
     const fits = window.matchMedia(PANEL_FITS);
@@ -112,56 +90,67 @@ function Work() {
     return () => fits.removeEventListener("change", read);
   }, []);
 
-  useEffect(() => setPage(1), [view, narrowed, submitted]);
+  useEffect(() => setPage(1), [scope, narrowed, submitted]);
+
+  useEffect(() => {
+    if (!user) return;
+    let current = true;
+    api
+      .get<ScopeTabOut[]>("/api/tickets/scopes")
+      .then((tabs) => current && setScopes(tabs))
+      .catch(() => current && setScopes([MINE]));
+    return () => {
+      current = false;
+    };
+  }, [user, attempt]);
 
   const params = new URLSearchParams(narrowed);
-  params.set("view", view);
+  params.set("scope", scope);
   params.set("page", String(page));
-  params.set("limit", layout !== "list" ? "1" : String(PAGE_SIZE));
+  params.set("limit", String(PAGE_SIZE));
   if (submitted) params.set("q", submitted);
   const asking = params.toString();
   const data = pagesRead[asking] ?? null;
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || layout !== "list") return;
     let current = true;
     setError(false);
     api
       .get<StaffTicketPage>(`/api/tickets?${asking}`)
-      .then((result) => {
-        if (!current) return;
-        setPagesRead((all) => ({ ...all, [asking]: result }));
-        setCounts(result.counts);
-      })
+      .then((result) => current && setPagesRead((all) => ({ ...all, [asking]: result })))
       .catch(() => current && setError(true));
     return () => {
       current = false;
     };
-  }, [user, asking, attempt]);
+  }, [user, asking, layout, attempt]);
 
   const refresh = useCallback(() => setAttempt((n) => n + 1), []);
 
   if (!user) return null;
 
+  const tabs = scopes ?? [MINE];
+  // An address kept from before, or a tab that has since emptied, still shows as a tab.
+  const shownTabs = tabs.some((t) => t.key === scope) ? tabs : [...tabs, { key: scope, label: scopeName(scope), count: 0 }];
   const rows = data?.items ?? [];
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
-  const show = (next: string, ticket?: string | null, as = chosen) => {
+  const show = (next: string, ticket?: string | null, as = layout) => {
     const params = new URLSearchParams(filters);
-    params.set("view", next);
-    if (as !== "list") params.set("layout", as);
+    if (next !== "mine") params.set("scope", next);
+    if (as !== "board") params.set("layout", as);
     if (ticket) params.set("ticket", ticket);
-    return `/tickets?${params}`;
+    const query = params.toString();
+    return query ? `/tickets?${query}` : "/tickets";
   };
   const setFilter = (key: string, value: string) => {
     const params = new URLSearchParams(search);
     if (value) params.set(key, value);
     else params.delete(key);
-    params.set("view", view);
     router.replace(`/tickets?${params}`, { scroll: false });
   };
   const openTicket = (id: string, moveTo?: string) => {
     setMoveAsked(moveTo ? { ticket: id, status: moveTo } : null);
-    router.push(show(view, id), { scroll: false });
+    router.push(show(scope, id), { scroll: false });
   };
 
   const take = async (t: StaffTicketRow) => {
@@ -188,7 +177,7 @@ function Work() {
     openTicket(id);
   };
   const takeButton = (t: StaffTicketRow) =>
-    view === "work" && !t.assignee && can(user, P.ticketsTake) && (t.stage === "work" || t.review?.may_decide) ? (
+    !t.assignee && !t.status.is_completed && can(user, P.ticketsTake) && (t.stage === "work" || t.review?.may_decide) ? (
       <Button size="sm" variant="outline" disabled={taking} aria-label={`Take ${t.public_id}`} onClick={() => void take(t)}>
         Take
       </Button>
@@ -231,17 +220,7 @@ function Work() {
       <TicketTable user={user} label={label} rows={items} teams={teams} onFollow={follow} onOpen={openTicket} onChanged={refresh} take={takeButton} />
     );
 
-  const inNoTeam = (user.teams ?? []).length === 0;
-  const anyFilter = Boolean(narrowed || submitted);
-  const mine = rows.filter((t) => t.assignee);
-  const unowned = rows.filter((t) => !t.assignee);
-  const section = (title: string, items: StaffTicketRow[], empty: string) =>
-    (items.length > 0 || page === 1) && (
-      <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        {items.length > 0 ? list(items, title) : <p className="py-2 text-sm text-muted-foreground">{empty}</p>}
-      </section>
-    );
+  const tabName = shownTabs.find((t) => t.key === scope)?.label ?? "Tickets";
 
   return (
     <div
@@ -253,44 +232,40 @@ function Work() {
       )}
     >
       <header className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3">
-        <h1 className="font-display text-xl font-semibold">{TITLE[view] ?? "Work"}</h1>
-        {!TITLE[view] && (
-          <nav aria-label="Which tickets" className="flex gap-1 text-sm">
-            {TABS.map((t) => (
-              <Link
-                key={t.key}
-                href={show(t.key)}
-                aria-current={t.key === view ? "page" : undefined}
-                className={cn(
-                  "rounded-md px-3 py-1.5",
-                  t.key === view ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {t.label}
-                {counts[t.key] !== undefined && <span className="num ml-1.5 text-xs text-muted-foreground">{counts[t.key]}</span>}
-              </Link>
-            ))}
-          </nav>
-        )}
-        {!finished && (
-          <nav aria-label="How to show them" className="flex gap-1 text-sm" data-tour="work-layout">
-            {LAYOUTS.filter((l) => l.key !== "board" || can(user, P.ticketsAllCategories)).map((l) => (
-              <Link
-                key={l.key}
-                href={show(view, open, l.key)}
-                scroll={false}
-                aria-current={l.key === layout ? "page" : undefined}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5",
-                  l.key === layout ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <l.icon className="size-4" aria-hidden />
-                {l.label}
-              </Link>
-            ))}
-          </nav>
-        )}
+        <h1 className="font-display text-xl font-semibold">Work</h1>
+        <nav aria-label="Whose tickets" className="flex flex-wrap gap-1 text-sm">
+          {shownTabs.map((t) => (
+            <Link
+              key={t.key}
+              href={show(t.key)}
+              aria-current={t.key === scope ? "page" : undefined}
+              className={cn(
+                "rounded-md px-3 py-1.5",
+                t.key === scope ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {t.label}
+              <span className="num ml-1.5 text-xs text-muted-foreground">{t.count}</span>
+            </Link>
+          ))}
+        </nav>
+        <nav aria-label="How to show them" className="flex gap-1 text-sm" data-tour="work-layout">
+          {LAYOUTS.map((l) => (
+            <Link
+              key={l.key}
+              href={show(scope, open, l.key)}
+              scroll={false}
+              aria-current={l.key === layout ? "page" : undefined}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5",
+                l.key === layout ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <l.icon className="size-4" aria-hidden />
+              {l.label}
+            </Link>
+          ))}
+        </nav>
         <form
           role="search"
           className="ml-auto w-full sm:w-56"
@@ -312,20 +287,17 @@ function Work() {
         </form>
       </header>
 
-      {!finished && (
-        <div className="mb-4 flex flex-wrap gap-2" data-tour="work-filters">
-          <DepartmentPicker size="sm" className="w-auto" aria-label="Team" nodes={teamNodes(teams)} value={filters.get("team") ?? ""} blank="Any team" onValueChange={(v) => setFilter("team", v)} />
-          <Choice label="Priority" value={filters.get("priority") ?? ""} any="Any priority" onChange={(v) => setFilter("priority", v)} options={PRIORITIES} />
-          <Choice label="Next step" value={filters.get("step") ?? ""} any="Any step" onChange={(v) => setFilter("step", v)} options={STEPS} />
-          <Choice label="Deadline" value={filters.get("due_soon") ?? ""} any="Any deadline" onChange={(v) => setFilter("due_soon", v)} options={[{ key: "true", label: "Late or due soon" }]} />
-          {filters.get("owner") && <Choice label="Owner" value={filters.get("owner")!} any="Anyone" onChange={(v) => setFilter("owner", v)} options={[]} />}
-        </div>
-      )}
+      <div className="mb-4 flex flex-wrap gap-2" data-tour="work-filters">
+        <DepartmentPicker size="sm" className="w-auto" aria-label="Team" nodes={teamNodes(teams)} value={filters.get("team") ?? ""} blank="Any team" onValueChange={(v) => setFilter("team", v)} />
+        <Choice label="Priority" value={filters.get("priority") ?? ""} any="Any priority" onChange={(v) => setFilter("priority", v)} options={PRIORITIES} />
+        <Choice label="Deadline" value={filters.get("due_soon") ?? ""} any="Any deadline" onChange={(v) => setFilter("due_soon", v)} options={[{ key: "true", label: "Late or due soon" }]} />
+        {filters.get("owner") && <Choice label="Owner" value={filters.get("owner")!} any="Anyone" onChange={(v) => setFilter("owner", v)} options={[]} />}
+      </div>
 
       {board ? (
         <TicketBoard
           user={user}
-          view={view}
+          scope={scope}
           filters={narrowed}
           query={submitted}
           teams={teams}
@@ -339,13 +311,14 @@ function Work() {
         />
       ) : layout === "summary" ? (
         <TicketSummary
-          view={view}
+          scope={scope}
           filters={narrowed}
           query={submitted}
           attempt={attempt}
           listOf={(more) => {
             const params = new URLSearchParams(filters);
-            params.set("view", view);
+            if (scope !== "mine") params.set("scope", scope);
+            params.set("layout", "list");
             for (const [filter, value] of Object.entries(more)) params.set(filter, value);
             return `/tickets?${params}`;
           }}
@@ -356,36 +329,19 @@ function Work() {
         </ErrorState>
       ) : !data ? (
         <LoadingState rows={8} label="Loading tickets" />
-      ) : rows.length === 0 && (view !== "work" || anyFilter) ? (
+      ) : rows.length === 0 ? (
         <EmptyState
-          title={submitted ? `Nothing matches "${submitted}"` : narrowed ? "Nothing matches these filters" : (EMPTY[view] ?? "No tickets yet.")}
+          title={submitted ? `Nothing matches "${submitted}"` : narrowed ? "Nothing matches these filters" : scope === "mine" ? "Nothing is yours right now." : "No tickets here."}
           action={
-            submitted && !finished ? (
+            narrowed ? (
               <Button asChild variant="outline">
-                <Link href={show("all")}>Search finished tickets too</Link>
-              </Button>
-            ) : narrowed ? (
-              <Button asChild variant="outline">
-                <Link href={`/tickets?view=${view}`}>Clear filters</Link>
+                <Link href={show(scope)}>Clear filters</Link>
               </Button>
             ) : undefined
           }
         />
-      ) : view === "work" ? (
-        <div data-tour="work-list" className="flex flex-col gap-6">
-          {section("Mine", mine, anyFilter ? "None of yours match." : "Nothing is yours right now.")}
-          {section(
-            "My teams, nobody yet",
-            unowned,
-            inNoTeam
-              ? "You're not in a team, so no team's tickets show here. Ask your team lead or a manager to add you."
-              : anyFilter
-                ? "None match."
-                : "Every ticket in your teams has an owner.",
-          )}
-        </div>
       ) : (
-        <div data-tour="work-list">{list(rows, TITLE[view] ?? "Tickets")}</div>
+        <div data-tour="work-list">{list(rows, tabName)}</div>
       )}
 
       {layout === "list" && pages > 1 && (
@@ -407,12 +363,19 @@ function Work() {
         moveTo={moveAsked && moveAsked.ticket === open ? moveAsked.status : null}
         changes={boardMoves}
         onMoveShown={() => setMoveAsked(null)}
-        onClose={() => router.push(show(view), { scroll: false })}
+        onClose={() => router.push(show(scope), { scroll: false })}
         onChanged={refresh}
         onOpen={openTicket}
       />
     </div>
   );
+}
+
+/** The name of a tab the person no longer has, from its key. */
+function scopeName(key: string): string {
+  const [kind, team] = key.split(":");
+  if (team) return team;
+  return { mine: "Mine", security: "Security holds", everyone: "Everyone" }[kind] ?? key;
 }
 
 function Choice({

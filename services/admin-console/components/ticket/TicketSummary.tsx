@@ -32,13 +32,13 @@ const tickets = (n: number) => `${n} ${n === 1 ? "ticket" : "tickets"}`;
 const are = (n: number) => (n === 1 ? "is" : "are");
 
 export default function TicketSummary({
-  view,
+  scope,
   filters,
   query,
   attempt,
   listOf,
 }: {
-  view: string;
+  scope: string;
   filters: string;
   query: string;
   // Changes when the figures should be read again.
@@ -54,7 +54,7 @@ export default function TicketSummary({
     let current = true;
     setFailed(false);
     const params = new URLSearchParams(filters);
-    params.set("view", view);
+    params.set("scope", scope);
     if (query) params.set("q", query);
     api
       .get<TicketSummaryOut>(`/api/tickets/summary?${params}`)
@@ -63,7 +63,7 @@ export default function TicketSummary({
     return () => {
       current = false;
     };
-  }, [view, filters, query]);
+  }, [scope, filters, query]);
 
   useEffect(() => load(), [load, attempt]);
 
@@ -72,7 +72,7 @@ export default function TicketSummary({
 
   const quietFlow = data.flow.every((d) => d.opened + d.finished + d.open_at_end === 0);
   if (data.total === 0 && quietFlow)
-    return <EmptyState title="No tickets to summarise">Charts appear here when this view has tickets.</EmptyState>;
+    return <EmptyState title="No tickets to summarise">Charts appear here when this tab has tickets.</EmptyState>;
 
   const typeName = (key: string) =>
     key ? (categories.find((c) => c.slug === key)?.name ?? humanize(key)) : "Not set";

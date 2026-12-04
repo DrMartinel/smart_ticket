@@ -109,7 +109,6 @@ export default function TicketView({
   const [priorityOpen, setPriorityOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [reassignOpen, setReassignOpen] = useState(false);
-  const [wrongTeam, setWrongTeam] = useState(false);
   const [reassign, setReassign] = useState<ReassignOptionsOut | null>(null);
   // The status a move popup or the last stage is open for.
   const [popupTo, setPopupTo] = useState<string | null>(null);
@@ -359,12 +358,14 @@ export default function TicketView({
       publicId={detail.public_id}
       reporter={detail.reporter}
       canRun={stage === "work" && owned}
+      suggestion={resolved ? null : detail.ai?.proposed_runbook}
       onChanged={() => void reload()}
     />
   );
 
   const post = (path: string) => api.post(`/api/tickets/${id}/${path}`, { expected_version: detail.version });
   const takeIt = () => void act(() => post("take"), "This ticket is yours.");
+  const acceptIt = () => void act(() => post("accept"), "Claimed. It's yours to work on.");
   const putBack = () => void act(() => post("put-back"), "Put back. Nobody has it now.");
 
   const openNext = async (view: "work" | "review") => {
@@ -488,9 +489,6 @@ export default function TicketView({
 
   const teamName = detail.assigned_team ? teamText(detail.assigned_team, teams) : null;
   const mine = detail.assignee === user.username;
-  // Routed by the AI while one of its checks had a doubt.
-  const unsure = decision?.branch === "auto_route" && decision.reason_code !== "all_checks_passed" && detail.stage === "work" ? decision : null;
-  const sendsAway = mine && !resolved && reassign?.teams.some((t) => t.slug !== detail.assigned_team);
   const waitingForReply = detail.status.key === WAITING_ON_REQUESTER;
 
   const putBackButton = mine && can(user, P.ticketsTake) && !resolved && (
@@ -507,40 +505,44 @@ export default function TicketView({
   );
 
   const showsGraph = Boolean(lifecycle && lifecycle.map.length > 0 && !resolving);
-  const showsCues = !resolved && !resolving && can(user, P.infraRead);
-  const showsRunbooks =
-    Boolean(runbookItem && can(user, P.runbooksExecute)) ||
-    Boolean(runsRunbooks && (unfinished.length > 0 || executions.length > 0 || (stage === "work" && owned)));
-  const runbookCount = unfinished.length + (runbookItem && can(user, P.runbooksExecute) ? 1 : 0);
-  const wrongTeamButton = sendsAway && (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={busy}
-      onClick={() => {
-        setWrongTeam(true);
-        setReassignOpen(true);
-      }}
-    >
-      Wrong team?
-    </Button>
-  );
+  // Step 2: nobody has it yet, so only what helps decide to take it or reassign it.
+  const accepted = Boolean(detail.accepted_at);
+  const deciding = stage === "work" && (!owned || !accepted);
+  const showsCues = !resolved && !resolving && !deciding && can(user, P.infraRead);
+  const showsRunbooks = deciding
+    ? unfinished.length > 0
+    : Boolean(runbookItem && can(user, P.runbooksExecute)) ||
+      Boolean(runsRunbooks && (unfinished.length > 0 || executions.length > 0 || (stage === "work" && owned)));
+  const shownTab = (tab === "cloud" && !showsCues) || (tab === "runbooks" && !showsRunbooks) ? "activity" : tab;
+  const runbookCount =
+    unfinished.length + (runbookItem && can(user, P.runbooksExecute) ? 1 : 0) + (detail.ai?.proposed_runbook && !resolved ? 1 : 0);
+
+  const notes = {
+    review:
+      decision?.branch !== "auto_route"
+        ? "Checked by a person"
+        : decision.reason_code === "all_checks_passed"
+          ? "Routed automatically"
+          : "Routed, but the AI was unsure",
+    take: mine ? "By you" : detail.assignee ? `By ${detail.assignee}` : undefined,
+  };
 
   const nextStepBar = () => {
     if (resolved) return (
-        <NextStepBar title="Finished" detail="Nothing left to do">
+        <NextStepBar step="done" notes={notes} title="Finished" detail="Nothing left to do">
           <Button variant="outline" onClick={() => void openNext("work")}>
             Next ticket
           </Button>
         </NextStepBar>
       );
-    if (resolving) return <NextStepBar title="Last step" detail="Fill in the form below to resolve this ticket" />;
+    if (resolving)
+      return <NextStepBar step="resolve" notes={notes} title="Last step" detail="Fill in the form below to resolve this ticket" />;
     if (stage === "review") {
-      if (!review) return <NextStepBar title="Being sorted" detail="Nothing to do yet" />;
-      if (!decides) return <NextStepBar title="Waiting for a decision" detail={otherDecider} />;
+      if (!review) return <NextStepBar step="review" title="Being sorted" detail="Nothing to do yet" />;
+      if (!decides) return <NextStepBar step="review" title="Waiting for a decision" detail={otherDecider} />;
       if (heldByOther)
         return (
-          <NextStepBar title={`${holder} is reviewing this ticket`}>
+          <NextStepBar step="review" title={`${holder} is reviewing this ticket`}>
             {reassign?.may_take_over && (
               <Button variant="outline" onClick={() => setReassignOpen(true)}>
                 Take over
@@ -549,7 +551,7 @@ export default function TicketView({
           </NextStepBar>
         );
       return (
-        <NextStepBar title="Review this ticket" detail={QUEUE_LABEL[review.queue] ?? humanize(review.queue)}>
+        <NextStepBar step="review" title="Review this ticket" detail={QUEUE_LABEL[review.queue] ?? humanize(review.queue)}>
           {takeOrPutBack}
         </NextStepBar>
       );
@@ -557,6 +559,8 @@ export default function TicketView({
     if (!owned)
       return (
         <NextStepBar
+          step="take"
+          notes={notes}
           title="Nobody has this ticket yet"
           detail={detail.may_take ? undefined : teamName ? `Someone in team ${teamName} can take it` : "It has no team"}
         >
@@ -565,15 +569,39 @@ export default function TicketView({
             : givesAway && <Button onClick={() => setReassignOpen(true)}>Give it to someone</Button>}
         </NextStepBar>
       );
-    if (lifecycle?.waiting_transform) return <NextStepBar title="A move is running" detail="You can continue when it finishes" />;
-    if (mine && !waitingForReply && showsGraph) return null;
+    if (!accepted)
+      return mine ? (
+        <NextStepBar step="take" notes={notes} title="This ticket was routed to you" detail="Claim it to start working, or reassign it if it isn't yours">
+          <Button disabled={busy} onClick={acceptIt}>
+            Claim this ticket
+          </Button>
+          {givesAway && (
+            <Button variant="outline" disabled={busy} onClick={() => setReassignOpen(true)}>
+              Reassign
+            </Button>
+          )}
+        </NextStepBar>
+      ) : (
+        <NextStepBar step="take" notes={notes} title={`Waiting for ${detail.assignee} to claim it`} detail="You can still reply or add a note" />
+      );
+    if (lifecycle?.waiting_transform)
+      return <NextStepBar step="work" notes={notes} title="A move is running" detail="You can continue when it finishes" />;
     return (
       <NextStepBar
+        step="work"
+        notes={notes}
         title={waitingForReply ? "Waiting for their reply" : mine ? "Work on this ticket" : `${detail.assignee} is working on it`}
-        detail={waitingForReply ? "You can continue when they answer" : !mine && !detail.may_take ? "You can still reply or add a note" : undefined}
+        detail={
+          waitingForReply
+            ? "You can continue when they answer"
+            : mine && showsGraph
+              ? "Reply below, and move it on in Status when you're done"
+              : !mine && !detail.may_take
+                ? "You can still reply or add a note"
+                : undefined
+        }
       >
         {detail.may_take && takeOrPutBack}
-        {wrongTeamButton}
       </NextStepBar>
     );
   };
@@ -601,19 +629,10 @@ export default function TicketView({
         </p>
       </header>
 
-      <div className="grid min-w-0 gap-x-6 gap-y-5 @[640px]:grid-cols-[minmax(0,1fr)_236px] @[840px]:grid-cols-[minmax(0,1fr)_270px]">
-      <div className="flex min-w-0 flex-col gap-5">
       {nextStepBar()}
 
-      {unsure && (
-        <Alert variant="warn">
-          <AlertDescription>
-            <p>
-              <strong>The AI was unsure.</strong> {reasonText(unsure.reason_code)} If this is not your team&apos;s, send it to the right one.
-            </p>
-          </AlertDescription>
-        </Alert>
-      )}
+      <div className="grid min-w-0 gap-x-6 gap-y-5 @[640px]:grid-cols-[minmax(0,1fr)_236px] @[840px]:grid-cols-[minmax(0,1fr)_270px]">
+      <div className="flex min-w-0 flex-col gap-5">
 
       {detail.incident &&
         (can(user, P.incidentsRead) ? (
@@ -754,8 +773,8 @@ export default function TicketView({
             </Panel>
           )}
 
-      <Tabs value={tab} onValueChange={setTab} className="gap-4">
-        <TabsList variant="line" className="h-10 w-full justify-start gap-1 overflow-x-auto rounded-none border-b border-border p-0 [&>button]:flex-none [&>button]:px-3">
+      <Tabs value={shownTab} onValueChange={setTab} className="gap-4">
+        <TabsList variant="line" className="h-10 w-full justify-start gap-1 overflow-x-auto rounded-none border-b border-border p-0 [&>button]:flex-none [&>button]:px-3 [&>button]:rounded-none [&>button]:after:!bottom-0 [&>button]:after:bg-primary [&>button[data-state=active]]:font-semibold">
           <TabsTrigger value="activity">Activity</TabsTrigger>
           {showsCues && <TabsTrigger value="cloud">What we know</TabsTrigger>}
           {showsRunbooks && (
@@ -848,9 +867,8 @@ export default function TicketView({
         data-tour="ticket-details"
         className="order-first flex min-w-0 flex-col gap-6 border-b border-border pb-5 @[640px]:order-none @[640px]:border-b-0 @[640px]:pb-0 @[640px]:sticky @[640px]:top-0 @[640px]:max-h-[calc(100dvh-5rem)] @[640px]:self-start @[640px]:overflow-y-auto @[640px]:border-t-0 @[640px]:border-l @[640px]:pt-3 @[640px]:pl-5"
       >
-          {lifecycle && showsGraph && (
+          {lifecycle && showsGraph && !deciding && (
             <WorkflowMap
-              actions={mine && !waitingForReply ? wrongTeamButton : undefined}
               lifecycle={lifecycle}
               moves={moves}
               transfers={transfers}
@@ -875,14 +893,9 @@ export default function TicketView({
                 <dt className="text-muted-foreground">Owner</dt>
                 <dd data-tour="ticket-owner">
                   {ownerText(detail, user.username)}
-                  {mine && can(user, P.ticketsTake) && !resolved && (
-                    <Button variant="link" size="inline" className="ml-2" disabled={busy} title="Nobody has it then, and others can take it" onClick={putBack}>
-                      Put back
-                    </Button>
-                  )}
-                  {givesAway && (
-                    <Button variant="link" size="inline" className="ml-2" onClick={() => setReassignOpen(true)}>
-                      Give to someone else
+                  {givesAway && !resolved && (
+                    <Button variant="outline" size="xs" className="ml-2" disabled={busy} onClick={() => setReassignOpen(true)}>
+                      Reassign
                     </Button>
                   )}
                 </dd>
@@ -932,15 +945,12 @@ export default function TicketView({
       <ReassignDialog
         open={reassignOpen}
         options={reassign}
-        wrongTeam={wrongTeam}
         takesOver={heldByOther && reassign.may_take_over ? user.username : null}
         onClose={() => {
           setReassignOpen(false);
-          setWrongTeam(false);
         }}
         onDone={() => {
           setReassignOpen(false);
-          setWrongTeam(false);
           void reload();
         }}
         ticket={{

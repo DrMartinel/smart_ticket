@@ -65,7 +65,7 @@ export type Position = "before" | "after" | "both";
 
 export type Stage = "review" | "work" | "resolve";
 
-export type BoardColumn = "review" | "in_progress" | "resolved" | "closed";
+export type BoardColumn = "review" | "to_claim" | "in_progress" | "resolved" | "closed";
 
 export type FindingCode = "at_risk_unowned" | "late" | "backlog_growing" | "backlog_shrinking" | "late_team" | "late_type" | "owner_overloaded" | "aging";
 
@@ -421,6 +421,7 @@ export interface StaffTicketRow {
   pii_level: string;
   created_at: string;
   sla_due_at: string | null;
+  accepted_at?: string | null;
   priority?: string | null;
   sla?: SlaBadgeOut | null;
   review: OpenReviewOut | null;
@@ -448,6 +449,7 @@ export interface BoardCard {
   pii_level: string;
   created_at: string;
   sla_due_at: string | null;
+  accepted_at?: string | null;
   priority?: string | null;
   sla?: SlaBadgeOut | null;
   review: OpenReviewOut | null;
@@ -461,6 +463,12 @@ export interface BoardCard {
 export interface StaffTicketBoard {
   items: BoardCard[];
   counts: Record<string, number>;
+}
+
+export interface ScopeTabOut {
+  key: string;
+  label: string;
+  count: number;
 }
 
 export interface ShareOut {
@@ -518,8 +526,14 @@ export interface RoutingOut {
   decided_at: string;
 }
 
+export interface ProposedRunbookOut {
+  proposed_runbook_id: string;
+  proposed_payload: Record<string, unknown>;
+}
+
 export interface AiSummaryOut {
   proposed_intent: string | null;
+  proposed_runbook?: ProposedRunbookOut | null;
   category: string | null;
   category_confidence: number | null;
   degraded_reason: string | null;
@@ -561,6 +575,7 @@ export interface StaffTicketDetail {
   pii_level: string;
   created_at: string;
   sla_due_at: string | null;
+  accepted_at?: string | null;
   priority?: string | null;
   sla?: SlaBadgeOut | null;
   review: OpenReviewOut | null;

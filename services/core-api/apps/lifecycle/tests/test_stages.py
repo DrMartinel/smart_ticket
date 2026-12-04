@@ -100,6 +100,13 @@ def test_a_held_comment_does_not_send_a_ticket_back_to_review(ticket, technician
     assert reload(ticket).stage() is Stage.WORK
 
 
+def test_an_open_runbook_suggestion_does_not_hold_a_ticket_in_review(ticket, strict):
+    working(ticket, strict)
+    in_review(ticket, queue=ReviewQueue.RUNBOOK_APPROVAL.value)
+
+    assert reload(ticket).stage() is Stage.WORK
+
+
 def test_a_resolved_ticket_is_past_review(ticket, strict):
     in_review(ticket)
     lifecycle.request_move(

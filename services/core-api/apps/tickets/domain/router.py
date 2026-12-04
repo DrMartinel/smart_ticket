@@ -303,25 +303,9 @@ class Router:
         evidence = self.evidence_doubt(signals, categories)
         category = self.team_category(signals, categories)
 
-        # ── Runbook: ALWAYS through HITL, no exceptions (ADR-0006) ──
-        if proposal is not None and isinstance(proposal.root, RunbookProposal):
-            # No trust comparison in this branch, ever. This is a write to a
-            # real system; no threshold is high enough to skip a human here.
-            if evidence is not None:
-                return RoutingDecision.hitl(
-                    evidence, queue=ReviewQueue.LOW_CONFIDENCE.value, category=category
-                )
-            return RoutingDecision.hitl(
-                ReasonCode.ALL_CHECKS_PASSED,
-                queue=ReviewQueue.RUNBOOK_APPROVAL.value,
-                detail="runbook proposals always require human approval",
-                draft_payload=proposal.root.draft_payload,
-                category=category,
-            )
-
         # A proposal kind the router has no branch for reaches a person.
         if proposal is not None and not isinstance(
-            proposal.root, (NoRunbookProposal, InsufficientContext)
+            proposal.root, (NoRunbookProposal, RunbookProposal, InsufficientContext)
         ):
             return RoutingDecision.hitl(
                 ReasonCode.SCHEMA_INVALID, queue=ReviewQueue.LOW_CONFIDENCE.value
@@ -329,7 +313,8 @@ class Router:
 
         # ── Auto-route ──
         # The ticket's category is Jev's, never the LLM's (ADR-0017). A doubt is
-        # recorded as the reason and never changes the team (ADR-0066).
+        # recorded as the reason and never changes the team (ADR-0066). A runbook
+        # proposal is advice for the resolver, never a gate (ADR-0072).
         doubt = evidence or self.proposal_doubt(signals, proposal, categories)
         if doubt is not None:
             return RoutingDecision.auto_route(doubt, category)

@@ -18,7 +18,6 @@ from apps.tickets.domain.router import (
     CategoryMeta,
     CategorySet,
     ReasonCode,
-    ReviewQueue,
     Router,
 )
 from config.settings.base import (
@@ -396,10 +395,14 @@ def test_a_confirmed_agent_handoff_records_an_unsure_category(reason):
 
 
 @pytest.mark.parametrize("reason", sorted(AGENT_ROUTABLE_HANDOFFS))
-def test_a_confirmed_agent_handoff_proposing_a_runbook_goes_to_a_person(reason):
+def test_a_confirmed_agent_handoff_proposing_a_runbook_routes_to_its_team(reason):
     signals = good_signals(**{"policy.agent_handoff_reason": reason.value})
     d = Router(TH).route(signals, runbook_proposal(), CATEGORIES)
-    assert d.queue is ReviewQueue.RUNBOOK_APPROVAL
+    assert (d.branch, d.reason_code, d.category) == (
+        Branch.AUTO_ROUTE,
+        ReasonCode.ALL_CHECKS_PASSED,
+        "network",
+    )
 
 
 def test_only_the_confirmed_handoffs_count_as_nothing_gone_wrong():
@@ -494,24 +497,18 @@ def test_pool_size_never_changes_the_branch(pool_size):
     assert d.reason_code is ReasonCode.ALL_CHECKS_PASSED
 
 
-# ── Runbook: ALWAYS HITL, no threshold escape hatch (ADR-0006) ─────────
+# ── Runbook: advice for the resolver, never a review (ADR-0072) ─────────
 
 
-def test_runbook_always_hitl_even_with_perfect_signals():
+def test_a_runbook_proposal_routes_to_its_team_without_a_review():
     d = Router(TH).route(good_signals(), runbook_proposal(), CATEGORIES)
-    assert d.branch is Branch.HITL
-    assert d.queue is not None
-    assert d.queue.value == "runbook_approval"
-    assert d.draft_payload == {"a": 1}
+    assert (d.branch, d.queue, d.category) == (Branch.AUTO_ROUTE, None, "network")
 
 
-def test_runbook_hitl_even_with_no_kb_at_all():
-    # Runbooks don't need KB authorization — they need human approval,
-    # unconditionally, regardless of KB state.
+def test_a_runbook_proposal_never_carries_a_payload_to_run():
+    """The decision holds nothing a worker could execute; the run is a person's."""
     d = Router(TH).route(good_signals(), runbook_proposal(), CATEGORIES)
-    assert d.branch is Branch.HITL
-    assert d.queue is not None
-    assert d.queue.value == "runbook_approval"
+    assert d.draft_payload is None
 
 
 # ── Auto-route branch ────────────────────────────────────────────────────
@@ -571,18 +568,17 @@ def test_a_degraded_run_keeps_a_failed_handoffs_reason_and_jevs_category():
 
 
 @pytest.mark.parametrize(
-    ("doubt", "queue"),
+    ("doubt", "reason"),
     [
-        ({}, ReviewQueue.RUNBOOK_APPROVAL),
-        ({"classification.category_confidence": 0.0}, ReviewQueue.RUNBOOK_APPROVAL),
-        ({"retrieval.rerank_total": 0.0}, ReviewQueue.LOW_CONFIDENCE),
-        ({"policy.agent_handoff_reason": "agent_tool_failed"}, ReviewQueue.LOW_CONFIDENCE),
+        ({"classification.category_confidence": 0.0}, ReasonCode.CATEGORY_LOW_CONFIDENCE),
+        ({"retrieval.rerank_total": 0.0}, ReasonCode.RETRIEVAL_FLOOR),
+        ({"policy.agent_handoff_reason": "agent_tool_failed"}, ReasonCode.AGENT_TOOL_FAILED),
     ],
 )
-def test_no_doubt_lets_a_runbook_skip_a_person(doubt, queue):
-    """ADR-0006: a doubt routes every other ticket, never one with a runbook proposal."""
+def test_a_doubt_on_a_runbook_proposal_is_recorded_like_any_other(doubt, reason):
+    """ADR-0066, ADR-0072: the doubt is the reason, and the team is still the category's."""
     d = Router(TH).route(good_signals(**doubt), runbook_proposal(), CATEGORIES)
-    assert (d.branch, d.queue, d.category) == (Branch.HITL, queue, "network")
+    assert (d.branch, d.reason_code, d.category) == (Branch.AUTO_ROUTE, reason, "network")
 
 
 def test_auto_route_all_checks_pass():

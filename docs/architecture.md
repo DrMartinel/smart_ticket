@@ -269,7 +269,8 @@ TrustSignals ──► Router(thresholds).route(signals, proposal, kb, categorie
      agent saw an attack,
      or a masking problem ──► BLOCK    + alert security (the agent's reason)
 
-   RunbookProposal        ──► HITL, always (ADR-0006), with Jev's category's team
+   RunbookProposal        ──► AUTO_ROUTE like any ticket; the runbook is
+                              a suggestion the resolver may run (ADR-0072)
    a proposal kind with no branch ──► HITL (schema_invalid)
 
    EVERYTHING ELSE        ──► AUTO_ROUTE to Jev's category (ADR-0017); to the

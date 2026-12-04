@@ -51,7 +51,7 @@ export const REASON_TEXT: Record<ReasonCode, string> = {
 
 export const INTENT_LABEL: Record<string, string> = {
   no_runbook: "None fits; a person handles it",
-  runbook: "Run a runbook (needs approval)",
+  runbook: "A runbook may fix it: see Runbooks",
   insufficient_context: "Needs more information first",
 };
 

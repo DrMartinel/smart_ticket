@@ -157,8 +157,11 @@ def test_tickets_before_the_window_are_not_counted_as_opened(network, api_as):
 
 @pytest.mark.parametrize("path", ["tickets", "tickets/board"])
 def test_the_owner_filter_lists_one_persons_tickets(network, api_as, path):
+    Ticket.objects.filter(assigned_to=network.people["khoa"]).update(team=network.team)
     items = (
-        api_as(network.people["duc"]).get(f"/api/{path}?view=open&owner=khoa.lv").json()["items"]
+        api_as(network.people["duc"])
+        .get(f"/api/{path}?scope=team:network&owner=khoa.lv")
+        .json()["items"]
     )
 
     assert len(items) == 4

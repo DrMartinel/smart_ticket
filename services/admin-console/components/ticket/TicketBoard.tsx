@@ -1,6 +1,6 @@
 "use client";
 
-// The tickets as four columns over every workflow, dragged between columns to move them.
+// The tickets as five columns over every workflow, dragged between columns to move them.
 
 import Link from "next/link";
 import { UserRoundX } from "lucide-react";
@@ -20,9 +20,12 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ErrorState, Skeleton } from "@/components/ui/states";
+import { useToast } from "@/components/ui/toast";
+import { P, can } from "@/lib/permissions";
 
 const COLUMNS: { key: BoardColumn; label: string; color: string; empty: string }[] = [
   { key: "review", label: "Review", color: "var(--warn)", empty: "Nothing to review." },
+  { key: "to_claim", label: "To claim", color: "var(--primary)", empty: "Nothing waits to be claimed." },
   { key: "in_progress", label: "In progress", color: "var(--info)", empty: "Nothing in progress." },
   { key: "resolved", label: "Resolved", color: "var(--ok)", empty: "Nothing resolved." },
   { key: "closed", label: "Closed", color: "var(--border-strong)", empty: "Nothing closed." },
@@ -34,8 +37,11 @@ interface Drag {
   moves: TicketMove[] | null;
 }
 
-/** Whether a ticket in progress has nobody working on it. */
-const isUnowned = (card: BoardCard) => card.column === "in_progress" && !card.assignee;
+/** Whether a ticket waiting to be claimed has nobody on it. */
+const isUnowned = (card: BoardCard) => card.column === "to_claim" && !card.assignee;
+
+/** Whether a card can be dragged to another column. */
+const isDraggable = (card: BoardCard) => card.column !== "review" && card.column !== "to_claim";
 
 /** The column a move takes a ticket to. */
 function columnOf({ status }: TicketMove): BoardColumn {
@@ -45,7 +51,7 @@ function columnOf({ status }: TicketMove): BoardColumn {
 
 export default function TicketBoard({
   user,
-  view,
+  scope,
   filters,
   query,
   teams,
@@ -55,7 +61,7 @@ export default function TicketBoard({
   onMoved,
 }: {
   user: CurrentUser;
-  view: string;
+  scope: string;
   filters: string;
   query: string;
   teams: { slug: string; name: string }[];
@@ -80,7 +86,7 @@ export default function TicketBoard({
   const load = useCallback(async () => {
     const request = ++latest.current;
     const params = new URLSearchParams(filters);
-    params.set("view", view === "open" ? "all" : view);
+    params.set("scope", scope);
     if (query) params.set("q", query);
     try {
       const board = await api.get<StaffTicketBoard>(`/api/tickets/board?${params}`);
@@ -92,13 +98,35 @@ export default function TicketBoard({
       if (request !== latest.current) return;
       setUnavailable(err instanceof ApiError && err.status === 403 ? "The board isn't available to your role." : "Couldn't load the board.");
     }
-  }, [view, filters, query]);
+  }, [scope, filters, query]);
 
   useEffect(() => {
     void load();
   }, [load, attempt]);
 
-  const columns = view === "review" ? COLUMNS.filter((c) => c.key === "review") : COLUMNS;
+  const columns = COLUMNS;
+  const toast = useToast();
+  const [claiming, setClaiming] = useState<string | null>(null);
+
+  // Claims a ticket routed to the person, or takes one nobody has.
+  const claim = async (card: BoardCard) => {
+    setClaiming(card.public_id);
+    try {
+      await api.post(`/api/tickets/${card.public_id}/${card.assignee ? "accept" : "take"}`, { expected_version: card.version });
+      toast.success(`${card.public_id} is yours to work on.`);
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError && err.code === "already_assigned"
+          ? `Someone took ${card.public_id} a moment ago.`
+          : `Couldn't claim ${card.public_id}. Try again.`,
+      );
+    } finally {
+      setClaiming(null);
+      onMoved();
+    }
+  };
+  const claimable = (card: BoardCard) =>
+    card.column === "to_claim" && can(user, P.ticketsTake) && (card.assignee ? card.assignee === user.username : card.stage === "work");
 
   const startDrag = (card: BoardCard) => {
     setDrag({ card, moves: null });
@@ -184,7 +212,7 @@ export default function TicketBoard({
                   {items.map((c) => (
                     <li
                       key={c.public_id}
-                      draggable={c.column !== "review"}
+                      draggable={isDraggable(c)}
                       onDragStart={(e) => {
                         e.dataTransfer.effectAllowed = "move";
                         e.dataTransfer.setData("text/plain", c.public_id);
@@ -194,7 +222,7 @@ export default function TicketBoard({
                         setDrag(null);
                         setOver(null);
                       }}
-                      className={`${c.column === "review" ? "" : "cursor-grab active:cursor-grabbing"} rounded-md border ${c.public_id === open ? "border-primary" : "border-border"} bg-card p-2.5 text-sm transition-colors duration-150 hover:border-border-strong ${
+                      className={`${isDraggable(c) ? "cursor-grab active:cursor-grabbing" : ""} rounded-md border ${c.public_id === open ? "border-primary" : "border-border"} bg-card p-2.5 text-sm transition-colors duration-150 hover:border-border-strong ${
                         drag?.card.public_id === c.public_id ? "opacity-50" : ""
                       }`}
                     >
@@ -234,6 +262,11 @@ export default function TicketBoard({
                           {c.assigned_team && ` · ${teamText(c.assigned_team, teams)}`}</span>
                         <Deadline badge={c.sla} />
                       </div>
+                      {claimable(c) && (
+                        <Button size="xs" variant="outline" className="mt-2" disabled={claiming !== null} onClick={() => void claim(c)}>
+                          {c.assignee ? "Claim" : "Take"}
+                        </Button>
+                      )}
                     </li>
                   ))}
                   {total > items.length && (

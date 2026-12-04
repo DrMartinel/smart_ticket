@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
@@ -170,8 +170,11 @@ class Assignment:
         ticket.assigned_team = team.slug
         if trigger is AssignmentTrigger.RELEASE:
             ticket.assigned_to = None
+            ticket.accepted_at = None
         ticket.version = F("version") + 1
-        ticket.save(update_fields=["team", "assigned_team", "assigned_to", "version"])
+        ticket.save(
+            update_fields=["team", "assigned_team", "assigned_to", "accepted_at", "version"]
+        )
         ticket.refresh_from_db(fields=["version"])
         AuditLog.objects.record(
             "ticket_team_set",
@@ -339,8 +342,11 @@ class Assignment:
         ticket.team = team
         ticket.assigned_team = team.slug
         ticket.assigned_to = member
+        ticket.accepted_at = self.accepted_when(member, actor)
         ticket.version = F("version") + 1
-        ticket.save(update_fields=["team", "assigned_team", "assigned_to", "version"])
+        ticket.save(
+            update_fields=["team", "assigned_team", "assigned_to", "accepted_at", "version"]
+        )
         ticket.refresh_from_db(fields=["version"])
         self.reviews_follow_owner(ticket)
         if member is not None:
@@ -510,6 +516,40 @@ class Assignment:
             return False
         return True
 
+    @staticmethod
+    def accepted_when(member: User | None, actor: User | None) -> datetime | None:
+        """Now when the person given the ticket is the one giving it, else None."""
+        if member is not None and actor is not None and member.pk == actor.pk:
+            return timezone.now()
+        return None
+
+    def accept(self, public_id: str, actor: User, expected_version: int) -> Ticket:
+        """Marks the actor's own ticket as accepted: they are now working it."""
+        from apps.tickets.models import Ticket
+
+        with transaction.atomic():
+            ticket = self.locked(Ticket, public_id)
+            if ticket.assigned_to_id != actor.id:
+                raise TeamError(403, TeamRefusal.NOT_ALLOWED, "only its owner accepts a ticket")
+            if ticket.accepted_at is not None:
+                return ticket
+            if ticket.version != expected_version:
+                raise TeamError(
+                    409, TeamRefusal.VERSION_CONFLICT, "the ticket changed; reload and try again"
+                )
+            ticket.accepted_at = timezone.now()
+            ticket.version = F("version") + 1
+            ticket.save(update_fields=["accepted_at", "version"])
+            ticket.refresh_from_db(fields=["version"])
+            AuditLog.objects.record(
+                "ticket_accepted",
+                actor_type="human",
+                actor_id=actor.id,
+                ticket_id=ticket.id,
+                payload={"ticket_public_id": ticket.public_id, "team": ticket.assigned_team},
+            )
+        return ticket
+
     def put_back(self, public_id: str, actor: User, expected_version: int) -> Ticket:
         """Ends the actor's ownership: nobody holds the ticket and its review is open to others
         (ADR-0065)."""
@@ -524,8 +564,9 @@ class Assignment:
                     409, TeamRefusal.VERSION_CONFLICT, "the ticket changed; reload and try again"
                 )
             ticket.assigned_to = None
+            ticket.accepted_at = None
             ticket.version = F("version") + 1
-            ticket.save(update_fields=["assigned_to", "version"])
+            ticket.save(update_fields=["assigned_to", "accepted_at", "version"])
             ticket.refresh_from_db(fields=["version"])
             self.reviews_follow_owner(ticket)
             AuditLog.objects.record(
@@ -585,8 +626,9 @@ class Assignment:
         """Someone outside the team takes the ticket, so its turn order stays."""
         previous = ticket.assigned_to
         ticket.assigned_to = actor
+        ticket.accepted_at = timezone.now()
         ticket.version = F("version") + 1
-        ticket.save(update_fields=["assigned_to", "version"])
+        ticket.save(update_fields=["assigned_to", "accepted_at", "version"])
         ticket.refresh_from_db(fields=["version"])
         self.reviews_follow_owner(ticket)
         AuditLog.objects.record(

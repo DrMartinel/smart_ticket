@@ -90,6 +90,8 @@ class StaffTicketRow(Schema):
     pii_level: str
     created_at: datetime
     sla_due_at: datetime | None
+    # When its owner accepted it; None while it waits for them.
+    accepted_at: datetime | None = None
     priority: str | None = None
     sla: SlaBadgeOut | None = None
     review: OpenReviewOut | None
@@ -133,6 +135,12 @@ class StaffTicketPage(Schema):
 
 class BoardCard(StaffTicketRow):
     column: BoardColumn
+
+
+class ScopeTabOut(Schema):
+    key: str
+    label: str
+    count: int
 
 
 class StaffTicketBoard(Schema):
@@ -199,10 +207,18 @@ class RoutingOut(Schema):
         return decision.was_held_back()
 
 
+class ProposedRunbookOut(Schema):
+    """The catalog runbook the AI suggests for the resolver, and the values it would fill in."""
+
+    proposed_runbook_id: str
+    proposed_payload: dict[str, Any]
+
+
 class AiSummaryOut(Schema):
     """What the triage pipeline concluded, read off its latest run."""
 
     proposed_intent: str | None
+    proposed_runbook: ProposedRunbookOut | None = None
     category: str | None
     category_confidence: float | None
     degraded_reason: str | None
@@ -342,8 +358,17 @@ class StaffTicketDetail(StaffTicketRow):
         proposal = run.proposed_draft or {}
         signals = run.trust_signals or {}
         classification = signals.get("classification") or {}
+        runbook = (
+            ProposedRunbookOut(
+                proposed_runbook_id=str(proposal.get("runbook_id")),
+                proposed_payload=dict(proposal.get("draft_payload") or {}),
+            )
+            if proposal.get("proposed_intent") == "runbook" and proposal.get("runbook_id")
+            else None
+        )
         return AiSummaryOut(
             proposed_intent=proposal.get("proposed_intent"),
+            proposed_runbook=runbook,
             category=classification.get("category_choice"),
             category_confidence=classification.get("category_confidence")
             if classification

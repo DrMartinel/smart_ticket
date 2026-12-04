@@ -68,9 +68,10 @@ simplifying:** they record what breaks without it. Code comments don't (see
 6. **The LLM's self-confidence never enters routing** (ADR-0003, ADR-0071): no
    router input carries it.
    A test exists whose only job is to fail if someone adds it back.
-7. **`RunbookProposal` always goes to HITL** (ADR-0006). No threshold, no
-   config flag, no exception. Changing this requires a new ADR that explicitly
-   supersedes 0006.
+7. **A runbook never runs by itself** (ADR-0072, superseding ADR-0006). A
+   `RunbookProposal` is advice: it routes like any ticket and only a person
+   with `runbooks:execute` pressing Run executes it. No flag, threshold or
+   worker path runs a runbook on the AI's word.
 8. **Retrieval thresholds compare against the reranker's score (Jev's,
    ADR-0015), never the cross-encoder's or the RRF fusion score** (ADR-0005).
    RRF is rank-derived; its magnitude means nothing. The cross-encoder only
@@ -261,7 +262,7 @@ read it before adding a module, class or helper in core-api.
 | What a report counts or who may read it | `apps/reports/services/reports.py` (`Reports`, scope in `team_scope`); a new fact goes on `TicketFacts` and `ReportFacts.facts_of`; shadow agreement only through `rollout_metrics.shadow_agreement` |
 | What an agent turn hands off with, or what it may do while its flag is off | `apps/agent/services/turns.py`, with the reason in `ReasonCode` and its text in `domain/vocabulary.py`; the flag is checked at `start` and again at `run`, never only at `start` |
 | Who is told about an event | `notifier.emit(event, ticket, Notice(...))` from the service that owns the event, never `router.py` or the routing step; new events go in the catalog (`apps/notifications/domain/vocabulary.py`) and its seed migration |
-| What a runbook does, or who may run it | Data: Admin → Settings → Runbooks (a workflow admin's change is live at once, ADR-0043); grantable groups in `ITSM_GRANTABLE_GROUP_PREFIXES`; executor code in `apps/itsm_mock/clients/executors.py`. Never a path around `runbooks.execute` and the worker's `runbooks.run`, which both check ADR-0006 |
+| What a runbook does, or who may run it | Data: Admin → Settings → Runbooks (a workflow admin's change is live at once, ADR-0043); grantable groups in `ITSM_GRANTABLE_GROUP_PREFIXES`; executor code in `apps/itsm_mock/clients/executors.py`. Never a path around `runbooks.execute` and the worker's `runbooks.run`, which both refuse a run no person started (ADR-0072) |
 | What the agent may do in the cloud | A cloud route's tier in `apps/infra/views.py` (staff `/api/infra/*` over every project, customer `/api/requester/infra/*` over only the caller's own); a change only through `InfraChanges` (`changes.py`), which sends it once and records a lost answer as `outcome_unknown`. A new tool goes in ai-engine `agent/tools/infra.py` with its route's tier (`test_every_tool_s_tier_is_its_route_s`, in the trace suite, which runs locally until TODO 23 puts it in the gate) |
 | How a turn's calls are counted | `AgentTurn.objects.count_step`, called by the gate in `apps/accounts/permissions.py`: each call names its step (`X-Agent-Step`) and counts against its tier's cap; only a write opens free reads in its step (capped by `agent.max_free_reads_per_step`), and a step above the surface's step cap is refused |
 | What a query may ask, or what a reply says about it | Caps in `thresholds.yaml` `infra:`; the checks in `domain/queries.py` and, for raw PromQL, `domain/promql.py` (Prometheus parses, core-api checks and scopes, never the text as sent); the receipt and the missing-source line in `services/recording.py`, shown as `AgentTurnOut.queries` and `warnings` in `turn.language()`, never written by the model |
@@ -450,6 +451,6 @@ that it is a visible decision, not a quiet one.
 this early, the codebase is dense with it) · [development.md](docs/development.md) ·
 [testing.md](docs/testing.md) · [status.md](docs/status.md) (what is *verified
 working* vs. merely has code) · [TODO.md](docs/TODO.md) ·
-[runbooks/on-call.md](docs/runbooks/on-call.md) · [adr/](docs/adr/) (seventy-one
+[runbooks/on-call.md](docs/runbooks/on-call.md) · [adr/](docs/adr/) (seventy-two
 decisions, each written to survive being re-litigated — 0001 and 0003 at minimum;
 0030–0038 come from the phase 2 pack, all accepted).

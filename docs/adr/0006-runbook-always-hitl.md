@@ -1,6 +1,6 @@
 # ADR-0006: Runbook execution always goes through HITL — no threshold ever bypasses it
 
-**Status:** Accepted
+**Status:** Superseded by ADR-0072 (2026-12-05)
 **Date:** 2026-07-27
 
 ## Context

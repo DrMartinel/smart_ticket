@@ -30,10 +30,10 @@ from apps.infra.models import CustomerLookup
 from apps.tickets.domain.insights import AgeRow, FlowDay, Share, TicketSummary, findings_of
 from apps.tickets.domain.patterns import PIILevel
 from apps.lifecycle.domain.vocabulary import PipelineStatus, Stage
-from apps.tickets.domain.router import AGENT_HANDOFF_REASONS, Branch, ReasonCode
+from apps.tickets.domain.router import AGENT_HANDOFF_REASONS, Branch, ReasonCode, ReviewQueue
 from apps.tickets.request_schema import RevealReason
 
-from apps.accounts.models import User
+from apps.accounts.models import Department, User
 from apps.tickets.utils.crypto import QuarantineEntry
 
 # The status key of a ticket waiting for its requester.
@@ -188,9 +188,50 @@ class BoardColumn(StrEnum):
     """The columns of the staff board, over every workflow."""
 
     REVIEW = "review"
+    TO_CLAIM = "to_claim"
     IN_PROGRESS = "in_progress"
     RESOLVED = "resolved"
     CLOSED = "closed"
+
+
+class ScopeKind(StrEnum):
+    """Whose tickets a staff tab holds."""
+
+    MINE = "mine"
+    TEAM = "team"
+    SECURITY = "security"
+    EVERYONE = "everyone"
+
+
+@dataclass(frozen=True)
+class StaffScope:
+    """One staff tab: the person's own tickets, a team's, security's holds or everyone's."""
+
+    kind: ScopeKind
+    team: str = ""
+
+    @classmethod
+    def parse(cls, key: str) -> StaffScope | None:
+        """The scope `key` names (`mine`, `team:<slug>`, `security`, `everyone`), else None."""
+        kind, _, team = key.partition(":")
+        if kind not in ScopeKind.__members__.values():
+            return None
+        if (kind == ScopeKind.TEAM) != bool(team):
+            return None
+        return cls(ScopeKind(kind), team)
+
+    @property
+    def key(self) -> str:
+        return f"{self.kind}:{self.team}" if self.team else self.kind.value
+
+
+@dataclass(frozen=True)
+class ScopeTab:
+    """A scope a person may open, what it is called and how many tickets it holds."""
+
+    key: str
+    label: str
+    count: int
 
 
 class StaffView(StrEnum):
@@ -304,6 +345,98 @@ class TicketManager(models.Manager["Ticket"]):
             return tickets.order_by("-created_at")
         return self.by_urgency(tickets, unowned_last=view == StaffView.WORK)
 
+    def in_scope(
+        self, scope: StaffScope, user: User, narrow: StaffFilter | None = None
+    ) -> QuerySet[Ticket]:
+        """The tickets `scope` shows `user`, open and finished, narrowed, security's holds only
+        in its own tab or Everyone: open ones first in urgency order, then finished ones newest
+        first."""
+        tickets = self.select_related(
+            "reporter", "assigned_to", "workflow_status"
+        ).prefetch_related("review_items", "sla_clocks")
+        tickets = tickets.filter(self.reach(user)).filter(self.of_scope(scope, user))
+        if scope.kind in (ScopeKind.MINE, ScopeKind.TEAM):
+            tickets = self.unheld(tickets, user)
+        if narrow is not None:
+            tickets = self.narrowed(tickets, narrow)
+        return self.by_urgency(tickets, unowned_last=False, finished_last=True)
+
+    def of_scope(self, scope: StaffScope, user: User) -> models.Q:
+        """The tickets `scope` holds for `user`, before their reach."""
+        from apps.accounts.domain.access import department_subtrees
+        from apps.review.models import ReviewItem
+
+        match scope.kind:
+            case ScopeKind.MINE:
+                return models.Q(assigned_to=user)
+            case ScopeKind.TEAM:
+                team = next((t for t in self.teams_of(user) if t.slug == scope.team), None)
+                if team is None:
+                    return models.Q(pk__in=[])
+                subtree = department_subtrees().get(team.pk, frozenset({team.pk}))
+                return models.Q(team_id__in=subtree)
+            case ScopeKind.SECURITY:
+                if not self.may_open(scope, user):
+                    return models.Q(pk__in=[])
+                held = ReviewItem.objects.open_security().values("ticket_id")
+                return models.Q(status=PipelineStatus.BLOCKED.value) | models.Q(pk__in=held)
+            case ScopeKind.EVERYONE:
+                return models.Q() if self.may_open(scope, user) else models.Q(pk__in=[])
+
+    def may_open(self, scope: StaffScope, user: User) -> bool:
+        """Whether `scope` is one of `user`'s tabs, whatever it holds."""
+        from apps.accounts.domain.access import Access
+        from apps.accounts.domain.catalog import Permission
+
+        match scope.kind:
+            case ScopeKind.MINE:
+                return True
+            case ScopeKind.TEAM:
+                return any(team.slug == scope.team for team in self.teams_of(user))
+            case ScopeKind.SECURITY:
+                return Access.of(user).holds(Permission.SECURITY_QUEUE_WORK)
+            case ScopeKind.EVERYONE:
+                return Access.of(user).holds_everywhere(Permission.TICKETS_READ)
+
+    def teams_of(self, user: User) -> list[Department]:
+        """The teams `user` works in, heads or reads, the top of each subtree they read."""
+        from apps.accounts.domain.access import Access
+        from apps.accounts.domain.catalog import Permission
+
+        read = Access.of(user).team_ids(Permission.TICKETS_READ)
+        own = models.Q(head=user)
+        if user.is_support_staff and user.department_id:
+            own |= models.Q(pk=user.department_id)
+        teams = Department.objects.live()
+        if read is not None:
+            top = models.Q(pk__in=read) & ~models.Q(parent_id__in=read)
+            teams = teams.filter(own | top).filter(pk__in=read)
+        else:
+            teams = teams.filter(own)
+        return list(teams.order_by("name"))
+
+    def scope_tabs(self, user: User) -> list[ScopeTab]:
+        """The tabs `user` may open, each with its ticket count: Mine always, the others only
+        when they hold a ticket."""
+        teams = self.teams_of(user)
+        scopes = [StaffScope(ScopeKind.MINE)]
+        scopes += [StaffScope(ScopeKind.TEAM, team.slug) for team in teams]
+        scopes += [
+            scope
+            for scope in (StaffScope(ScopeKind.SECURITY), StaffScope(ScopeKind.EVERYONE))
+            if self.may_open(scope, user)
+        ]
+        names = {team.slug: team.name for team in teams}
+        labels = {ScopeKind.MINE: "Mine", ScopeKind.SECURITY: "Security holds"}
+        labels[ScopeKind.EVERYONE] = "Everyone"
+        tabs = []
+        for scope in scopes:
+            count = self.in_scope(scope, user).count()
+            if count or scope.kind == ScopeKind.MINE:
+                label = names[scope.team] if scope.team else labels[scope.kind]
+                tabs.append(ScopeTab(scope.key, label, count))
+        return tabs
+
     def waiting_reviews(self, user: User) -> QuerySet[ReviewItem]:
         """The open review items of an outer ticket, security's only for its members."""
         from apps.accounts.domain.access import Access
@@ -324,20 +457,25 @@ class TicketManager(models.Manager["Ticket"]):
     def desk_of(self, tickets: QuerySet[Ticket], user: User) -> QuerySet[Ticket]:
         """Tickets `user` owns, and those of their teams nobody owns; security's only for its
         members."""
-        from apps.accounts.domain.access import Access
-        from apps.accounts.domain.catalog import Permission
-        from apps.review.models import ReviewItem
 
         teams = [user.department_id] if user.is_support_staff and user.department_id else []
         tickets = tickets.filter(
             models.Q(assigned_to=user) | models.Q(assigned_to__isnull=True, team__in=teams)
         )
-        if not Access.of(user).holds(Permission.SECURITY_QUEUE_WORK):
-            held = ReviewItem.objects.open_security().filter(ticket=models.OuterRef("pk"))
-            tickets = tickets.exclude(status=PipelineStatus.BLOCKED.value).exclude(
-                models.Exists(held)
-            )
-        return tickets
+        return self.unheld(tickets, user)
+
+    def unheld(self, tickets: QuerySet[Ticket], user: User) -> QuerySet[Ticket]:
+        """`tickets` without security's holds, unless `user` works security's queue."""
+        from apps.accounts.domain.access import Access
+        from apps.accounts.domain.catalog import Permission
+        from apps.review.models import ReviewItem
+
+        if Access.of(user).holds(Permission.SECURITY_QUEUE_WORK):
+            return tickets
+        held = ReviewItem.objects.open_security().filter(
+            ticket=models.OuterRef("pk"), comment__isnull=True
+        )
+        return tickets.exclude(status=PipelineStatus.BLOCKED.value).exclude(models.Exists(held))
 
     def narrowed(self, tickets: QuerySet[Ticket], narrow: StaffFilter) -> QuerySet[Ticket]:
         from apps.review.models import ReviewItem
@@ -386,9 +524,12 @@ class TicketManager(models.Manager["Ticket"]):
                     .filter(assigned_to__isnull=False)
                 )
 
-    def by_urgency(self, tickets: QuerySet[Ticket], *, unowned_last: bool) -> QuerySet[Ticket]:
+    def by_urgency(
+        self, tickets: QuerySet[Ticket], *, unowned_last: bool, finished_last: bool = False
+    ) -> QuerySet[Ticket]:
         """Earliest running deadline first, then priority, then oldest; tickets waiting for the
-        requester last, those with an owner before those without when `unowned_last`."""
+        requester last, those with an owner before those without when `unowned_last`, and
+        finished ones after every open one, newest first, when `finished_last`."""
         from apps.sla.models import Clock, ClockState
 
         counting = (
@@ -409,6 +550,7 @@ class TicketManager(models.Manager["Ticket"]):
             waits=models.Q(status=WAITING_ON_REQUESTER),
             counts_to=models.Subquery(counting),
         ).order_by(
+            *([F("resolved_at").desc(nulls_first=True)] if finished_last else []),
             *(["unowned"] if unowned_last else []),
             "waits",
             F("counts_to").asc(nulls_last=True),
@@ -440,17 +582,13 @@ class TicketManager(models.Manager["Ticket"]):
         )
 
     def board(
-        self, user: User, *, view: StaffView, narrow: StaffFilter, per_column: int
+        self, user: User, *, scope: StaffScope, narrow: StaffFilter, per_column: int
     ) -> TicketBoard:
-        """The newest `per_column` tickets of each column that `view` shows `user`, narrowed, with
-        finished ones beside a person's work, and every column's count."""
+        """The newest `per_column` tickets of each column that `scope` shows `user`, narrowed,
+        and every column's count."""
         from apps.review.models import ReviewItem
 
-        if view == StaffView.WORK:
-            desk = self.filter(self.reach(user))
-            shown = self.narrowed(self.desk_of(desk, user), narrow)
-        else:
-            shown = self.in_view(view, user, narrow)
+        shown = self.in_scope(scope, user, narrow)
         waiting = ReviewItem.objects.filter(
             ticket=models.OuterRef("pk"),
             state__in=ReviewItem.OPEN_STATES,
@@ -465,6 +603,7 @@ class TicketManager(models.Manager["Ticket"]):
                 models.When(resolved_at__isnull=False, then=models.Value(BoardColumn.RESOLVED)),
                 models.When(status__in=unscreened, then=models.Value(BoardColumn.REVIEW)),
                 models.When(models.Exists(waiting), then=models.Value(BoardColumn.REVIEW)),
+                models.When(accepted_at__isnull=True, then=models.Value(BoardColumn.TO_CLAIM)),
                 default=models.Value(BoardColumn.IN_PROGRESS),
                 output_field=models.CharField(),
             )
@@ -482,10 +621,21 @@ class TicketManager(models.Manager["Ticket"]):
         return TicketBoard(items=list(newest), counts=counts)
 
     def page(
-        self, view: StaffView, user: User, *, narrow: StaffFilter, number: int, size: int
+        self,
+        view: StaffView,
+        user: User,
+        *,
+        narrow: StaffFilter,
+        number: int,
+        size: int,
+        scope: StaffScope | None = None,
     ) -> TicketPage:
-        """One page of `view`, with the size of every view for the sidebar."""
-        tickets = self.in_view(view, user, narrow)
+        """One page of `scope`, else of `view`, with the size of every view for the sidebar."""
+        tickets = (
+            self.in_view(view, user, narrow)
+            if scope is None
+            else self.in_scope(scope, user, narrow)
+        )
         start = (number - 1) * size
         return TicketPage(
             items=list(tickets[start : start + size]),
@@ -503,10 +653,18 @@ class TicketManager(models.Manager["Ticket"]):
             is_warned=models.Exists(clocks.filter(warned_at__isnull=False)),
         )
 
-    def summary(self, view: StaffView, user: User, narrow: StaffFilter) -> TicketSummary:
-        """The figures of the tickets `view` shows `user`, narrowed, and what they show."""
+    def summary(
+        self, view: StaffView, user: User, narrow: StaffFilter, scope: StaffScope | None = None
+    ) -> TicketSummary:
+        """The figures of the tickets `scope`, else `view`, shows `user`, narrowed, and what they
+        show."""
         th = settings.THRESHOLDS.reports
-        tickets = self.filter(pk__in=self.in_view(view, user, narrow).order_by().values("pk"))
+        shown = (
+            self.in_view(view, user, narrow)
+            if scope is None
+            else self.in_scope(scope, user, narrow)
+        )
+        tickets = self.filter(pk__in=shown.order_by().values("pk"))
         dated = self.dated(tickets)
 
         def shares(key: str, name: str) -> list[Share]:
@@ -549,16 +707,27 @@ class TicketManager(models.Manager["Ticket"]):
             by_category=shares("category", "category"),
             age_bounds=list(th.insight_age_days),
             ages=[ages(step) for step in WorkStep],
-            flow=self.flow(view, user, narrow, th.insight_flow_days),
+            flow=self.flow(view, user, narrow, th.insight_flow_days, scope),
         )
         return replace(figures, findings=findings_of(figures, th))
 
-    def flow(self, view: StaffView, user: User, narrow: StaffFilter, days: int) -> list[FlowDay]:
-        """The last `days` days of the tickets `view` would show `user`, open or not; empty when
-        `view` or `narrow` holds only open tickets in one state."""
-        if view in (StaffView.REVIEW, StaffView.RESOLVED) or narrow.step or narrow.due_soon:
+    def flow(
+        self,
+        view: StaffView,
+        user: User,
+        narrow: StaffFilter,
+        days: int,
+        scope: StaffScope | None = None,
+    ) -> list[FlowDay]:
+        """The last `days` days of the tickets `scope`, else `view`, would show `user`, open or
+        not; empty when `view` or `narrow` holds only open tickets in one state."""
+        if narrow.step or narrow.due_soon:
             return []
         tickets = self.filter(self.reach(user))
+        if scope is not None:
+            return self.daily_flow(self.in_scope(scope, user, narrow), days)
+        if view in (StaffView.REVIEW, StaffView.RESOLVED):
+            return []
         match view:
             case StaffView.WORK:
                 tickets = self.desk_of(tickets, user)
@@ -690,6 +859,8 @@ class Ticket(BaseModel):
         blank=True,
         related_name="assigned_tickets",
     )
+    # When its owner accepted it; None while it waits for them.
+    accepted_at = models.DateTimeField(null=True, blank=True)
 
     incident = models.ForeignKey(
         Incident, on_delete=models.SET_NULL, null=True, blank=True, related_name="tickets"
@@ -790,8 +961,12 @@ class Ticket(BaseModel):
 
     def open_review(self) -> ReviewItem | None:
         """Its review item still waiting for a person, most urgent first; a held comment's is
-        decided from the comment."""
-        waiting = [r for r in self.review_items.all() if r.is_open and r.comment_id is None]
+        decided from the comment, and a runbook's is advice for the resolver (ADR-0072)."""
+        waiting = [
+            r
+            for r in self.review_items.all()
+            if r.is_open and r.comment_id is None and r.queue != ReviewQueue.RUNBOOK_APPROVAL.value
+        ]
         return min(waiting, key=lambda r: (r.priority, r.created_at), default=None)
 
     def stage(self) -> Stage:

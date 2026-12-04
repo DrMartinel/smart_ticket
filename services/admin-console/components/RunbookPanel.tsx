@@ -8,7 +8,7 @@ import { ErrorState, LoadingState } from "@/components/ui/states";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { dateTime } from "@/lib/format";
-import type { RunbookExecutionOut, RunbookOut, RunbookPanelOut, TicketRunbooksOut } from "@/lib/types/generated";
+import type { ProposedRunbookOut, RunbookExecutionOut, RunbookOut, RunbookPanelOut, TicketRunbooksOut } from "@/lib/types/generated";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -305,11 +305,14 @@ export function ManualRunbooks({
   publicId,
   reporter,
   canRun,
+  suggestion,
   onChanged,
 }: {
   publicId: string;
   reporter: string;
   canRun: boolean;
+  /** The runbook the AI suggests, and the values it would fill in. */
+  suggestion?: ProposedRunbookOut | null;
   onChanged: () => void;
 }) {
   const [data, setData] = useState<TicketRunbooksOut | null>(null);
@@ -347,6 +350,17 @@ export function ManualRunbooks({
     setPayload(next);
   };
 
+  const suggested = suggestion ? (data?.catalog.find((r) => r.code === suggestion.proposed_runbook_id) ?? null) : null;
+  const useSuggestion = () => {
+    if (!suggestion || !suggested) return;
+    choose(suggested.code);
+    setPayload((filled) => {
+      const next = { ...filled };
+      for (const [k, v] of Object.entries(suggestion.proposed_payload)) if (k in next && v != null) next[k] = String(v);
+      return next;
+    });
+  };
+
   const run = async (call: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
@@ -368,6 +382,28 @@ export function ManualRunbooks({
 
   return (
     <div className="flex flex-col gap-3">
+      {suggestion && selectedCode === "" && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed border-proposal/50 bg-proposal-soft/45 px-3 py-2.5">
+          <p className="min-w-0 text-sm">
+            <span className="font-semibold text-proposal">The AI suggests</span>{" "}
+            {suggested ? (
+              <>
+                <span className="font-medium">{suggested.title}</span>
+                <span className="text-muted-foreground"> · check the values before you run it</span>
+              </>
+            ) : (
+              <span className="text-muted-foreground">
+                {suggestion.proposed_runbook_id}, which isn&apos;t in the catalog or can&apos;t run now
+              </span>
+            )}
+          </p>
+          {suggested && canRun && (
+            <Button size="sm" variant="outline" disabled={busy} onClick={useSuggestion}>
+              Use this runbook
+            </Button>
+          )}
+        </div>
+      )}
       {canRun && (
         <div className="flex flex-col gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
