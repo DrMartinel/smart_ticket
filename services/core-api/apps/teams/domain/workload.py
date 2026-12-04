@@ -28,6 +28,7 @@ class TeamLoad:
     available: int
     opened: int
     finished: int
+    parent: str | None = None
 
     @property
     def per_person(self) -> float | None:

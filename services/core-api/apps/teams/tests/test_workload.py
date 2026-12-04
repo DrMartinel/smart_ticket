@@ -135,6 +135,16 @@ def test_a_manager_sees_every_team_and_the_hardest_pressed_first(network, api_as
     assert len(rows) == Department.objects.live().count()
 
 
+def test_each_team_names_the_department_above_it(network, api_as):
+    above = Department.objects.create(code="IT-TOP", name="IT")
+    Department.objects.filter(pk=network.team.pk).update(parent=above)
+
+    rows = {r["slug"]: r for r in api_as(network.people["huy"]).get("/api/teams/workload").json()}
+
+    assert rows["network"]["parent"] == above.slug
+    assert rows[above.slug]["parent"] is None
+
+
 def test_a_member_sees_only_their_own_teams(network, api_as):
     rows = api_as(network.people["khoa"]).get("/api/teams/workload").json()
 

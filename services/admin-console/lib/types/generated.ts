@@ -996,6 +996,7 @@ export interface TeamDetailOut {
 export interface TeamLoadOut {
   slug: string;
   name: string;
+  parent?: string | null;
   open: number;
   late: number;
   due_soon: number;

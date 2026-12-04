@@ -90,6 +90,7 @@ class TeamDetailOut(TeamOut):
 class TeamLoadOut(Schema):
     slug: str
     name: str
+    parent: str | None = None
     open: int
     late: int
     due_soon: int

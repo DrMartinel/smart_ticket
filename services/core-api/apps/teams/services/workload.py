@@ -28,7 +28,7 @@ class Workloads:
 
     def of_all(self, actor: User) -> list[TeamLoad]:
         """The active teams `actor` may see, the hardest pressed first."""
-        teams = Department.objects.live().order_by("name")
+        teams = Department.objects.live().select_related("parent").order_by("name")
         if not Access.of(actor).holds_everywhere(Permission.TEAMS_SUPERVISE):
             teams = teams.filter(
                 pk__in=[t.pk for t in teams if people.supervises(actor, t) or t.has_member(actor)]
@@ -85,6 +85,7 @@ class Workloads:
                 TeamLoad(
                     slug=team.slug,
                     name=team.name,
+                    parent=team.parent.slug if team.parent else None,
                     open=row.get("n_open", 0),
                     late=row.get("n_late", 0),
                     due_soon=row.get("n_soon", 0),

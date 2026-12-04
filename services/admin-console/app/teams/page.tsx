@@ -1,12 +1,13 @@
 "use client";
 
-// Every team the user may see, the hardest pressed first.
+// Every team the user may see: the department tree as a map, then the teams, the hardest pressed first.
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Users } from "lucide-react";
 import { DEADLINES } from "@/components/ticket/TicketSummary";
+import { DepartmentMap } from "@/components/teams/DepartmentMap";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -73,7 +74,21 @@ export default function TeamsPage() {
           </EmptyState>
         </Card>
       ) : (
-        <Card className="p-2 sm:p-4" data-tour="all-teams">
+        <>
+          {teams.some((t) => t.parent && teams.some((p) => p.slug === t.parent)) && (
+            <Card className="overflow-hidden p-0" data-tour="department-map">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b px-4 py-2.5">
+                <h2 className="text-sm font-semibold">Departments</h2>
+                <p className="text-xs text-muted-foreground">
+                  Each department with its open work. A red border: open tickets and nobody in. Click one for its workload.
+                </p>
+              </div>
+              <div className="h-[560px]">
+                <DepartmentMap teams={teams} />
+              </div>
+            </Card>
+          )}
+          <Card className="p-2 sm:p-4" data-tour="all-teams">
           <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 px-2 text-xs text-muted-foreground">
             {DEADLINES.map((s) => (
               <li key={s.label} className="flex items-center gap-1.5">
@@ -130,7 +145,8 @@ export default function TeamsPage() {
               </li>
             ))}
           </ul>
-        </Card>
+          </Card>
+        </>
       )}
     </Page>
   );
