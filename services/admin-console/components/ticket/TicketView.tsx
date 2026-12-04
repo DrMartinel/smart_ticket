@@ -314,6 +314,7 @@ export default function TicketView({
   const formDraftKey = `${reviewDraft}${formDraft?.action_id ?? "own"}:`;
   const decision = detail.routing[0];
   const chat = detail.agent_conversation ?? [];
+  const titleRepeatsBody = detail.body_masked.startsWith(detail.subject_masked.replace(/[\s.…]+$/, ""));
   const whyHere = review && (
     <Panel title="Why it's here" data-tour="ticket-why">
       <div className="flex flex-col gap-3 text-sm">
@@ -587,14 +588,16 @@ export default function TicketView({
             Work
           </Link>
         )}
-        <h1 className="font-display text-xl leading-7 font-semibold tracking-tight text-balance">{detail.subject_masked}</h1>
+        <h1 className={`font-display font-semibold tracking-tight text-balance ${titleRepeatsBody ? "num text-lg" : "text-xl leading-7"}`}>
+          {titleRepeatsBody ? detail.public_id : detail.subject_masked}
+        </h1>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
           <span className="contents @[640px]:hidden">
             <Deadline badge={detail.sla} />
             {detail.priority === "P1" && <span className="font-semibold text-foreground">Urgent</span>}
             <span>{ownerText(detail, user.username)}</span>
           </span>
-          <span className="num text-xs">{detail.public_id}</span>
+          {!titleRepeatsBody && <span className="num text-xs">{detail.public_id}</span>}
         </p>
       </header>
 
