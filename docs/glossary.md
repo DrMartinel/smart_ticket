@@ -82,6 +82,8 @@ The chat agent answers from the KB and asks its own questions; triage only route
 - **the reranker**: one choice over the shortlisted chunks plus `none`, "which passage tells the user how to fix the problem?" (ADR-0026). Each chunk's probability is its `rerank_score`, the score `retrieval.floor` and the trust signals read. Its order is final; its top 5 go on, one page per slot (`RERANK_TOP_N_PER_PAGE`).
 - **the category**: one choice among the active categories core-api sends, each with its description (ADR-0049), given the ticket and the title of the page that answers it (ADR-0017). The router routes on it; the LLM proposes no category (`propose.v8`).
 
+**Team** — a department that handles tickets (ADR-0067). Its active support staff take its tickets, and its head leads it. It gets a ticket when it owns the ticket's category, or when it is the fallback. A parent department does not get its children's tickets.
+
 **Category confidence** — Jev's confidence in its category choice, low when its probability is spread over several categories. Below `classification.min_confidence` (0.65) the ticket still goes to that category's team, with `category_low_confidence` recorded as the reason (ADR-0066).
 
 **Retrieval floor** — if Jev chose no passage, or the probability it gives the shortlisted passages together is below `retrieval.floor` (0.6, on Jev's scale), the LLM is **never called**. Never compared with the cross-encoder's score, which only orders the pool. This is both the largest cost saving and a safety property: a model with no source material has nothing to do but fabricate one.

@@ -1013,3 +1013,11 @@ Every review decision leaves the ticket with a team, or with a stated reason it 
 ### Done when
 
 The Summary, List and Board tabs, a move made from a row, a card dragged without a form, a sent move form, and the two workload pages (as a manager, a lead and a member) have been checked against the running stack.
+
+## 42. Finish ADR-0067 (a department is a team)
+
+- Accept the ADR, or change it, after the owner reads it.
+- Run the merge on the real dev database: `manage.py plan_department_merge` first, then `migrate`.
+- Check the Departments and Teams pages in a browser.
+- ADR-0068 (who reads which tickets): accept or change it.
+- HR and other sections on the helpdesk are set aside (2026-12-04): the focus is cloud vendor tickets.
