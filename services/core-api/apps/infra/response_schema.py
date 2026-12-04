@@ -360,6 +360,7 @@ class CueRunOut(Schema):
     started_by: str | None
     window_start: datetime | None
     window_end: datetime | None
+    at_report: bool
     resources: list[TicketResourceOut]
     overview: list[CueOut]
 
@@ -386,3 +387,11 @@ class ResourcePickOut(Schema):
     name: str
     project_id: str
     picked_at: datetime
+
+
+class HelpBoxOut(Schema):
+    """The ticket a Help Box filing opened."""
+
+    ticket: str
+    status: str
+    verified: bool

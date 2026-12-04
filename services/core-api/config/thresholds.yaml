@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-027"
+version: "CR-2026-028"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 routing:
@@ -381,3 +381,20 @@ cues:
   # shown as cut, never as complete. 🔧 assumptions, not measured.
   max_points: 120
   overview_points: 12
+
+help_box:
+  # Help Box filing (ADR-0066): the most tickets one person may file from the
+  # cloud console's Help Box in an hour; past it, filing is refused with
+  # help_box_limit. 🔧 assumption, not measured.
+  max_per_hour: 10
+
+enrichment:
+  # What a Help Box ticket's report-time cues read (ADR-0066): cloud changes
+  # from changes_lookback_minutes before filing, at most max_changes of them;
+  # earlier tickets about the same resource or project from history_days back;
+  # and the last console_lines lines of a server's console. 🔧 assumptions,
+  # not measured.
+  changes_lookback_minutes: 120
+  max_changes: 10
+  history_days: 7
+  console_lines: 50

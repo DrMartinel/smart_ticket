@@ -43,7 +43,7 @@ def test_the_token_lists_every_service(sim: Sim) -> None:
     reply = sim.client.post("/identity/v3/auth/tokens", json=token_body())
 
     types = {entry["type"] for entry in reply.json()["token"]["catalog"]}
-    assert types == {"identity", "compute", "volumev3", "network"}
+    assert types == {"identity", "compute", "volumev3", "network", "audit"}
 
 
 def test_a_customer_is_found_by_their_keycloak_subject(sim: Sim) -> None:

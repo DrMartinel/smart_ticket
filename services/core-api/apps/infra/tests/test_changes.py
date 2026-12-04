@@ -522,6 +522,24 @@ def test_starting_a_running_server_is_a_changed_state_409(
     assert notes(ticket) == []
 
 
+def test_a_refused_change_names_the_clouds_request_id_from_its_audit_log(
+    api_as, technician_user, ticket, cloud_sim: CloudSim
+):
+    server = cloud_sim.id_of("servers", "db-01")
+
+    response = post(
+        api_as(technician_user),
+        f"/api/infra/servers/{server}/start",
+        {"public_id": ticket.public_id},
+    )
+
+    request_id = response.json()["details"]["request_id"]
+    [event] = cloud_sim.cloud.find_events(
+        project_id=None, target_ids=None, since=None, request_id=request_id, limit=1
+    )
+    assert event.target_id == server
+
+
 def test_detaching_a_volume_attached_nowhere_sends_nothing(
     api_as, technician_user, ticket, cloud_sim: CloudSim
 ):

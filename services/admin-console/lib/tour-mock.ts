@@ -872,6 +872,7 @@ function buildTickets(user: CurrentUser, teamSlug: string, runbooks: RunbookOut[
           finished_at: isoOffset(-53),
           window_start: isoOffset(-113),
           window_end: isoOffset(-53),
+          at_report: false,
           started_by: null,
           overview: [],
           resources: [

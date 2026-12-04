@@ -22,3 +22,10 @@ def ticket_cues(ticket_id: str, transfer_id: str) -> None:
 )
 def linked_cues(run_id: str) -> None:
     cues.collect_linked(uuid.UUID(run_id))
+
+
+@shared_task(
+    name="infra.report_cues", max_retries=0, soft_time_limit=settings.INFRA_CUE_SOFT_TIME_LIMIT_SEC
+)
+def report_cues(ticket_id: str) -> None:
+    cues.collect_report(uuid.UUID(ticket_id))

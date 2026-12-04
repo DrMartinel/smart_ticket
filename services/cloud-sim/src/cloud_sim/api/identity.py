@@ -94,6 +94,7 @@ def issue_token(request: Request, body: dict[str, Any]) -> Response:
             ("compute", "nova", "/compute/v2.1"),
             ("volumev3", "cinderv3", "/volume/v3"),
             ("network", "neutron", "/network"),
+            ("audit", "cadf", "/audit/v1"),
         )
     ]
     content = {
@@ -200,16 +201,24 @@ def get_project(request: Request, project_id: str, _: Admin) -> dict[str, Any]:
 def list_domains(request: Request, _: Admin) -> dict[str, Any]:
     cloud = cloud_of(request)
     with cloud.reading():
-        return {
-            "domains": [
-                {
-                    "id": d.id,
-                    "name": d.name,
-                    "enabled": not cloud.has_fault(FaultKind.ACCOUNT_SUSPENDED, d.id),
-                }
-                for d in cloud.domains.values()
-            ]
-        }
+        return {"domains": [domain_view(cloud, d.id) for d in cloud.domains.values()]}
+
+
+@router.get("/domains/{domain_id}")
+def get_domain(request: Request, domain_id: str, _: Admin) -> dict[str, Any]:
+    cloud = cloud_of(request)
+    with cloud.reading():
+        if domain_id not in cloud.domains:
+            raise keystone_error(404, f"Could not find domain: {domain_id}.")
+        return {"domain": domain_view(cloud, domain_id)}
+
+
+def domain_view(cloud: Cloud, domain_id: str) -> dict[str, Any]:
+    return {
+        "id": domain_id,
+        "name": cloud.domains[domain_id].name,
+        "enabled": not cloud.has_fault(FaultKind.ACCOUNT_SUSPENDED, domain_id),
+    }
 
 
 def user_view(user: User) -> dict[str, Any]:

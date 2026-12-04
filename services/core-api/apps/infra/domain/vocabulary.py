@@ -21,6 +21,8 @@ class InfraRefusal(StrEnum):
     CUSTOMER_EXISTS = "customer_exists"
     UNKNOWN_DOMAIN = "unknown_domain"
     REASON_REQUIRED = "reason_required"
+    HELP_BOX_LIMIT = "help_box_limit"
+    HELP_BOX_IN_PROGRESS = "help_box_in_progress"
 
 
 class QueryCheck(StrEnum):
@@ -53,6 +55,8 @@ _STATUS = {
     InfraRefusal.CUSTOMER_EXISTS: 409,
     InfraRefusal.UNKNOWN_DOMAIN: 422,
     InfraRefusal.REASON_REQUIRED: 422,
+    InfraRefusal.HELP_BOX_LIMIT: 429,
+    InfraRefusal.HELP_BOX_IN_PROGRESS: 409,
 }
 
 
@@ -105,6 +109,17 @@ class ResourceSource(StrEnum):
     ATTACHED = "attached"
     EVERY_SERVER = "every_server"
     LINKED = "linked"
+    HELP_BOX = "help_box"
+
+
+class HelpProblem(StrEnum):
+    """What a person says is wrong when they file from the Help Box (ADR-0066)."""
+
+    UNREACHABLE = "unreachable"
+    SLOW = "slow"
+    WONT_START = "wont_start"
+    DISK_FULL = "disk_full"
+    OTHER = "other"
 
 
 class CueStatus(StrEnum):

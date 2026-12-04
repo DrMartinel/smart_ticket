@@ -21,6 +21,8 @@ from apps.tickets.domain.router import (
     Router,
 )
 from config.settings.base import (
+    EnrichmentThresholds,
+    HelpBoxThresholds,
     AccessDeniedThresholds,
     AssignmentThresholds,
     AlertThresholds,
@@ -195,6 +197,10 @@ def make_thresholds(**overrides) -> Thresholds:
             log_lines=3,
             max_points=120,
             overview_points=12,
+        ),
+        help_box=HelpBoxThresholds(max_per_hour=10),
+        enrichment=EnrichmentThresholds(
+            changes_lookback_minutes=120, max_changes=10, history_days=7, console_lines=50
         ),
         events=EventsThresholds(
             retention_days=90,

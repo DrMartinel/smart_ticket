@@ -609,6 +609,19 @@ class CuesThresholds(BaseModel):
     overview_points: int = Field(ge=2)
 
 
+class HelpBoxThresholds(BaseModel):
+    # The most Help Box tickets one person may file in an hour (ADR-0066).
+    max_per_hour: int = Field(ge=1)
+
+
+class EnrichmentThresholds(BaseModel):
+    # What a Help Box ticket's report-time cues read (ADR-0066).
+    changes_lookback_minutes: int = Field(ge=1)
+    max_changes: int = Field(ge=1)
+    history_days: int = Field(ge=1)
+    console_lines: int = Field(ge=1)
+
+
 class Thresholds(BaseModel):
     """Loaded from config/thresholds.yaml. Passed as a parameter everywhere
     it's used — never imported as a global — so it can be varied in tests
@@ -639,6 +652,8 @@ class Thresholds(BaseModel):
     agent: AgentThresholds
     infra: InfraThresholds
     cues: CuesThresholds
+    help_box: HelpBoxThresholds
+    enrichment: EnrichmentThresholds
     events: EventsThresholds
 
     @property

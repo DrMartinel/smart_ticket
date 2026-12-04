@@ -69,6 +69,7 @@ Every OpenStack answer, a 503 included, names its request in
 
 | Route | What |
 |---|---|
+| `GET /identity/v3/domains/{id}` | One domain, with `enabled: false` while the `account_suspended` fault is on it. The token's catalog also names the audit log as service type `audit` |
 | `GET /audit/v1/events?limit=…` | The audit log, newest first: every change through the API (reboot, start, stop, attach, detach, security rules), its request id, who, and `success` or `failure` with its status. Filters: `project_id`, `target_id` (repeatable; also matches the servers a security group guards and the volumes of a server), `since` (ISO time), `request_id`. `limit` is required, at most 100. A stand-in for a deployment's CADF audit pipeline |
 | `GET /compute/v2.1/os-services` | nova-compute on each host (`down` while its host is), and the controller's services |
 | `GET /volume/v3/os-services` | cinder-volume per zone, and the scheduler |

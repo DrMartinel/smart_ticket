@@ -1,7 +1,7 @@
 """Request shapes for the infra queries (F17 §h.1), whose catalog and caps are checked when the
 query compiles, or for raw PromQL when Prometheus has parsed it, the customer routes' bodies
 (F17 §o.9), the changes' bodies (F17 §h.1), the resource a person links to a ticket's cues and
-the resource a person picks in the chat (F17 §o.9)."""
+the resource a person picks in the chat (F17 §o.9), and a Help Box filing (ADR-0066)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from pydantic import ConfigDict, IPvAnyNetwork, model_validator
 from apps.infra.domain.changes import RuleSpec
 from apps.infra.domain.promql import PromQLQuery
 from apps.infra.domain.queries import LogSearch, MetricQuery, TraceSearch, Window
-from apps.infra.domain.vocabulary import ResourceKind
+from apps.infra.domain.vocabulary import HelpProblem, ResourceKind
 from apps.infra.models import CustomerTier
 
 
@@ -184,3 +184,28 @@ class SecurityRuleIn(StaffChangeIn):
 
 class SecurityRuleRemoveIn(StaffChangeIn):
     rule_id: str = Field(min_length=1, max_length=64)
+
+
+class FailedRequestIn(Schema):
+    """The cloud request the person saw fail in the console, as the console recorded it."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    request_id: str = Field(pattern=r"^req-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+    status: int = Field(ge=100, le=599)
+    action: str = Field(pattern=r"^[a-z_]{1,40}$")
+    at: datetime
+
+
+class HelpBoxIn(Schema):
+    """A Help Box filing: the resource, the problem, an optional note and the failed request it
+    names; `request_id` makes a resent filing open one ticket."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    request_id: uuid.UUID
+    kind: ResourceKind
+    resource_id: str = Field(min_length=1, max_length=64)
+    problem: HelpProblem
+    note: str = Field(default="", max_length=2000)
+    failed: FailedRequestIn | None = None

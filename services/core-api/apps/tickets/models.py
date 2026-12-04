@@ -89,6 +89,7 @@ class TicketSource(StrEnum):
 
     FORM = "form"
     CHAT = "chat"
+    HELP_BOX = "help_box"
 
 
 class Incident(BaseModel):

@@ -2,11 +2,13 @@
 sent and how it ended (F17, ADR-0048 §9); the customer companies, each a Keystone domain
 with a tier (F17 §o, ADR-0048 decision 11); a ticket's cue runs, the resources each
 linked and the cues each collected (F17 §o.8, ADR-0048 decision 10); and the resources a
-person picked from a choice card in the chat (F17 BR-F17-26)."""
+person picked from a choice card in the chat (F17 BR-F17-26); and the requests a person filed
+from the cloud console's Help Box (ADR-0066)."""
 
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Self
 
@@ -15,7 +17,13 @@ from django.contrib.postgres.fields import ArrayField
 from django.db import models
 
 from apps.core.models import BaseModel
-from apps.infra.domain.vocabulary import CueRunOutcome, CueStatus, ResourceKind, ResourceSource
+from apps.infra.domain.vocabulary import (
+    CueRunOutcome,
+    CueStatus,
+    HelpProblem,
+    ResourceKind,
+    ResourceSource,
+)
 
 if TYPE_CHECKING:
     from apps.tickets.models import Ticket
@@ -146,8 +154,8 @@ class Customer(BaseModel):
 
 class CueRunQuerySet(models.QuerySet["CueRun"]):
     def shown_for(self, ticket_id: uuid.UUID) -> Self:
-        """The ticket's latest handoff run and every run a person started after it, oldest
-        first, with their resources and cues."""
+        """The ticket's report-time run, its latest handoff run and every run a person started
+        after it, oldest first, with their resources and cues."""
         runs = self.filter(ticket_id=ticket_id)
         handoff = runs.filter(transfer__isnull=False).order_by("-started_at").first()
         shown = (
@@ -155,6 +163,7 @@ class CueRunQuerySet(models.QuerySet["CueRun"]):
             if handoff is None
             else runs.filter(
                 models.Q(pk=handoff.pk)
+                | models.Q(at_report=True)
                 | models.Q(transfer__isnull=True, started_at__gte=handoff.started_at)
             )
         )
@@ -166,7 +175,8 @@ class CueRunQuerySet(models.QuerySet["CueRun"]):
 
 
 class CueRun(BaseModel):
-    """One collection of a ticket's cues: at a handoff, or for a resource a person linked."""
+    """One collection of a ticket's cues: when it was filed from the Help Box, at a handoff, or
+    for a resource a person linked."""
 
     ticket = models.ForeignKey("tickets.Ticket", on_delete=models.CASCADE, related_name="cue_runs")
     transfer = models.OneToOneField(
@@ -182,12 +192,18 @@ class CueRun(BaseModel):
     outcome = models.CharField(
         max_length=20, choices=_choices(CueRunOutcome), default=CueRunOutcome.RUNNING.value
     )
+    at_report = models.BooleanField(default=False)
 
     objects = CueRunQuerySet.as_manager()
 
     class Meta(BaseModel.Meta):
         db_table = "infra_cue_runs"
         indexes = [models.Index(fields=["ticket", "-started_at"], name="idx_cue_run_ticket")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["ticket"], condition=models.Q(at_report=True), name="uq_cue_run_report"
+            ),
+        ]
 
 
 class TicketResource(BaseModel):
@@ -284,3 +300,69 @@ class ResourcePick(BaseModel):
         constraints = [
             models.UniqueConstraint(fields=["turn", "resource_id"], name="uq_resource_pick"),
         ]
+
+
+class HelpRequestQuerySet(models.QuerySet["HelpRequest"]):
+    def filed_since(self, person_id: uuid.UUID, since: datetime) -> int:
+        """How many requests the person filed since `since`."""
+        return self.filter(person_id=person_id, created_at__gte=since).count()
+
+    def earlier(self, filed: HelpRequest, days: int) -> list[str]:
+        """The public IDs of the other tickets opened in the `days` before `filed` that were
+        filed about, or whose cues linked, its resource or, once confirmed, its project, newest
+        first."""
+        since = filed.created_at - timedelta(days=days)
+        same = models.Q(resource_id=filed.resource_id)
+        if filed.project_id:
+            same |= models.Q(project_id=filed.project_id)
+        filed_ids = self.filter(same, ticket__isnull=False).values_list("ticket_id", flat=True)
+        linked_ids = TicketResource.objects.filter(same).values_list("run__ticket_id", flat=True)
+        from apps.tickets.models import Ticket
+
+        return list(
+            Ticket.objects.filter(
+                models.Q(pk__in=filed_ids) | models.Q(pk__in=linked_ids),
+                created_at__gte=since,
+            )
+            .exclude(pk__in=[filed.ticket_id] if filed.ticket_id else [])
+            .order_by("-created_at")
+            .values_list("public_id", flat=True)
+        )
+
+
+class HelpRequest(BaseModel):
+    """A ticket a person filed from the cloud console's Help Box: the resource and problem they
+    chose, the failed request it names, and the ticket it opened once it is open."""
+
+    person = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    request_id = models.UUIDField()
+    ticket = models.OneToOneField(
+        "tickets.Ticket",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="help_request",
+    )
+    problem = models.CharField(max_length=16, choices=_choices(HelpProblem))
+    kind = models.CharField(max_length=8, choices=_choices(ResourceKind))
+    resource_id = models.CharField(max_length=64)
+    project_id = models.CharField(max_length=64, null=True, blank=True)
+    resource_name = models.CharField(max_length=255, null=True, blank=True)
+    failed_request_id = models.CharField(max_length=64, null=True, blank=True)
+    failed_status = models.PositiveSmallIntegerField(null=True, blank=True)
+    failed_action = models.CharField(max_length=40, null=True, blank=True)
+    failed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = HelpRequestQuerySet.as_manager()
+
+    class Meta(BaseModel.Meta):
+        db_table = "infra_help_requests"
+        constraints = [
+            models.UniqueConstraint(fields=["person", "request_id"], name="uq_help_request"),
+        ]
+        indexes = [models.Index(fields=["person", "-created_at"], name="idx_help_request_person")]
+
+    def is_verified(self) -> bool:
+        """Whether the cloud confirmed the resource is in one of the person's projects."""
+        return self.project_id is not None

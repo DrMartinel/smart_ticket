@@ -30,7 +30,21 @@ from apps.infra.clients.backends import (
     prometheus,
 )
 from apps.infra.domain.catalog import Catalog, Surface
+from apps.infra.domain.context import (
+    COMPUTE_BINARY,
+    Service,
+    account_finding,
+    changes_finding,
+    console_finding,
+    failed_request_finding,
+    fault_finding,
+    health_finding,
+    history_finding,
+    placement_finding,
+    volume_state_finding,
+)
 from apps.infra.domain.cues import (
+    AT_REPORT,
     RANKED,
     TEMPLATES,
     USAGE,
@@ -62,12 +76,14 @@ from apps.infra.domain.queries import MetricQuery, Window
 from apps.infra.domain.vocabulary import CueRunOutcome, InfraError, ResourceKind, ResourceSource
 from apps.infra.models import (
     CueRun,
+    HelpRequest,
     InfraQuery,
     InfraVia,
     ResourcePick,
     TicketCue,
     TicketResource,
 )
+from apps.infra.services.context import Context
 from apps.infra.services.inventory import Inventory
 from apps.infra.services.observability import Observability
 from apps.infra.services.recording import QueryLog
@@ -77,7 +93,7 @@ from apps.rollout.domain.vocabulary import FlagBranch
 from apps.rollout.services.rollout import rollout
 from apps.sla.models import Calendar
 from apps.tickets.domain.patterns import PIILevel
-from apps.tickets.models import Ticket
+from apps.tickets.models import Incident, Ticket
 
 logger = logging.getLogger(__name__)
 
@@ -98,10 +114,12 @@ class Enrichment:
         )
 
     def link(self, run: CueRun, ticket: Ticket, holdings: Holdings) -> list[TicketResource]:
-        """Stores the resources the reporter picked in the chat, then those the ticket's masked
-        subject and body name, or every server, in the order they are taken; a ticket whose
+        """Stores the resource the ticket was filed about from the Help Box, then those the
+        reporter picked in the chat, then those the ticket's masked subject and body name, or every server, in the order they are taken; a ticket whose
         masking failed names none."""
-        picked = [
+        filed = HelpRequest.objects.filter(ticket=ticket).first()
+        picked = [(ResourceKind(filed.kind), filed.resource_id)] if filed else []
+        picked += [
             (ResourceKind(p.kind), p.resource_id) for p in ResourcePick.objects.of_ticket(ticket)
         ]
         text = (
@@ -252,6 +270,96 @@ class Collector:
         return ranked.finding(self.metrics(ranked.query(self.window), None), top)
 
 
+class ReportCollector(Collector):
+    """Runs a Help Box ticket's report-time cues: its resource's templates and those a
+    report adds, then its context (ADR-0066)."""
+
+    def __init__(
+        self,
+        run: CueRun,
+        log: QueryLog,
+        inventory: Inventory,
+        observability: Observability,
+        clock: Clock,
+        context: Context,
+    ) -> None:
+        super().__init__(run, log, inventory, observability, clock)
+        self.context = context
+        self.limits = settings.THRESHOLDS.enrichment
+        self.zone: str | None = None
+        self.health: list[Service] | None = None
+
+    def about(self, resource: TicketResource) -> None:
+        super().about(resource)
+        for template in AT_REPORT[ResourceKind(resource.kind)]:
+            self.store(template, resource, partial(self.at_report, template, resource))
+
+    def at_report(self, template: CueTemplate, resource: TicketResource) -> Finding:
+        if template is CueTemplate.SERVER_PLACEMENT:
+            placement = self.context.placement(resource.resource_id)
+            self.zone = placement.zone
+            services = self.services()
+            up = next(
+                (s.up for s in services if s.binary == COMPUTE_BINARY and s.host == placement.host),
+                None,
+            )
+            return placement_finding(resource.name, placement, up)
+        if template is CueTemplate.SERVER_FAULT:
+            return fault_finding(resource.name, self.context.placement(resource.resource_id))
+        if template is CueTemplate.SERVER_CONSOLE:
+            console = self.context.console(resource.resource_id, self.limits.console_lines)
+            return console_finding(resource.name, console)
+        status, zone = self.context.volume(resource.resource_id)
+        self.zone = zone
+        return volume_state_finding(resource.name, status, zone, self.services())
+
+    def services(self) -> list[Service]:
+        """The control plane's services, read once per run."""
+        if self.health is None:
+            self.health = self.context.services()
+        return self.health
+
+    def context_cues(
+        self, ticket: Ticket, filed: HelpRequest, resource: TicketResource | None
+    ) -> None:
+        """Runs the context set: account, health, changes, the failed request and history."""
+        name = resource.name if resource else filed.resource_name or filed.resource_id
+        self.store(
+            CueTemplate.CONTEXT_ACCOUNT,
+            None,
+            lambda: account_finding(self.context.account(ticket.reporter)),
+        )
+
+        def health() -> Finding:
+            incidents = [
+                (i.public_id, i.title) for i in Incident.objects.open().order_by("created_at")
+            ]
+            return health_finding(self.services(), self.zone, incidents)
+
+        self.store(CueTemplate.CONTEXT_HEALTH, None, health)
+        minutes = self.limits.changes_lookback_minutes
+
+        def changes() -> Finding:
+            since = ticket.created_at - timedelta(minutes=minutes)
+            found = self.context.changes(filed.resource_id, since, self.limits.max_changes)
+            return changes_finding(name, found, minutes, self.clock)
+
+        self.store(CueTemplate.CONTEXT_CHANGES, resource, changes)
+
+        def failed_request() -> Finding:
+            request_id = filed.failed_request_id
+            found = self.context.failed_request(request_id) if request_id else None
+            return failed_request_finding(request_id, found, self.clock)
+
+        self.store(CueTemplate.CONTEXT_FAILED_REQUEST, None, failed_request)
+        days = self.limits.history_days
+        self.store(
+            CueTemplate.CONTEXT_HISTORY,
+            None,
+            lambda: history_finding(name, HelpRequest.objects.earlier(filed, days), days),
+        )
+
+
 class Cues:
     """Queues, collects, links and reads a ticket's cue runs, and records the resources a person
     picks in the chat for them."""
@@ -320,6 +428,78 @@ class Cues:
         for resource in resources:
             collector.about(resource)
         return CueRunOutcome.DONE
+
+    # ── when a ticket is filed from the Help Box (ADR-0066) ──
+
+    def on_report(self, ticket: Ticket) -> None:
+        """Queues the ticket's report-time cues on commit while `ticket_cues` is live."""
+        if not rollout.is_live(FlagBranch.TICKET_CUES):
+            return
+        from apps.infra import tasks
+
+        ticket_id = str(ticket.id)
+        transaction.on_commit(lambda: tasks.report_cues.delay(ticket_id), robust=True)
+
+    def collect_report(self, ticket_id: uuid.UUID) -> None:
+        """Runs the ticket's report-time cues once, while `ticket_cues` is live."""
+        if not rollout.is_live(FlagBranch.TICKET_CUES):
+            return
+        run, created = CueRun.objects.get_or_create(ticket_id=ticket_id, at_report=True)
+        if created:
+            self.finish(run, lambda: self.report_outcome(run))
+
+    def report_outcome(self, run: CueRun) -> CueRunOutcome:
+        """Links the resource the ticket was filed about when it is in the reporter's own
+        projects, runs its templates and the report's, then the context set."""
+        ticket = Ticket.objects.select_related("reporter").get(pk=run.ticket_id)
+        filed = HelpRequest.objects.get(ticket=ticket)
+        log, cloud = QueryLog.of_cues(ticket), openstack()
+        started = time.monotonic()
+        try:
+            projects = member_projects(ticket.reporter, cloud)
+        except BackendUnavailable as e:
+            logger.warning("infra: cue scope for %s unavailable: %s", ticket.public_id, e)
+            log.scope_unavailable(started)
+            return CueRunOutcome.SCOPE_UNAVAILABLE
+        if not projects:
+            return CueRunOutcome.NO_CLOUD_USER
+        self.open_window(run, ticket)
+        scope = InfraScope(everything=False, project_ids=projects)
+        inventory = Inventory(log, scope, cloud, alertmanager())
+        collector = ReportCollector(
+            run,
+            log,
+            inventory,
+            Observability(
+                log, scope, Catalog(Surface.CUSTOMER), cloud, prometheus(), elasticsearch()
+            ),
+            Clock(Calendar.objects.default_zone()),
+            Context(log, scope, cloud),
+        )
+        resource = self.filed_resource(run, filed, inventory)
+        if resource is not None:
+            collector.about(resource)
+        collector.context_cues(ticket, filed, resource)
+        return CueRunOutcome.DONE
+
+    def filed_resource(
+        self, run: CueRun, filed: HelpRequest, inventory: Inventory
+    ) -> TicketResource | None:
+        """Links the resource the ticket was filed about; none when the reporter's projects
+        don't hold it or the cloud can't say."""
+        try:
+            found = inventory.resource(ResourceKind(filed.kind), filed.resource_id)
+        except InfraError:
+            return None
+        return TicketResource.objects.create(
+            run=run,
+            seq=0,
+            project_id=found.project_id,
+            kind=filed.kind,
+            resource_id=found.id,
+            name=found.name,
+            source=ResourceSource.HELP_BOX.value,
+        )
 
     # ── a person links a resource (BR-F17-25) ──
 

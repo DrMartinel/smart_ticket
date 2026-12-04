@@ -38,6 +38,15 @@ class CueTemplate(StrEnum):
     OVERVIEW_DISK = "overview.disk"
     OVERVIEW_READ_LATENCY = "overview.read_latency"
     OVERVIEW_DROPPED = "overview.dropped_packets"
+    CONTEXT_ACCOUNT = "context.account"
+    CONTEXT_HEALTH = "context.health"
+    CONTEXT_CHANGES = "context.changes"
+    CONTEXT_FAILED_REQUEST = "context.failed_request"
+    CONTEXT_HISTORY = "context.history"
+    SERVER_PLACEMENT = "server.placement"
+    SERVER_FAULT = "server.fault"
+    SERVER_CONSOLE = "server.console"
+    VOLUME_STATE = "volume.state"
 
 
 TEMPLATES: dict[ResourceKind, tuple[CueTemplate, ...]] = {
@@ -69,6 +78,26 @@ OVERVIEW = (
     CueTemplate.OVERVIEW_DROPPED,
 )
 
+# The context a Help Box ticket's report-time run reads before its resource's cues (ADR-0066).
+CONTEXT = (
+    CueTemplate.CONTEXT_ACCOUNT,
+    CueTemplate.CONTEXT_HEALTH,
+    CueTemplate.CONTEXT_CHANGES,
+    CueTemplate.CONTEXT_FAILED_REQUEST,
+    CueTemplate.CONTEXT_HISTORY,
+)
+
+# The templates a report-time run adds to each kind's own (ADR-0066).
+AT_REPORT: dict[ResourceKind, tuple[CueTemplate, ...]] = {
+    ResourceKind.SERVER: (
+        CueTemplate.SERVER_PLACEMENT,
+        CueTemplate.SERVER_FAULT,
+        CueTemplate.SERVER_CONSOLE,
+    ),
+    ResourceKind.VOLUME: (CueTemplate.VOLUME_STATE,),
+    ResourceKind.NETWORK: (),
+}
+
 # Each template's source, as a summary names it, and what its cue is about.
 SOURCES: dict[CueTemplate, tuple[str, str]] = {
     CueTemplate.SERVER_STATE: ("the cloud", "state"),
@@ -91,6 +120,15 @@ SOURCES: dict[CueTemplate, tuple[str, str]] = {
     CueTemplate.OVERVIEW_DISK: ("Prometheus", "disk"),
     CueTemplate.OVERVIEW_READ_LATENCY: ("Prometheus", "read latency"),
     CueTemplate.OVERVIEW_DROPPED: ("Prometheus", "dropped packets"),
+    CueTemplate.CONTEXT_ACCOUNT: ("the cloud", "account"),
+    CueTemplate.CONTEXT_HEALTH: ("the cloud", "service health"),
+    CueTemplate.CONTEXT_CHANGES: ("the cloud's audit log", "change"),
+    CueTemplate.CONTEXT_FAILED_REQUEST: ("the cloud's audit log", "failed request"),
+    CueTemplate.CONTEXT_HISTORY: ("core-api", "ticket history"),
+    CueTemplate.SERVER_PLACEMENT: ("the cloud", "placement"),
+    CueTemplate.SERVER_FAULT: ("the cloud", "fault"),
+    CueTemplate.SERVER_CONSOLE: ("the cloud", "console"),
+    CueTemplate.VOLUME_STATE: ("the cloud", "volume state"),
 }
 
 _BACKENDS = {

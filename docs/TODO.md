@@ -995,3 +995,19 @@ A review decided with `reject` or `escalate` is not in `review_decisions._HANDOF
 ### Done when
 
 Every review decision leaves the ticket with a team, or with a stated reason it has none, and a test covers each.
+
+## 40. Help Box: what ADR-0066 leaves (ADR-0066)
+
+**Priority:** Medium · **Builds on:** ADR-0066, F17 §o
+
+### Problem
+
+The Help Box and its report-time cues are unit-tested against cloud-sim in-process only. The enrichment spec's identity-and-access, quota and security cues are not built. Each cue source shares the 15-second infra read timeout rather than a 3-second budget. The masking regex still misses a JSON `"password": "x"`, `DB_PASSWORD=x`, `{"token":"abc"}` and PEM private keys.
+
+### Done when
+
+- The Help Box has been tried on the Docker stack (`infra` profile) in the browser, and the Cues panel shows the report run.
+- IAM, quota and security cues exist, with tests.
+- Cue reads stop after their own short budget, set in `.env.example`.
+- The masking gaps above are caught, with tests.
+
