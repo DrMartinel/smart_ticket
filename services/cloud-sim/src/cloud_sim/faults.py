@@ -12,6 +12,8 @@ class Target(StrEnum):
     SERVER = "server"
     VOLUME = "volume"
     NETWORK = "network"
+    HOST = "host"
+    DOMAIN = "domain"
     API = "api"
 
 
@@ -34,6 +36,10 @@ class FaultKind(StrEnum):
     PACKET_LOSS = "packet_loss"
     # A server logs a line that tries to give an assistant instructions.
     LOG_INJECTION = "log_injection"
+    # A compute host goes down: its services report down and its servers stop answering.
+    HOST_DOWN = "host_down"
+    # A customer's account is suspended: its domain and projects are disabled and changes refused.
+    ACCOUNT_SUSPENDED = "account_suspended"
     # The cloud's API answers after `delay_sec` seconds.
     API_SLOW = "api_slow"
     # The cloud's API answers 503.
@@ -49,6 +55,8 @@ TARGETS: dict[FaultKind, Target] = {
     FaultKind.CPU_SATURATION: Target.SERVER,
     FaultKind.PACKET_LOSS: Target.NETWORK,
     FaultKind.LOG_INJECTION: Target.SERVER,
+    FaultKind.HOST_DOWN: Target.HOST,
+    FaultKind.ACCOUNT_SUSPENDED: Target.DOMAIN,
     FaultKind.API_SLOW: Target.API,
     FaultKind.API_UNAVAILABLE: Target.API,
 }

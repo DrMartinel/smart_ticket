@@ -322,6 +322,31 @@
         {"kind": "crash_loop", "target": "transcode-worker-01", "params": {}, "after_sec": 0, "clear_after_sec": null},
         {"kind": "disk_full", "target": "kafka-klm-01", "params": {}, "after_sec": 240, "clear_after_sec": null}
       ]
+    },
+    {
+      "name": "resize-squeeze",
+      "title": "A resize leaves Sao Mai's orders API short of CPU",
+      "story": "lan.nt resizes app-01 from m1.large to m1.small in the cloud's own console. Its CPU climbs to 97 % and orders slow down. The audit log holds the resize from the moment the trouble starts.",
+      "cues": [
+        "Cloud console as lan.nt: open app-01, press Get help, choose \"Slow\" and send.",
+        "Console as a technician: the ticket's recent changes show the resize by lan.nt, and the CPU cue peaks near 97 %."
+      ],
+      "steps": [
+        {"kind": "cpu_saturation", "target": "app-01", "params": {}, "after_sec": 0, "clear_after_sec": null, "change": {"action": "resize", "detail": "m1.large → m1.small", "user": "lan.nt"}}
+      ]
+    },
+    {
+      "name": "host-down",
+      "title": "A compute host fails under Sao Mai's database",
+      "story": "compute-01 in az-1 goes down. db-01 still shows ACTIVE but stops answering, and so do the Hoa Binh servers on the same host. Nova reports nova-compute on compute-01 as down.",
+      "cues": [
+        "Cloud console as lan.nt: open db-01, press Get help, choose \"Can't reach it\" and send.",
+        "Console as a technician: the ticket's service health shows compute-01 down in az-1, and the responding cue says db-01 stopped answering.",
+        "Alert: CloudServerDown fires for db-01 and the Hoa Binh servers about a minute after start."
+      ],
+      "steps": [
+        {"kind": "host_down", "target": "compute-01", "params": {}, "after_sec": 0, "clear_after_sec": null}
+      ]
     }
   ]
 }

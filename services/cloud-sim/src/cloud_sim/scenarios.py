@@ -11,7 +11,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from cloud_sim.cloud import Cloud, Invalid, NotFound
+from cloud_sim.cloud import Cloud, Invalid, NotFound, new_request_id
 from cloud_sim.faults import TARGETS, FaultKind, Target
 
 
@@ -19,8 +19,18 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class ChangeSeed(_Strict):
+    """A change the cloud's audit log records on the step's target as the step starts."""
+
+    action: str
+    detail: str
+    # A customer user's name; null for the cloud's operators.
+    user: str | None = None
+
+
 class StepSeed(_Strict):
-    """One fault a scenario adds, when it adds it and when it clears it."""
+    """One fault a scenario adds, when it adds it and when it clears it, and the change it
+    records first, if any."""
 
     kind: FaultKind
     # A server, volume or network name; null for an API fault.
@@ -28,6 +38,7 @@ class StepSeed(_Strict):
     params: dict[str, Any]
     after_sec: float = Field(ge=0)
     clear_after_sec: float | None = Field(gt=0)
+    change: ChangeSeed | None = None
 
 
 class ScenarioSeed(_Strict):
@@ -163,6 +174,8 @@ class Director:
                 Target.SERVER: self._cloud.servers,
                 Target.VOLUME: self._cloud.volumes,
                 Target.NETWORK: self._cloud.networks,
+                Target.HOST: self._cloud.hosts,
+                Target.DOMAIN: self._cloud.domains,
             }
             ids = [i for i, row in tables[target].items() if row.name == step.target]
             if len(ids) != 1:
@@ -174,6 +187,12 @@ class Director:
         except (Invalid, NotFound) as e:
             raise ScenarioError(f"{where}: {e}") from None
         self._cloud.remove_fault(fault.id)
+        if step.change is not None:
+            if target not in {Target.SERVER, Target.VOLUME, Target.NETWORK}:
+                raise ScenarioError(f"{where}: only a server, volume or network takes a change")
+            users = {u.name for u in self._cloud.users.values()}
+            if step.change.user is not None and step.change.user not in users:
+                raise ScenarioError(f"{where}: no user is named {step.change.user!r}")
         return target_id
 
     def _advance(self) -> None:
@@ -185,6 +204,14 @@ class Director:
                 continue
             if step.fault_id is None:
                 if now >= self._run.started_at + timedelta(seconds=step.seed.after_sec):
+                    if (change := step.seed.change) is not None and step.target_id is not None:
+                        self._cloud.record_change(
+                            step.target_id,
+                            change.action,
+                            change.detail,
+                            change.user,
+                            new_request_id(),
+                        )
                     fault = self._cloud.add_fault(step.seed.kind, step.target_id, step.seed.params)
                     step.fault_id, step.started_at = fault.id, fault.started_at
                 continue

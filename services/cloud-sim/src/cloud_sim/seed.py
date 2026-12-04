@@ -25,6 +25,11 @@ class ProjectSeed(_Strict):
     environment: str
 
 
+class HostSeed(_Strict):
+    name: str
+    zone: str
+
+
 class UserSeed(_Strict):
     id: str
     name: str
@@ -32,6 +37,8 @@ class UserSeed(_Strict):
     # The person's Keycloak subject: Keystone federates from the same Keycloak (OQ-F17-01).
     subject: str
     member_of: list[str]
+    # The Keystone role the person holds in each of their projects.
+    role: str = "member"
 
 
 class NetworkSeed(_Strict):
@@ -90,6 +97,7 @@ class FlavorSeed(_Strict):
 
 class Seed(_Strict):
     region: str
+    hosts: list[HostSeed]
     domains: list[DomainSeed]
     projects: list[ProjectSeed]
     users: list[UserSeed]

@@ -13,6 +13,31 @@ from cloud_sim.cloud import Cloud, NotFound, Volume
 router = APIRouter(prefix="/volume/v3")
 
 
+@router.get("/os-services")
+def list_services(request: Request, _: Admin) -> dict[str, Any]:
+    """The block storage services: the scheduler, and one volume backend per zone."""
+    cloud = cloud_of(request)
+    with cloud.reading():
+        zones = sorted({h.zone for h in cloud.hosts.values()})
+        rows = [("cinder-scheduler", "controller-01", "internal")] + [
+            ("cinder-volume", f"storage-{zone}@ceph", zone) for zone in zones
+        ]
+        return {
+            "services": [
+                {
+                    "binary": binary,
+                    "host": host,
+                    "zone": zone,
+                    "status": "enabled",
+                    "state": "up",
+                    "updated_at": cloud.now().isoformat(),
+                    "disabled_reason": None,
+                }
+                for binary, host, zone in rows
+            ]
+        }
+
+
 @router.get("/volumes/detail")
 @router.get("/{tenant}/volumes/detail")
 def list_volumes(
@@ -75,4 +100,5 @@ def volume_view(cloud: Cloud, volume: Volume) -> dict[str, Any]:
         "bootable": "false",
         "created_at": volume.created.isoformat(),
         "metadata": {"iops_quota": str(volume.iops_quota)},
+        "availability_zone": cloud.volume_zone(volume),
     }

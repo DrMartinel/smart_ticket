@@ -1,5 +1,39 @@
 {
   "region": "sim-1",
+  "hosts": [
+    {
+      "name": "compute-01",
+      "zone": "az-1"
+    },
+    {
+      "name": "compute-02",
+      "zone": "az-1"
+    },
+    {
+      "name": "compute-03",
+      "zone": "az-1"
+    },
+    {
+      "name": "compute-04",
+      "zone": "az-2"
+    },
+    {
+      "name": "compute-05",
+      "zone": "az-2"
+    },
+    {
+      "name": "compute-06",
+      "zone": "az-2"
+    },
+    {
+      "name": "compute-07",
+      "zone": "az-3"
+    },
+    {
+      "name": "compute-08",
+      "zone": "az-3"
+    }
+  ],
   "domains": [
     {
       "id": "default",
@@ -69,7 +103,8 @@
       "member_of": [
         "saomai-prod",
         "saomai-staging"
-      ]
+      ],
+      "role": "member"
     },
     {
       "id": "8c5c7c69-928a-5b61-9729-634180d7c971",
@@ -78,7 +113,8 @@
       "subject": "5d2c9a77-8e14-4b0f-a6c3-2f9e1d0b4c88",
       "member_of": [
         "hbr-web"
-      ]
+      ],
+      "role": "member"
     }
   ],
   "networks": [

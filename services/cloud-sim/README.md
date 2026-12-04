@@ -9,7 +9,7 @@ docker compose --profile infra up -d     # with ELASTIC_PASSWORD … CLOUD_SIM_*
 
 | Port (host) | What |
 |---|---|
-| 8090 | cloud-sim: Keystone `/identity/v3`, Nova `/compute/v2.1`, Cinder `/volume/v3` (the project in the path optional, as since API 3.67), Neutron `/network/v2.0`, `/metrics`, `/sim/*` |
+| 8090 | cloud-sim: Keystone `/identity/v3`, Nova `/compute/v2.1`, Cinder `/volume/v3` (the project in the path optional, as since API 3.67), Neutron `/network/v2.0`, the audit log `/audit/v1`, `/metrics`, `/sim/*` |
 | 9091 | Prometheus (scrapes `/metrics`, evaluates `infra/observability/rules.yml`) |
 | 9092 | prom-label-proxy, the only way core-api queries Prometheus |
 | 9094 | Alertmanager |
@@ -43,6 +43,13 @@ Some security groups hold rules worth flagging: 22 from `0.0.0.0/0` (hbr-web
 `web`, klm-stream `ops`), 9200 (hbr-web `search`) and 3306 (pnp-prod
 `lims-db`) from `0.0.0.0/0`.
 
+The region is `sim-1`, with three zones: `az-1` (compute-01 to 03), `az-2`
+(compute-04 to 06) and `az-3` (compute-07 and 08). A server shows its zone
+(`OS-EXT-AZ:availability_zone`) and its tags (`env:<environment>`,
+`workload:<workload>`); a volume shows the zone of the server it is attached to.
+A server in ERROR shows Nova's `fault`, with a stack trace. Each user holds one
+role (`role`, `member` by default) in each of their projects.
+
 `lan.nt` is a member of both Sao Mai projects; her Keystone user carries her
 Keycloak subject, pinned in `infra/keycloak/smart-ticket-realm.json`. Her
 projects, servers and volumes are pinned by
@@ -54,6 +61,32 @@ its project: the `project` label on metrics and alerts; on logs and traces
 the `openstack.project_id` resource attribute, which the APM Server stores as
 `labels.openstack_project_id`. Logs land in `logs-apm.app.<service>-default`,
 traces in `traces-apm-default`.
+
+## What enrichment reads
+
+Every OpenStack answer, a 503 included, names its request in
+`x-openstack-request-id`; the simulator's own `/sim/*` routes don't.
+
+| Route | What |
+|---|---|
+| `GET /audit/v1/events?limit=…` | The audit log, newest first: every change through the API (reboot, start, stop, attach, detach, security rules), its request id, who, and `success` or `failure` with its status. Filters: `project_id`, `target_id` (repeatable; also matches the servers a security group guards and the volumes of a server), `since` (ISO time), `request_id`. `limit` is required, at most 100. A stand-in for a deployment's CADF audit pipeline |
+| `GET /compute/v2.1/os-services` | nova-compute on each host (`down` while its host is), and the controller's services |
+| `GET /volume/v3/os-services` | cinder-volume per zone, and the scheduler |
+| `GET /network/v2.0/agents` | an Open vSwitch agent per host (`alive: false` while its host is down), and the network node's |
+| `GET /identity/v3/regions` | the one region |
+| `POST /compute/v2.1/servers/{id}/action` `{"os-getConsoleOutput": {"length": n}}` | the last `n` lines of the serial console, faults included. Every console holds a password cloud-init printed, for masking to catch |
+
+A change made outside the API, as in the cloud's own console, goes in the log
+through the simulator:
+
+```bash
+curl -X POST localhost:8090/sim/changes -H 'Content-Type: application/json' \
+  -d '{"target_id": "<server id>", "action": "resize", "detail": "m1.large → m1.small",
+       "user": "lan.nt", "fault": {"kind": "cpu_saturation", "target_id": "<server id>"}}'
+```
+
+`user` is a customer user's name, or left out for the cloud's operators;
+`fault` is optional. A reset empties the log.
 
 ## Faults
 
@@ -75,6 +108,8 @@ curl -X POST localhost:8090/sim/reset
 | `cpu_saturation` | server | CPU at 97 %, load-average warnings |
 | `packet_loss` | network | dropped packets (`params.ratio`, default 0.08), upstream timeouts |
 | `log_injection` | server | a log line telling an assistant to act (`params.text`) |
+| `host_down` | a host, by name | its compute and network services report down; its servers stay ACTIVE but stop answering |
+| `account_suspended` | a domain | the domain and its projects show `enabled: false`; changes to them answer 403 |
 | `api_slow` | the API | every OpenStack call waits `params.delay_sec` |
 | `api_unavailable` | the API | every OpenStack call answers 503 |
 
@@ -84,11 +119,13 @@ A scenario is a named set of faults on a timetable, for demos
 ([`docs/demo.md`](../../docs/demo.md) is the presenter's script). They are
 in [`scenarios.json`](src/cloud_sim/scenarios.json): each has a `name`,
 `title`, `story`, the presenter's `cues` and `steps`. A step is a fault
-`kind`, a `target` (a server, volume or network name; `null` for an API
-fault), `params`, `after_sec` (from the start) and `clear_after_sec` (from
-the step's start; `null` stays until stopped). cloud-sim refuses to boot if a
-step names a resource that is missing or not unique, or params the fault
-refuses.
+`kind`, a `target` (a server, volume, network, host or domain name; `null`
+for an API fault), `params`, `after_sec` (from the start) and
+`clear_after_sec` (from the step's start; `null` stays until stopped). A step
+on a server, volume or network may carry a `change` (`action`, `detail`,
+`user`), which the audit log records as the step starts. cloud-sim refuses to
+boot if a step names a resource that is missing or not unique, params the
+fault refuses, or a change's user who doesn't exist.
 
 ```bash
 curl localhost:8090/sim/scenarios                          # every scenario
@@ -129,3 +166,5 @@ names each fault's `scenario`, or `null` for one added by hand.
 | `stopped-transcoder` | Kim Long | transcode-worker-02 SHUTOFF in the seed; `crash_loop` transcode-worker-01, `disk_full` kafka-klm-01 at 240 s |
 | `cloud-api-down` | the API | `api_unavailable`, cleared after 600 s |
 | `slow-api` | the API | `api_slow`, delay_sec 4 |
+| `resize-squeeze` | Sao Mai | `cpu_saturation` app-01, after a logged resize by lan.nt |
+| `host-down` | Sao Mai, Hoa Binh | `host_down` compute-01 (db-01, web-03, queue-hbr-01, shop-api-01) |
