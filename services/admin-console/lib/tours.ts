@@ -285,8 +285,8 @@ export const TOURS: Tour[] = [
         demoHref: `/tickets/${DEMO_IDS.workTicket}`,
         side: "left",
         body: w(
-          "Nút chính là bước thường dùng. \"More moves\" mở mọi bước được phép. Nếu bước đó cần điền thêm, một hộp thoại sẽ hỏi; trạng thái hoàn tất mở giai đoạn cuối, nơi bạn điền kết quả và nhắn người gửi.",
-          "The main button is the usual next move. \"More moves\" lists every allowed one. If a move needs fields, a popup asks for them; a finishing status opens the last stage, where you fill in the result and message the requester.",
+          "Sơ đồ quy trình của phiếu: trạng thái hiện tại được tô đậm, các trạng thái kế tiếp là nút bấm. Nếu bước đó cần điền thêm, một hộp thoại sẽ hỏi. Trạng thái hoàn tất mở giai đoạn cuối, nơi bạn điền kết quả và nhắn người gửi.",
+          "The ticket's workflow: the current status is filled in, and the next statuses are buttons. If a move needs fields, a popup asks for them. A finishing status opens the last stage, where you fill in the result and message the requester.",
         ),
       },
       {
@@ -309,17 +309,6 @@ export const TOURS: Tour[] = [
         body: w(
           "\"Change\" bên cạnh Priority đổi độ ưu tiên kèm lý do; hạn SLA được tính lại theo chính sách mới. Nếu người gửi thuộc một khách hàng Cloud, hạng khách hàng (standard / business / enterprise) hiện ngay ở đây và nâng sàn ưu tiên ban đầu của phiếu.",
           "\"Change\" beside Priority changes it with a reason; the SLA deadline recalculates from the new policy. If the requester belongs to a cloud customer, their tier (standard / business / enterprise) appears here and raises the ticket's starting priority floor.",
-        ),
-      },
-      {
-        title: w("Trường tuỳ chỉnh của quy trình", "Workflow custom fields"),
-        target: '[data-tour="ticket-fields"]',
-        path: TICKET_PAGE,
-        demoHref: `/tickets/${DEMO_IDS.workTicket}`,
-        side: "left",
-        body: w(
-          "Các trường do quy trình định nghĩa (như Root cause, Resolution summary, Needs vendor escalation). Một số trường bắt buộc phải điền trước khi chuyển trạng thái, hoặc tự kích hoạt hành động khi bạn đổi giá trị.",
-          "Fields defined by the ticket's workflow (such as Root cause, Resolution summary, Needs vendor escalation). Some gate status moves via checks, or fire automatic actions when changed.",
         ),
       },
       {

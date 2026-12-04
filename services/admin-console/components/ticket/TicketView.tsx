@@ -18,7 +18,6 @@ import { PriorityChip } from "@/components/SlaBadge";
 import { useTours } from "@/components/tour/TourProvider";
 import { useVisibleTeams } from "@/components/TeamPicker";
 import StatusChip from "@/components/StatusChip";
-import TicketFieldsPanel from "@/components/TicketFieldsPanel";
 import AgentChat from "@/components/ticket/AgentChat";
 import AiExplanation from "@/components/ticket/AiExplanation";
 import Activity from "@/components/ticket/Activity";
@@ -32,7 +31,6 @@ import ReviewDecision from "@/components/ticket/ReviewDecision";
 import NextStepBar from "@/components/ticket/NextStepBar";
 import { ticketEvents } from "@/components/ticket/Timeline";
 import { moveRefusal } from "@/components/ticket/useMoveForm";
-import WorkBar from "@/components/ticket/WorkBar";
 import WorkflowMap from "@/components/ticket/WorkflowMap";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -570,7 +568,6 @@ export default function TicketView({
             {moveName(usualOnTop)}
           </Button>
         )}
-        {lifecycle && <WorkBar lifecycle={lifecycle} moves={moves} busy={busy} canReply={canReply} hideUsual={Boolean(usualOnTop)} onMove={startMove} />}
       </NextStepBar>
     );
   };
@@ -605,6 +602,15 @@ export default function TicketView({
       <div className="grid min-w-0 gap-x-6 gap-y-5 @[640px]:grid-cols-[minmax(0,1fr)_236px] @[840px]:grid-cols-[minmax(0,1fr)_270px]">
       <div className="flex min-w-0 flex-col gap-5">
       {nextStepBar()}
+      {lifecycle && lifecycle.map.length > 0 && !resolving && (
+        <WorkflowMap
+          lifecycle={lifecycle}
+          moves={moves}
+          transfers={transfers}
+          busy={busy}
+          onMove={owned && !resolved && stage !== "review" && !lifecycle.waiting_transform ? startMove : undefined}
+        />
+      )}
 
       {unsure && (
         <Alert variant="warn">
@@ -699,9 +705,9 @@ export default function TicketView({
           </section>
 
       {!resolved && !resolving && can(user, P.infraRead) && (
-        <Panel title="What we know" data-tour="ticket-cues">
+        <Fold title="What we know" note="What the system read about this customer's cloud" tour="ticket-cues" open={touring}>
           <CuesPanel publicId={detail.public_id} customer={detail.customer?.name ?? null} />
-        </Panel>
+        </Fold>
       )}
 
       {whyHere}
@@ -779,17 +785,6 @@ export default function TicketView({
             hideWhenEmpty={detail.stage === "review"}
             onChanged={() => void reload()}
           />
-      {lifecycle && (
-        <Fold title={lifecycle.workflow_name ?? "Workflow"} open={touring}>
-          <WorkflowMap
-            lifecycle={lifecycle}
-            moves={moves}
-            transfers={transfers}
-            busy={busy}
-            onMove={owned && !resolved && !resolving && stage !== "review" && !lifecycle.waiting_transform ? startMove : undefined}
-          />
-        </Fold>
-      )}
       <Fold title="How the AI got here" tour="ticket-what-the-ai-concluded" open={touring}>
         <AiExplanation detail={detail} canSeeScores={reviews} />
       </Fold>
@@ -867,26 +862,7 @@ export default function TicketView({
                 <dd title={dateTime(detail.created_at)}>{relativeTime(detail.created_at)}</dd>
                 <dt className="text-muted-foreground">Requester</dt>
                 <dd className="break-words">{detail.reporter_person.email || detail.reporter_person.username}</dd>
-                {lifecycle?.workflow_name && (
-                  <>
-                    <dt className="text-muted-foreground">Workflow</dt>
-                    <dd>{lifecycle.workflow_name}</dd>
-                  </>
-                )}
               </Facts>
-          {!resolving && lifecycle && detail.stage !== "review" && lifecycle.fields.length > 0 && block("Fields", (
-              <TicketFieldsPanel
-                publicId={detail.public_id}
-                fields={lifecycle.fields}
-                values={lifecycle.field_values}
-                canEdit={canFill}
-                disabled={busy || lifecycle.waiting_transform}
-                onSaved={() => {
-                  toast.success("Fields saved.");
-                  void reload();
-                }}
-              />
-          ), "ticket-fields")}
           {runsRunbooks && unfinished.length === 0 && (executions.length > 0 || (stage === "work" && owned)) && block("Runbooks", manualRunbooks)}
       </aside>
       </div>

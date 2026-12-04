@@ -1,5 +1,6 @@
-// A ticket's workflow from top to bottom: the main line, and the statuses that branch off it.
+// A ticket's workflow as a small graph: the main line left to right, side statuses under the step they branch from, and the next statuses as buttons.
 
+import { Fragment } from "react";
 import { type StatusBrief, type TicketLifecycle, type TicketMove, type TicketTransfer, moveName } from "@/lib/lifecycle";
 
 type Place = "now" | "next" | "past" | "later";
@@ -7,16 +8,20 @@ type Place = "now" | "next" | "past" | "later";
 const STYLE: Record<Place, string> = {
   now: "border-primary bg-primary text-primary-foreground font-semibold",
   next: "border-primary bg-card text-foreground",
-  past: "border-border bg-muted text-foreground",
+  past: "border-border bg-muted text-muted-foreground",
   later: "border-dashed border-border-strong bg-transparent text-muted-foreground",
 };
 
-const LEGEND: [Place, string][] = [
-  ["past", "Been there"],
-  ["now", "Now"],
-  ["next", "Next"],
-  ["later", "Later"],
-];
+const WORD: Record<Place, string> = { now: "now", next: "next", past: "been there", later: "later" };
+
+const NODE = "inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[13px]";
+
+function hint(move: TicketMove): string {
+  const parts = [moveName(move)];
+  for (const e of move.effects ?? []) if (e.kind !== "customer") parts.push(e.text);
+  if (move.effects?.some((e) => e.kind === "customer")) parts.push("Messages the customer");
+  return parts.join(" · ");
+}
 
 export default function WorkflowMap({
   lifecycle,
@@ -33,66 +38,71 @@ export default function WorkflowMap({
   busy?: boolean;
 }) {
   const here = lifecycle.workflow_status;
-  const next = new Set(moves.map((m) => m.status.id));
+  const byStatus = new Map(moves.map((m) => [m.status.id, m]));
   const been = new Set(transfers.map((t) => t.after_status_name));
+  const onMap = new Set(lifecycle.map.flatMap((step) => [step.status.id, ...step.side.map((s) => s.id)]));
+  const offMap = moves.filter((m) => !onMap.has(m.status.id));
   const place = (s: StatusBrief): Place =>
-    s.id === here?.id ? "now" : next.has(s.id) ? "next" : been.has(s.name) ? "past" : "later";
+    s.id === here?.id ? "now" : byStatus.has(s.id) ? "next" : been.has(s.name) ? "past" : "later";
+
   const node = (s: StatusBrief) => {
     const p = place(s);
-    const move = onMove && p === "next" ? moves.find((m) => m.status.id === s.id) : undefined;
-    if (move) {
+    const move = p === "next" ? byStatus.get(s.id) : undefined;
+    if (move && onMove) {
       return (
         <button
           type="button"
           disabled={busy}
-          title={moveName(move)}
-          onClick={() => onMove?.(move)}
-          className={`inline-block cursor-pointer rounded-md border px-2.5 py-1 text-[13px] transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60 ${STYLE.next}`}
+          title={hint(move)}
+          onClick={() => onMove(move)}
+          className={`${NODE} ${STYLE.next} cursor-pointer transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60`}
         >
           {s.name}
-          <span className="sr-only"> (Next: {moveName(move)})</span>
         </button>
       );
     }
     return (
-      <span aria-current={p === "now" ? "step" : undefined} className={`inline-block rounded-md border px-2.5 py-1 text-[13px] ${STYLE[p]}`}>
+      <span aria-current={p === "now" ? "step" : undefined} title={move ? hint(move) : undefined} className={`${NODE} ${STYLE[p]}`}>
         {s.name}
-        <span className="sr-only"> ({LEGEND.find(([key]) => key === p)?.[1]})</span>
+        <span className="sr-only"> ({WORD[p]})</span>
       </span>
     );
   };
 
+  const notStarted = !here || here.is_pipeline;
+
   return (
-    <div className="flex flex-col gap-3">
-      <ol className="flex flex-col">
-        {(!here || here.is_pipeline) && (
-          <li className="border-l-2 border-border pb-3 pl-3">
-            <span aria-current="step" className={`inline-block rounded-md border px-2.5 py-1 text-[13px] ${STYLE.now}`}>
-              Not started
-            </span>
-          </li>
-        )}
-        {lifecycle.map.map((step) => (
-          <li key={step.status.id} className="border-l-2 border-border pb-3 pl-3 last:pb-0">
-            {node(step.status)}
-            {step.side.length > 0 && (
-              <ul className="mt-2 ml-4 flex flex-col items-start gap-1.5 border-l border-dashed border-border-strong pl-3">
-                {step.side.map((s) => (
-                  <li key={s.id}>{node(s)}</li>
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ol>
-      <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-hidden>
-        {LEGEND.map(([key, label]) => (
-          <span key={key} className="inline-flex items-center gap-1.5">
-            <span className={`size-3 rounded-sm border ${STYLE[key]}`} />
-            {label}
+    <nav aria-label={`${lifecycle.workflow_name ?? "Workflow"} statuses`} data-tour="ticket-status" className="flex flex-wrap items-start gap-y-2">
+      {notStarted && (
+        <span className="flex items-center">
+          <span aria-current="step" className={`${NODE} ${STYLE.now}`}>
+            Not started
           </span>
-        ))}
-      </p>
-    </div>
+          <span aria-hidden className="h-px w-5 bg-border-strong" />
+        </span>
+      )}
+      {lifecycle.map.map((step, i) => (
+        <span key={step.status.id} className="flex flex-col items-stretch">
+          <span className="flex items-center">
+            {node(step.status)}
+            {i < lifecycle.map.length - 1 && <span aria-hidden className="h-px min-w-5 flex-1 bg-border-strong" />}
+          </span>
+            {step.side.length > 0 && (
+              <span className="mr-5 ml-3 flex flex-col items-start gap-1.5 border-l border-dashed border-border-strong pt-1.5 pl-2.5">
+                {step.side.map((s) => (
+                  <Fragment key={s.id}>{node(s)}</Fragment>
+                ))}
+              </span>
+            )}
+        </span>
+      ))}
+      {offMap.length > 0 && (
+        <span className="ml-4 flex flex-wrap items-center gap-1.5 border-l border-border pl-4">
+          {offMap.map((m) => (
+            <Fragment key={m.status.id}>{node(m.status)}</Fragment>
+          ))}
+        </span>
+      )}
+    </nav>
   );
 }
