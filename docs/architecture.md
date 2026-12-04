@@ -72,13 +72,12 @@ There is no shared schema package (ADR-0010). Each type is defined in the module
 | Types | core-api | ai-engine |
 |---|---|---|
 | `TicketIn` (`extra="forbid"`) | `apps/tickets/request_schema.py` | — |
-| `TicketMasked` (`frozen=True`), the proposal union (route / runbook / insufficient-context), `RetrievalSignals`, `ClassificationSignals`, `EngineSignals`, `AIRunRequest` (with the `CategoryOption`s Jev chooses among, ADR-0049), `AIRunResponse`, the `/v1/embed` and `/v1/pii/detect` bodies | `infrastructure/dtos.py` | `schemas.py` (the HTTP bodies only); the ticket types in `graph/ticket.py`, the proposals in `graph/nodes/infer/proposals.py`, the signals in `graph/nodes/emit_signals/signals.py` |
+| `TicketMasked` (`frozen=True`), the proposal union (no-runbook / runbook / insufficient-context), `RetrievalSignals`, `ClassificationSignals`, `EngineSignals`, `AIRunRequest` (with the `CategoryOption`s Jev chooses among, ADR-0049), `AIRunResponse`, the `/v1/embed` and `/v1/pii/detect` bodies | `infrastructure/dtos.py` | `schemas.py` (the HTTP bodies only); the ticket types in `graph/ticket.py`, the proposals in `graph/nodes/infer/proposals.py`, the signals in `graph/nodes/emit_signals/signals.py` |
 | `PIILevel` | `apps/tickets/domain/patterns.py` | `graph/ticket.py` |
 | `AgentTurnRequest`, `AgentTurnResponse`, `AgentLimits`, `AgentEarlierTurn`, `AgentStep`, `AgentStopReason`, `AgentChoice` (F15) | `infrastructure/dtos.py` | `schemas.py` (the HTTP bodies); the rest in `graph/agent_state.py` |
 | `Branch`, `ReasonCode`, `ReviewQueue`, `RiskTier`, `KBArticleMeta`, `CategoryMeta`, `CategorySet`, `RoutingDecision` | `apps/tickets/domain/router.py` | — |
-| `PolicySignals`, `TrustSignals` (ai-engine's findings plus core-api's policy; what the router and trust scorer read) | `infrastructure/dtos.py` | — |
+| `PolicySignals`, `TrustSignals` (ai-engine's findings plus core-api's policy; what the router reads) | `infrastructure/dtos.py` | — |
 | `Thresholds` | `config/settings/base.py` | — |
-| `TrustScore` | `apps/tickets/domain/trust_scorer.py` | — |
 | `ReviewAction`, `Verdict` · `UserRole` | `apps/review/models.py` · `apps/accounts/models.py` | — |
 
 Two details worth understanding rather than just accepting:
@@ -186,8 +185,8 @@ injection ──► InjectionDetected ──► emit_signals   (zero tokens spen
        ▼
    select_fewshots   nearest few-shot examples by embedding, across categories
        ▼
-   infer             LLM ──► JSON, schema-constrained: route_to_team,
-                     runbook or insufficient_context (propose.v11)
+   infer             LLM ──► JSON, schema-constrained: no_runbook,
+                     runbook or insufficient_context (propose.v12)
        ▼                 (schema invalid → no retry; emit_signals, then HITL)
    emit_signals ──► terminal ──► END
 ```
@@ -260,10 +259,7 @@ EngineSignals (from ai-engine)
    + policy core-api knows: PII level, its own KB read, mass incident
    = TrustSignals                          ← pipeline.trust_signals()
 
-TrustSignals ──► trust_scorer.score()      ← in core-api, NOT ai-engine
-                        │                     (so the LLM can't score itself)
-                        ▼
-              Router(thresholds).route(signals, proposal, kb, categories)   ← pure
+TrustSignals ──► Router(thresholds).route(signals, proposal, kb, categories)   ← pure
 
    HARD GATES, in this order — the order is load-bearing
      injection            ──► BLOCK    + alert security
@@ -288,10 +284,9 @@ TrustSignals ──► trust_scorer.score()      ← in core-api, NOT ai-engine
      retrieval < floor              retrieval_below_floor (before the schema
                                     check: no LLM ran)
      no/invalid proposal            schema_invalid
-     insufficient_context           retrieval_below_floor
+     insufficient_context           insufficient_context (ADR-0071)
      category not is_routable       category_not_routable
      Jev's confidence < min         category_low_confidence
-     trust < t_route                trust_below_route_threshold
      none                           all_checks_passed
 ```
 

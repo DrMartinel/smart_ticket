@@ -54,9 +54,9 @@ Spec §14 makes it the P0 exit condition, and the reason is asymmetry: a masking
 
 The whole file runs without a database, model, or network. That is the property [ADR-0001](adr/0001-code-level-routing.md) is defending, and the test file is its proof. It covers each hard gate, each threshold boundary, and the ordering that matters — notably that `mass_incident` is checked before duplicate logic, and that a refuse-before-LLM run reports `retrieval_below_floor` rather than blaming the model for output it never produced.
 
-### `test_trust_scorer.py` — the ADR-0003 invariant
+### The ADR-0003 invariant
 
-`llm_self_confidence` must never enter the feature set. There is a test whose only job is to fail if someone adds it back.
+No router input carries the LLM's self-confidence (ADR-0071 removed the trust score that once could). `test_router.py::test_no_router_input_carries_the_llms_self_confidence` fails if someone adds it back.
 
 Also pinned: quote features are skipped when a proposal carries no quote, so `contributions` can show "not applicable" rather than an unexplained zero. That is explainability only — both are linear terms, so a 0.0 value contributes 0.0 either way, and a test asserts the score does **not** move. If someone later gives those features a non-zero baseline, that test fails and forces a deliberate decision.
 
@@ -132,7 +132,7 @@ The auto-reply page-precision floor (≥ 0.95, absolute) and the quote-validatio
 
 ### Known failures
 
-`propose.v11` has had no full run (TODO 31). On the last run that measured them, per-category F1, now on Jev's category, passes at ≥ 0.93; retrieval recall@3 is 0.917.
+`propose.v12` has had no full run (TODO 31). On the last run that measured them, per-category F1, now on Jev's category, passes at ≥ 0.93; retrieval recall@3 is 0.917.
 
 **The classification suite scores Jev's choice at the real floor.** While the LLM chose the category, an `insufficient_context` refusal on an out-of-KB case counted as a correct `other`, so the suite didn't demand the opposite of the refusal suite (decided 2026-09-29 (2), [`evals/HISTORY-archive.md`](../evals/HISTORY-archive.md)). Jev names a category for every ticket, below the floor included, so nothing is credited any more; the refusal suite still scores refusals.
 
@@ -160,7 +160,7 @@ The auto-reply page-precision floor (≥ 0.95, absolute) and the quote-validatio
 
 **Explain the failure mode in the docstring.** Several test classes in this repo document the bug they exist to prevent, with enough context that someone can judge whether a future change is a regression or an intentional shift. That is the useful form.
 
-**Prefer pinning the invariant over pinning the implementation.** `test_llm_self_confidence_does_not_change_score` survives any rewrite of the scorer; a test asserting a specific weight would not.
+**Prefer pinning the invariant over pinning the implementation.** `test_no_router_input_carries_the_llms_self_confidence` survives any rewrite of the router; a test asserting a specific weight would not.
 
 **When a test surprises you, check the test.** During this project a test asserting route proposals were "penalized" for having no quote failed — correctly. Both features are linear terms, so a 0.0 value contributes 0.0 whether summed or skipped, and the scores were identical. The reasoning was wrong, not the code. The rewritten test now pins the real property (scores don't move) plus a guard that fires if anyone gives those features a non-zero baseline.
 

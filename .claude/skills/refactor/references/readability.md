@@ -190,7 +190,7 @@ something, splitting the decision out is usually the best refactor available.
 - Plain fake classes that record calls — not `unittest.mock`. A fake you can read in
   one place beats a Mock configured three lines from the assertion.
 - Pin the **invariant**, not the implementation
-  (`test_llm_self_confidence_does_not_change_score` survives any scorer rewrite).
+  (`test_no_router_input_carries_the_llms_self_confidence` survives any router rewrite).
 - **Mutation check** the important ones: break the invariant on purpose, watch the
   test fail, revert.
 - When a test surprises you, check the test.

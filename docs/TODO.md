@@ -44,66 +44,13 @@ Tests in `services/core-api/apps/tickets/tests/` cover:
 
 ---
 
-## 2. Calibrate the trust score and choose real thresholds
+## 2. Calibrate the trust score: retired (ADR-0071)
 
-**Priority:** High · **Blocks:** P3 and P4 rollout · **Spec:** §7.1, §14
-
-### Problem
-
-`trust_model_v0.json` ships hand-set logistic-regression coefficients, documented in-file as an assumption. They are not fitted to anything. Consequently `t_auto = 0.88` and `t_route = 0.72` in `thresholds.yaml` are placeholders wearing the costume of tuned values.
-
-This is the expected P1 state, not a defect — but it is the single thing standing between here and enabling any automation.
-
-### Work
-
-Since ADR-0051 every branch is live by default, so pairs come only from tickets the router sends to a person and from branches whose flag someone turned off. Once there are **≥500** `(signals, human verdict)` pairs:
-
-```bash
-uv run python evals/calibration/fit_trust_score.py
-uv run python evals/calibration/choose_thresholds.py
-```
-
-Pick thresholds by **precision on a holdout set**, not accuracy: `t_auto` = smallest threshold where auto-reply precision ≥ 0.95; `t_route` = smallest where route precision ≥ 0.85. Commit the refitted model and the new `thresholds.yaml` with `calibration_source` updated to name the run.
-
-**Status (2026-10-14):** a second synthetic calibration run: the 652 golden
-tickets submitted as pilot requesters in shadow mode on `category.v2` and
-`rerank_choice.v1`, 571 review items labelled by 14 zero-context reviewer
-subagents (not people). Nothing was written to `thresholds.yaml`.
-
-- The fitted logistic regression is not usable: test accuracy 0.583 against
-  0.578 for always guessing the majority (n_test 115). Keep the hand-set
-  prior.
-- On the hand-set prior alone, auto-reply proposals reach right-page
-  precision 0.95 only at `t_auto` 0.988 (85 of 457 pass); at 0.88, 0.797.
-- The router's own auto-replies, Jev's gates included, were on the right
-  page 146 of 148 times (0.986), 114 approved unchanged. 148 tickets it
-  sent to a person were approved unchanged on the right page: Jev's gates,
-  not `t_auto`, decide most of precision and recall today.
-- `t_route` still can't be chosen: 24 route decisions.
-
-### Decide during calibration: should route proposals share auto-reply's curve?
-
-`FEATURES` includes `quote_match_ratio` and `quote_source_in_topk`, which only
-mean anything for an `AutoReplyProposal`. A route or runbook proposal has no
-verbatim quote, so those features are always 0 for it and it can never earn
-their weight — meaning route proposals are scored on a curve whose upper range
-is effectively unreachable for them.
-
-This is currently handled by `scored_features()` skipping the two features when
-`quote_applicable=False`. That is an **explainability** fix only: both are linear
-terms, so a 0.0 value contributes 0.0 either way and no score or routing decision
-changes. It just keeps them out of `contributions` so the UI can show "not
-applicable" instead of a red ✗.
-
-The real question is whether route proposals want their own feature set and their
-own fitted curve. Decide it here, with data, rather than by intuition — and note
-that `t_route < t_auto` already compensates for some of the gap by design.
-
-### Done when
-
-Auto-reply precision ≥ 0.95 on holdout, and `thresholds.yaml` no longer carries 🔧 markers on `t_auto` / `t_route`.
-
-> ADR-0051 turned P3/P4 on by default before this, a guardrail the owner relaxed for the R&D stage (item 28). Thresholds chosen by intuition are exactly what this calibration exists to replace.
+The trust score, `t_auto`, `t_route` and the calibration scripts are gone
+(ADR-0071, 2026-12-05). A doubt is a plain comparison that labels an
+auto-routed ticket and changes no team (ADR-0066). What is left to calibrate
+is `retrieval.floor` and `classification.min_confidence` (TODO 28).
+The 2026-10-14 synthetic calibration run is in `evals/HISTORY.md`.
 
 ---
 
@@ -126,7 +73,6 @@ Left to do: the change to what the gate measures needs review by someone other t
 Since 2026-10-03 Jev is the reranker on every run ([ADR-0015](adr/0015-jev-reranks-the-shortlist.md), written 2026-10-04): the cross-encoder (`SHORTLIST_PROVIDER=vllm`, bge-reranker-v2-m3 on vllm-rerank) scores the fused candidates plus link-expanded chunks, and Jev re-scores its top 15. `retrieval.floor` is on **Jev's** scale and is compared only with Jev's top-1; the cross-encoder's score only orders the pool and picks the shortlist, so it no longer needs a floor of its own. Calibration is not done:
 
 - `retrieval.floor = 0.30` (🔧) is the middle of the probe's 0.12-0.48 gap, chosen from **golden-set** data (evals/HISTORY.md 2026-10-02 (4)-(5)).
-- The trust coefficients, `t_auto` and `t_route` were hand-set for the cross-encoder's `rerank_top1` and margin; Jev's top-1 sits on a different distribution.
 - The cross-encoder's scale still matters for which 15 chunks Jev sees: pin `RERANKER_REVISION` so an upstream commit can't move it.
 
 Note the shape of this: it is not "the wrong number", it is "a number from a different measurement compared against this one". Fixing it by nudging `0.30` would be the worst outcome, because it would make the mismatch invisible rather than absent.
@@ -867,15 +813,15 @@ A real hand-off has opened a drafted ticket the person changed, staff have read 
 
 ### Work
 
-1. Run the eval gate on `propose.v11` (the LLM now proposes only `route_to_team`, `runbook` or `insufficient_context`) and record it in `evals/HISTORY.md`.
+1. Run the eval gate on `propose.v12` (the LLM now proposes only `no_runbook`, `runbook` or `insufficient_context`, ADR-0071) and record it in `evals/HISTORY.md`.
 2. Relabel the golden set's `auto_reply` and `clarify` cases (about 600) to what the four-branch router should do with them, reviewed by someone other than the author (rule 9); until then `test_end_to_end` leaves them out and counts them.
-3. Watch confirmed hand-offs (`agent_needs_staff`, `agent_unresolved`) that now auto-route: they act live under ADR-0051 with `t_route` still a placeholder (TODO 28).
+3. Watch confirmed hand-offs (`agent_needs_staff`, `agent_unresolved`) that now auto-route: they act live under ADR-0051 with the floor and category bar still hand-chosen (TODO 28).
 4. Remove the review form's last auto-reply fields from core-api (`ReviewAction.EDIT_AND_SEND`, `kb_verdict` on `DecideIn`) and decide what the KB gap report reads in place of `kb_verdict = wrong`.
 5. Retire the phase-2 requirement text that still describes auto-reply and clarify (F3, F6, F9, F10, F15) when those specs are next revised.
 
 ### Done when
 
-`propose.v11` has a full eval run on record, the golden set has no case expecting a removed branch, and a confirmed hand-off has been routed on the live stack.
+`propose.v12` has a full eval run on record, the golden set has no case expecting a removed branch, and a confirmed hand-off has been routed on the live stack.
 
 ## 32. Scenario workflows: what ADR-0061 leaves (ADR-0061)
 

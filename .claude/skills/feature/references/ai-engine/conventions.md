@@ -184,7 +184,7 @@ gets no signals at all.
   those (ADR-0001, ADR-0002).
 - Write to any database on the request path (ADR-0004). The offline
   entity-graph build's `db.write` is the one exception (ADR-0025).
-- Feed `llm_self_confidence` into anything but the log-only field (ADR-0003).
+- Send the LLM's self-confidence to core-api in any form (ADR-0003, ADR-0071).
 - Retry a model call, fall back to another provider, or cycle the triage graph.
   The one re-ask is the agent's `choose_action`: an invalid reply is asked
   again once, before any tool call (ADR-0046 #12, as amended 2026-11-26).

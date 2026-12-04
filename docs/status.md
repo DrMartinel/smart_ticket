@@ -15,7 +15,7 @@ Component-by-component state against [`requirement.md`](../requirement.md) (Arch
 | Spec phases complete | **P0, P1** |
 | Phase in progress | **P2** — calibration scripts ready, awaiting ≥500 shadow pairs |
 | Unit tests | **503 passing** (247 core-api, 256 ai-engine), 2026-10-04 |
-| Eval suites | The auto-reply, quote-validation and multi-turn suites were removed with their branches (ADR-0060); `propose.v11` has not had a full run (TODO 31). Last full run (2026-10-14 (2), `rerank_choice.v1`, `category.v2`): recall@5 0.924, per-category F1 ≥ 0.90. See [`evals/HISTORY.md`](../evals/HISTORY.md) |
+| Eval suites | The auto-reply, quote-validation and multi-turn suites were removed with their branches (ADR-0060); `propose.v12` has not had a full run (TODO 31). Last full run (2026-10-14 (2), `rerank_choice.v1`, `category.v2`): recall@5 0.924, per-category F1 ≥ 0.90. See [`evals/HISTORY.md`](../evals/HISTORY.md) |
 | Masking + router branch coverage | **100%** (`make coverage`) — the spec §14 P0 exit condition |
 | Operating mode | Live by default (ADR-0051): every rollout flag on; a branch whose flag is turned off is held back, decided and recorded while a person handles the ticket |
 
@@ -42,7 +42,7 @@ Component-by-component state against [`requirement.md`](../requirement.md) (Arch
 | §6.3 | Reranker: Jev, hosted (ADR-0015, ADR-0026) | ⚠️ Uncalibrated, no eval run | One choice question over the shortlist plus `none` (`rerank_choice.v1`); the agent's KB search shows a page only at Jev's confidence ≥ 0.9 🔧 (ADR-0053) ([TODO](TODO.md) item 13). Its top 5 go on, one page per slot (`RERANK_TOP_N_PER_PAGE=1`). `retrieval.floor` 0.30 is on its scale but chosen from the golden set; see [Gap 3](#gap-3--retrievalfloor-is-uncalibrated). Its API failed four times on 2026-10-04 and three times with TLS errors on 2026-10-11/12, each a ticket for a human; its credit ran out twice under eval load |
 | §8 | Category: Jev's choice (ADR-0017) | ⚠️ Full run on `category.v2` only | `classify_category` asks Jev one choice question (`category.v2` in the last full run; `category.v3` with the options built from the category rows since ADR-0049 part 2, no eval run yet); the router routes on it, whatever its confidence (ADR-0066). Per-category F1 ≥ 0.90 on 523 tickets (2026-10-14 (2)), on the set `category.v2` was written against |
 | §6.4 | Validator (quote → fuzzy → in-top-k → negation) | ❌ Removed | Removed with the auto-reply branch (ADR-0060, 2026-11-30): no proposal carries a quote |
-| §7 | Trust scorer, outside ai-engine | ⚠️ Uncalibrated | Works, but coefficients are a hand-set prior — see [Gap 2](#gap-2-trust-score-is-an-uncalibrated-prior) |
+| §7 | Trust score | Retired (ADR-0071) | A doubt is a plain comparison that labels an auto-routed ticket — see [Gap 2](#gap-2--the-doubts-are-labels-on-uncalibrated-bars) |
 | §8 | Switch router — pure `Router`, hard gates ordered | ✅ | Every branch unit-tested with no DB/LLM/network |
 | §8 | `clarify` and `auto_reply` branches | ❌ Removed | ADR-0060 (2026-11-30): the router has four branches (`block`, `escalate`, `hitl`, `auto_route`); the chat agent answers and asks. A confirmed hand-off (`agent_needs_staff`, `agent_unresolved`) is routed like any ticket; unit-tested, not yet run on the live stack |
 | §8.2 | Shadow mode | ✅ | Same `route()` in both modes |
@@ -118,11 +118,9 @@ The **write** half is complete: PII is masked inline, encrypted with AES-GCM, an
 
 Practically this fails safe — nobody can read raw PII at all right now, which is stricter than the spec requires. But the `pii_verify` review queue exists and will eventually need this, and when it is built the mandatory-reason + same-transaction access-log requirement must be honored. Do not add a decrypt call without it.
 
-### Gap 2 — Trust score is an uncalibrated prior
+### Gap 2 — The doubts are labels on uncalibrated bars
 
-`trust_model_v0.json` ships hand-set logistic-regression coefficients, documented in-file as an assumption. They are *not* fitted to data, so `T_auto = 0.88` and `T_route = 0.72` are placeholders, not tuned values.
-
-This is the expected P1 state, not a defect. `evals/calibration/fit_trust_score.py` and `choose_thresholds.py` exist and are ready; they need ≥500 `(signals, human verdict)` pairs to run. ADR-0051 makes every branch live before this happens, a guardrail the owner relaxed for the R&D stage: a live auto-route or auto-reply reaches no reviewer, so the pairs now come only from tickets the router sent to a person, and from branches whose flag someone turned off.
+The trust score is gone (ADR-0071). A doubt is the first failed comparison against `retrieval.floor` or `classification.min_confidence`, both hand-chosen (🔧). A doubt changes no team (ADR-0066), so a wrong bar mislabels a decision but misroutes nothing.
 
 ### Gap 3 — `retrieval.floor` is uncalibrated
 

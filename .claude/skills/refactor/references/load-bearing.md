@@ -58,9 +58,8 @@ guard and that comment is later trimmed, the entry is the record.
 - **An NER failure resolves to `MASK_FAILED`, never to "no PII found".** This is the
   single worst regression possible. *`services/core-api/apps/tickets/tests/test_masking.py`;
   comments in `masking.py`.*
-- **`llm_self_confidence` stays out of the trust score.** *ADR-0003;
-  `test_trust_scorer.py::test_llm_self_confidence_does_not_change_score` and
-  `::test_llm_self_confidence_excluded_from_features`.*
+- **No router input carries the LLM's self-confidence.** *ADR-0003, ADR-0071;
+  `test_router.py::test_no_router_input_carries_the_llms_self_confidence`.*
 - **`RunbookProposal` always goes to HITL**, with no threshold and no flag. *ADR-0006;
   `test_router.py::test_runbook_always_hitl_even_with_perfect_signals`.*
 - **Hard-gate order in `router.py`.** `mass_incident` comes before the duplicate and
@@ -127,10 +126,9 @@ guard and that comment is later trimmed, the entry is the record.
 - **`link_scores` skips links out of the KB and to the article itself before
   numbering positions.** Counted, they would use up places the per-seed cap
   counts. *`test_link_associations.py::test_link_scores_follow_document_order_and_skip_self_and_out_of_kb_links`.*
-- **`pool_size` is reported, never a trust feature or a router input.** A
+- **`pool_size` is reported, never a router input.** A
   bigger cross-encoder batch is a cost, not evidence for an answer.
-  *`test_router.py::test_pool_size_never_changes_the_branch`,
-  `test_trust_scorer.py::test_pool_size_does_not_change_score`.*
+  *`test_router.py::test_pool_size_never_changes_the_branch`.*
 - **`production.py`'s `DEV_ONLY_SECRETS` equals `.env.example`'s dev secrets.**
   If the template's dev value changed and the denylist didn't, production
   would accept the new public value. The test imports production with

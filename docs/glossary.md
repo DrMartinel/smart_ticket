@@ -31,15 +31,13 @@ The chat agent answers from the KB and asks its own questions; triage only route
 
 **HITL** — Human In The Loop. The review queue where anything uncertain goes. The system is deliberately biased toward sending work here.
 
-**Hard gate** — a check that cannot be outweighed by a high trust score. Injection detection and critical-PII detection are hard gates: no confidence level makes them passable. They run first, and their order is load-bearing (mass-incident is checked before duplicate logic, because 40 identical tickets is an outage, not spam).
+**Hard gate** — a check that no confidence outweighs. Injection detection and critical-PII detection are hard gates: no confidence level makes them passable. They run first, and their order is load-bearing (mass-incident is checked before duplicate logic, because 40 identical tickets is an outage, not spam).
 
 **Reason code** — a machine-readable enum explaining *why* a decision was made (`injection_detected`, `retrieval_below_floor`, `kb_not_authorized`, `negation_mismatch`, …). Deliberately an enum rather than free text, because "which reason sent the most tickets to review this week?" is unanswerable over prose.
 
 **Shadow mode** — a branch whose rollout flag is off (ADR-0051): the router decides and records, but a person handles the ticket. Every flag starts on, so nothing is in shadow until a manager or security turns a flag off (Admin → Rollout, or `POST /api/rollout/off` for every flag). `RoutingDecision.was_held_back()` says whether a decision was. The same `route()` function runs either way, so a held-back decision describes exactly what would have happened live. `SHADOW_MODE`, the env switch that once held every branch back, is gone.
 
-**Trust score** — meant to be a calibrated probability that a proposal is correct (today a hand-set prior, awaiting shadow data), computed by logistic regression in **core-api** (never in ai-engine, so the LLM has no influence over the score used to judge it). Built only from externally verifiable signals.
-
-**`t_route`** — the trust threshold for auto-route. A wrong auto-route costs one technician click (and yields a free label). (`t_auto`, for auto-reply, went with that branch, ADR-0060.)
+**Doubt** — the first plain comparison that failed on an auto-routed ticket (the retrieval floor, the category bar, a non-routable category, the LLM's `insufficient_context`), recorded as the decision's reason. It changes nothing else (ADR-0066). The trust score that once combined these is gone (ADR-0071).
 
 ---
 

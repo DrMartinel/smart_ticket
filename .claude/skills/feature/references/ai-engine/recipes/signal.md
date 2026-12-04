@@ -9,7 +9,7 @@ Open these before writing: `graph/nodes/emit_signals/signals.py` (ai-engine's si
 `services/core-api/infrastructure/dtos.py` (core-api's),
 `services/core-api/apps/tickets/utils/router.py` (`ReasonCode`), `graph/nodes/emit_signals/node.py`, `main.py`,
 `services/core-api/apps/tickets/utils/pipeline.py`,
-`services/core-api/apps/tickets/utils/trust_scorer.py`, and `router.py`.
+and `router.py`.
 
 ## Order of work
 
@@ -32,8 +32,8 @@ Do the steps in this order. Each one compiles on top of the one before.
    field in there. If the field belongs on `AIRunResponse` instead, set it in
    `main.py`'s `analyze`.
 5. **core-api consumer.** Choose **one**:
-   - Trust score feature: goes in `trust_scorer.py`. The coefficients are a
-     hand-set prior, so a new feature is a calibration question for the user.
+   - Doubt: a comparison in `router.py`'s doubt check that labels an
+     `auto_route` decision with its own `ReasonCode` (ADR-0066, ADR-0071).
    - Hard gate: goes in `router.py`. The function has to stay pure, and any new
      threshold goes in `thresholds.yaml`, which is passed in (CLAUDE.md rules 1 and 2).
    - Log-only field: add no consumer, and say "log-only" in the contract comment.
@@ -57,7 +57,7 @@ Do the steps in this order. Each one compiles on top of the one before.
 
 ## Limits
 
-- `llm_self_confidence` never becomes a feature, a gate, or a tiebreaker (ADR-0003).
+- The LLM's self-confidence never becomes a signal, a gate, or a tiebreaker (ADR-0003).
   Its tests will fail if it does.
 - `TrustSignals.policy` is core-api's own: ai-engine sends only `injection_detected`,
   and core-api adds the PII level, the KB authority (its own read, ADR-0002) and

@@ -58,14 +58,15 @@ simplifying:** they record what breaks without it. Code comments don't (see
    `graph/nodes/infer/proposals.py`, `graph/nodes/emit_signals/signals.py`
    and the agent's `graph/agent_state.py` for what they carry — so change **both in the same PR**; until the cross-service
    integration tests exist, nothing else catches drift. Never define routing or
-   scoring types (`Branch`, `ReasonCode`, `TrustScore`, …) in ai-engine, and
+   routing types (`Branch`, `ReasonCode`, …) in ai-engine, and
    never put a type `router.py` needs in a Django `models.py`. After a core-api
    schema change, regenerate TS types; never hand-edit
    `lib/types/generated.ts` in `services/admin-console` or `services/chat`. New fields on persisted schemas need
    a **default** so old rows still deserialize.
 5. **`proposed_` prefixes are load-bearing.** Don't strip them "for consistency."
    The asymmetry between `proposal.proposed_intent` and `decision.branch` is the point.
-6. **`llm_self_confidence` never enters the trust score or routing** (ADR-0003).
+6. **The LLM's self-confidence never enters routing** (ADR-0003, ADR-0071): no
+   router input carries it.
    A test exists whose only job is to fail if someone adds it back.
 7. **`RunbookProposal` always goes to HITL** (ADR-0006). No threshold, no
    config flag, no exception. Changing this requires a new ADR that explicitly
@@ -156,7 +157,6 @@ Ports: web 3000, core-api 8000, ai-engine 8001, **Postgres 5434**, **Redis 6380*
 |---|---|
 | The routing decision (a pure `Router`, the only place a `Branch` is chosen) | [router.py](services/core-api/apps/tickets/domain/router.py) |
 | PII masking (inline, two-tier; 100% branch coverage is a release gate) | [masking.py](services/core-api/apps/tickets/domain/masking.py) |
-| Trust score (in core-api, so the LLM can't score itself) | [trust_scorer.py](services/core-api/apps/tickets/domain/trust_scorer.py) |
 | What happens to a ticket after submit (embed → incident check → ai-engine → score → route → act) | [pipeline.py](services/core-api/apps/tickets/services/pipeline.py) |
 | `AIEngineClient`, core-api's only route to ai-engine and, through it, to every model (ADR-0012; transport only, never judgement) | [infrastructure/](services/core-api/infrastructure/) |
 | PII regex patterns | [patterns.py](services/core-api/apps/tickets/domain/patterns.py) |
@@ -298,17 +298,16 @@ copies that directory — a new SQL file that isn't copied fails at container st
   (ADR-0060); `test_end_to_end` reports branch accuracy over the golden cases
   whose expected branch still exists, and about 600 cases still labelled
   `auto_reply` or `clarify` await a relabel by a reviewer other than the author.
-  `propose.v11` has not been through a full run yet. `category.v2` was
+  `propose.v12` has not been through a full run yet. `category.v2` was
   written against the golden set, so it still needs a held-out check. 40
   drafted tickets carry a reviewed category (`evals/golden/SCHEMA.md`). Record
   every full run in `evals/HISTORY.md`; runs before the 2026-10-01 baseline
   are in `evals/HISTORY-archive.md`, read-only.
-- Trust score coefficients are a **hand-set prior**, not fitted. `t_route = 0.72`
-  is a placeholder (marked 🔧 in `thresholds.yaml`).
-  Calibration needs ≥500 pairs. ADR-0051 makes every branch live before
-  that, a guardrail the owner relaxed for the R&D stage (TODO 28).
-  The `bm25_keyword_hit` feature is gone with BM25 on the ticket (ADR-0020),
-  and the remaining hand-set features score every ticket.
+- **No trust score** (ADR-0071): a doubt is the first failed plain comparison
+  (the retrieval floor, the category bar, a non-routable category, the LLM's
+  `insufficient_context`), recorded as the `auto_route` decision's reason.
+  ADR-0051 makes every branch live before the floor and the category bar are
+  calibrated, a guardrail the owner relaxed for the R&D stage (TODO 28).
 - **Retrieval drafts first** (HyDE, ADR-0021): `draft_answer` has
   the chat model write the passage it expects would answer the ticket;
   retrieval fuses vector search on the ticket with BM25 and vector search on
@@ -334,19 +333,17 @@ copies that directory — a new SQL file that isn't copied fails at container st
   floor. The agent's KB search shows a page only when Jev chose it with
   confidence ≥ `retrieval.min_rerank_confidence` (0.9 🔧, ADR-0053). The floor reads Jev's passages' total
   (`retrieval.floor` 0.6 🔧, chosen 2026-10-14 from golden-set data).
-  `retrieval.margin` and the trust weights are still on
-  the old noul scale. Trust coefficients and `t_route` were hand-set for
-  the cross-encoder's `rerank_top1`: another reason P3 waits. Every ticket's
+  Every ticket's
   *masked* text goes to Jev's API.
 - **Jev also chooses the category** (ADR-0017): `classify_category`
   asks it one choice question after reranking; the router routes to that
   choice's team whatever its confidence, recording a doubt as the reason
-  (`classification.min_confidence` and `t_route` only label, ADR-0066).
+  (`classification.min_confidence` only labels, ADR-0066).
   The LLM no longer proposes a category (`propose.v8`). A Jev failure, reranking or
   category, is a 500 → the fallback team, `ai_engine_unavailable`, never another classifier.
 - **Triage routes; the agent answers** (ADR-0060): the router has four
   branches (`block`, `escalate`, `hitl`, `auto_route`) and the LLM proposes
-  `route_to_team`, `runbook` or `insufficient_context` (`propose.v11`). Every
+  `no_runbook`, `runbook` or `insufficient_context` (`propose.v12`). Every
   ticket comes from the chat agent (ADR-0059) or a late reopen; there is no
   submit route. A hand-off the person confirmed (`agent_needs_staff`,
   `agent_unresolved`) is routed like any ticket; every other `agent_*` reason
@@ -355,7 +352,7 @@ copies that directory — a new SQL file that isn't copied fails at container st
 - **Chat memory** (phase 2 F3, ADR-0034, accepted 2026-10-26): a chat question
   carries up to 6 earlier *decided* turns of the same conversation and
   requester, masked, to the draft and proposal prompts only
-  (`hyde_draft.v3`, `propose.v11`), each as its masked question. A blocked or mask-failed turn ends the
+  (`hyde_draft.v3`, `propose.v12`), each as its masked question. A blocked or mask-failed turn ends the
   conversation. The multi-turn suite went with auto-reply (ADR-0060); no eval
   has run on the two prompts yet (TODO 15).
 - PII quarantine **read** path is done (phase 2 F5): `PiiReveal.reveal()` in
@@ -415,8 +412,8 @@ behavior. A green unit suite says nothing about whether the model got worse.
   (`test_a_failed_write_exits_1`). A docstring, if any, says what the test
   checks, like every other docstring; the why goes in the commit message or ADR.
 - **Pin the invariant, not the implementation.**
-  `test_llm_self_confidence_does_not_change_score` survives any rewrite of the
-  scorer; asserting a specific weight would not.
+  `test_no_router_input_carries_the_llms_self_confidence` survives any rewrite of
+  the router; asserting a specific weight would not.
 - **When a test surprises you, check the test.** It has been the wrong side of
   the argument here before.
 - Prompt changes go through the eval gate exactly like code changes
@@ -446,6 +443,6 @@ that it is a visible decision, not a quiet one.
 this early, the codebase is dense with it) · [development.md](docs/development.md) ·
 [testing.md](docs/testing.md) · [status.md](docs/status.md) (what is *verified
 working* vs. merely has code) · [TODO.md](docs/TODO.md) ·
-[runbooks/on-call.md](docs/runbooks/on-call.md) · [adr/](docs/adr/) (seventy
+[runbooks/on-call.md](docs/runbooks/on-call.md) · [adr/](docs/adr/) (seventy-one
 decisions, each written to survive being re-litigated — 0001 and 0003 at minimum;
 0030–0038 come from the phase 2 pack, all accepted).
