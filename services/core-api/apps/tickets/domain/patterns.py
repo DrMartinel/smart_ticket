@@ -38,6 +38,21 @@ CRITICAL_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     "AWS_KEY": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     "GENERIC_SECRET_ASSIGN": re.compile(r"(?i)\b(secret|otp|mã\s*otp|ma\s*otp)\s*[:=]\s*\S+"),
+    "BEARER_TOKEN": re.compile(r"(?i)\bbearer\s+(?=\S*\d)[a-z0-9._~+/=-]{16,}"),
+    "JWT": re.compile(r"(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"),
+    "URL_CREDENTIALS": re.compile(
+        r"(?i)\b[a-z][a-z0-9+.-]{0,30}://[^\s:/?#@<>\"']{0,128}"
+        r":(?!\d{1,5}[/?#])[^\s<>\"']{1,2048}@[^\s<>\"'/?#]+"
+    ),
+    "KEYED_SECRET": re.compile(
+        r"(?i)(?<![a-z0-9_.-])[\"']?(?:[a-z0-9_.-]{0,40}[_.-])?"
+        r"(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)"
+        r"[\"']?\s*[:=]\s*[\"']?(?!(?:null|true|false|none)\b)[^\s\"',}]+"
+    ),
+    "PRIVATE_KEY": re.compile(
+        r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----"
+        r"(?:[\s\S]*?-----END [A-Z ]{0,40}PRIVATE KEY-----|[\s\S]*)"
+    ),
 }
 
 SENSITIVE_PATTERNS: dict[str, re.Pattern[str]] = {

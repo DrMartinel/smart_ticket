@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import threading
 import uuid
+from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -21,6 +22,8 @@ _RULE_DIRECTIONS = frozenset({"ingress", "egress"})
 _RULE_ETHERTYPES = frozenset({"IPv4", "IPv6"})
 _RULE_PROTOCOLS = frozenset({"tcp", "udp", "icmp"})
 _DEVICE_LETTERS = "bcdefghijklmnopqrstuvwxyz"
+# The audit events the cloud keeps, newest last.
+_EVENTS_KEPT = 2000
 
 
 class ServerStatus(StrEnum):
@@ -53,6 +56,57 @@ class Invalid(Exception):
     """The request names a change the cloud cannot make."""
 
 
+class Suspended(Exception):
+    """The resource's account is suspended, so the cloud refuses changes to it."""
+
+
+class Outcome(StrEnum):
+    SUCCESS = "success"
+    FAILURE = "failure"
+
+
+@dataclass(frozen=True)
+class Event:
+    """One change made, or refused, in the cloud: what its audit log records."""
+
+    id: str
+    at: datetime
+    request_id: str
+    project_id: str
+    target_type: str
+    target_id: str
+    target_name: str
+    action: str
+    outcome: Outcome
+    user_id: str
+    user_name: str
+    detail: str
+    # Other resources the change touches, such as the servers a security group guards.
+    related_ids: tuple[str, ...] = ()
+    status: int | None = None
+    # The address the request came from, when the cloud knows it.
+    source_ip: str = ""
+
+
+@dataclass
+class Host:
+    name: str
+    zone: str
+    vcpus: int = 48
+    ram_mb: int = 196608
+
+
+# Each project's limits unless its seed sets others: Nova's and Cinder's quota names.
+DEFAULT_QUOTAS = {"instances": 20, "cores": 80, "ram": 262144, "volumes": 20, "gigabytes": 4000}
+
+
+@dataclass(frozen=True)
+class Credential:
+    id: str
+    name: str
+    expires_at: datetime | None
+
+
 @dataclass
 class Domain:
     id: str
@@ -65,6 +119,7 @@ class Project:
     name: str
     domain_id: str
     environment: str
+    quotas: dict[str, int] = field(default_factory=lambda: dict(DEFAULT_QUOTAS))
 
 
 @dataclass
@@ -75,6 +130,8 @@ class User:
     subject: str | None
     password: str | None = None
     system_admin: bool = False
+    role: str = "member"
+    credentials: list[Credential] = field(default_factory=list)
 
 
 @dataclass
@@ -223,6 +280,7 @@ class Cloud:
         self._service = (service_user, service_password)
         self._lock = threading.RLock()
         self.region = seed.region
+        self.events: deque[Event] = deque(maxlen=_EVENTS_KEPT)
         self.reset()
 
     # --- reading ---
@@ -271,9 +329,160 @@ class Cloud:
 
     def is_up(self, server: Server) -> bool:
         """Whether the server's guest is running and answering."""
-        return self.status_of(server) is ServerStatus.ACTIVE and not self.has_fault(
-            FaultKind.SERVER_HUNG, server.id
+        return (
+            self.status_of(server) is ServerStatus.ACTIVE
+            and not self.has_fault(FaultKind.SERVER_HUNG, server.id)
+            and self.host_is_up(server.host)
         )
+
+    def host_is_up(self, host: str) -> bool:
+        return not self.has_fault(FaultKind.HOST_DOWN, host)
+
+    def zone_of(self, server: Server) -> str:
+        return self.hosts[server.host].zone
+
+    def volume_zone(self, volume: Volume) -> str:
+        """The zone of the server the volume is attached to, else the region's first zone."""
+        if volume.server_id is not None:
+            return self.zone_of(self.servers[volume.server_id])
+        return min(h.zone for h in self.hosts.values())
+
+    def is_suspended(self, project_id: str) -> bool:
+        """Whether the project's account is suspended."""
+        project = self.projects.get(project_id)
+        return project is not None and self.has_fault(
+            FaultKind.ACCOUNT_SUSPENDED, project.domain_id
+        )
+
+    def tags_of(self, server: Server) -> list[str]:
+        """The server's tags: its project's environment and its workload."""
+        return [
+            f"env:{self.projects[server.project_id].environment}",
+            f"workload:{server.workload}",
+        ]
+
+    def guarded_by(self, group: SecurityGroup) -> list[Server]:
+        """The servers the security group is applied to."""
+        return [
+            s
+            for s in self.servers.values()
+            if s.project_id == group.project_id and group.name in s.security_groups
+        ]
+
+    def record(self, event: Event) -> Event:
+        """Adds one event to the audit log."""
+        with self._lock:
+            self.events.append(event)
+        return event
+
+    def find_events(
+        self,
+        *,
+        project_id: str | None = None,
+        target_ids: set[str] | None = None,
+        since: datetime | None = None,
+        request_id: str | None = None,
+        limit: int,
+    ) -> list[Event]:
+        """The newest events matching every filter given, newest first."""
+        with self._lock:
+            found = [
+                e
+                for e in reversed(self.events)
+                if (project_id is None or e.project_id == project_id)
+                and (
+                    target_ids is None
+                    or e.target_id in target_ids
+                    or bool(target_ids.intersection(e.related_ids))
+                )
+                and (since is None or e.at >= since)
+                and (request_id is None or e.request_id == request_id)
+            ]
+        return found[:limit]
+
+    def quota_usage(self, project_id: str) -> dict[str, int]:
+        """What the project uses of each quota."""
+        with self._lock:
+            servers = [s for s in self.servers.values() if s.project_id == project_id]
+            volumes = [v for v in self.volumes.values() if v.project_id == project_id]
+            return {
+                "instances": len(servers),
+                "cores": sum(s.flavor.vcpus for s in servers),
+                "ram": sum(s.flavor.ram_mb for s in servers),
+                "volumes": len(volumes),
+                "gigabytes": sum(v.size_gb for v in volumes),
+            }
+
+    def host_usage(self, host: str) -> tuple[int, int, int]:
+        """The vCPUs and RAM the servers placed on `host` use, and how many there are."""
+        with self._lock:
+            placed = [s for s in self.servers.values() if s.host == host]
+            return (
+                sum(s.flavor.vcpus for s in placed),
+                sum(s.flavor.ram_mb for s in placed),
+                len(placed),
+            )
+
+    def record_change(
+        self,
+        target_id: str,
+        action: str,
+        detail: str,
+        user_name: str | None,
+        request_id: str,
+        *,
+        status: int = 202,
+        source_ip: str = "",
+    ) -> Event:
+        """Records a change made outside the API core-api calls, such as in the cloud's own
+        console, to a server, volume, network or security group, by a customer user or, with
+        no name, the cloud's operators; a status of 400 or more records a refused one."""
+        with self._lock:
+            kind, row = self._target(target_id)
+            user = next((u for u in self.users.values() if u.name == user_name), None)
+            if user_name is not None and user is None:
+                raise NotFound("User", user_name)
+            related: tuple[str, ...] = ()
+            if isinstance(row, SecurityGroup):
+                related = tuple(s.id for s in self.guarded_by(row))
+            elif isinstance(row, Server):
+                related = tuple(v.id for v in self.volumes_of(row))
+            return self.record(
+                Event(
+                    id=str(uuid.uuid4()),
+                    at=self.now(),
+                    request_id=request_id,
+                    project_id=row.project_id,
+                    target_type=kind,
+                    target_id=target_id,
+                    target_name=row.name,
+                    action=action,
+                    outcome=Outcome.FAILURE if status >= 400 else Outcome.SUCCESS,
+                    user_id=user.id if user else "operator",
+                    user_name=user.name if user else "cloud operations",
+                    detail=detail,
+                    related_ids=related,
+                    status=status,
+                    source_ip=source_ip,
+                )
+            )
+
+    def _target(self, target_id: str) -> tuple[str, Server | Volume | Network | SecurityGroup]:
+        tables: list[tuple[str, dict[str, Any]]] = [
+            ("compute/server", self.servers),
+            ("block-storage/volume", self.volumes),
+            ("network/network", self.networks),
+            ("network/security-group", self.security_groups),
+        ]
+        for kind, table in tables:
+            if target_id in table:
+                return kind, table[target_id]
+        raise NotFound("Resource", target_id)
+
+    def require_active(self, project_id: str) -> None:
+        """Refuses a change to a project whose account is suspended."""
+        if self.is_suspended(project_id):
+            raise Suspended(f"Project {project_id} is disabled: its account is suspended")
 
     def volumes_of(self, server: Server) -> list[Volume]:
         return [v for v in self.volumes.values() if v.server_id == server.id]
@@ -308,6 +517,7 @@ class Cloud:
     def reboot(self, server_id: str, *, hard: bool) -> None:
         with self.reading():
             server = self.server(server_id)
+            self.require_active(server.project_id)
             kind = "reboot" if not hard else "hard reboot"
             rebooting = {ServerStatus.REBOOT, ServerStatus.HARD_REBOOT}
             if not (hard and server.status in rebooting):
@@ -331,6 +541,7 @@ class Cloud:
     def start(self, server_id: str) -> None:
         with self.reading():
             server = self.server(server_id)
+            self.require_active(server.project_id)
             _require_idle(server, "start")
             if server.status is not ServerStatus.SHUTOFF:
                 raise Conflict(
@@ -342,6 +553,7 @@ class Cloud:
     def stop(self, server_id: str) -> None:
         with self.reading():
             server = self.server(server_id)
+            self.require_active(server.project_id)
             _require_idle(server, "stop")
             status = self.status_of(server)
             if status not in {ServerStatus.ACTIVE, ServerStatus.ERROR}:
@@ -351,6 +563,7 @@ class Cloud:
     def attach(self, volume_id: str, server_id: str) -> Volume:
         with self.reading():
             volume, server = self.volume(volume_id), self.server(server_id)
+            self.require_active(server.project_id)
             if volume.project_id != server.project_id:
                 raise Invalid("The volume and the server are in different projects")
             if volume.status is not VolumeStatus.AVAILABLE:
@@ -373,6 +586,7 @@ class Cloud:
         with self.reading():
             volume = self.volume(volume_id)
             server = self.server(server_id)
+            self.require_active(server.project_id)
             if volume.server_id != server_id:
                 raise NotFound("Volume attachment", volume_id)
             if volume.status is not VolumeStatus.IN_USE:
@@ -383,6 +597,7 @@ class Cloud:
     def add_rule(self, group_id: str, values: dict[str, Any]) -> Rule:
         with self.reading():
             group = self.security_group(group_id)
+            self.require_active(group.project_id)
             rule = Rule(
                 id=str(uuid.uuid4()),
                 group_id=group.id,
@@ -403,6 +618,7 @@ class Cloud:
     def remove_rule(self, rule_id: str) -> None:
         with self.reading():
             rule = self.rule(rule_id)
+            self.require_active(rule.project_id)
             group = self.security_groups[rule.group_id]
             group.rules = [r for r in group.rules if r.id != rule_id]
 
@@ -418,6 +634,8 @@ class Cloud:
                     Target.SERVER: self.server,
                     Target.VOLUME: self.volume,
                     Target.NETWORK: self.network,
+                    Target.HOST: lambda name: self._find(self.hosts, name, "Host"),
+                    Target.DOMAIN: lambda id: self._find(self.domains, id, "Domain"),
                 }
                 finders[target](target_id)
             if kind is FaultKind.API_SLOW and not _is_number(params.get("delay_sec"), low=0):
@@ -460,9 +678,10 @@ class Cloud:
                     volume.settles_at = None
 
     def reset(self) -> None:
-        """Puts the cloud back to its seed, with no faults."""
+        """Puts the cloud back to its seed, with no faults and an empty audit log."""
         with self._lock:
             self._load(self._seed)
+            self.events.clear()
 
     # --- internals ---
 
@@ -487,10 +706,13 @@ class Cloud:
 
     def _load(self, seed: Seed) -> None:
         now = self.now()
+        self.hosts = {h.name: Host(h.name, h.zone, h.vcpus, h.ram_mb) for h in seed.hosts}
         self.domains = {d.id: Domain(d.id, d.name) for d in seed.domains}
         domain_by_name = {d.name: d.id for d in seed.domains}
         self.projects = {
-            p.id: Project(p.id, p.name, domain_by_name[p.domain], p.environment)
+            p.id: Project(
+                p.id, p.name, domain_by_name[p.domain], p.environment, DEFAULT_QUOTAS | p.quotas
+            )
             for p in seed.projects
         }
         project_by_name = {p.name: p.id for p in seed.projects}
@@ -505,7 +727,21 @@ class Cloud:
         self.users = {service.id: service}
         self.members: dict[str, list[str]] = {}
         for u in seed.users:
-            self.users[u.id] = User(u.id, u.name, domain_by_name[u.domain], u.subject)
+            self.users[u.id] = User(
+                u.id,
+                u.name,
+                domain_by_name[u.domain],
+                u.subject,
+                role=u.role,
+                credentials=[
+                    Credential(
+                        c.id,
+                        c.name,
+                        datetime.fromisoformat(c.expires_at) if c.expires_at else None,
+                    )
+                    for c in u.credentials
+                ],
+            )
             self.members[u.id] = [project_by_name[name] for name in u.member_of]
         self.networks = {
             n.id: Network(
@@ -541,6 +777,8 @@ class Cloud:
         network_by_name = {n.name: n.id for n in seed.networks}
         self.servers = {}
         for s in seed.servers:
+            if s.host not in self.hosts:
+                raise ValueError(f"{s.name}'s host {s.host} is not in the seed's hosts")
             flavor = seed.flavors[s.flavor]
             port = uuid.uuid5(uuid.UUID(s.id), "port")
             project_id = project_by_name[s.project]
@@ -577,6 +815,11 @@ class Cloud:
                 volume.device = "/dev/vdb"
             self.volumes[v.id] = volume
         self.faults: dict[str, Fault] = {}
+
+
+def new_request_id() -> str:
+    """A request id in OpenStack's shape."""
+    return f"req-{uuid.uuid4()}"
 
 
 def _require_idle(server: Server, action: str) -> None:

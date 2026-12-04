@@ -1,5 +1,39 @@
 {
   "region": "sim-1",
+  "hosts": [
+    {
+      "name": "compute-01",
+      "zone": "az-1"
+    },
+    {
+      "name": "compute-02",
+      "zone": "az-1"
+    },
+    {
+      "name": "compute-03",
+      "zone": "az-1"
+    },
+    {
+      "name": "compute-04",
+      "zone": "az-2"
+    },
+    {
+      "name": "compute-05",
+      "zone": "az-2"
+    },
+    {
+      "name": "compute-06",
+      "zone": "az-2"
+    },
+    {
+      "name": "compute-07",
+      "zone": "az-3"
+    },
+    {
+      "name": "compute-08",
+      "zone": "az-3"
+    }
+  ],
   "domains": [
     {
       "id": "default",
@@ -33,7 +67,11 @@
       "id": "cd7c7011-ce9c-5cba-9719-4d0d623762ee",
       "name": "saomai-staging",
       "domain": "Sao Mai Logistics",
-      "environment": "staging"
+      "environment": "staging",
+      "quotas": {
+        "instances": 1,
+        "cores": 2
+      }
     },
     {
       "id": "44eee881-c3d7-51f1-a36d-cb4cb480d7c7",
@@ -69,6 +107,19 @@
       "member_of": [
         "saomai-prod",
         "saomai-staging"
+      ],
+      "role": "member",
+      "credentials": [
+        {
+          "id": "3f1c2a9e-7b4d-5e60-9a81-2c3d4e5f6a7b",
+          "name": "ci-deploy",
+          "expires_at": "2026-11-20T00:00:00+00:00"
+        },
+        {
+          "id": "8a2b3c4d-5e6f-5a7b-8c9d-0e1f2a3b4c5d",
+          "name": "nightly-backup",
+          "expires_at": "2027-06-01T00:00:00+00:00"
+        }
       ]
     },
     {
@@ -78,7 +129,8 @@
       "subject": "5d2c9a77-8e14-4b0f-a6c3-2f9e1d0b4c88",
       "member_of": [
         "hbr-web"
-      ]
+      ],
+      "role": "member"
     }
   ],
   "networks": [

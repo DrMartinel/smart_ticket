@@ -99,7 +99,9 @@ export type CueStatus = "ok" | "empty" | "refused" | "unavailable" | "cut";
 
 export type ResourceKind = "server" | "volume" | "network";
 
-export type ResourceSource = "picked" | "named" | "attached" | "every_server" | "linked";
+export type ResourceSource = "picked" | "named" | "attached" | "every_server" | "linked" | "help_box";
+
+export type HelpProblem = "unreachable" | "slow" | "wont_start" | "disk_full" | "access_denied" | "quota" | "security" | "other";
 
 export type AlertResource = "server" | "volume" | "network";
 
@@ -109,7 +111,7 @@ export type InfraQueryKind = "structured" | "promql" | "resource";
 
 export type InfraOutcome = "ok" | "refused" | "backend_unavailable" | "scope_unavailable";
 
-export type InfraRefusal = "infra_not_found" | "infra_query_refused" | "infra_scope_unavailable" | "infra_backend_unavailable" | "infra_ticket_required" | "infra_state_changed" | "infra_change_refused" | "infra_outcome_unknown" | "customer_exists" | "unknown_domain" | "reason_required";
+export type InfraRefusal = "infra_not_found" | "infra_query_refused" | "infra_scope_unavailable" | "infra_backend_unavailable" | "infra_ticket_required" | "infra_state_changed" | "infra_change_refused" | "infra_outcome_unknown" | "customer_exists" | "unknown_domain" | "reason_required" | "help_box_limit" | "help_box_in_progress";
 
 export type QueryCheck = "range" | "window" | "step" | "series" | "size" | "field" | "dataset" | "function" | "match_all" | "selectors" | "unsupported" | "backend_refused";
 
@@ -2580,6 +2582,7 @@ export interface CueRunOut {
   started_by: string | null;
   window_start: string | null;
   window_end: string | null;
+  at_report: boolean;
   resources: TicketResourceOut[];
   overview: CueOut[];
 }
@@ -2603,6 +2606,21 @@ export interface ResourcePickOut {
   name: string;
   project_id: string;
   picked_at: string;
+}
+
+export interface HelpBoxIn {
+  filing_id: string;
+  kind: ResourceKind;
+  resource_id: string;
+  problem: HelpProblem;
+  note?: string;
+  request_id?: string | null;
+}
+
+export interface HelpBoxOut {
+  ticket: string;
+  status: string;
+  verified: boolean;
 }
 
 export interface BranchReadinessOut {

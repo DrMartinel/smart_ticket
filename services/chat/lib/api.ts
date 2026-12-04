@@ -16,7 +16,11 @@ import type {
   AgentTurnOut,
   ChatTurnOut,
   DepartmentTicketOut,
+  HelpBoxIn,
+  HelpBoxOut,
   InboxOut,
+  InfraChangeOut,
+  NetworkOut,
   RatingOut,
   ReopenOut,
   RequesterTicketList,
@@ -24,9 +28,14 @@ import type {
   ResourcePickIn,
   ResourcePickOut,
   ServerDetailOut,
+  ServerOut,
   ThreadCommentOut,
   UserOut,
+  VolumeOut,
 } from "@/lib/types/generated";
+
+/** A change a person may make to one of their servers, by its route's last segment. */
+export type ServerAction = "reboot" | "start" | "stop";
 import { accessTokenForRequest, refreshSession, type SessionUser } from "./session";
 import { matchTourMock } from "./tour-mock";
 
@@ -36,10 +45,13 @@ export class ApiError extends Error {
   status: number;
   // core-api's refusal code ({code, message, details}), when it sent one.
   code: string | null;
-  constructor(status: number, message: string, code: string | null = null) {
+  // The refusal's details, when it sent any.
+  details: Record<string, unknown> | null;
+  constructor(status: number, message: string, code: string | null = null, details: Record<string, unknown> | null = null) {
     super(message);
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -59,15 +71,17 @@ async function request<T>(path: string, options: RequestInit = {}, retried = fal
   if (!resp.ok) {
     let detail = resp.statusText;
     let code: string | null = null;
+    let details: Record<string, unknown> | null = null;
     try {
       const body = await resp.json();
       if (typeof body.message === "string") detail = body.message;
       else if (typeof body.detail === "string") detail = body.detail;
       if (typeof body.code === "string") code = body.code;
+      if (body.details && typeof body.details === "object") details = body.details;
     } catch {
       // not JSON: keep statusText
     }
-    throw new ApiError(resp.status, detail, code);
+    throw new ApiError(resp.status, detail, code, details);
   }
   if (resp.status === 204) return undefined as T;
   return (await resp.json()) as T;
@@ -119,6 +133,18 @@ export const agentApi = {
 /** The customer's own cloud resources (F17): one server, and the resource a pressed choice names. */
 export const infraApi = {
   server: (id: string) => request<ServerDetailOut>(`/api/requester/infra/servers/${encodeURIComponent(id)}`),
+  servers: () => request<ServerOut[]>("/api/requester/infra/servers"),
+  volumes: () => request<VolumeOut[]>("/api/requester/infra/volumes"),
+  networks: () => request<NetworkOut[]>("/api/requester/infra/networks"),
+  /** Restarts, starts or stops one of the person's servers. */
+  changeServer: (id: string, action: ServerAction) =>
+    request<InfraChangeOut>(`/api/requester/infra/servers/${encodeURIComponent(id)}/${action}`, {
+      method: "POST",
+      body: action === "reboot" ? JSON.stringify({ type: "soft" }) : undefined,
+    }),
+  /** Files a ticket about one resource from the Help Box; resending one `request_id` files once. */
+  help: (filing: HelpBoxIn) =>
+    request<HelpBoxOut>("/api/requester/infra/help", { method: "POST", body: JSON.stringify(filing) }),
   /** Records a server, volume or network the person pressed on a choice card in `conversation_id`. */
   pick: (pick: ResourcePickIn) =>
     request<ResourcePickOut>("/api/requester/infra/picks", { method: "POST", body: JSON.stringify(pick) }),

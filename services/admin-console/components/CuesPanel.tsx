@@ -47,7 +47,8 @@ function outcomeText(run: CueRunOut, customer: string | null): string {
     case "running":
       return "Checking the cloud…";
     case "done":
-      return run.started_by ? `Linked by ${run.started_by}` : "Checked when the ticket reached the team";
+      if (run.started_by) return `Linked by ${run.started_by}`;
+      return run.at_report ? "Checked when the requester filed it from the Help Box" : "Checked when the ticket reached the team";
     case "overview":
       return `No resource named in this ticket. What stood out in ${customer ? `${customer}'s` : "the requester's"} projects, ${time(run.window_start)}–${time(run.window_end)}`;
     case "no_cloud_user":
@@ -71,6 +72,8 @@ function sourceText(resource: TicketResourceOut): string {
       return "picked by the requester in the chat";
     case "linked":
       return "linked from this page";
+    case "help_box":
+      return "filed about from the cloud console's Help Box";
   }
 }
 

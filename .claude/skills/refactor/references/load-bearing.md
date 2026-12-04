@@ -736,6 +736,14 @@ guard and that comment is later trimmed, the entry is the record.
   model and the chat.
   *`test_ner_failure_withholds_log_messages_but_keeps_counts`,
   `test_pii_in_a_log_line_or_span_attribute_is_masked`.*
+- **`mask_all` failing a whole batch, and failing it when an NER span runs from one
+  text into the next.** NER reads several cloud texts joined by newlines; a span
+  that crosses the join is found in no single text, so masking each text with it
+  would leave the name raw in both. A text with critical PII never joins a batch.
+  The cost is that one hostile log line can ask the model to skip its neighbours,
+  so batches stay small (`masking.batch_max_texts`, `batch_max_chars`).
+  *`test_a_span_across_two_texts_is_never_shown_as_clean`,
+  `test_a_failed_batch_fails_its_own_texts_only`.*
 - **`Catalog.labels_of` dropping `host` for customers, on filters and on the
   labels an answer shows.** The hypervisor a server runs on is the provider's,
   and naming it lets a customer map which other tenants share their machine.

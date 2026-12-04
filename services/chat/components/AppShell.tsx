@@ -7,9 +7,9 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { BookOpen, Building2, History, LogOut, Menu, Pin, PinOff, Plus, Ticket, X } from "lucide-react";
+import { BookOpen, Building2, Cloud, History, LogOut, Menu, Pin, PinOff, Plus, Ticket, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { AGENT_USE, DEPARTMENT_READ } from "@/lib/session";
+import { AGENT_USE, DEPARTMENT_READ, INFRA_READ_OWN } from "@/lib/session";
 import { useAssistant } from "./AssistantProvider";
 import ConversationHistory from "./ConversationHistory";
 import NotificationBell from "./NotificationBell";
@@ -44,6 +44,7 @@ function SidebarBody({
   const currentId = assistant.rows.find((r) => r.kind === "server")?.turn.conversation_id ?? null;
   const links = [
     { href: "/tickets", label: "My tickets", icon: Ticket },
+    ...(user?.permissions?.includes(INFRA_READ_OWN) ? [{ href: "/cloud", label: "Cloud", icon: Cloud }] : []),
     ...(user?.permissions?.includes(DEPARTMENT_READ) ? [{ href: "/department", label: "Department", icon: Building2 }] : []),
     { href: "/guides", label: "Guides", icon: BookOpen, tour: "guides-link" },
   ];

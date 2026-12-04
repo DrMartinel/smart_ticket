@@ -21,6 +21,7 @@ from apps.infra.request_schema import (
     CueResourceIn,
     CustomerIn,
     CustomerPatch,
+    HelpBoxIn,
     LogSearchIn,
     MetricQueryIn,
     MySoftRebootIn,
@@ -38,6 +39,7 @@ from apps.infra.response_schema import (
     CueRunOut,
     CustomerListingOut,
     CustomerOut,
+    HelpBoxOut,
     InfraChangeOut,
     LogAnswerOut,
     MetricAnswerOut,
@@ -59,6 +61,7 @@ from apps.infra.response_schema import (
 from apps.infra.services.changes import ChangeDone, InfraChanges
 from apps.infra.services.cues import cues
 from apps.infra.services.customers import CustomerListing, customers
+from apps.infra.services.help_box import help_box
 from apps.infra.services.inventory import Inventory
 from apps.infra.services.observability import (
     LogAnswer,
@@ -394,6 +397,18 @@ def pick_resource(request: AuthedRequest, payload: ResourcePickIn) -> ResourcePi
     return cues.pick(
         request.auth, payload.conversation_id, payload.turn_id, payload.kind, payload.resource_id
     )
+
+
+@requester_router.post("/help", auth=SessionAuth(), response=HelpBoxOut)
+@require(Permission.REQUESTER_HELP_BOX, agent=AgentTier.NONE)
+def file_help_box(request: AuthedRequest, payload: HelpBoxIn) -> dict[str, object]:
+    filed = help_box.file(request.auth, payload)
+    assert filed.ticket is not None
+    return {
+        "ticket": filed.ticket.public_id,
+        "status": filed.ticket.status,
+        "verified": filed.is_verified(),
+    }
 
 
 @requester_router.post("/servers/{server_id}/reboot", auth=SessionAuth(), response=InfraChangeOut)

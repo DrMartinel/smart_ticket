@@ -64,7 +64,8 @@ def test_the_ticket_page_reads_the_handoff_run(lan, technician_user, backends, q
 
     assert reply.status_code == 200
     [run] = reply.json()["runs"]
-    assert (run["outcome"], run["started_by"], run["overview"]) == ("done", None, [])
+    assert (run["outcome"], run["started_by"]) == ("done", None)
+    assert [c["template"] for c in run["overview"]] == ["context.account", "context.health"]
     assert [r["name"] for r in run["resources"]] == ["db-01", "vol-db-01"]
     cpu = next(c for c in run["resources"][0]["cues"] if c["template"] == "server.cpu")
     assert cpu["status"] == "ok" and cpu["link"]

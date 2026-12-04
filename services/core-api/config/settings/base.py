@@ -292,6 +292,7 @@ OPENSTACK_FEDERATION_PROTOCOL = env("OPENSTACK_FEDERATION_PROTOCOL")
 ALERTMANAGER_URL = env("ALERTMANAGER_URL")
 INFRA_CONNECT_TIMEOUT_SEC = float(env("INFRA_CONNECT_TIMEOUT_SEC"))
 INFRA_READ_TIMEOUT_SEC = float(env("INFRA_READ_TIMEOUT_SEC"))
+INFRA_CUE_READ_TIMEOUT_SEC = float(env("INFRA_CUE_READ_TIMEOUT_SEC"))
 INFRA_CUE_SOFT_TIME_LIMIT_SEC = int(env("INFRA_CUE_SOFT_TIME_LIMIT_SEC"))
 PROMETHEUS_URL = env("PROMETHEUS_URL")
 PROMETHEUS_PARSE_URL = env("PROMETHEUS_PARSE_URL")
@@ -405,6 +406,9 @@ class MaskingThresholds(BaseModel):
     # Above this share of a ticket's text, NER's spans (beyond the regex
     # hits) make the ticket MASK_FAILED instead of passing it on over-masked.
     ner_max_share: float = Field(gt=0, le=1)
+    # The most texts, and characters, one NER call reads of the cloud's free text.
+    batch_max_texts: int = Field(ge=1)
+    batch_max_chars: int = Field(ge=1)
 
 
 class LifecycleThresholds(BaseModel):
@@ -620,6 +624,22 @@ class CuesThresholds(BaseModel):
     overview_points: int = Field(ge=2)
 
 
+class HelpBoxThresholds(BaseModel):
+    # The most Help Box tickets one person may file in an hour (ADR-0069).
+    max_per_hour: int = Field(ge=1)
+
+
+class EnrichmentThresholds(BaseModel):
+    # What a Help Box ticket's report-time cues read (ADR-0069).
+    changes_lookback_minutes: int = Field(ge=1)
+    max_changes: int = Field(ge=1)
+    history_days: int = Field(ge=1)
+    console_lines: int = Field(ge=1)
+    max_events: int = Field(ge=1)
+    failure_burst: int = Field(ge=2)
+    quota_near_ratio: float = Field(gt=0, le=1)
+
+
 class Thresholds(BaseModel):
     """Loaded from config/thresholds.yaml. Passed as a parameter everywhere
     it's used — never imported as a global — so it can be varied in tests
@@ -650,6 +670,8 @@ class Thresholds(BaseModel):
     agent: AgentThresholds
     infra: InfraThresholds
     cues: CuesThresholds
+    help_box: HelpBoxThresholds
+    enrichment: EnrichmentThresholds
     events: EventsThresholds
 
     @property

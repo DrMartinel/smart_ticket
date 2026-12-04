@@ -53,6 +53,17 @@ def test_a_scenario_with_params_the_cloud_refuses_fails_at_boot(cloud: Cloud) ->
         Director(cloud, _book({"kind": "api_slow", "target": None}))
 
 
+def test_a_change_on_a_host_or_naming_an_unknown_user_fails_at_boot(cloud: Cloud) -> None:
+    change = {"action": "resize", "detail": ""}
+    with pytest.raises(ScenarioError, match="takes a change"):
+        Director(cloud, _book({"kind": "host_down", "target": "compute-01", "change": change}))
+    with pytest.raises(ScenarioError, match="nobody"):
+        Director(
+            cloud,
+            _book({"kind": "disk_full", "target": "db-01", "change": {**change, "user": "nobody"}}),
+        )
+
+
 def test_checking_the_scenarios_at_boot_leaves_no_fault(cloud: Cloud) -> None:
     Director(cloud, ScenarioBook.packaged())
 
@@ -245,7 +256,10 @@ def _customer_of(cloud: Cloud, project_id: str) -> str:
     return cloud.domains[cloud.projects[project_id].domain_id].name
 
 
-@pytest.mark.parametrize("kind", [k for k in FaultKind if TARGETS[k] is not Target.API])
+@pytest.mark.parametrize(
+    "kind",
+    [k for k in FaultKind if TARGETS[k] in {Target.SERVER, Target.VOLUME, Target.NETWORK}],
+)
 def test_every_fault_kind_has_targets_in_two_customers(cloud: Cloud, kind: FaultKind) -> None:
     with cloud.reading():
         running = [s for s in cloud.servers.values() if cloud.is_up(s)]
@@ -274,6 +288,8 @@ def test_every_scenario_s_targets_exist() -> None:
         Target.SERVER: [s.name for s in seed.servers],
         Target.VOLUME: [v.name for v in seed.volumes],
         Target.NETWORK: [n.name for n in seed.networks],
+        Target.HOST: [h.name for h in seed.hosts],
+        Target.DOMAIN: [d.name for d in seed.domains],
     }
 
     for scenario in ScenarioBook.packaged().scenarios:
@@ -295,8 +311,10 @@ def test_only_sao_mai_scenarios_cue_the_chat() -> None:
     }
 
     for scenario in ScenarioBook.packaged().scenarios:
-        chat = any(cue.startswith("Chat as lan.nt") for cue in scenario.cues)
-        projects = {project_of[s.target] for s in scenario.steps if s.target is not None}
+        chat = any(
+            cue.startswith(("Chat as lan.nt", "Cloud console as lan.nt")) for cue in scenario.cues
+        )
+        projects = {project_of[s.target] for s in scenario.steps if s.target in project_of}
         if chat:
             assert projects <= sao_mai, scenario.name
         else:

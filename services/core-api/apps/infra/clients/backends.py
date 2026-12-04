@@ -38,10 +38,15 @@ class BackendNotFound(Exception):
 
 
 class BackendRefused(Exception):
-    """A backend that rejected the query or change it was sent."""
+    """A backend that rejected the query or change it was sent, with the cloud's ID for the
+    request when it gave one."""
+
+    def __init__(self, message: str, request_id: str | None = None) -> None:
+        super().__init__(message)
+        self.request_id = request_id
 
 
-class BackendConflict(Exception):
+class BackendConflict(BackendRefused):
     """A cloud that refused a change because of the resource's state."""
 
 
@@ -49,10 +54,16 @@ class ChangeOutcomeUnknown(Exception):
     """A change the cloud may have made: sent with no answer, or answered with a server error."""
 
 
-def http_client() -> httpx.Client:
-    """An HTTP client with the infra connect and read timeouts, following no redirects."""
+# The header the cloud names each request by, as its audit log records it.
+REQUEST_ID_HEADER = "x-openstack-request-id"
+
+
+def http_client(read_timeout: float | None = None) -> httpx.Client:
+    """An HTTP client with the infra connect timeout and `read_timeout`, or the infra read
+    timeout, following no redirects."""
     timeout = httpx.Timeout(
-        settings.INFRA_READ_TIMEOUT_SEC, connect=settings.INFRA_CONNECT_TIMEOUT_SEC
+        read_timeout or settings.INFRA_READ_TIMEOUT_SEC,
+        connect=settings.INFRA_CONNECT_TIMEOUT_SEC,
     )
     return httpx.Client(timeout=timeout, follow_redirects=False)
 
@@ -98,6 +109,26 @@ class OpenStack:
             response = self.send(self.token(renew=True), service, path, params)
         return json_of(InfraBackend.CLOUD, response)
 
+    def post(self, service: str, path: str, body: dict[str, Any]) -> Any:
+        """POSTs an action that reads and changes nothing, such as a server's console output,
+        signing in again once if the token is refused."""
+        for renew in (False, True):
+            token = self.token(renew=renew)
+            base = token.endpoints.get(service)
+            if base is None:
+                raise BackendUnavailable(InfraBackend.CLOUD, f"the catalog names no {service}")
+            try:
+                response = self.http.post(
+                    f"{base}{path}", json=body, headers={"X-Auth-Token": token.value}
+                )
+            except httpx.HTTPError as e:
+                raise BackendUnavailable(
+                    InfraBackend.CLOUD, f"{service}: {type(e).__name__}"
+                ) from e
+            if response.status_code != 401:
+                break
+        return json_of(InfraBackend.CLOUD, response)
+
     def change(
         self, method: str, service: str, path: str, body: dict[str, Any] | None = None
     ) -> None:
@@ -130,9 +161,10 @@ class OpenStack:
             raise BackendUnavailable(InfraBackend.CLOUD, f"{service} refused the service token")
         if status == 404:
             raise BackendNotFound(path)
+        request_id = response.headers.get(REQUEST_ID_HEADER)
         if status == 409:
-            raise BackendConflict(f"{service} answered 409")
-        raise BackendRefused(f"{service} answered {status}")
+            raise BackendConflict(f"{service} answered 409", request_id)
+        raise BackendRefused(f"{service} answered {status}", request_id)
 
     def token(self, *, renew: bool = False) -> ServiceToken:
         with self._lock:
@@ -308,3 +340,27 @@ def prometheus() -> Prometheus:
 def elasticsearch() -> Elasticsearch:
     """The process's Elasticsearch client."""
     return Elasticsearch(http_client())
+
+
+@cache
+def cue_openstack() -> OpenStack:
+    """The process's cloud client for a ticket's cues, with the cue read timeout."""
+    return OpenStack(http_client(settings.INFRA_CUE_READ_TIMEOUT_SEC))
+
+
+@cache
+def cue_alertmanager() -> Alertmanager:
+    """The process's Alertmanager client for a ticket's cues."""
+    return Alertmanager(http_client(settings.INFRA_CUE_READ_TIMEOUT_SEC))
+
+
+@cache
+def cue_prometheus() -> Prometheus:
+    """The process's Prometheus client for a ticket's cues."""
+    return Prometheus(http_client(settings.INFRA_CUE_READ_TIMEOUT_SEC))
+
+
+@cache
+def cue_elasticsearch() -> Elasticsearch:
+    """The process's Elasticsearch client for a ticket's cues."""
+    return Elasticsearch(http_client(settings.INFRA_CUE_READ_TIMEOUT_SEC))

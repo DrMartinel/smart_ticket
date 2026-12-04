@@ -263,11 +263,13 @@ class InfraChanges:
             raise InfraError(
                 InfraRefusal.STATE_CHANGED,
                 f"the {change.target.kind.value} is not in a state that allows this; read it again",
-                change.details(),
+                refused_details(change, e),
             ) from e
         except BackendRefused as e:
             raise InfraError(
-                InfraRefusal.CHANGE_REFUSED, "the cloud refused this change", change.details()
+                InfraRefusal.CHANGE_REFUSED,
+                "the cloud refused this change",
+                refused_details(change, e),
             ) from e
         except BackendUnavailable as e:
             logger.warning("infra: %s was not sent: %s", change.kind.value, e)
@@ -347,3 +349,11 @@ class InfraChanges:
                 )
         except Exception:  # noqa: BLE001 — the change is already sent
             logger.exception("infra: telling the owner of %s failed", change.kind.value)
+
+
+def refused_details(change: Change, refused: BackendRefused) -> dict[str, str]:
+    """A refused change's details, with the cloud's ID for the request when it gave one."""
+    found = change.details()
+    if refused.request_id:
+        found["request_id"] = refused.request_id
+    return found

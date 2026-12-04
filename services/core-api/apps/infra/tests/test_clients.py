@@ -142,3 +142,22 @@ def test_a_change_the_cloud_refuses_names_why(status, error):
 
     with pytest.raises(error):
         OpenStack(cloud.http()).change("POST", "compute", "/servers/s1/action", REBOOT)
+
+
+def test_cue_clients_wait_only_the_cue_read_timeout(settings):
+    from apps.infra.clients import backends
+
+    settings.INFRA_READ_TIMEOUT_SEC = 15.0
+    settings.INFRA_CUE_READ_TIMEOUT_SEC = 3.0
+    for make in (
+        backends.cue_openstack,
+        backends.cue_alertmanager,
+        backends.cue_prometheus,
+        backends.cue_elasticsearch,
+    ):
+        make.cache_clear()
+        assert make().http.timeout.read == 3.0
+        make.cache_clear()
+    backends.openstack.cache_clear()
+    assert backends.openstack().http.timeout.read == 15.0
+    backends.openstack.cache_clear()

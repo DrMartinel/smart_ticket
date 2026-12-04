@@ -238,6 +238,59 @@ async def mask_reply(text: str, ner_max_share: float, taken: list[str]) -> Maske
     return MaskedReply(text_masked, level, placeholder_map)
 
 
+async def mask_all(
+    texts: Sequence[str], ner_max_share: float, max_texts: int, max_chars: int
+) -> list[MaskedReply]:
+    """Masks each of `texts` with both tiers, numbering each text's placeholders on its own. NER
+    reads them in batches of at most `max_texts` texts and `max_chars` characters (a longer text
+    alone); a batch whose NER fails is MASK_FAILED, as is one where NER named a span that runs
+    from one text into the next. A text with critical PII joins no batch."""
+    replies: dict[int, MaskedReply] = {}
+    batches: list[list[int]] = []
+    size = 0
+    for i, text in enumerate(texts):
+        hits = regex_scan(text)
+        if any(h.level is PIILevel.CRITICAL for h in hits):
+            (masked,), placeholder_map, _ = _apply([(text, hits)], {})
+            replies[i] = MaskedReply(masked, PIILevel.CRITICAL, placeholder_map)
+            continue
+        if not batches or len(batches[-1]) >= max_texts or size + len(text) + 1 > max_chars:
+            batches.append([])
+            size = 0
+        batches[-1].append(i)
+        size += len(text) + 1
+    for batch, done in zip(
+        batches,
+        await asyncio.gather(*(_mask_batch([texts[i] for i in b], ner_max_share) for b in batches)),
+    ):
+        replies.update(zip(batch, done))
+    return [replies[i] for i in range(len(texts))]
+
+
+async def _mask_batch(texts: list[str], ner_max_share: float) -> list[MaskedReply]:
+    """Masks `texts`, none with critical PII, on one NER call."""
+    joined = "\n".join(texts)
+    spans: list[str] = []
+    failed = False
+    try:
+        spans = await llm_ner(joined)
+    except (TimeoutError, NERError) as e:
+        logger.warning("masking: batch NER failed (%s) — flagging MASK_FAILED", e)
+        failed = True
+    if any(s in joined and not any(s in text for text in texts) for s in spans):
+        logger.warning("masking: an NER span crossed two texts — flagging MASK_FAILED")
+        failed = True
+    replies = []
+    for text in texts:
+        regex_hits = regex_scan(text)
+        ner_hits = _spans_to_hits(text, spans)
+        (masked,), placeholder_map, level = _apply([(text, regex_hits + ner_hits)], {})
+        if failed or ner_share([(text, regex_hits, ner_hits)]) > ner_max_share:
+            level = PIILevel.MASK_FAILED
+        replies.append(MaskedReply(masked, level, placeholder_map))
+    return replies
+
+
 async def _mask_texts(
     texts: list[str], ner_max_share: float, counters: dict[str, int]
 ) -> tuple[list[str], PIILevel, dict[str, str], float]:

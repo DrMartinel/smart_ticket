@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-028"
+version: "CR-2026-030"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 routing:
@@ -103,6 +103,11 @@ masking:
   # extreme case; pii_ner.v2 is the fix. Chosen from these few cases:
   # re-choose on shadow data.
   ner_max_share: 0.7
+  # The most texts, and characters, one NER call reads of the cloud's free text
+  # (log lines, descriptions). A text longer than batch_max_chars goes alone.
+  # A failed call withholds its whole batch. 🔧 assumptions, not measured.
+  batch_max_texts: 10
+  batch_max_chars: 4000
 
 lifecycle:
   # Moves and field writes one action may set off in a chain (ADR-0028):
@@ -384,3 +389,26 @@ cues:
   # shown as cut, never as complete. 🔧 assumptions, not measured.
   max_points: 120
   overview_points: 12
+
+help_box:
+  # Help Box filing (ADR-0069): the most tickets one person may file from the
+  # cloud console's Help Box in an hour; past it, filing is refused with
+  # help_box_limit. 🔧 assumption, not measured.
+  max_per_hour: 10
+
+enrichment:
+  # What a Help Box ticket's report-time cues read (ADR-0069): cloud changes
+  # from changes_lookback_minutes before filing, at most max_changes of them;
+  # earlier tickets about the same resource or project from history_days back;
+  # the last console_lines lines of a server's console; at most max_events
+  # audit events per project for the access and security cues, where
+  # failure_burst refused requests from one address count as a burst; and a
+  # quota counts as near its limit at quota_near_ratio of it. 🔧 assumptions,
+  # not measured.
+  changes_lookback_minutes: 120
+  max_changes: 10
+  history_days: 7
+  console_lines: 50
+  max_events: 100
+  failure_burst: 10
+  quota_near_ratio: 0.9

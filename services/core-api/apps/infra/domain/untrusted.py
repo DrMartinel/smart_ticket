@@ -3,7 +3,6 @@ whose masking failed, or that holds critical PII, is withheld (F17 BR-F17-06).""
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -13,7 +12,7 @@ from asgiref.sync import async_to_sync
 from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 
-from apps.tickets.domain.masking import mask_reply
+from apps.tickets.domain.masking import mask_all
 from apps.tickets.domain.patterns import PIILevel
 
 logger = logging.getLogger(__name__)
@@ -53,7 +52,8 @@ class MaskedTexts:
 
 
 async def _mask_all(texts: list[str]) -> list[str]:
-    replies = await asyncio.gather(
-        *(mask_reply(t, settings.THRESHOLDS.masking.ner_max_share, []) for t in texts)
+    limits = settings.THRESHOLDS.masking
+    replies = await mask_all(
+        texts, limits.ner_max_share, limits.batch_max_texts, limits.batch_max_chars
     )
     return [WITHHELD if r.pii_level in _WITHHOLD else r.text_masked for r in replies]

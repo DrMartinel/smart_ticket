@@ -1021,3 +1021,17 @@ The Summary, List and Board tabs, a move made from a row, a card dragged without
 - Check the Departments and Teams pages in a browser.
 - ADR-0068 (who reads which tickets): accept or change it.
 - HR and other sections on the helpdesk are set aside (2026-12-04): the focus is cloud vendor tickets.
+
+## 43. Help Box: what ADR-0069 leaves (ADR-0069)
+
+**Priority:** Medium · **Builds on:** [ADR-0069](adr/0069-help-box-filing-and-report-time-cues.md), F17 §o
+
+### Problem
+
+The Help Box and its report-time cues are unit-tested against cloud-sim in-process only. The access, quota, security, firewall and port cues are built; cue reads stop after `INFRA_CUE_READ_TIMEOUT_SEC`; keyed secrets in JSON and env lines and PEM private keys are masked. What the enrichment spec names that the simulator has no source for is not read: IP reputation, WAF and DDoS events, the cost of a change, a 30-day usage peak, snapshots, replication lag, routes, floating IPs and load balancers.
+
+### Done when
+
+- The Help Box has been tried on the Docker stack (`infra` profile) in the browser, and the Cues panel shows the report run, with the access, quota and security cues on the filings that call for them.
+- Each source above either has a cue, read from a backend that has it, or is dropped from the spec by the owner.
+

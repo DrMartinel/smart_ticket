@@ -6,9 +6,20 @@ from typing import Any
 
 from fastapi import APIRouter, Request, Response
 
+from cloud_sim.api.audit import audited
 from cloud_sim.api.errors import neutron_error
 from cloud_sim.api.identity import Admin, cloud_of
-from cloud_sim.cloud import Cloud, Conflict, Invalid, Network, NotFound, Rule, SecurityGroup, Server
+from cloud_sim.cloud import (
+    Cloud,
+    Conflict,
+    Invalid,
+    Network,
+    NotFound,
+    Rule,
+    SecurityGroup,
+    Server,
+    Suspended,
+)
 
 router = APIRouter(prefix="/network/v2.0")
 
@@ -110,28 +121,111 @@ def list_rules(request: Request, _: Admin, security_group_id: str | None = None)
 
 
 @router.post("/security-group-rules", status_code=201)
-def add_rule(request: Request, body: dict[str, Any], _: Admin) -> dict[str, Any]:
+def add_rule(request: Request, body: dict[str, Any], token: Admin) -> dict[str, Any]:
     cloud = cloud_of(request)
     values = body.get("security_group_rule") or {}
     group_id = str(values.get("security_group_id", ""))
-    try:
-        rule = cloud.add_rule(group_id, values)
-    except NotFound as e:
-        raise neutron_error(404, "SecurityGroupNotFound", str(e)) from None
-    except Invalid as e:
-        raise neutron_error(400, "SecurityGroupRuleInvalid", str(e)) from None
-    except Conflict as e:
-        raise neutron_error(409, "SecurityGroupRuleExists", str(e)) from None
+    with cloud.reading():
+        try:
+            group = cloud.security_group(group_id)
+        except NotFound as e:
+            raise neutron_error(404, "SecurityGroupNotFound", str(e)) from None
+        guarded = tuple(s.id for s in cloud.guarded_by(group))
+    with audited(
+        request,
+        token,
+        project_id=group.project_id,
+        target_type="network/security-group",
+        target_id=group.id,
+        target_name=group.name,
+        action="add_security_rule",
+        detail=describe_rule(values),
+        related_ids=guarded,
+    ):
+        try:
+            rule = cloud.add_rule(group_id, values)
+        except Invalid as e:
+            raise neutron_error(400, "SecurityGroupRuleInvalid", str(e)) from None
+        except Suspended as e:
+            raise neutron_error(403, "ProjectDisabled", str(e)) from None
+        except Conflict as e:
+            raise neutron_error(409, "SecurityGroupRuleExists", str(e)) from None
     return {"security_group_rule": rule_view(rule)}
 
 
 @router.delete("/security-group-rules/{rule_id}", status_code=204)
-def remove_rule(request: Request, rule_id: str, _: Admin) -> Response:
-    try:
-        cloud_of(request).remove_rule(rule_id)
-    except NotFound as e:
-        raise neutron_error(404, "SecurityGroupRuleNotFound", str(e)) from None
+def remove_rule(request: Request, rule_id: str, token: Admin) -> Response:
+    cloud = cloud_of(request)
+    with cloud.reading():
+        try:
+            rule = cloud.rule(rule_id)
+        except NotFound as e:
+            raise neutron_error(404, "SecurityGroupRuleNotFound", str(e)) from None
+        group = cloud.security_groups[rule.group_id]
+        guarded = tuple(s.id for s in cloud.guarded_by(group))
+    with audited(
+        request,
+        token,
+        project_id=group.project_id,
+        target_type="network/security-group",
+        target_id=group.id,
+        target_name=group.name,
+        action="remove_security_rule",
+        detail=describe_rule(rule_view(rule)),
+        related_ids=guarded,
+    ):
+        try:
+            cloud.remove_rule(rule_id)
+        except Suspended as e:
+            raise neutron_error(403, "ProjectDisabled", str(e)) from None
     return Response(status_code=204)
+
+
+@router.get("/agents")
+def list_agents(request: Request, _: Admin) -> dict[str, Any]:
+    """The networking agents: one Open vSwitch agent per compute host, and the network node's."""
+    cloud = cloud_of(request)
+    with cloud.reading():
+        rows = [
+            ("neutron-dhcp-agent", "DHCP agent", NETWORK_NODE, "nova", True),
+            ("neutron-l3-agent", "L3 agent", NETWORK_NODE, "nova", True),
+        ] + [
+            (
+                "neutron-openvswitch-agent",
+                "Open vSwitch agent",
+                h.name,
+                h.zone,
+                cloud.host_is_up(h.name),
+            )
+            for h in cloud.hosts.values()
+        ]
+        return {
+            "agents": [
+                {
+                    "id": f"{binary}@{host}",
+                    "binary": binary,
+                    "agent_type": kind,
+                    "host": host,
+                    "availability_zone": zone,
+                    "alive": alive,
+                    "admin_state_up": True,
+                    "heartbeat_timestamp": cloud.now().isoformat(),
+                }
+                for binary, kind, host, zone, alive in rows
+            ]
+        }
+
+
+# The host that runs the DHCP and L3 agents.
+NETWORK_NODE = "network-01"
+
+
+def describe_rule(values: dict[str, Any]) -> str:
+    """A rule in a few words: `ingress tcp/5432 from 0.0.0.0/0`."""
+    low, high = values.get("port_range_min"), values.get("port_range_max")
+    ports = "" if low is None else f"/{low}" if low == high or high is None else f"/{low}-{high}"
+    source = values.get("remote_ip_prefix") or "any"
+    return f"{values.get('direction', '')} {values.get('protocol') or 'any'}{ports} from {source}"
 
 
 def network_view(network: Network) -> dict[str, Any]:

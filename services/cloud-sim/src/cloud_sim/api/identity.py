@@ -12,13 +12,13 @@ from fastapi.responses import JSONResponse
 
 from cloud_sim.api.errors import keystone_error
 from cloud_sim.cloud import Cloud, NotFound, Project, User
+from cloud_sim.faults import FaultKind
 
 router = APIRouter(prefix="/identity/v3")
 
 # The federated identity provider and protocol users sign in through (OQ-F17-01).
 IDP_ID = "smart-ticket"
 PROTOCOL_ID = "openid"
-MEMBER_ROLE = {"id": "member", "name": "member"}
 
 
 @dataclass(frozen=True)
@@ -94,6 +94,7 @@ def issue_token(request: Request, body: dict[str, Any]) -> Response:
             ("compute", "nova", "/compute/v2.1"),
             ("volumev3", "cinderv3", "/volume/v3"),
             ("network", "neutron", "/network"),
+            ("audit", "cadf", "/audit/v1"),
         )
     ]
     content = {
@@ -143,6 +144,27 @@ def get_user(request: Request, user_id: str, _: Admin) -> dict[str, Any]:
             raise keystone_error(404, str(e)) from None
 
 
+@router.get("/users/{user_id}/application_credentials")
+def list_credentials(request: Request, user_id: str, _: Admin) -> dict[str, Any]:
+    """The API keys the user made, with when each expires."""
+    cloud = cloud_of(request)
+    with cloud.reading():
+        user = cloud.users.get(user_id)
+        if user is None:
+            raise keystone_error(404, f"Could not find user: {user_id}.")
+        return {
+            "application_credentials": [
+                {
+                    "id": c.id,
+                    "name": c.name,
+                    "user_id": user.id,
+                    "expires_at": c.expires_at.isoformat() if c.expires_at else None,
+                }
+                for c in user.credentials
+            ]
+        }
+
+
 @router.get("/role_assignments")
 def role_assignments(
     request: Request,
@@ -163,7 +185,7 @@ def role_assignments(
         assignments = []
         for user, project in rows:
             scope: dict[str, Any] = {"id": project}
-            role: dict[str, Any] = dict(MEMBER_ROLE)
+            role: dict[str, Any] = {"id": cloud.users[user].role, "name": cloud.users[user].role}
             who: dict[str, Any] = {"id": user}
             if include_names:
                 scope["name"] = cloud.projects[project].name
@@ -183,7 +205,7 @@ def list_projects(
             for p in cloud.projects.values()
             if (domain_id is None or p.domain_id == domain_id) and (name is None or p.name == name)
         ]
-        return {"projects": [project_view(p) for p in projects]}
+        return {"projects": [project_view(cloud, p) for p in projects]}
 
 
 @router.get("/projects/{project_id}")
@@ -191,7 +213,7 @@ def get_project(request: Request, project_id: str, _: Admin) -> dict[str, Any]:
     cloud = cloud_of(request)
     with cloud.reading():
         try:
-            return {"project": project_view(cloud.project(project_id))}
+            return {"project": project_view(cloud, cloud.project(project_id))}
         except NotFound as e:
             raise keystone_error(404, str(e)) from None
 
@@ -200,11 +222,24 @@ def get_project(request: Request, project_id: str, _: Admin) -> dict[str, Any]:
 def list_domains(request: Request, _: Admin) -> dict[str, Any]:
     cloud = cloud_of(request)
     with cloud.reading():
-        return {
-            "domains": [
-                {"id": d.id, "name": d.name, "enabled": True} for d in cloud.domains.values()
-            ]
-        }
+        return {"domains": [domain_view(cloud, d.id) for d in cloud.domains.values()]}
+
+
+@router.get("/domains/{domain_id}")
+def get_domain(request: Request, domain_id: str, _: Admin) -> dict[str, Any]:
+    cloud = cloud_of(request)
+    with cloud.reading():
+        if domain_id not in cloud.domains:
+            raise keystone_error(404, f"Could not find domain: {domain_id}.")
+        return {"domain": domain_view(cloud, domain_id)}
+
+
+def domain_view(cloud: Cloud, domain_id: str) -> dict[str, Any]:
+    return {
+        "id": domain_id,
+        "name": cloud.domains[domain_id].name,
+        "enabled": not cloud.has_fault(FaultKind.ACCOUNT_SUSPENDED, domain_id),
+    }
 
 
 def user_view(user: User) -> dict[str, Any]:
@@ -222,11 +257,18 @@ def user_view(user: User) -> dict[str, Any]:
     }
 
 
-def project_view(project: Project) -> dict[str, Any]:
+@router.get("/regions")
+def list_regions(request: Request, _: Admin) -> dict[str, Any]:
+    return {
+        "regions": [{"id": cloud_of(request).region, "description": "", "parent_region_id": None}]
+    }
+
+
+def project_view(cloud: Cloud, project: Project) -> dict[str, Any]:
     return {
         "id": project.id,
         "name": project.name,
         "domain_id": project.domain_id,
-        "enabled": True,
+        "enabled": not cloud.is_suspended(project.id),
         "tags": [f"environment:{project.environment}"],
     }

@@ -25,14 +25,37 @@ from apps.agent.models import AgentConversation, AgentSurface
 from apps.infra.clients.backends import (
     BackendUnavailable,
     alertmanager,
-    elasticsearch,
+    cue_alertmanager,
+    cue_elasticsearch,
+    cue_openstack,
+    cue_prometheus,
     openstack,
-    prometheus,
 )
 from apps.infra.domain.catalog import Catalog, Surface
+from apps.infra.domain.context import (
+    COMPUTE_BINARY,
+    Change,
+    Service,
+    access_finding,
+    account_finding,
+    changes_finding,
+    console_finding,
+    fault_finding,
+    firewall_finding,
+    health_finding,
+    history_finding,
+    placement_finding,
+    ports_finding,
+    quota_finding,
+    request_finding,
+    security_finding,
+    volume_state_finding,
+)
 from apps.infra.domain.cues import (
     RANKED,
+    RESOURCE_CONTEXT,
     TEMPLATES,
+    TICKET_WIDE,
     USAGE,
     Clock,
     CueTemplate,
@@ -55,19 +78,28 @@ from apps.infra.domain.cues import (
     overview_alerts,
     state_finding,
     step_for,
+    templates_for,
 )
 from apps.infra.domain.enrichment import Holdings, linked
 from apps.infra.domain.observations import Series
 from apps.infra.domain.queries import MetricQuery, Window
-from apps.infra.domain.vocabulary import CueRunOutcome, InfraError, ResourceKind, ResourceSource
+from apps.infra.domain.vocabulary import (
+    CueRunOutcome,
+    HelpProblem,
+    InfraError,
+    ResourceKind,
+    ResourceSource,
+)
 from apps.infra.models import (
     CueRun,
+    HelpRequest,
     InfraQuery,
     InfraVia,
     ResourcePick,
     TicketCue,
     TicketResource,
 )
+from apps.infra.services.context import Context
 from apps.infra.services.inventory import Inventory
 from apps.infra.services.observability import Observability
 from apps.infra.services.recording import QueryLog
@@ -77,7 +109,7 @@ from apps.rollout.domain.vocabulary import FlagBranch
 from apps.rollout.services.rollout import rollout
 from apps.sla.models import Calendar
 from apps.tickets.domain.patterns import PIILevel
-from apps.tickets.models import Ticket
+from apps.tickets.models import Incident, Ticket
 
 logger = logging.getLogger(__name__)
 
@@ -98,10 +130,12 @@ class Enrichment:
         )
 
     def link(self, run: CueRun, ticket: Ticket, holdings: Holdings) -> list[TicketResource]:
-        """Stores the resources the reporter picked in the chat, then those the ticket's masked
-        subject and body name, or every server, in the order they are taken; a ticket whose
+        """Stores the resource the ticket was filed about from the Help Box, then those the
+        reporter picked in the chat, then those the ticket's masked subject and body name, or every server, in the order they are taken; a ticket whose
         masking failed names none."""
-        picked = [
+        filed = HelpRequest.objects.filter(ticket=ticket).first()
+        picked = [(ResourceKind(filed.kind), filed.resource_id)] if filed else []
+        picked += [
             (ResourceKind(p.kind), p.resource_id) for p in ResourcePick.objects.of_ticket(ticket)
         ]
         text = (
@@ -135,6 +169,9 @@ class Collector:
         inventory: Inventory,
         observability: Observability,
         clock: Clock,
+        context: Context,
+        ticket: Ticket,
+        filed: HelpRequest | None = None,
     ) -> None:
         assert run.window_start is not None and run.window_end is not None
         self.run = run
@@ -142,11 +179,22 @@ class Collector:
         self.inventory = inventory
         self.observability = observability
         self.clock = clock
+        self.context = context
+        self.ticket = ticket
+        self.filed = filed
+        self.problem = HelpProblem(filed.problem) if filed else None
+        self.request_id = filed.cloud_request_id if filed else None
         self.caps = settings.THRESHOLDS.cues
+        self.limits = settings.THRESHOLDS.enrichment
         self.window = Window(run.window_start, run.window_end)
         self.step = step_for(self.window, self.caps.step_seconds, self.caps.max_points)
+        self.since = ticket.created_at - timedelta(minutes=self.limits.changes_lookback_minutes)
         self.seq = 0
         self.cut = False
+        self.zone: str | None = None
+        self.health: list[Service] | None = None
+        self.recent: list[Change] | None = None
+        self.request_read: tuple[Change | InfraError | None, InfraQuery | None] | None = None
 
     def store(
         self,
@@ -181,12 +229,39 @@ class Collector:
         self.seq += 1
         return cue
 
+    def collect(
+        self,
+        resources: list[TicketResource],
+        holdings: Callable[[], tuple[Holdings, InfraQuery | None]],
+    ) -> None:
+        """Runs `templates_for` each resource, or the overview when there are none, then the
+        ticket-wide templates once."""
+        for resource in resources:
+            for template in self.templates(ResourceKind(resource.kind)):
+                if template not in TICKET_WIDE:
+                    self.store(template, resource, partial(self.finding, template, resource))
+        if not resources:
+            self.overview(*holdings())
+        first = resources[0] if resources else None
+        for template in self.templates(ResourceKind(first.kind) if first else None):
+            if template in TICKET_WIDE:
+                query = self.request()[1] if template is CueTemplate.CONTEXT_REQUEST else None
+                self.store(template, None, partial(self.finding, template, first), query)
+
+    def templates(self, kind: ResourceKind | None) -> tuple[CueTemplate, ...]:
+        return templates_for(kind, self.problem, self.request_id, self.request_status())
+
     def about(self, resource: TicketResource) -> None:
-        """Runs the templates of `resource`'s kind."""
+        """Runs only the templates of `resource`'s kind."""
         for template in TEMPLATES[ResourceKind(resource.kind)]:
             self.store(template, resource, partial(self.finding, template, resource))
 
-    def finding(self, template: CueTemplate, resource: TicketResource) -> Finding:
+    def finding(self, template: CueTemplate, resource: TicketResource | None) -> Finding:
+        if template in TICKET_WIDE:
+            return self.ticket_finding(template)
+        assert resource is not None
+        if template in RESOURCE_CONTEXT:
+            return self.resource_finding(template, resource)
         kind = ResourceKind(resource.kind)
         if template in USAGE:
             usage = USAGE[template]
@@ -205,6 +280,112 @@ class Collector:
             return iops_finding(resource.name, ratios, self.clock, self.step)
         alerts = self.inventory.alerts(resource.project_id)
         return alerts_finding(resource.name, about(alerts, kind, resource.resource_id), self.clock)
+
+    def resource_finding(self, template: CueTemplate, resource: TicketResource) -> Finding:
+        """A finding about `resource` beyond its kind's metrics, logs and alerts."""
+        name, resource_id = resource.name, resource.resource_id
+        if template is CueTemplate.SERVER_PLACEMENT:
+            placement = self.context.placement(resource_id)
+            self.zone = self.zone or placement.zone
+            up = next(
+                (
+                    s.up
+                    for s in self.services()
+                    if s.binary == COMPUTE_BINARY and s.host == placement.host
+                ),
+                None,
+            )
+            return placement_finding(name, placement, up)
+        if template is CueTemplate.SERVER_FAULT:
+            return fault_finding(name, self.context.placement(resource_id))
+        if template is CueTemplate.SERVER_CONSOLE:
+            return console_finding(
+                name, self.context.console(resource_id, self.limits.console_lines)
+            )
+        if template is CueTemplate.SERVER_FIREWALL:
+            return firewall_finding(name, self.context.security_groups(resource_id))
+        if template is CueTemplate.NETWORK_PORTS:
+            return ports_finding(name, self.inventory.network(resource_id).ports or [])
+        if template is CueTemplate.VOLUME_STATE:
+            status, zone = self.context.volume(resource_id)
+            self.zone = self.zone or zone
+            return volume_state_finding(name, status, zone, self.services())
+        minutes = self.limits.changes_lookback_minutes
+        if template is CueTemplate.CONTEXT_CHANGES:
+            found = self.context.changes(resource_id, self.since, self.limits.max_changes)
+            return changes_finding(name, found, minutes, self.clock)
+        if template is CueTemplate.CONTEXT_HISTORY:
+            days = self.limits.history_days
+            earlier = HelpRequest.objects.earlier(
+                self.ticket, resource_id, resource.project_id, days
+            )
+            return history_finding(name, earlier, days)
+        assert template is CueTemplate.CONTEXT_QUOTA
+        quotas = self.context.quotas(resource.project_id)
+        headroom = self.context.headroom(self.zone)
+        return quota_finding(name, quotas, self.limits.quota_near_ratio, headroom)
+
+    def ticket_finding(self, template: CueTemplate) -> Finding:
+        """A finding about the ticket as a whole: its reporter, the platform and its request."""
+        minutes = self.limits.changes_lookback_minutes
+        reporter = self.ticket.reporter
+        if template is CueTemplate.CONTEXT_ACCOUNT:
+            return account_finding(self.context.account(reporter))
+        if template is CueTemplate.CONTEXT_HEALTH:
+            incidents = [
+                (i.public_id, i.title) for i in Incident.objects.open().order_by("created_at")
+            ]
+            return health_finding(self.services(), self.zone, incidents)
+        if template is CueTemplate.CONTEXT_REQUEST:
+            assert self.request_id is not None
+            read, _ = self.request()
+            if isinstance(read, InfraError):
+                raise read
+            return request_finding(self.request_id, read, self.clock)
+        if template is CueTemplate.CONTEXT_ACCESS:
+            refused = [c for c in self.events() if c.refused_access()]
+            access = self.context.access(reporter)
+            return access_finding(access, refused, self.ticket.created_at, minutes, self.clock)
+        assert template is CueTemplate.CONTEXT_SECURITY
+        return security_finding(self.events(), self.limits.failure_burst, minutes)
+
+    def request(self) -> tuple[Change | InfraError | None, InfraQuery | None]:
+        """The change the cloud recorded for the ticket's request, or the error its read gave,
+        and the query that read it, read once per run; records the change's status, action and
+        time on the filing."""
+        if self.request_read is None:
+            if self.request_id is None:
+                self.request_read = (None, None)
+                return self.request_read
+            before = len(self.log.recorded)
+            found: Change | InfraError | None
+            try:
+                found = self.context.request(self.request_id)
+            except InfraError as e:
+                found = e
+            self.request_read = (found, next(iter(self.log.recorded[before:]), None))
+            if isinstance(found, Change) and self.filed is not None:
+                self.filed.request_status = found.status
+                self.filed.request_action = found.action
+                self.filed.request_at = found.at
+                self.filed.save(update_fields=["request_status", "request_action", "request_at"])
+        return self.request_read
+
+    def request_status(self) -> int | None:
+        found, _ = self.request()
+        return found.status if isinstance(found, Change) else None
+
+    def services(self) -> list[Service]:
+        """The control plane's services, read once per run."""
+        if self.health is None:
+            self.health = self.context.services()
+        return self.health
+
+    def events(self) -> list[Change]:
+        """Every change in the reporter's projects in the lookback, read once per run."""
+        if self.recent is None:
+            self.recent = self.context.events(self.since, self.limits.max_events)
+        return self.recent
 
     def metrics(self, query: MetricQuery, project_id: str | None) -> list[Series]:
         """The series `query` answers, noting when the answer was cut to the result cap."""
@@ -291,7 +472,7 @@ class Cues:
         """Links the resources the ticket names among its reporter's Keystone projects and runs
         their templates, or runs the overview set when it links none."""
         ticket = Ticket.objects.select_related("reporter").get(pk=run.ticket_id)
-        log, cloud = QueryLog.of_cues(ticket), openstack()
+        log, cloud = QueryLog.of_cues(ticket), cue_openstack()
         started = time.monotonic()
         try:
             projects = member_projects(ticket.reporter, cloud)
@@ -303,23 +484,105 @@ class Cues:
             return CueRunOutcome.NO_CLOUD_USER
         self.open_window(run, ticket)
         scope = InfraScope(everything=False, project_ids=projects)
-        inventory = Inventory(log, scope, cloud, alertmanager())
+        inventory = Inventory(log, scope, cloud, cue_alertmanager())
         observability = Observability(
-            log, scope, Catalog(Surface.CUSTOMER), cloud, prometheus(), elasticsearch()
+            log, scope, Catalog(Surface.CUSTOMER), cloud, cue_prometheus(), cue_elasticsearch()
         )
         enrichment = Enrichment(inventory)
         before = len(log.recorded)
         holdings = enrichment.holdings()
+        servers_read = log.recorded[before]
         resources = enrichment.link(run, ticket, holdings)
         collector = Collector(
-            run, log, inventory, observability, Clock(Calendar.objects.default_zone())
+            run,
+            log,
+            inventory,
+            observability,
+            Clock(Calendar.objects.default_zone()),
+            Context(log, scope, cloud),
+            ticket,
+            HelpRequest.objects.filter(ticket=ticket).first(),
         )
-        if not resources:
-            collector.overview(holdings, log.recorded[before])
-            return CueRunOutcome.OVERVIEW
-        for resource in resources:
-            collector.about(resource)
-        return CueRunOutcome.DONE
+        collector.collect(resources, lambda: (holdings, servers_read))
+        return CueRunOutcome.DONE if resources else CueRunOutcome.OVERVIEW
+
+    # ── when a ticket is filed from the Help Box (ADR-0069) ──
+
+    def on_report(self, ticket: Ticket) -> None:
+        """Queues the ticket's report-time cues on commit while `ticket_cues` is live."""
+        if not rollout.is_live(FlagBranch.TICKET_CUES):
+            return
+        from apps.infra import tasks
+
+        ticket_id = str(ticket.id)
+        transaction.on_commit(lambda: tasks.report_cues.delay(ticket_id), robust=True)
+
+    def collect_report(self, ticket_id: uuid.UUID) -> None:
+        """Runs the ticket's report-time cues once, while `ticket_cues` is live."""
+        if not rollout.is_live(FlagBranch.TICKET_CUES):
+            return
+        run, created = CueRun.objects.get_or_create(ticket_id=ticket_id, at_report=True)
+        if created:
+            self.finish(run, lambda: self.report_outcome(run))
+
+    def report_outcome(self, run: CueRun) -> CueRunOutcome:
+        """Links the resource the ticket was filed about when it is in the reporter's own
+        projects, runs its templates and the report's, then the context set."""
+        ticket = Ticket.objects.select_related("reporter").get(pk=run.ticket_id)
+        filed = HelpRequest.objects.get(ticket=ticket)
+        log, cloud = QueryLog.of_cues(ticket), cue_openstack()
+        started = time.monotonic()
+        try:
+            projects = member_projects(ticket.reporter, cloud)
+        except BackendUnavailable as e:
+            logger.warning("infra: cue scope for %s unavailable: %s", ticket.public_id, e)
+            log.scope_unavailable(started)
+            return CueRunOutcome.SCOPE_UNAVAILABLE
+        if not projects:
+            return CueRunOutcome.NO_CLOUD_USER
+        self.open_window(run, ticket)
+        scope = InfraScope(everything=False, project_ids=projects)
+        inventory = Inventory(log, scope, cloud, cue_alertmanager())
+        collector = Collector(
+            run,
+            log,
+            inventory,
+            Observability(
+                log, scope, Catalog(Surface.CUSTOMER), cloud, cue_prometheus(), cue_elasticsearch()
+            ),
+            Clock(Calendar.objects.default_zone()),
+            Context(log, scope, cloud),
+            ticket,
+            filed,
+        )
+        resource = self.filed_resource(run, filed, inventory)
+
+        def holdings() -> tuple[Holdings, InfraQuery | None]:
+            before = len(log.recorded)
+            found = Enrichment(inventory).holdings()
+            return found, next(iter(log.recorded[before:]), None)
+
+        collector.collect([resource] if resource else [], holdings)
+        return CueRunOutcome.DONE if resource else CueRunOutcome.OVERVIEW
+
+    def filed_resource(
+        self, run: CueRun, filed: HelpRequest, inventory: Inventory
+    ) -> TicketResource | None:
+        """Links the resource the ticket was filed about; none when the reporter's projects
+        don't hold it or the cloud can't say."""
+        try:
+            found = inventory.resource(ResourceKind(filed.kind), filed.resource_id)
+        except InfraError:
+            return None
+        return TicketResource.objects.create(
+            run=run,
+            seq=0,
+            project_id=found.project_id,
+            kind=filed.kind,
+            resource_id=found.id,
+            name=found.name,
+            source=ResourceSource.HELP_BOX.value,
+        )
 
     # ── a person links a resource (BR-F17-25) ──
 
@@ -372,14 +635,18 @@ class Cues:
             logger.warning("infra: %s can no longer read run %s", person, run.id)
             return CueRunOutcome.FAILED
         self.open_window(run, run.ticket)
-        log, cloud = QueryLog(person, InfraVia.HUMAN, ticket=run.ticket), openstack()
+        log, cloud = QueryLog(person, InfraVia.HUMAN, ticket=run.ticket), cue_openstack()
         scope = InfraScope.all()
         collector = Collector(
             run,
             log,
-            Inventory(log, scope, cloud, alertmanager()),
-            Observability(log, scope, Catalog(Surface.STAFF), cloud, prometheus(), elasticsearch()),
+            Inventory(log, scope, cloud, cue_alertmanager()),
+            Observability(
+                log, scope, Catalog(Surface.STAFF), cloud, cue_prometheus(), cue_elasticsearch()
+            ),
             Clock(Calendar.objects.default_zone()),
+            Context(log, scope, cloud),
+            run.ticket,
         )
         for resource in run.resources.all():
             collector.about(resource)

@@ -22,7 +22,7 @@ from apps.agent.models import AgentConversation, AgentSurface, AgentTurn, AgentT
 from apps.agent.services.turns import agent_turns
 from apps.infra import tasks
 from apps.infra.domain import untrusted
-from apps.infra.domain.cues import OVERVIEW, TEMPLATES, CueTemplate
+from apps.infra.domain.cues import OVERVIEW, TEMPLATES, TICKET_WIDE, CueTemplate, templates_for
 from apps.infra.domain.untrusted import WITHHELD
 from apps.infra.domain.vocabulary import CueRunOutcome, CueStatus, ResourceKind, ResourceSource
 from apps.infra.models import CueRun, InfraQuery, InfraVia, ResourcePick
@@ -242,11 +242,17 @@ def test_a_named_server_is_linked_with_its_attached_volume(lan, backends, queued
         ("vol-db-01", ResourceSource.ATTACHED, None),
     ]
     templates = list(run.cues.order_by("seq").values_list("template", flat=True))
+    server = templates_for(ResourceKind.SERVER, None, None, None)
+    volume = templates_for(ResourceKind.VOLUME, None, None, None)
     assert templates == [
-        *TEMPLATES[ResourceKind.SERVER],
-        *TEMPLATES[ResourceKind.VOLUME],
+        *(t for t in server if t not in TICKET_WIDE),
+        *(t for t in volume if t not in TICKET_WIDE),
+        *(t for t in server if t in TICKET_WIDE),
     ]
-    assert set(run.cues.values_list("status", flat=True)) == {CueStatus.OK}
+    assert CueTemplate.CONTEXT_ACCOUNT in templates and CueTemplate.CONTEXT_CHANGES in templates
+    assert CueTemplate.CONTEXT_REQUEST not in templates
+    usage = run.cues.filter(template__in=TEMPLATES[ResourceKind.SERVER])
+    assert set(usage.values_list("status", flat=True)) == {CueStatus.OK}
 
 
 def test_the_cap_keeps_named_then_attached(lan, backends, queued):
@@ -454,7 +460,11 @@ def test_nothing_named_runs_the_overview(lan, backends, queued, es: FakeElastics
     assert run.outcome == CueRunOutcome.OVERVIEW
     assert not run.resources.exists()
     cues_ = list(run.cues.order_by("seq"))
-    assert [c.template for c in cues_] == list(OVERVIEW)
+    assert [c.template for c in cues_] == [
+        *OVERVIEW,
+        CueTemplate.CONTEXT_ACCOUNT,
+        CueTemplate.CONTEXT_HEALTH,
+    ]
     assert all(c.resource_id is None for c in cues_)
     by = {c.template: c for c in cues_}
     assert "CloudVolumeIopsAtQuota firing on vol-db-01" in by[CueTemplate.OVERVIEW_ALERTS].summary
