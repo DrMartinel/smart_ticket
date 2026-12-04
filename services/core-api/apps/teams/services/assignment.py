@@ -58,6 +58,8 @@ class ReassignTeam:
     name: str
     categories: list[str]
     members: list[str]
+    code: str = ""
+    parent: str | None = None
 
 
 @dataclass(frozen=True)
@@ -720,7 +722,7 @@ class Assignment:
         if ticket.resolved_at is not None or (status is not None and status.is_completed):
             return ReassignOptions(note_min, [])
         teams = []
-        for team in Department.objects.live().order_by("name"):
+        for team in Department.objects.live().select_related("parent").order_by("name"):
             try:
                 self.check_reassigner(actor, ticket, ticket.team, team)
             except TeamError:
@@ -735,6 +737,8 @@ class Assignment:
                     name=team.name,
                     categories=choices or [],
                     members=list(members.values_list("username", flat=True)),
+                    code=team.code,
+                    parent=team.parent.code if team.parent else None,
                 )
             )
         return ReassignOptions(note_min, teams, self.may_take_over(ticket, actor))

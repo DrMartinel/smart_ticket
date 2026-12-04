@@ -798,6 +798,17 @@ def test_reassign_offers_only_what_the_server_accepts(network, api_as):
     assert "khoa.lv" in lead["network"]["members"]
 
 
+def test_reassign_options_name_each_teams_place_in_the_tree(network, api_as):
+    ticket = assigned(network)
+    parent = Department.objects.exclude(pk=network.team.pk).filter(parent=None).first()
+    Department.objects.filter(pk=network.team.pk).update(parent=parent)
+
+    lead = offered(api_as(network.people["duc"]), ticket)
+
+    assert parent is not None
+    assert (lead["network"]["code"], lead["network"]["parent"]) == (network.team.code, parent.code)
+
+
 def test_a_team_with_no_active_category_is_not_offered(network, api_as):
     ticket = assigned(network)
     Category.objects.filter(slug="access").update(is_active=False)

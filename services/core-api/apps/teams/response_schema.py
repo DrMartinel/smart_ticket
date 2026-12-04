@@ -183,6 +183,8 @@ class ReassignTeamOut(Schema):
     # The categories to choose from when the ticket can't keep its own.
     categories: list[str]
     members: list[str]
+    code: str = ""
+    parent: str | None = None
 
 
 class ReassignOptionsOut(Schema):

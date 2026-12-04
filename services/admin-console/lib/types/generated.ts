@@ -1068,6 +1068,8 @@ export interface ReassignTeamOut {
   name: string;
   categories: string[];
   members: string[];
+  code?: string;
+  parent?: string | null;
 }
 
 export interface ReassignOptionsOut {
