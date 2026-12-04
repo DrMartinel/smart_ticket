@@ -98,11 +98,6 @@ plugins = ["mypy_django_plugin.main"]
 # os.environ with dev defaults.
 django_settings_module = "config.settings.test"
 
-# scikit-learn ships no type information; only the evals calibration scripts use it.
-[[tool.mypy.overrides]]
-module = ["sklearn", "sklearn.*"]
-ignore_missing_imports = true
-
 # google-re2 ships no type information; only core-api's raw PromQL check uses it.
 [[tool.mypy.overrides]]
 module = ["re2"]

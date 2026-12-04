@@ -4,7 +4,7 @@ refuses on out-of-KB cases >= 0.90). "Refuse" means the model either
 returns `insufficient_context`, or the retrieval floor gate itself would
 reject it (Jev chose no passage, or its passages' total is below
 `thresholds.yaml`'s floor, ADR-0026) — either is a
-correct refusal; what's WRONG is a confident `auto_reply`/`route_to_team`
+correct refusal; what's WRONG is a `no_runbook` or `runbook`
 proposal on a topic the KB has nothing to say about.
 """
 

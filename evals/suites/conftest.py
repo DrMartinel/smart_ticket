@@ -2,9 +2,8 @@
 Shared eval-suite fixtures.
 
 Django is configured (settings only — no DB connection is opened unless a
-test actually queries the DB) so suites can call core-api's `router.route`
-and `trust_scorer.score` directly, as pure functions, without needing a
-running core-api HTTP server. ai-engine's pure nodes (injection detector,
+test actually queries the DB) so suites can call core-api's router directly,
+as a pure function, without needing a running core-api HTTP server. ai-engine's pure nodes (injection detector,
 validator, RRF fusion) are imported the same way. Anything that needs
 real retrieval/LLM output goes over HTTP to a live ai-engine instance at
 AI_ENGINE_URL and is skipped — not failed — when that's unreachable, so

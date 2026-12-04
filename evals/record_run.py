@@ -145,15 +145,12 @@ def collect_config(env: Path) -> dict[str, str | int | float | bool | None]:
         ],
     }
     thresholds = yaml.safe_load(THRESHOLDS.read_text())
-    retrieval, routing = thresholds.get("retrieval", {}), thresholds.get("routing", {})
+    retrieval = thresholds.get("retrieval", {})
     # `retrieval.floor` is on Jev's scale since ADR-0015; earlier runs
     # recorded a cross-encoder floor under the same key.
     for key in ("floor", "keyword_agreement_k"):
         if key in retrieval:
             config[f"retrieval.{key}"] = retrieval[key]
-    for key in ("t_auto", "t_route"):
-        if key in routing:
-            config[key] = routing[key]
     # What the stack actually ran: the .env compose and the services read.
     if env.exists():
         for line in env.read_text().splitlines():
