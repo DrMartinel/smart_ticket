@@ -49,7 +49,7 @@ class Context:
             found = [Change.of(e) for e in events]
             return read.shown([c for c in found if self.scope.reaches(c.project_id)])
 
-    def failed_request(self, request_id: str) -> Change | None:
+    def request(self, request_id: str) -> Change | None:
         """The change the cloud recorded for `request_id`, when it is in the reporter's
         projects."""
         with self.read() as read:

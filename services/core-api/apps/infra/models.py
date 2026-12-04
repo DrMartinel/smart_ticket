@@ -307,14 +307,15 @@ class HelpRequestQuerySet(models.QuerySet["HelpRequest"]):
         """How many requests the person filed since `since`."""
         return self.filter(person_id=person_id, created_at__gte=since).count()
 
-    def earlier(self, filed: HelpRequest, days: int) -> list[str]:
-        """The public IDs of the other tickets opened in the `days` before `filed` that were
-        filed about, or whose cues linked, its resource or, once confirmed, its project, newest
-        first."""
-        since = filed.created_at - timedelta(days=days)
-        same = models.Q(resource_id=filed.resource_id)
-        if filed.project_id:
-            same |= models.Q(project_id=filed.project_id)
+    def earlier(
+        self, ticket: Ticket, resource_id: str, project_id: str | None, days: int
+    ) -> list[str]:
+        """The public IDs of the other tickets opened in the `days` before `ticket` that were
+        filed about, or whose cues linked, the resource or its project, newest first."""
+        since = ticket.created_at - timedelta(days=days)
+        same = models.Q(resource_id=resource_id)
+        if project_id:
+            same |= models.Q(project_id=project_id)
         filed_ids = self.filter(same, ticket__isnull=False).values_list("ticket_id", flat=True)
         linked_ids = TicketResource.objects.filter(same).values_list("run__ticket_id", flat=True)
         from apps.tickets.models import Ticket
@@ -323,8 +324,9 @@ class HelpRequestQuerySet(models.QuerySet["HelpRequest"]):
             Ticket.objects.filter(
                 models.Q(pk__in=filed_ids) | models.Q(pk__in=linked_ids),
                 created_at__gte=since,
+                created_at__lte=ticket.created_at,
             )
-            .exclude(pk__in=[filed.ticket_id] if filed.ticket_id else [])
+            .exclude(pk=ticket.pk)
             .order_by("-created_at")
             .values_list("public_id", flat=True)
         )
@@ -332,10 +334,10 @@ class HelpRequestQuerySet(models.QuerySet["HelpRequest"]):
 
 class HelpRequest(BaseModel):
     """A ticket a person filed from the cloud console's Help Box: the resource and problem they
-    chose, the failed request it names, and the ticket it opened once it is open."""
+    chose, the cloud request it is about, and the ticket it opened once it is open."""
 
     person = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
-    request_id = models.UUIDField()
+    filing_id = models.UUIDField()
     ticket = models.OneToOneField(
         "tickets.Ticket",
         on_delete=models.CASCADE,
@@ -348,10 +350,10 @@ class HelpRequest(BaseModel):
     resource_id = models.CharField(max_length=64)
     project_id = models.CharField(max_length=64, null=True, blank=True)
     resource_name = models.CharField(max_length=255, null=True, blank=True)
-    failed_request_id = models.CharField(max_length=64, null=True, blank=True)
-    failed_status = models.PositiveSmallIntegerField(null=True, blank=True)
-    failed_action = models.CharField(max_length=40, null=True, blank=True)
-    failed_at = models.DateTimeField(null=True, blank=True)
+    cloud_request_id = models.CharField(max_length=64, null=True, blank=True)
+    request_status = models.PositiveSmallIntegerField(null=True, blank=True)
+    request_action = models.CharField(max_length=40, null=True, blank=True)
+    request_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     objects = HelpRequestQuerySet.as_manager()
@@ -359,7 +361,7 @@ class HelpRequest(BaseModel):
     class Meta(BaseModel.Meta):
         db_table = "infra_help_requests"
         constraints = [
-            models.UniqueConstraint(fields=["person", "request_id"], name="uq_help_request"),
+            models.UniqueConstraint(fields=["person", "filing_id"], name="uq_help_request"),
         ]
         indexes = [models.Index(fields=["person", "-created_at"], name="idx_help_request_person")]
 

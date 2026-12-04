@@ -186,26 +186,17 @@ class SecurityRuleRemoveIn(StaffChangeIn):
     rule_id: str = Field(min_length=1, max_length=64)
 
 
-class FailedRequestIn(Schema):
-    """The cloud request the person saw fail in the console, as the console recorded it."""
-
-    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
-
-    request_id: str = Field(pattern=r"^req-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
-    status: int = Field(ge=100, le=599)
-    action: str = Field(pattern=r"^[a-z_]{1,40}$")
-    at: datetime
-
-
 class HelpBoxIn(Schema):
-    """A Help Box filing: the resource, the problem, an optional note and the failed request it
-    names; `request_id` makes a resent filing open one ticket."""
+    """A Help Box filing: the resource, the problem, an optional note and the cloud request it is
+    about; `filing_id` makes a resent filing open one ticket."""
 
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
-    request_id: uuid.UUID
+    filing_id: uuid.UUID
     kind: ResourceKind
     resource_id: str = Field(min_length=1, max_length=64)
     problem: HelpProblem
     note: str = Field(default="", max_length=2000)
-    failed: FailedRequestIn | None = None
+    request_id: str | None = Field(
+        default=None, pattern=r"^req-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+    )

@@ -19,7 +19,7 @@ from apps.accounts.models import User
 from apps.infra import tasks
 from apps.infra.clients.backends import BackendUnavailable, OpenStack
 from apps.infra.domain.context import access_finding
-from apps.infra.domain.cues import Clock, CueTemplate, at_report, context
+from apps.infra.domain.cues import OVERVIEW, TEMPLATES, Clock, CueTemplate, templates_for
 from apps.infra.domain.untrusted import WITHHELD
 from apps.infra.domain.vocabulary import (
     CueRunOutcome,
@@ -65,7 +65,7 @@ def filing(monkeypatch: pytest.MonkeyPatch, ner: Any) -> list[str]:
 
 def body(resource_id: str, **fields: Any) -> dict[str, Any]:
     return {
-        "request_id": str(fields.pop("request_id", uuid.uuid4())),
+        "filing_id": str(fields.pop("filing_id", uuid.uuid4())),
         "kind": fields.pop("kind", "server"),
         "resource_id": resource_id,
         "problem": fields.pop("problem", "unreachable"),
@@ -133,7 +133,7 @@ def test_a_resent_filing_whose_first_is_still_opening_is_refused(api_as, lan, ba
     payload = body(backends.id_of("servers", "db-01"))
     HelpRequest.objects.create(
         person=lan,
-        request_id=payload["request_id"],
+        filing_id=payload["filing_id"],
         problem="unreachable",
         kind="server",
         resource_id=payload["resource_id"],
@@ -185,16 +185,10 @@ def test_the_ticket_text_is_written_from_the_choice_and_the_note_is_masked(
     api_as, lan, backends, filing
 ):
     request_id = new_request_id()
-    failed = {
-        "request_id": request_id,
-        "status": 409,
-        "action": "reboot",
-        "at": "2026-12-04T09:00:00+00:00",
-    }
     payload = body(
         backends.id_of("servers", "db-01"),
         note="Call me at lan.nt@saomai.vn",
-        failed=failed,
+        request_id=request_id,
     )
 
     reply = file(api_as, lan, payload)
@@ -202,17 +196,20 @@ def test_the_ticket_text_is_written_from_the_choice_and_the_note_is_masked(
     ticket = Ticket.objects.get(public_id=reply.json()["ticket"])
     assert ticket.source == TicketSource.HELP_BOX.value
     assert ticket.subject_masked == "Server db-01 can't be reached"
-    assert "reboot answered 409" in ticket.body_masked
-    assert request_id in ticket.body_masked
+    assert f"Cloud request: {request_id}" in ticket.body_masked
     assert "lan.nt@saomai.vn" not in ticket.body_masked
     assert reply.json()["verified"] is True
 
 
-def test_a_malformed_failed_request_is_refused_before_anything_runs(api_as, lan, backends, filing):
-    payload = body(
-        backends.id_of("servers", "db-01"),
-        failed={"request_id": "x; DROP", "status": 409, "action": "reboot", "at": "2026-12-04"},
-    )
+def test_a_malformed_request_id_is_refused_before_anything_runs(api_as, lan, backends, filing):
+    payload = body(backends.id_of("servers", "db-01"), request_id="x; DROP")
+
+    assert file(api_as, lan, payload).status_code == 422
+    assert not HelpRequest.objects.exists()
+
+
+def test_a_request_s_status_sent_by_the_client_is_refused(api_as, lan, backends, filing):
+    payload = body(backends.id_of("servers", "db-01"), request_id=new_request_id(), status=403)
 
     assert file(api_as, lan, payload).status_code == 422
     assert not HelpRequest.objects.exists()
@@ -250,9 +247,9 @@ def test_the_report_run_links_the_filed_resource_and_reads_its_context(
         CueTemplate.CONTEXT_ACCOUNT,
         CueTemplate.CONTEXT_HEALTH,
         CueTemplate.CONTEXT_CHANGES,
-        CueTemplate.CONTEXT_FAILED_REQUEST,
         CueTemplate.CONTEXT_HISTORY,
     } <= templates
+    assert CueTemplate.CONTEXT_REQUEST not in templates
     assert cue(run, CueTemplate.SERVER_PLACEMENT).summary == (
         "db-01 runs on compute-01 (up) in az-1"
     )
@@ -305,37 +302,21 @@ def test_recent_changes_and_the_failed_request_are_read_from_the_audit_log(
     at_now(backends, 10)
     request_id = new_request_id()
     backends.cloud.record_change(db01, "reboot", "", "lan.nt", request_id)
-    failed = {
-        "request_id": request_id,
-        "status": 409,
-        "action": "reboot",
-        "at": "2026-12-04T09:00Z",
-    }
-
-    reply = file(api_as, lan, body(db01, failed=failed))
+    reply = file(api_as, lan, body(db01, request_id=request_id))
 
     run = report_run(reply.json()["ticket"])
     changes = cue(run, CueTemplate.CONTEXT_CHANGES)
     assert [c["action"] for c in changes.evidence["changes"]] == ["reboot"]
-    assert cue(run, CueTemplate.CONTEXT_FAILED_REQUEST).evidence["change"]["request_id"] == (
-        request_id
-    )
+    assert cue(run, CueTemplate.CONTEXT_REQUEST).evidence["change"]["request_id"] == (request_id)
 
 
 def test_a_failed_request_in_another_company_is_not_shown(api_as, lan, backends, filing):
     web03 = backends.id_of("servers", "web-03")
     request_id = new_request_id()
     backends.cloud.record_change(web03, "reboot", "", None, request_id)
-    failed = {
-        "request_id": request_id,
-        "status": 409,
-        "action": "reboot",
-        "at": "2026-12-04T09:00Z",
-    }
+    reply = file(api_as, lan, body(backends.id_of("servers", "db-01"), request_id=request_id))
 
-    reply = file(api_as, lan, body(backends.id_of("servers", "db-01"), failed=failed))
-
-    found = cue(report_run(reply.json()["ticket"]), CueTemplate.CONTEXT_FAILED_REQUEST)
+    found = cue(report_run(reply.json()["ticket"]), CueTemplate.CONTEXT_REQUEST)
     assert found.status == CueStatus.EMPTY
     assert "web-03" not in str(found.evidence) + found.summary
 
@@ -382,38 +363,101 @@ def test_the_report_run_stays_shown_after_a_handoff_run_which_links_the_filed_re
 # ── the cues the problem adds ──
 
 
+BASE = {
+    "server": (
+        *TEMPLATES[ResourceKind.SERVER],
+        CueTemplate.SERVER_PLACEMENT,
+        CueTemplate.SERVER_FAULT,
+        CueTemplate.SERVER_CONSOLE,
+    ),
+    "volume": (*TEMPLATES[ResourceKind.VOLUME], CueTemplate.VOLUME_STATE),
+    "network": (*TEMPLATES[ResourceKind.NETWORK], CueTemplate.NETWORK_PORTS),
+}
+ABOUT = (CueTemplate.CONTEXT_CHANGES, CueTemplate.CONTEXT_HISTORY)
+WIDE = (CueTemplate.CONTEXT_ACCOUNT, CueTemplate.CONTEXT_HEALTH)
+
+
 @pytest.mark.parametrize(
-    ("kind", "problem", "status", "resource_extra", "context_extra"),
+    ("kind", "problem", "request_id", "status", "expected"),
     [
-        ("server", "slow", None, [], []),
-        ("server", "unreachable", None, [CueTemplate.SERVER_FIREWALL], []),
-        ("network", "unreachable", None, [CueTemplate.NETWORK_PORTS], []),
+        ("server", None, None, None, (*BASE["server"], *ABOUT, *WIDE)),
+        ("server", "slow", None, None, (*BASE["server"], *ABOUT, *WIDE)),
+        (
+            "server",
+            "unreachable",
+            None,
+            None,
+            (*BASE["server"], CueTemplate.SERVER_FIREWALL, *ABOUT, *WIDE),
+        ),
+        ("network", "unreachable", None, None, (*BASE["network"], *ABOUT, *WIDE)),
         (
             "server",
             "access_denied",
             None,
-            [],
-            [CueTemplate.CONTEXT_ACCESS, CueTemplate.CONTEXT_SECURITY],
+            None,
+            (
+                *BASE["server"],
+                *ABOUT,
+                *WIDE,
+                CueTemplate.CONTEXT_ACCESS,
+                CueTemplate.CONTEXT_SECURITY,
+            ),
         ),
-        ("volume", "other", 403, [], [CueTemplate.CONTEXT_ACCESS]),
-        ("server", "wont_start", None, [], [CueTemplate.CONTEXT_QUOTA]),
-        ("volume", "other", 413, [], [CueTemplate.CONTEXT_QUOTA]),
-        ("network", "security", None, [], [CueTemplate.CONTEXT_SECURITY]),
+        (
+            "volume",
+            "other",
+            "req-x",
+            403,
+            (
+                *BASE["volume"],
+                *ABOUT,
+                *WIDE,
+                CueTemplate.CONTEXT_REQUEST,
+                CueTemplate.CONTEXT_ACCESS,
+            ),
+        ),
+        (
+            "volume",
+            "other",
+            "req-x",
+            None,
+            (*BASE["volume"], *ABOUT, *WIDE, CueTemplate.CONTEXT_REQUEST),
+        ),
+        (
+            "server",
+            "wont_start",
+            None,
+            None,
+            (*BASE["server"], *ABOUT, CueTemplate.CONTEXT_QUOTA, *WIDE),
+        ),
+        (
+            "volume",
+            "other",
+            "req-x",
+            413,
+            (
+                *BASE["volume"],
+                *ABOUT,
+                CueTemplate.CONTEXT_QUOTA,
+                *WIDE,
+                CueTemplate.CONTEXT_REQUEST,
+            ),
+        ),
+        (None, "security", None, None, (*OVERVIEW, *WIDE, CueTemplate.CONTEXT_SECURITY)),
+        (None, None, None, None, (*OVERVIEW, *WIDE)),
     ],
 )
-def test_the_problem_and_failed_status_choose_the_extra_cues(
-    kind, problem, status, resource_extra, context_extra
+def test_templates_for_follows_the_resource_the_problem_and_the_cloud_s_status(
+    kind, problem, request_id, status, expected
 ):
-    resource = at_report(ResourceKind(kind), HelpProblem(problem))
-    shown = context(HelpProblem(problem), status)
+    chosen = templates_for(
+        ResourceKind(kind) if kind else None,
+        HelpProblem(problem) if problem else None,
+        request_id,
+        status,
+    )
 
-    base = at_report(ResourceKind(kind), HelpProblem.OTHER)
-    assert [t for t in resource if t not in base] == [
-        t for t in resource_extra if t is not CueTemplate.NETWORK_PORTS
-    ]
-    for template in resource_extra:
-        assert template in resource
-    assert list(shown[len(context(HelpProblem.OTHER, None)) :]) == context_extra
+    assert chosen == expected
 
 
 def lan_keys(sim: CloudSim, *expires_in_days: int) -> None:
@@ -444,20 +488,58 @@ def test_access_shows_roles_an_expired_key_and_the_reporter_s_refused_requests(
     assert [(r["action"], r["status"]) for r in access.evidence["refused"]] == [("stop", 403)]
 
 
-def test_a_403_failed_request_adds_access_whatever_the_problem(api_as, lan, backends, filing):
+def test_a_request_the_cloud_refused_with_403_adds_access_whatever_the_problem(
+    api_as, lan, backends, filing
+):
     db01 = backends.id_of("servers", "db-01")
-    failed = {
-        "request_id": new_request_id(),
-        "status": 403,
-        "action": "stop",
-        "at": "2026-12-04T09:00Z",
-    }
+    request_id = new_request_id()
+    at_now(backends, 5)
+    backends.cloud.record_change(db01, "stop", "", "lan.nt", request_id, status=403)
 
-    reply = file(api_as, lan, body(db01, problem="other", failed=failed))
+    reply = file(api_as, lan, body(db01, problem="other", request_id=request_id))
 
     run = report_run(reply.json()["ticket"])
     assert run.cues.filter(template=CueTemplate.CONTEXT_ACCESS).exists()
     assert not run.cues.filter(template=CueTemplate.CONTEXT_QUOTA).exists()
+    filed = HelpRequest.objects.get(ticket__public_id=reply.json()["ticket"])
+    assert (filed.request_status, filed.request_action) == (403, "stop")
+
+
+def test_a_request_the_audit_log_doesn_t_have_adds_no_cues_and_records_nothing(
+    api_as, lan, backends, filing
+):
+    db01 = backends.id_of("servers", "db-01")
+
+    reply = file(api_as, lan, body(db01, problem="other", request_id=new_request_id()))
+
+    run = report_run(reply.json()["ticket"])
+    assert run.outcome == CueRunOutcome.DONE
+    assert cue(run, CueTemplate.CONTEXT_REQUEST).status == CueStatus.EMPTY
+    assert not run.cues.filter(
+        template__in=[CueTemplate.CONTEXT_ACCESS, CueTemplate.CONTEXT_QUOTA]
+    ).exists()
+    filed = HelpRequest.objects.get(ticket__public_id=reply.json()["ticket"])
+    assert filed.request_status is None
+
+
+def test_an_audit_log_that_fails_leaves_the_request_cue_unavailable_and_adds_no_cues(
+    api_as, lan, backends, filing, monkeypatch
+):
+    get = OpenStack.get
+
+    def audit_down(self: OpenStack, service: str, path: str, *args: Any) -> Any:
+        if service == "audit":
+            raise BackendUnavailable(InfraBackend.CLOUD, "audit")
+        return get(self, service, path, *args)
+
+    monkeypatch.setattr(OpenStack, "get", audit_down)
+
+    reply = file(api_as, lan, body(backends.id_of("servers", "db-01"), request_id=new_request_id()))
+
+    run = report_run(reply.json()["ticket"])
+    assert run.outcome == CueRunOutcome.DONE
+    assert cue(run, CueTemplate.CONTEXT_REQUEST).status == CueStatus.UNAVAILABLE
+    assert not run.cues.filter(template=CueTemplate.CONTEXT_ACCESS).exists()
 
 
 def test_quota_shows_the_limit_reached_and_the_zone_s_free_room(api_as, lan, backends, filing):

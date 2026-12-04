@@ -2493,20 +2493,13 @@ export interface ResourcePickOut {
   picked_at: string;
 }
 
-export interface FailedRequestIn {
-  request_id: string;
-  status: number;
-  action: string;
-  at: string;
-}
-
 export interface HelpBoxIn {
-  request_id: string;
+  filing_id: string;
   kind: ResourceKind;
   resource_id: string;
   problem: HelpProblem;
   note?: string;
-  failed?: FailedRequestIn | null;
+  request_id?: string | null;
 }
 
 export interface HelpBoxOut {

@@ -295,7 +295,6 @@ MODELS = [
     "TicketCuesOut",
     "ResourcePickIn",
     "ResourcePickOut",
-    "FailedRequestIn",
     "HelpBoxIn",
     "HelpBoxOut",
     "BranchReadinessOut",

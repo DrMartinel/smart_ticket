@@ -47,7 +47,7 @@ class CueTemplate(StrEnum):
     CONTEXT_ACCOUNT = "context.account"
     CONTEXT_HEALTH = "context.health"
     CONTEXT_CHANGES = "context.changes"
-    CONTEXT_FAILED_REQUEST = "context.failed_request"
+    CONTEXT_REQUEST = "context.request"
     CONTEXT_HISTORY = "context.history"
     SERVER_PLACEMENT = "server.placement"
     SERVER_FAULT = "server.fault"
@@ -93,17 +93,8 @@ OVERVIEW = (
 ACCESS_STATUSES = (401, 403)
 OVER_LIMIT_STATUS = 413
 
-# The context a Help Box ticket's report-time run reads before its resource's cues (ADR-0066).
-CONTEXT = (
-    CueTemplate.CONTEXT_ACCOUNT,
-    CueTemplate.CONTEXT_HEALTH,
-    CueTemplate.CONTEXT_CHANGES,
-    CueTemplate.CONTEXT_FAILED_REQUEST,
-    CueTemplate.CONTEXT_HISTORY,
-)
-
-# The templates a report-time run adds to each kind's own (ADR-0066).
-AT_REPORT: dict[ResourceKind, tuple[CueTemplate, ...]] = {
+# What a run reads about a resource beyond its kind's own templates.
+ABOUT_RESOURCE: dict[ResourceKind, tuple[CueTemplate, ...]] = {
     ResourceKind.SERVER: (
         CueTemplate.SERVER_PLACEMENT,
         CueTemplate.SERVER_FAULT,
@@ -113,25 +104,55 @@ AT_REPORT: dict[ResourceKind, tuple[CueTemplate, ...]] = {
     ResourceKind.NETWORK: (CueTemplate.NETWORK_PORTS,),
 }
 
+# The templates about one resource that its kind's metrics, logs and alerts don't cover.
+RESOURCE_CONTEXT = frozenset(
+    {
+        *(t for templates in ABOUT_RESOURCE.values() for t in templates),
+        CueTemplate.SERVER_FIREWALL,
+        CueTemplate.CONTEXT_CHANGES,
+        CueTemplate.CONTEXT_HISTORY,
+        CueTemplate.CONTEXT_QUOTA,
+    }
+)
 
-def at_report(kind: ResourceKind, problem: HelpProblem) -> tuple[CueTemplate, ...]:
-    """The templates a report-time run adds about its resource, for the problem filed."""
-    extra = (
-        (CueTemplate.SERVER_FIREWALL,)
-        if kind is ResourceKind.SERVER and problem is HelpProblem.UNREACHABLE
-        else ()
-    )
-    return AT_REPORT[kind] + extra
+# The templates read once per run, about the ticket rather than one of its resources.
+TICKET_WIDE = frozenset(
+    {
+        CueTemplate.CONTEXT_ACCOUNT,
+        CueTemplate.CONTEXT_HEALTH,
+        CueTemplate.CONTEXT_REQUEST,
+        CueTemplate.CONTEXT_ACCESS,
+        CueTemplate.CONTEXT_SECURITY,
+    }
+)
 
 
-def context(problem: HelpProblem, failed_status: int | None) -> tuple[CueTemplate, ...]:
-    """The context templates a report-time run reads, for the problem filed and the status of
-    the failed request it names."""
-    chosen = list(CONTEXT)
-    if problem is HelpProblem.ACCESS_DENIED or failed_status in ACCESS_STATUSES:
+def templates_for(
+    kind: ResourceKind | None,
+    problem: HelpProblem | None,
+    request_id: str | None,
+    request_status: int | None,
+) -> tuple[CueTemplate, ...]:
+    """The templates a handoff or Help Box run reads: about a resource of `kind`, or the
+    overview when there is none, then the ticket-wide ones, for the problem filed and the
+    status the cloud answered the request the ticket names."""
+    if kind is None:
+        chosen = list(OVERVIEW)
+    else:
+        chosen = [*TEMPLATES[kind], *ABOUT_RESOURCE[kind]]
+        if kind is ResourceKind.SERVER and problem is HelpProblem.UNREACHABLE:
+            chosen.append(CueTemplate.SERVER_FIREWALL)
+        chosen += [CueTemplate.CONTEXT_CHANGES, CueTemplate.CONTEXT_HISTORY]
+        if (
+            problem in (HelpProblem.QUOTA, HelpProblem.WONT_START)
+            or request_status == OVER_LIMIT_STATUS
+        ):
+            chosen.append(CueTemplate.CONTEXT_QUOTA)
+    chosen += [CueTemplate.CONTEXT_ACCOUNT, CueTemplate.CONTEXT_HEALTH]
+    if request_id:
+        chosen.append(CueTemplate.CONTEXT_REQUEST)
+    if problem is HelpProblem.ACCESS_DENIED or request_status in ACCESS_STATUSES:
         chosen.append(CueTemplate.CONTEXT_ACCESS)
-    if problem in (HelpProblem.QUOTA, HelpProblem.WONT_START) or failed_status == OVER_LIMIT_STATUS:
-        chosen.append(CueTemplate.CONTEXT_QUOTA)
     if problem in (HelpProblem.SECURITY, HelpProblem.ACCESS_DENIED):
         chosen.append(CueTemplate.CONTEXT_SECURITY)
     return tuple(chosen)
@@ -162,7 +183,7 @@ SOURCES: dict[CueTemplate, tuple[str, str]] = {
     CueTemplate.CONTEXT_ACCOUNT: ("the cloud", "account"),
     CueTemplate.CONTEXT_HEALTH: ("the cloud", "service health"),
     CueTemplate.CONTEXT_CHANGES: ("the cloud's audit log", "change"),
-    CueTemplate.CONTEXT_FAILED_REQUEST: ("the cloud's audit log", "failed request"),
+    CueTemplate.CONTEXT_REQUEST: ("the cloud's audit log", "cloud request"),
     CueTemplate.CONTEXT_HISTORY: ("core-api", "ticket history"),
     CueTemplate.SERVER_PLACEMENT: ("the cloud", "placement"),
     CueTemplate.SERVER_FAULT: ("the cloud", "fault"),

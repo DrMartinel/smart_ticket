@@ -55,21 +55,17 @@ class HelpBox:
         ):
             raise InfraError(InfraRefusal.HELP_BOX_LIMIT, "too many Help Box tickets this hour")
         resource = self.confirmed(caller, body.kind, body.resource_id)
-        failed = body.failed
         try:
             with transaction.atomic():
                 filed = HelpRequest.objects.create(
                     person=person,
-                    request_id=body.request_id,
+                    filing_id=body.filing_id,
                     problem=body.problem.value,
                     kind=body.kind.value,
                     resource_id=body.resource_id,
                     project_id=resource.project_id if resource else None,
                     resource_name=resource.name if resource else None,
-                    failed_request_id=failed.request_id if failed else None,
-                    failed_status=failed.status if failed else None,
-                    failed_action=failed.action if failed else None,
-                    failed_at=failed.at if failed else None,
+                    cloud_request_id=body.request_id,
                 )
         except IntegrityError:
             raced = self.earlier(person.id, body)
@@ -92,10 +88,10 @@ class HelpBox:
         return filed
 
     def earlier(self, person_id: uuid.UUID, body: HelpBoxIn) -> HelpRequest | None:
-        """The filing already made with `body.request_id`; refuses one still opening."""
+        """The filing already made with `body.filing_id`; refuses one still opening."""
         filed = (
             HelpRequest.objects.select_related("ticket")
-            .filter(person_id=person_id, request_id=body.request_id)
+            .filter(person_id=person_id, filing_id=body.filing_id)
             .first()
         )
         if filed is not None and filed.ticket is None:
@@ -124,12 +120,8 @@ class HelpBox:
             + ("" if filed.is_verified() else ", not confirmed in the reporter's projects"),
             f"Problem: the {filed.kind} {problem}",
         ]
-        if filed.failed_request_id:
-            assert filed.failed_at is not None
-            lines.append(
-                f"Failed request: {filed.failed_action} answered {filed.failed_status} "
-                f"at {filed.failed_at.isoformat()} ({filed.failed_request_id})"
-            )
+        if filed.cloud_request_id:
+            lines.append(f"Cloud request: {filed.cloud_request_id}")
         if note:
             lines += ["", note]
         subject = f"{filed.kind.capitalize()} {name} {problem}"

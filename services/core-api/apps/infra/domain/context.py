@@ -1,5 +1,5 @@
 """What a Help Box ticket's report-time cues read about its context (ADR-0066): the cloud's
-recent changes, the failed request the filing names, service health, the account, earlier
+recent changes, the cloud request the ticket names, service health, the account, earlier
 tickets, access, quotas and refused requests, a server's placement, fault, console and firewall,
 and a network's ports; and the summary code writes from each, in numbers and names."""
 
@@ -239,9 +239,7 @@ def changes_finding(name: str, changes: list[Change], minutes: int, clock: Clock
     )
 
 
-def failed_request_finding(request_id: str | None, found: Change | None, clock: Clock) -> Finding:
-    if request_id is None:
-        return Finding(CueStatus.EMPTY, "The filing named no failed request", {})
+def request_finding(request_id: str, found: Change | None, clock: Clock) -> Finding:
     if found is None:
         return Finding(
             CueStatus.EMPTY,
@@ -428,10 +426,6 @@ def access_finding(
 def _quota_text(quota: Quota) -> str:
     label, unit = QUOTA_NAMES.get(quota.name, (quota.name, ""))
     return f"{label} {quota.in_use}{unit} of {quota.limit}{unit}"
-
-
-def no_project_finding(name: str) -> Finding:
-    return Finding(CueStatus.EMPTY, f"None of the reporter's projects holds {name}", {})
 
 
 def quota_finding(
