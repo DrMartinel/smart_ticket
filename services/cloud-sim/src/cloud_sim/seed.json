@@ -131,6 +131,57 @@
         "hbr-web"
       ],
       "role": "member"
+    },
+    {
+      "id": "c6997f7a-0682-54cb-91e0-1b6b192adda9",
+      "name": "thao.hbr",
+      "domain": "Hoa Binh Retail",
+      "subject": "a172493e-65f8-5dc6-b697-ea6066d28f83",
+      "member_of": [
+        "hbr-web"
+      ],
+      "role": "admin"
+    },
+    {
+      "id": "ba53f8d0-6626-550e-a51d-bbe4ed7f64b1",
+      "name": "hai.pnp",
+      "domain": "Phuong Nam Pharma",
+      "subject": "086321ab-41f7-5a3d-954a-84cbd9013a64",
+      "member_of": [
+        "pnp-prod",
+        "pnp-dr"
+      ],
+      "role": "admin"
+    },
+    {
+      "id": "ebe7eb6f-aa66-5911-b8bb-9bdf4c972424",
+      "name": "linh.pnp",
+      "domain": "Phuong Nam Pharma",
+      "subject": "bd7f1839-9cb3-54d1-814a-9683848c8c01",
+      "member_of": [
+        "pnp-prod"
+      ],
+      "role": "member"
+    },
+    {
+      "id": "b378ed3a-d91e-5e60-832b-5f0294c2d718",
+      "name": "khoa.klm",
+      "domain": "Kim Long Media",
+      "subject": "4a82f1eb-1d8c-5775-ae2b-c74f774a44b9",
+      "member_of": [
+        "klm-stream"
+      ],
+      "role": "admin"
+    },
+    {
+      "id": "3867baf3-337b-5cae-bf35-f21c742c5434",
+      "name": "ngoc.klm",
+      "domain": "Kim Long Media",
+      "subject": "99981f1e-130e-572e-8ba8-f851b102950a",
+      "member_of": [
+        "klm-stream"
+      ],
+      "role": "member"
     }
   ],
   "networks": [

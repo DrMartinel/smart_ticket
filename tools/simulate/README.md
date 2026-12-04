@@ -1,51 +1,101 @@
-# Simulated working day
+# Simulated weeks at a cloud vendor
 
-Acts out one day at a small company against the local stack, through the same
-HTTP calls the admin console and the chat app make. Every person signs in
-through Keycloak's login page (authorization code with PKCE), holds a real
-ADR-0029 session, refreshes it, and signs in again when an access change
-ends it. Nothing writes to the database directly.
+Acts out a cloud vendor's support desk and its customers, day after day,
+through the same HTTP calls the admin console and the chat app make. Every
+person signs in through Keycloak's login page and holds a real ADR-0029
+session. Nothing writes to the database directly, except the shift between
+days (ADR-0070).
 
 ```bash
-uv run python -m tools.simulate --scale smoke --think 0.2   # a few of each, ~2 min
-uv run python -m tools.simulate --scale day                 # ~40 requests, ~15–25 min
+uv run python -m tools.simulate --days 3 --scale smoke --think 0.2   # a short run
+uv run python -m tools.simulate                                      # 14 days, ending today
+uv run python -m tools.simulate --from-day 4                         # the same 14 days, from day 4 on
 ```
 
-Needs the full stack with the `vllm` and `sso` profiles up, a `JEV_API_KEY`
-and a DeepSeek key: each ticket calls DeepSeek and Jev, so a day costs real
-API credit. It writes to the dev database like real users would; run it on a
-stack you don't mind filling.
+It needs the full stack with the `vllm`, `sso` and `infra` profiles up, a
+`JEV_API_KEY` and a DeepSeek key (`CLOUD_API_KEY`). Each ticket calls DeepSeek
+and Jev, and so does each message the voice writes the first time, so a run
+costs real API credit. It writes to the dev database like real users would;
+run it on a stack you don't mind filling.
 
-## Who and what
+## Who
 
-`cast.py` holds the people (eight IT staff, two of them new hires; eight
-employees in four departments, three of them heads) and the 35 requests they
-make: chat questions on the twelve AWS guides in the KB, form tickets with
-personal data, a pasted password, a prompt injection, and a Client VPN outage
-five people report within a minute.
+`cast.py` holds two groups of people:
 
-`day.py` is the day, in order:
+- **The vendor's support staff,** in the departments core-api already holds
+  (Service desk, Compute, Storage, Network, Platform, Identity & Access,
+  Billing, Security), with leads, managers, an incident manager, a workflow
+  admin and a KB editor. One person is hired during the run and one leaves.
+- **Customers** at the four Keystone companies in cloud-sim's seed (Sao Mai,
+  Hoa Binh, Phuong Nam, Kim Long). Each has a tier, projects, a temperament
+  and a language. A customer's Keycloak id is their Keystone subject, so their
+  cloud pages show their own servers.
 
-| Time | Who | What |
-|---|---|---|
-| 07:30 | IT, IT manager | Keycloak accounts for new hires; HR's departments and people CSV, checked then applied; base roles, teams, department heads |
-| 09:00 | Employees | Chat questions; follow-ups in the same conversation; clarifying answers; asking for a person |
-| 09:20 | Employees | Ticket form, then the VPN outage |
-| 10:00 | Security | Acknowledge, reveal personal data with a reason, notify the requester, end sessions, close and release |
-| 10:00 | Incident manager | Confirm the detector's incident or declare one, link tickets, broadcast |
-| 10:00 | Technicians | Claim review items and decide; take team tickets; ask for detail; resolve |
-| 11:30 | Employees, a head | Reply, rate, reopen a poor fix; the head reads the department's tickets |
-| 13:30 | Everyone | Afternoon questions; a KB draft, sent back, edited and approved by a second manager; the incident resolved with close-all |
-| 16:30 | Managers | Dashboard and reports, workload, a reassignment, an access review answered from the inbox; a technician books leave; everyone reads notifications and signs out |
+## What people say
 
-A refusal never stops the day: it becomes a **finding** in the report.
+`voice.py` has DeepSeek write each message in the person's voice from a short
+brief: questions, follow-ups, replies, staff notes, broadcasts, KB pages and
+rating comments. What it writes is cached in `runs/voice-cache.json`, so a
+rerun costs nothing for text. With no key, `--no-voice` or a failed call, it
+uses the scripted text in `cast.py`. A sensitive request (a pasted password,
+a card number, a prompt injection) must keep its payload word for word, or the
+script is used instead.
+
+## When
+
+`schedule.py` lays out the days, ending today:
+
+- Day 1 sets the vendor up: accounts, departments, customers and tiers, an SLA
+  policy and holidays, a workflow with a trigger, an event rule and an idle
+  timer, a runbook, notification settings and a webhook.
+- Then a weekly rhythm. Mondays and month ends are busier, and weekends have
+  one on-call pair and a few enterprise questions.
+- Working days carry one special event in turn:
+
+  | Event | What happens |
+  |---|---|
+  | Security | Pasted secrets, an injection |
+  | Outage | A cloud-sim scenario that customers notice; the incident run end to end; a rollout branch held back |
+  | Cloud changes | Customers press buttons; a refusal opens the Help Box; staff confirm changes on tickets; runbooks |
+  | Knowledge | Gap report, draft, changes requested, approval, authority queue, graph |
+  | Staffing | A new hire's first day |
+  | Access | Custom role, access review, delegation, a leaver |
+  | Second outage | Another scenario, with an incident reopen |
+  | Org | A pilot team, a tier upgrade, a category description, a suspension |
+
+- Fridays add the week's reports and CSVs. The last day wraps up.
+
+`company.py` acts out each day from the scenes in `scenes/`. A refusal never
+stops the run: it becomes a **finding** in the report. After each day,
+`shift_sim_time` moves that day back to its date (`--shift docker` runs it in
+the `core-api` container; `local` runs it with the root `.env`; `none` skips
+it).
+
+## Coverage
+
+`routes.txt` is the API's route list. `coverage.py` names the routes no scene
+calls on purpose, each with its reason. `tests/test_simulate.py` fails when a
+route is neither called by a scene nor left out. The report lists every route
+a run missed.
+
+Refresh `routes.txt` after adding a route. From `services/core-api`:
+
+```bash
+uv run python -c "import django; django.setup(); from config.urls import api; [print(m.upper(), p) for p, ops in api.get_openapi_schema()['paths'].items() for m in ops]" > ../../tools/simulate/routes.txt
+```
 
 ## Output
 
-`tools/simulate/runs/<timestamp>/` (git-ignored): `report.md` (tickets and
-how triage decided them, findings, action counts, the day's story) and
-`calls.jsonl` (every request, its status and time).
+`tools/simulate/runs/<timestamp>/` (git-ignored) holds two files:
 
-Settings come from the root `.env`: `OIDC_SERVER_URL` and the
-`KEYCLOAK_BOOTSTRAP_ADMIN_*` pair for creating accounts; `SIM_API_URL`,
-`SIM_ADMIN_ORIGIN` and `SIM_CHAT_ORIGIN` override the local defaults.
+- `report.md`: coverage, voice counts, tickets and how triage decided them,
+  findings by day, action counts, and the story.
+- `calls.jsonl`: every request.
+
+Settings come from the root `.env`:
+
+- `OIDC_SERVER_URL` and the `KEYCLOAK_BOOTSTRAP_ADMIN_*` pair, for creating
+  accounts.
+- `CLOUD_API_KEY`, `CLOUD_BASE_URL` and `CLOUD_MODEL`, for the voice.
+- `SIM_API_URL`, `SIM_ADMIN_ORIGIN`, `SIM_CHAT_ORIGIN` and `SIM_CLOUD_URL`,
+  which override the local defaults.

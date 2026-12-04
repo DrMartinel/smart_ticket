@@ -209,7 +209,7 @@ class Session:
         path: str,
         *,
         auth: bool = True,
-        ok: tuple[int, ...] = (200, 201, 204),
+        ok: tuple[int, ...] = (200, 201, 202, 204),
         retry: bool = True,
         **kw: Any,
     ) -> Any:

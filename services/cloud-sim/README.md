@@ -55,6 +55,10 @@ Keycloak subject, pinned in `infra/keycloak/smart-ticket-realm.json`. Her
 projects, servers and volumes are pinned by
 `test_the_sao_mai_projects_are_unchanged`: add rows, never change hers.
 
+The other customer users (`minh.hbr`, `thao.hbr`, `hai.pnp`, `linh.pnp`,
+`khoa.klm`, `ngoc.klm`) are the simulated customers of `tools/simulate`. Their
+subjects are the Keycloak ids the simulator creates their accounts with.
+
 Only the service account (`OPENSTACK_SERVICE_USER`) signs in, with a
 system-scoped password token. Every metric series, log line and span carries
 its project: the `project` label on metrics and alerts; on logs and traces

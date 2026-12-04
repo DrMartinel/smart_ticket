@@ -67,7 +67,15 @@ def test_an_unknown_subject_finds_nobody(sim: Sim) -> None:
 def test_the_service_user_is_not_listed(sim: Sim) -> None:
     reply = sim.client.get("/identity/v3/users", headers=sim.headers)
 
-    assert {u["name"] for u in reply.json()["users"]} == {"lan.nt", "minh.hbr"}
+    assert {u["name"] for u in reply.json()["users"]} == {
+        "lan.nt",
+        "minh.hbr",
+        "thao.hbr",
+        "hai.pnp",
+        "linh.pnp",
+        "khoa.klm",
+        "ngoc.klm",
+    }
 
 
 def test_a_customer_is_a_member_of_their_companys_projects_only(sim: Sim) -> None:

@@ -52,6 +52,7 @@ testpaths = [
     "services/core-api/infrastructure",
     "services/ai-engine/tests",
     "services/cloud-sim/tests",
+    "tools/simulate/tests",
     "evals/suites",
 ]
 # The suites share module names — two different test_injection.py files in
