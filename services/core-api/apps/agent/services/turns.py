@@ -3,6 +3,7 @@ the agent did, and handing a stopped turn to a person (F15, ADR-0046)."""
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
@@ -65,7 +66,10 @@ from infrastructure.dtos import (
     AgentLimits,
     AgentTurnRequest,
     AgentTurnResponse,
+    TicketDraftRequest,
 )
+
+logger = logging.getLogger(__name__)
 
 _FLAGS = {AgentSurface.CHAT: FlagBranch.AGENT_CHAT, AgentSurface.CONSOLE: FlagBranch.AGENT_CONSOLE}
 # The catalog each surface's turn carries, and the permission its catalog route needs.
@@ -495,6 +499,47 @@ class AgentTurns:
             )
         ticket_intake.queue(ticket)
         return turn
+
+    def draft_ticket(self, user: User, turn_id: uuid.UUID) -> AgentTurn:
+        """Drafts the ticket a turn offers its person when the turn wrote none, once however
+        often it is asked; a failed draft leaves the turn's message on offer (ADR-0073)."""
+        turn = (
+            AgentTurn.objects.of_user(user)
+            .select_related("conversation")
+            .filter(id=turn_id)
+            .first()
+        )
+        if turn is None:
+            raise AgentError(404, AgentRefusal.CONVERSATION_NOT_FOUND, "no such turn")
+        if not turn.offers_ticket():
+            raise AgentError(409, AgentRefusal.NO_TICKET_OFFERED, "this turn offers no ticket")
+        if not turn.ticket_draftable():
+            return turn
+        request = TicketDraftRequest(
+            language=turn.language().value, turns=[*self.earlier_turns(turn), self.as_drafted(turn)]
+        )
+        try:
+            response = ai_engine.draft_ticket(request)
+            draft = TicketIn(subject=response.subject, body=response.body)
+        except (AIEngineUnavailable, ValidationError) as failure:
+            logger.warning("agent turn %s: no ticket draft: %s", turn.id, type(failure).__name__)
+            return turn
+        AgentTurn.objects.filter(
+            id=turn.id, proposed_ticket_subject="", handoff_ticket__isnull=True
+        ).update(proposed_ticket_subject=draft.subject, proposed_ticket_body=draft.body)
+        turn.refresh_from_db()
+        return turn
+
+    @staticmethod
+    def as_drafted(turn: AgentTurn) -> AgentEarlierTurn:
+        """The turn as its ticket's draft reads it: its message, and its own reply unless it
+        handed off on a failure or read text the injection screen flagged."""
+        flagged = AgentStep.objects.filter(turn=turn, injection_flagged=True).exists()
+        shows_reply = turn.state == AgentTurnState.REPLIED.value or turn.needs_staff()
+        return AgentEarlierTurn(
+            message_masked=turn.message_masked,
+            reply=turn.reply_text if shows_reply and not flagged else "",
+        )
 
     def kb_searched(self, origin: AgentOrigin | None, pages: int) -> None:
         """Counts the passages an agent turn's knowledge-base search found with the confidence

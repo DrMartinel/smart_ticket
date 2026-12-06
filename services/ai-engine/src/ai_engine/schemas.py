@@ -1,6 +1,7 @@
 """
 ai-engine's HTTP bodies: the requests and responses of POST /v1/analyze,
-/v1/embed, /v1/pii/detect and /v1/agent/turn, and nothing else. What they
+/v1/embed, /v1/pii/detect, /v1/agent/turn and /v1/agent/ticket-draft, and
+nothing else. What they
 carry is the graphs': the ticket (graph/ticket.py), the proposal
 (graph/nodes/infer/proposals.py), the signals
 (graph/nodes/emit_signals/signals.py) and the agent's steps
@@ -181,3 +182,19 @@ class AgentTurnResponse(BaseModel):
     guard_refusals: list[GuardRefusal] = Field(default_factory=list)
     # Why the model's last written action was invalid, on a `schema_invalid` hand-off.
     rejection: str | None = None
+
+
+# --- POST /v1/agent/ticket-draft (ADR-0073) ---------------------------------
+
+
+class TicketDraftRequest(BaseModel):
+    """The conversation a chat turn offers a ticket for, oldest first, its last turn the one
+    offering it: masked messages and replies, never a tool result."""
+
+    language: Literal["vi", "en"]
+    turns: list[AgentEarlierTurn] = Field(min_length=1)
+
+
+class TicketDraftResponse(BaseModel):
+    subject: str
+    body: str

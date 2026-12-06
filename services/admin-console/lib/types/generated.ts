@@ -275,6 +275,7 @@ export interface AgentTicketDraftOut {
   subject: string;
   body: string;
   drafted: boolean;
+  draftable?: boolean;
 }
 
 export interface AgentTicketIn {

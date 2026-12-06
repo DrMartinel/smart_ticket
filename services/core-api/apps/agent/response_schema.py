@@ -78,11 +78,18 @@ class AgentTicketDraftOut(Schema):
     body: str
     # Whether the assistant wrote them, rather than the turn's message being used as is.
     drafted: bool
+    # Whether the chat may still ask for a draft (`POST /turns/{id}/ticket-draft`, ADR-0073).
+    draftable: bool = False
 
     @classmethod
     def of(cls, turn: AgentTurn) -> AgentTicketDraftOut:
         subject, body = turn.ticket_draft()
-        return cls(subject=subject, body=body, drafted=turn.has_ticket_draft())
+        return cls(
+            subject=subject,
+            body=body,
+            drafted=turn.has_ticket_draft(),
+            draftable=turn.ticket_draftable(),
+        )
 
 
 class AgentTraceDecisionOut(Schema):

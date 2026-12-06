@@ -1,7 +1,7 @@
 """
 The wire schema core-api speaks to ai-engine (spec §6, ADR-0012): request
-and response bodies of `/v1/analyze`, `/v1/embed`, `/v1/pii/detect` and
-`/v1/agent/turn` (F15).
+and response bodies of `/v1/analyze`, `/v1/embed`, `/v1/pii/detect`,
+`/v1/agent/turn` (F15) and `/v1/agent/ticket-draft` (ADR-0073).
 `AIEngineClient` in `infrastructure/ai_engine.py` sends and parses these;
 the router, trust scorer and pipeline read them.
 
@@ -473,3 +473,19 @@ class AgentTurnResponse(BaseModel):
     guard_refusals: list[GuardRefusal] = Field(default_factory=list)
     # Why the model's last written action was invalid, on a `schema_invalid` hand-off.
     rejection: str | None = None
+
+
+# --- POST /v1/agent/ticket-draft (ADR-0073) ---------------------------------
+
+
+class TicketDraftRequest(BaseModel):
+    """The conversation a chat turn offers a ticket for, oldest first, its last turn the one
+    offering it: masked messages and replies, never a tool result."""
+
+    language: Literal["vi", "en"]
+    turns: list[AgentEarlierTurn] = Field(min_length=1)
+
+
+class TicketDraftResponse(BaseModel):
+    subject: str
+    body: str

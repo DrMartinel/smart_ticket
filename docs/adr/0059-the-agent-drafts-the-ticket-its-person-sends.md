@@ -3,6 +3,9 @@
 **Status:** Proposed (2026-11-29). The owner chose the design the same day
 (*Owner's answers*); built 2026-11-29.
 **Date:** 2026-11-29
+**Amended by:** ADR-0073 (every offered ticket is drafted; decision 3's
+"otherwise the turn's message" now holds only for injection hand-offs and a
+failed draft)
 **Amends:** F15 AC-F15-14 ("the ticket's subject and body are her message")
 and BR-F15-14 (a hand-off ticket holds the turn's message)
 **Builds on:** ADR-0001 (code decides), ADR-0046 (the agent acts only as the

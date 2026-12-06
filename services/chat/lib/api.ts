@@ -108,6 +108,10 @@ export const agentApi = {
       method: "POST",
       body: JSON.stringify(sent ?? {}),
     }),
+  /** Drafts the ticket a turn offers when the turn wrote none; a failed draft leaves its message
+   * on offer (ADR-0073). */
+  draftTicket: (id: string) =>
+    request<AgentTurnOut>(`/api/agent/turns/${encodeURIComponent(id)}/ticket-draft`, { method: "POST" }),
   conversations: () => request<AgentConversationSummaryOut[]>("/api/agent/conversations"),
   conversation: (id: string) => request<AgentConversationOut>(`/api/agent/conversations/${encodeURIComponent(id)}`),
   endConversation: (id: string) =>

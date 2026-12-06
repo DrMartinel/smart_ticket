@@ -11,6 +11,8 @@ any business table (ADR-0004).
   may log it, echo it or put the model's reply in an error.
 - `POST /v1/agent/turn`: the agent graph (F15). Its agent token is never
   logged or echoed.
+- `POST /v1/agent/ticket-draft`: drafts the ticket a chat turn offers when the
+  turn wrote none (ADR-0073), on masked text.
 """
 
 from __future__ import annotations
@@ -37,7 +39,10 @@ from ai_engine.schemas import (
     KbSearchResponse,
     PiiDetectRequest,
     PiiDetectResponse,
+    TicketDraftRequest,
+    TicketDraftResponse,
 )
+from ai_engine.agent.ticket_draft import TicketDraftError, ticket_drafter
 from ai_engine.graph.agent import agent_graph, recursion_limit
 from ai_engine.graph.agent_state import AgentState, AgentStopReason
 from ai_engine.graph.search import search_graph
@@ -216,3 +221,15 @@ def agent_turn(req: AgentTurnRequest) -> AgentTurnResponse:
         tokens_out=final_state.tokens_out,
         cost_usd=final_state.cost_usd,
     )
+
+
+@app.post("/v1/agent/ticket-draft", response_model=TicketDraftResponse)
+def ticket_draft(req: TicketDraftRequest) -> TicketDraftResponse:
+    """A 502 when the model writes no valid draft, never a blank one: core-api offers the
+    turn's message instead (ADR-0073). Logs carry the error class only."""
+    try:
+        draft = ticket_drafter.draft(req.language, req.turns)
+    except TicketDraftError as e:
+        logger.warning("ticket draft failed: %s", e)
+        raise HTTPException(status_code=502, detail="ticket draft failed") from e
+    return TicketDraftResponse(subject=draft.subject, body=draft.body)

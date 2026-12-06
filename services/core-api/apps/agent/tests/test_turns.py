@@ -81,6 +81,8 @@ class Engine:
         self.ner_fails = False
         self.reads: list[str] = []
         self.turn_bodies: list[dict[str, Any]] = []
+        self.draft: dict[str, Any] | Exception = httpx.ConnectError("no draft scripted")
+        self.draft_bodies: list[dict[str, Any]] = []
         self.calls = serve_ai_engine(self.handle)
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -99,6 +101,11 @@ class Engine:
             if isinstance(self.reply, Exception):
                 raise self.reply
             return httpx.Response(200, json=self.reply)
+        if request.url.path == "/v1/agent/ticket-draft":
+            self.draft_bodies.append(json.loads(request.content))
+            if isinstance(self.draft, Exception):
+                raise self.draft
+            return httpx.Response(200, json=self.draft)
         raise httpx.ConnectError(request.url.path)
 
 
@@ -1973,7 +1980,12 @@ def test_a_hand_off_offers_its_drafted_ticket_and_opens_it(
     agent_turns.run(turn.id)
     shown = client.get(f"/api/agent/turns/{turn.id}").json()
 
-    assert shown["ticket_draft"] == {"subject": DRAFT_SUBJECT, "body": DRAFT_BODY, "drafted": True}
+    assert shown["ticket_draft"] == {
+        "subject": DRAFT_SUBJECT,
+        "body": DRAFT_BODY,
+        "drafted": True,
+        "draftable": False,
+    }
     ticket = _ask(client, turn)
     assert (ticket.subject_masked, ticket.body_masked) == (DRAFT_SUBJECT, DRAFT_BODY)
     assert (ticket.agent_handoff_reason, ticket.proposed_handoff_summary) == (reason, SUMMARY)
@@ -2080,7 +2092,7 @@ def test_a_draft_no_person_could_submit_is_dropped(employee_user, api_as, engine
         "",
     )
     shown = client.get(f"/api/agent/turns/{turn.id}").json()["ticket_draft"]
-    assert shown == {"subject": FOLDER, "body": FOLDER, "drafted": False}
+    assert shown == {"subject": FOLDER, "body": FOLDER, "drafted": False, "draftable": True}
 
 
 @pytest.mark.django_db
@@ -2108,7 +2120,12 @@ def test_a_failed_turn_offers_its_message_as_the_ticket(employee_user, api_as, e
     shown = client.get(f"/api/agent/turns/{turn.id}").json()
 
     assert shown["ticket_offered"] is True
-    assert shown["ticket_draft"] == {"subject": FOLDER, "body": FOLDER, "drafted": False}
+    assert shown["ticket_draft"] == {
+        "subject": FOLDER,
+        "body": FOLDER,
+        "drafted": False,
+        "draftable": True,
+    }
     ticket = _ask(client, turn)
     assert (ticket.subject_masked, ticket.body_masked) == (FOLDER, FOLDER)
 
@@ -2137,4 +2154,171 @@ def test_staff_read_the_conversation_up_to_the_turn_that_handed_off(
     assert [(t["seq"], t["message_masked"], t["reply"]) for t in detail["agent_conversation"]] == [
         (first.seq, None, "Which folder do you mean?"),
         (second.seq, FOLDER, FOLDER_TEXT),
+    ]
+
+
+# ── drafting an offered ticket on request (ADR-0073) ──
+
+DRAFT = {"subject": "VPN drops every ten minutes", "body": "My VPN drops every ten minutes."}
+
+
+def _draft(client: Client, turn: AgentTurn):
+    return client.post(
+        f"/api/agent/turns/{turn.id}/ticket-draft", {}, content_type="application/json"
+    )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "draft",
+    [httpx.ConnectError("down"), {"subject": "x", "body": "too short"}],
+    ids=["ai-engine down", "a draft no person could submit"],
+)
+def test_a_failed_draft_offers_the_message_and_keeps_the_reason(
+    employee_user, api_as, engine, queued, draft
+):
+    engine.reply = _handed_off("step_limit")
+    engine.draft = draft
+    client = api_as(employee_user)
+    turn = _start(client)
+    agent_turns.run(turn.id)
+
+    response = _draft(client, turn)
+
+    assert response.status_code == 200, response.content
+    offered = response.json()["ticket_draft"]
+    assert offered["drafted"] is False
+    assert (offered["subject"], offered["body"]) != (DRAFT["subject"], DRAFT["body"])
+    assert offered["body"] == turn.message_masked
+    turn.refresh_from_db()
+    assert (turn.state, turn.stop_reason) == ("handed_off", "agent_step_limit")
+    assert turn.offers_ticket() and not turn.has_ticket_draft()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("stop", ["injection", "tool_failed"])
+def test_an_injection_hand_off_is_never_drafted(employee_user, api_as, engine, queued, stop):
+    flagged = stop == "tool_failed"
+    engine.reply = _handed_off(
+        "injection_in_result" if flagged else "injection",
+        steps=[_step(1, injection_flagged=True)] if flagged else [],
+    )
+    engine.draft = DRAFT
+    client = api_as(employee_user)
+    turn = _start(client)
+    agent_turns.run(turn.id)
+
+    response = _draft(client, turn)
+
+    assert response.status_code == 200, response.content
+    assert response.json()["ticket_draft"] == {
+        "subject": AgentTurn.objects.get(id=turn.id).ticket_draft()[0],
+        "body": turn.message_masked,
+        "drafted": False,
+        "draftable": False,
+    }
+    assert engine.draft_bodies == []
+
+
+@pytest.mark.django_db
+def test_a_draft_is_never_written_from_tool_results(employee_user, api_as, engine, queued):
+    engine.reply = _handed_off("tool_failed", steps=[_step(1, result={"secret": "tool text"})])
+    engine.draft = DRAFT
+    client = api_as(employee_user)
+    turn = _start(client)
+    agent_turns.run(turn.id)
+
+    _draft(client, turn)
+
+    (body,) = engine.draft_bodies
+    assert body["turns"] == [{"message_masked": turn.message_masked, "reply": "", "choices": []}]
+    assert "tool text" not in json.dumps(body)
+
+
+@pytest.mark.django_db
+def test_an_on_purpose_draft_is_not_redrafted(employee_user, api_as, engine, queued):
+    engine.reply = _needs_staff(
+        proposed_ticket_subject="Finance Reports folder access",
+        proposed_ticket_body="I need access to the Finance Reports folder.",
+    )
+    engine.draft = DRAFT
+    client = api_as(employee_user)
+    turn = _start(client, FOLDER)
+    agent_turns.run(turn.id)
+
+    offered = _draft(client, turn).json()["ticket_draft"]
+
+    assert offered["subject"] == "Finance Reports folder access"
+    assert (offered["drafted"], offered["draftable"]) == (True, False)
+    assert engine.draft_bodies == []
+
+
+@pytest.mark.django_db
+def test_a_turn_that_offers_no_ticket_refuses_a_draft(employee_user, api_as, engine, queued):
+    client = api_as(employee_user)
+    turn = _start(client)
+    agent_turns.run(turn.id)
+
+    response = _draft(client, turn)
+
+    assert (response.status_code, response.json()["code"]) == (409, "no_ticket_offered")
+    assert engine.draft_bodies == []
+
+
+@pytest.mark.django_db
+def test_someone_elses_turn_is_not_drafted(employee_user, manager_user, api_as, engine, queued):
+    engine.reply = _handed_off("tool_failed")
+    engine.draft = DRAFT
+    turn = _start(api_as(employee_user))
+    agent_turns.run(turn.id)
+
+    response = _draft(api_as(manager_user), turn)
+
+    assert (response.status_code, response.json()["code"]) == (404, "conversation_not_found")
+    assert engine.draft_bodies == []
+
+
+@pytest.mark.django_db
+def test_a_limit_hand_off_offers_a_drafted_ticket_that_opens_as_drafted(
+    employee_user, api_as, engine, queued
+):
+    engine.reply = _handed_off("step_limit")
+    engine.draft = DRAFT
+    client = api_as(employee_user)
+    turn = _start(client)
+    agent_turns.run(turn.id)
+    before = client.get(f"/api/agent/turns/{turn.id}").json()["ticket_draft"]
+
+    offered = _draft(client, turn).json()["ticket_draft"]
+    again = _draft(client, turn).json()["ticket_draft"]
+    ticket = _ask(client, turn)
+
+    assert (before["drafted"], before["draftable"]) == (False, True)
+    assert offered == {**DRAFT, "drafted": True, "draftable": False} == again
+    assert len(engine.draft_bodies) == 1
+    assert (ticket.subject_masked, ticket.body_masked) == (DRAFT["subject"], DRAFT["body"])
+    assert AuditLog.objects.get(event="agent_handoff_ticket_requested").payload["drafted"] is True
+
+
+@pytest.mark.django_db
+def test_a_no_page_reply_offers_a_drafted_ticket_from_the_conversation(
+    employee_user, api_as, engine, queued
+):
+    client = api_as(employee_user)
+    first = _start(client, "Where do I set up the VPN?")
+    agent_turns.run(first.id)
+    engine.reply = _replied("I found no page on that.")
+    engine.draft = DRAFT
+    turn = _start(client, "It still drops.", conversation=str(first.conversation_id))
+    _searched(turn, 0)
+    agent_turns.run(turn.id)
+
+    offered = _draft(client, turn).json()["ticket_draft"]
+
+    assert offered["drafted"] is True
+    (body,) = engine.draft_bodies
+    assert body["language"] == "en"
+    assert [(t["message_masked"], t["reply"]) for t in body["turns"]] == [
+        ("Where do I set up the VPN?", "Done."),
+        ("It still drops.", "I found no page on that."),
     ]

@@ -118,6 +118,8 @@ class Settings(BaseSettings):
     agent_decide_question_version: str
     agent_decide_result_chars: int = Field(ge=100)
     agent_write_prompt_version: str
+    # The prompt that drafts an offered ticket that has no draft (ADR-0073).
+    ticket_draft_prompt_version: str
     agent_tool_connect_timeout_sec: float = Field(gt=0)
     agent_tool_read_timeout_sec: float = Field(gt=0)
     agent_ask_poll_interval_sec: float = Field(gt=0)

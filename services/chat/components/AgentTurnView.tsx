@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   AgentActionOut,
   AgentChoiceOut,
@@ -12,6 +12,7 @@ import type {
   ChatTurnOut,
 } from "@/lib/types/generated";
 import type { ActionResult, AgentRow } from "@/lib/agent";
+import { agentApi } from "@/lib/api";
 import { CLOUD_TOOL_LABEL } from "@/lib/infra";
 import AnswerText from "./AnswerText";
 import AgentTrace from "./AgentTrace";
@@ -174,6 +175,7 @@ export default function AgentTurnView({
             ))}
             {t.state === "handed_off" && t.needs_staff && (
               <NeedsStaff
+                turnId={t.turn_id}
                 parts={t.needs_staff}
                 offered={t.ticket_offered ?? false}
                 ticket={t.handoff_ticket}
@@ -185,6 +187,7 @@ export default function AgentTurnView({
             )}
             {t.state !== "handed_off" && t.ticket_offered && !t.handoff_ticket && (
               <TicketOffer
+                turnId={t.turn_id}
                 draft={t.ticket_draft}
                 busy={creating === t.turn_id}
                 error={createError[t.turn_id]}
@@ -193,6 +196,7 @@ export default function AgentTurnView({
             )}
             {t.state === "handed_off" && !t.needs_staff && t.ticket_offered && !t.handoff_ticket && (
               <TicketOffer
+                turnId={t.turn_id}
                 draft={t.ticket_draft}
                 busy={creating === t.turn_id}
                 error={createError[t.turn_id]}
@@ -310,6 +314,7 @@ function ChoiceCard({
 /** What follows the assistant's own words when it passes a request to support: the line about
  * what it checked, the button that opens the ticket, then the ticket once it is open. */
 function NeedsStaff({
+  turnId,
   parts,
   offered,
   ticket,
@@ -318,6 +323,7 @@ function NeedsStaff({
   error,
   onOpen,
 }: {
+  turnId: string;
   parts: AgentNeedsStaffOut;
   offered: boolean;
   ticket: string | null;
@@ -350,7 +356,7 @@ function NeedsStaff({
                 {error}
               </p>
             )}
-            <TicketDraft draft={draft} busy={busy} label={parts.button} onOpen={onOpen} />
+            <TicketDraft turnId={turnId} draft={draft} busy={busy} label={parts.button} onOpen={onOpen} />
           </>
         )
       )}
@@ -361,13 +367,16 @@ function NeedsStaff({
 // A placeholder that stands for a hidden personal detail, such as [PHONE_VN_1].
 const HIDDEN_DETAIL = /\[[A-Z]+(?:_[A-Z]+)*_\d+\]/;
 
-/** The ticket on offer, for the person to check, change and send (ADR-0059). */
+/** The ticket on offer, for the person to check, change and send (ADR-0059); one the turn did
+ * not draft is drafted when the card shows (ADR-0073). */
 function TicketDraft({
+  turnId,
   draft,
   busy,
   label,
   onOpen,
 }: {
+  turnId: string;
   draft: AgentTicketDraftOut | null | undefined;
   busy: boolean;
   label: string;
@@ -375,6 +384,25 @@ function TicketDraft({
 }) {
   const [subject, setSubject] = useState(draft?.subject ?? "");
   const [body, setBody] = useState(draft?.body ?? "");
+  const [drafted, setDrafted] = useState(draft?.drafted ?? false);
+  const [drafting, setDrafting] = useState(draft?.draftable ?? false);
+  const asked = useRef(false);
+  const edited = useRef(false);
+  useEffect(() => {
+    if (!draft?.draftable || asked.current) return;
+    asked.current = true;
+    agentApi
+      .draftTicket(turnId)
+      .then((turn) => {
+        const written = turn.ticket_draft;
+        if (!written?.drafted || edited.current) return;
+        setSubject(written.subject);
+        setBody(written.body);
+        setDrafted(true);
+      })
+      .catch(() => undefined)
+      .finally(() => setDrafting(false));
+  }, [turnId, draft?.draftable]);
   if (!draft) {
     return (
       <div>
@@ -393,18 +421,37 @@ function TicketDraft({
         if (sendable) onOpen({ subject: subject.trim(), body: body.trim() });
       }}
     >
-      <p className="text-xs text-muted-foreground">
-        {draft.drafted
-          ? "I drafted your ticket from our conversation. Check it and change anything before you send it."
-          : "Your ticket, from your message. Change anything before you send it."}
+      <p className="text-xs text-muted-foreground" role={drafting ? "status" : undefined}>
+        {drafting
+          ? "Drafting your ticket from our conversation…"
+          : drafted
+            ? "I drafted your ticket from our conversation. Check it and change anything before you send it."
+            : "Your ticket, from your message. Change anything before you send it."}
       </p>
       <label className="flex flex-col gap-1">
         <span className="text-xs font-medium">Subject</span>
-        <Input value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} />
+        <Input
+          value={subject}
+          maxLength={200}
+          disabled={drafting}
+          onChange={(e) => {
+            edited.current = true;
+            setSubject(e.target.value);
+          }}
+        />
       </label>
       <label className="flex flex-col gap-1">
         <span className="text-xs font-medium">Details</span>
-        <Textarea rows={5} value={body} maxLength={10000} onChange={(e) => setBody(e.target.value)} />
+        <Textarea
+          rows={5}
+          value={body}
+          maxLength={10000}
+          disabled={drafting}
+          onChange={(e) => {
+            edited.current = true;
+            setBody(e.target.value);
+          }}
+        />
       </label>
       {HIDDEN_DETAIL.test(`${subject} ${body}`) && (
         <p className="text-xs text-muted-foreground">
@@ -412,7 +459,7 @@ function TicketDraft({
         </p>
       )}
       <div>
-        <Button size="sm" type="submit" disabled={busy || !sendable}>
+        <Button size="sm" type="submit" disabled={busy || drafting || !sendable}>
           {label}
         </Button>
       </div>
@@ -422,11 +469,13 @@ function TicketDraft({
 
 /** Offers to open a ticket, as drafted or as the person changes it. */
 function TicketOffer({
+  turnId,
   draft,
   busy,
   error,
   onOpen,
 }: {
+  turnId: string;
   draft: AgentTicketDraftOut | null | undefined;
   busy: boolean;
   error: string | undefined;
@@ -440,7 +489,7 @@ function TicketOffer({
           {error}
         </p>
       )}
-      <TicketDraft draft={draft} busy={busy} label="Open a ticket" onOpen={onOpen} />
+      <TicketDraft turnId={turnId} draft={draft} busy={busy} label="Open a ticket" onOpen={onOpen} />
     </div>
   );
 }

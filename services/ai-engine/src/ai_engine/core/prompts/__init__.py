@@ -92,3 +92,5 @@ AGENT_PROMPT = load_system_prompt(settings.agent_prompt_version)
 # model's system prompt for writing the action Jev chose (ADR-0052).
 AGENT_DECIDE_QUESTION = load_question(settings.agent_decide_question_version)
 AGENT_WRITE_PROMPTS = by_action(load_system_prompt(settings.agent_write_prompt_version))
+# The prompt that drafts an offered ticket the turn did not draft (ADR-0073).
+TICKET_DRAFT_PROMPT = load_system_prompt(settings.ticket_draft_prompt_version)

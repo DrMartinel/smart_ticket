@@ -981,3 +981,17 @@ The Help Box and its report-time cues are unit-tested against cloud-sim in-proce
 - The Help Box has been tried on the Docker stack (`infra` profile) in the browser, and the Cues panel shows the report run, with the access, quota and security cues on the filings that call for them.
 - Each source above either has a cue, read from a backend that has it, or is dropped from the spec by the owner.
 
+## 44. Every offered ticket drafted: what ADR-0073 leaves (ADR-0073)
+
+**Priority:** Medium · **ADR:** [0073](adr/0073-every-offered-ticket-is-drafted.md) (Proposed; the owner chose the design 2026-12-05)
+
+### Work
+
+1. Mark ADR-0073 Accepted once the owner has looked at the build.
+2. Open the chat on a failure hand-off and a no-page reply in a browser: the card should show "Drafting your ticket…", then the draft; only unit tests and the chat's type check have run (`next lint` is not configured in the chat).
+3. Add `ticket_draft.v1` cases to the agent eval (TODO 23): a draft keeps placeholders, is in the person's language, and holds nothing a tool returned.
+
+### Done when
+
+A failure hand-off has opened a ticket drafted on request, and an eval covers `ticket_draft.v1`.
+

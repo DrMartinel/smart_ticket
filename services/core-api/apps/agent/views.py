@@ -59,6 +59,13 @@ def open_ticket(request: AuthedRequest, turn_id: uuid.UUID, payload: AgentTicket
     return AgentTurnOut.of(AgentTurn.objects.with_receipts().get(id=opened.id))
 
 
+@router.post("/turns/{turn_id}/ticket-draft", auth=SessionAuth(), response=AgentTurnOut)
+@require(Permission.AGENT_USE, agent=AgentTier.NONE)
+def draft_ticket(request: AuthedRequest, turn_id: uuid.UUID) -> AgentTurnOut:
+    drafted = agent_turns.draft_ticket(request.auth.user, turn_id)
+    return AgentTurnOut.of(AgentTurn.objects.with_receipts().get(id=drafted.id))
+
+
 @router.get("/conversations", auth=SessionAuth(), response=list[AgentConversationSummaryOut])
 @require(Permission.AGENT_USE, agent=AgentTier.NONE)
 def conversations(request: AuthedRequest) -> list[AgentConversationSummaryOut]:

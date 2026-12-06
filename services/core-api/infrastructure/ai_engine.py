@@ -33,6 +33,8 @@ from infrastructure.dtos import (
     PiiDetectRequest,
     PiiDetectResponse,
     RunbookOption,
+    TicketDraftRequest,
+    TicketDraftResponse,
     TicketMasked,
 )
 
@@ -130,6 +132,18 @@ class AIEngineClient:
                     "/v1/agent/turn",
                     request,
                     read_timeout=settings.AI_ENGINE_AGENT_READ_TIMEOUT_SEC,
+                )
+            )
+        except (httpx.HTTPError, ValueError) as e:
+            raise AIEngineUnavailable(str(e)) from e
+
+    def draft_ticket(self, request: TicketDraftRequest) -> TicketDraftResponse:
+        """Drafts the ticket a chat turn offers (ADR-0073). Raises `AIEngineUnavailable` on any
+        failure."""
+        try:
+            return TicketDraftResponse.model_validate(
+                self._post(
+                    "/v1/agent/ticket-draft", request, read_timeout=settings.MODEL_TIMEOUT_SEC
                 )
             )
         except (httpx.HTTPError, ValueError) as e:

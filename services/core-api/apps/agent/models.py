@@ -188,6 +188,8 @@ _VIETNAMESE_LETTERS = frozenset(
 TICKET_AT_ONCE = frozenset({ReasonCode.AGENT_MASK_FAILED, ReasonCode.AGENT_PII_CRITICAL})
 # Hand-offs whose ticket opens only when the person asks for it.
 TICKET_ON_REQUEST = AGENT_HANDOFF_REASONS - TICKET_AT_ONCE
+# Hand-offs whose ticket is offered with the turn's message, never a draft (ADR-0073).
+UNDRAFTED = frozenset({ReasonCode.AGENT_INJECTION_DETECTED, ReasonCode.AGENT_INJECTION_IN_RESULT})
 # The kind of the button every choice card ends with (BR-F15-22).
 SOMETHING_ELSE_KIND = "something_else"
 
@@ -274,6 +276,15 @@ class AgentTurn(BaseModel):
         if self.has_ticket_draft():
             return self.proposed_ticket_subject, self.proposed_ticket_body
         return subject_of(self.message_masked), self.message_masked
+
+    def ticket_draftable(self) -> bool:
+        """Whether the ticket the turn offers may still be drafted for its person: it has no
+        draft, and the turn did not stop on text the injection screen flagged (ADR-0073)."""
+        return (
+            self.offers_ticket()
+            and not self.has_ticket_draft()
+            and self.stop_reason not in {reason.value for reason in UNDRAFTED}
+        )
 
     def offers_ticket(self) -> bool:
         """Whether the turn, on the chat surface, waits for its person to ask for a ticket: it
