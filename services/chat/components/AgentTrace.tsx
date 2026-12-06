@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { AgentStepOutcome, AgentTraceOut } from "@/lib/types/generated";
+import { Collapse } from "@/components/ui/motion";
 import { cn } from "@/lib/utils";
 
 const DOT: Record<AgentStepOutcome, string> = {
@@ -36,10 +37,10 @@ export default function AgentTrace({ trace, running = false }: { trace: AgentTra
           {trace.summary}
         </span>
       </button>
-      {open && trace.steps.length > 0 && (
+      <Collapse open={open && trace.steps.length > 0} mountOnOpen>
         <ol
           aria-label="Assistant steps"
-          className="ml-2 flex flex-col gap-1 border-l border-border pl-3 text-xs text-muted-foreground"
+          className="ml-2 flex flex-col gap-1 border-l border-border pl-3 pt-0.5 text-xs text-muted-foreground"
         >
           {trace.steps.map((step) => (
             <li key={step.seq} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -51,7 +52,7 @@ export default function AgentTrace({ trace, running = false }: { trace: AgentTra
             </li>
           ))}
         </ol>
-      )}
+      </Collapse>
     </div>
   );
 }

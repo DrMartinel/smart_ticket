@@ -10,6 +10,7 @@ import type { AgentConversationSummaryOut } from "@/lib/types/generated";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Collapse } from "@/components/ui/motion";
 import { cn } from "@/lib/utils";
 
 function deleteErrorMessage(err: unknown): string {
@@ -129,8 +130,8 @@ export default function ConversationHistory({
         )}
       </div>
 
-      {selecting && (
-        <div className="flex shrink-0 items-center justify-between gap-2 rounded-md bg-muted/70 px-2.5 py-1.5">
+      <Collapse open={selecting} className="shrink-0">
+        <div className="flex items-center justify-between gap-2 rounded-md bg-muted/70 px-2.5 py-1.5">
           <span className="text-xs text-muted-foreground">
             {activeSelected.length === 0 ? "Pick conversations" : `${activeSelected.length} selected`}
           </span>
@@ -145,7 +146,7 @@ export default function ConversationHistory({
             Delete
           </Button>
         </div>
-      )}
+      </Collapse>
 
       <ul className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
         {history.map((c, idx) => {

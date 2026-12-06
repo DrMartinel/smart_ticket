@@ -42,7 +42,7 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col items-center text-center", compact ? "gap-2 px-4 py-6" : "gap-3 px-6 py-12", className)}>
+    <div className={cn("motion-surface-in flex flex-col items-center text-center", compact ? "gap-2 px-4 py-6" : "gap-3 px-6 py-12", className)}>
       <span
         aria-hidden
         className={cn(
@@ -79,7 +79,7 @@ export function ErrorState({
     <div
       role="alert"
       className={cn(
-        "flex items-start gap-3 rounded-md border border-danger/25 bg-danger-soft text-danger",
+        "motion-surface-in flex items-start gap-3 rounded-md border border-danger/25 bg-danger-soft text-danger",
         compact ? "px-3 py-2.5" : "px-4 py-3.5",
         className,
       )}

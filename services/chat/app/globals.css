@@ -39,7 +39,10 @@
   --proposal: #8a5d12;
   --proposal-soft: #f7efdf;
   --elev-float: 0 1px 2px rgb(31 29 26 / 0.06), 0 8px 24px -6px rgb(31 29 26 / 0.16);
-  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --motion-enter: 220ms;
+  --motion-exit: 150ms;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -258,11 +261,55 @@
 @keyframes pageEnter {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes surfaceIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes surfaceOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.992);
+  }
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toastOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
   }
 }
 
@@ -410,23 +457,39 @@
 }
 
 .motion-page {
-  animation: pageEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pageEnter var(--motion-enter) var(--motion-ease) both;
+}
+
+.motion-surface-in {
+  animation: surfaceIn 190ms var(--motion-ease) both;
+}
+
+.motion-surface-out {
+  animation: surfaceOut var(--motion-exit) var(--motion-ease-exit) both;
+}
+
+.motion-toast-in {
+  animation: toastIn 200ms var(--motion-ease) both;
+}
+
+.motion-toast-out {
+  animation: toastOut var(--motion-exit) var(--motion-ease-exit) both;
 }
 
 .motion-msg-user {
-  animation: msgUserIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: msgUserIn 260ms var(--motion-ease) both;
 }
 
 .motion-msg-reply {
-  animation: msgReplyIn 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: msgReplyIn 300ms var(--motion-ease) both;
 }
 
 .motion-card-pop {
-  animation: cardPopIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: cardPopIn 240ms var(--motion-ease) both;
 }
 
 .motion-stagger {
-  animation: staggerIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: staggerIn 280ms var(--motion-ease) both;
   animation-delay: calc(min(var(--stagger-i, 0), 8) * 42ms);
 }
 
@@ -538,6 +601,10 @@
     opacity: 0.4;
   }
   .motion-page,
+  .motion-surface-in,
+  .motion-surface-out,
+  .motion-toast-in,
+  .motion-toast-out,
   .motion-msg-user,
   .motion-msg-reply,
   .motion-card-pop,

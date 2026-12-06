@@ -36,7 +36,7 @@ export function Panel({
 /** Content a model wrote: a dashed ochre rule and an "AI proposal" tag. */
 export function Proposal({ label = "AI proposal", children, className }: { label?: string; children: ReactNode; className?: string }) {
   return (
-    <div className={cn("rounded-r-md border-l-2 border-dashed border-proposal bg-proposal-soft/60 py-3 pr-3 pl-4", className)}>
+    <div className={cn("motion-surface-in rounded-r-md border-l-2 border-dashed border-proposal bg-proposal-soft/60 py-3 pr-3 pl-4", className)}>
       <p className="eyebrow mb-1.5 !text-proposal">{label}</p>
       <div className="text-sm">{children}</div>
     </div>
@@ -46,7 +46,7 @@ export function Proposal({ label = "AI proposal", children, className }: { label
 /** A decision a person or a rule made: a solid Forest rule. */
 export function Decision({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   return (
-    <div className={cn("rounded-r-md border-l-2 border-primary bg-primary-soft/50 py-3 pr-3 pl-4", className)}>
+    <div className={cn("motion-surface-in rounded-r-md border-l-2 border-primary bg-primary-soft/50 py-3 pr-3 pl-4", className)}>
       <p className="eyebrow mb-1.5 !text-primary">{label}</p>
       <div className="text-sm">{children}</div>
     </div>

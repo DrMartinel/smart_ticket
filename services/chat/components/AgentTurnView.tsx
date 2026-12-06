@@ -89,7 +89,7 @@ export default function AgentTurnView({
 }) {
   if (row.kind === "ended") {
     return (
-      <p role="status" className="border-t border-border pt-3 text-center text-xs text-muted-foreground">
+      <p role="status" className="motion-surface-in border-t border-border pt-3 text-center text-xs text-muted-foreground">
         That conversation ended, so this starts a new one.
       </p>
     );
@@ -164,7 +164,7 @@ export default function AgentTurnView({
               />
             ))}
             {answered.map((result, i) => (
-              <p key={i} role="status" className="text-sm">
+              <p key={i} role="status" className="motion-surface-in text-sm">
                 {result.text}{" "}
                 {result.ticket && (
                   <Link href={`/tickets/${encodeURIComponent(result.ticket)}`} className="num text-primary hover:underline">
@@ -281,7 +281,7 @@ function Handoff({ publicId, ticket }: { publicId: string; ticket: ChatTurnOut |
     </Link>
   );
   if (!ticket || ticket.state === "thinking") return <Working label="Passing this to the helpdesk" />;
-  return <p className="border-t border-border pt-3 text-sm">Your message is with support as {link}.</p>;
+  return <p className="motion-surface-in border-t border-border pt-3 text-sm">Your message is with support as {link}.</p>;
 }
 
 /** The reply's choices as buttons; a press hands the choice to `onPick`. */
@@ -295,7 +295,7 @@ function ChoiceCard({
   onPick: (choice: AgentChoiceOut) => void;
 }) {
   return (
-    <div role="group" aria-label="Choose one" className="flex flex-wrap gap-2">
+    <div role="group" aria-label="Choose one" className="motion-surface-in flex flex-wrap gap-2">
       {choices.map((c) => (
         <Button
           key={`${c.kind}:${c.id ?? ""}`}
@@ -334,7 +334,7 @@ function NeedsStaff({
 }) {
   const [before, after] = ticket && parts.opened ? parts.opened.split(ticket, 2) : [parts.opened, undefined];
   return (
-    <div className="flex flex-col gap-2 border-t border-border pt-3 text-sm">
+    <div className="motion-surface-in flex flex-col gap-2 border-t border-border pt-3 text-sm">
       {parts.checked && <p>{parts.checked}</p>}
       {ticket ? (
         <p role="status">
@@ -482,7 +482,7 @@ function TicketOffer({
   onOpen: (sent?: AgentTicketIn) => void;
 }) {
   return (
-    <div className="flex flex-col gap-2 border-t border-border pt-3 text-sm">
+    <div className="motion-surface-in flex flex-col gap-2 border-t border-border pt-3 text-sm">
       <p>A person can take this from here. Open a ticket?</p>
       {error && (
         <p role="alert" className="text-danger">

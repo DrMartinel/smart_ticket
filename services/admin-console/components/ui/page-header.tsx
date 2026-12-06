@@ -59,5 +59,5 @@ export function PageHeader({
 /** The width a page's content keeps: lists, record pages or forms. */
 export function Page({ width = "list", className, children }: { width?: "list" | "record" | "form"; className?: string; children: ReactNode }) {
   const max = width === "record" ? "max-w-[1280px]" : width === "form" ? "max-w-[720px]" : "max-w-[1200px]";
-  return <div className={cn("mx-auto w-full", max, className)}>{children}</div>;
+  return <div className={cn("motion-page mx-auto w-full", max, className)}>{children}</div>;
 }

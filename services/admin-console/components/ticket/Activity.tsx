@@ -13,6 +13,7 @@ import { EventLine, type TicketEvent } from "@/components/ticket/Timeline";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Disclosure } from "@/components/ui/motion";
 import { ErrorState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -170,16 +171,19 @@ export default function Activity({
           {groups(shown, filter === "all").map((group) => (
             <li key={entryKey(group[0])}>
               {group.length > 1 ? (
-                <details className="rounded-md border border-border/50 px-3 py-1.5">
-                  <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
-                    {group.length} automatic updates
-                  </summary>
-                  <ol className="mt-2 flex flex-col gap-2">
+                <Disclosure
+                  showChevron
+                  className="rounded-md border border-border/50 px-3 py-1.5"
+                  summaryClassName="inline-flex w-full items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                  bodyClassName="pt-2"
+                  summary={`${group.length} automatic updates`}
+                >
+                  <ol className="flex flex-col gap-2">
                     {group.map((e) => (
                       <li key={entryKey(e)}>{line(e)}</li>
                     ))}
                   </ol>
-                </details>
+                </Disclosure>
               ) : (
                 line(group[0])
               )}

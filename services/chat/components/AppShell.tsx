@@ -7,6 +7,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState } from "react";
+import { Dialog as DialogPrimitive } from "radix-ui";
 import { BookOpen, Building2, Cloud, History, LogOut, Menu, Pin, PinOff, Plus, Ticket, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AGENT_USE, DEPARTMENT_READ, INFRA_READ_OWN } from "@/lib/session";
@@ -216,12 +217,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
-    if (!open) return;
-    const close = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("keydown", close);
-    return () => document.removeEventListener("keydown", close);
-  }, [open]);
-  useEffect(() => {
     return () => {
       if (hoverTimer.current) clearTimeout(hoverTimer.current);
     };
@@ -282,21 +277,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         />
       </aside>
 
-      {open && (
-        <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="Menu">
-          <button
-            aria-label="Close menu"
-            onClick={() => setOpen(false)}
-            className="motion-backdrop absolute inset-0 bg-foreground/40"
-          />
-          <aside className="motion-drawer relative h-full w-72 max-w-[85vw] border-r border-border bg-card shadow-float">
-            <Button variant="ghost" size="sm" onClick={() => setOpen(false)} aria-label="Close menu" className="absolute right-2 top-2">
-              <X aria-hidden />
-            </Button>
+      <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-foreground/40 duration-200 ease-out data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:duration-150 md:hidden" />
+          <DialogPrimitive.Content className="fixed inset-y-0 left-0 z-50 h-full w-72 max-w-[85vw] border-r border-border bg-card shadow-float duration-200 ease-out outline-none data-[state=open]:animate-in data-[state=open]:slide-in-from-left data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left data-[state=closed]:duration-150 md:hidden">
+            <DialogPrimitive.Title className="sr-only">Menu</DialogPrimitive.Title>
+            <DialogPrimitive.Description className="sr-only">IT Help navigation and recent conversations</DialogPrimitive.Description>
+            <DialogPrimitive.Close asChild>
+              <Button variant="ghost" size="sm" aria-label="Close menu" className="absolute right-2 top-2">
+                <X aria-hidden />
+              </Button>
+            </DialogPrimitive.Close>
             <SidebarBody />
-          </aside>
-        </div>
-      )}
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3 md:hidden">

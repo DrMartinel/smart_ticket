@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import AgentTrace from "@/components/AgentTrace";
 import QueryReceipts from "@/components/infra/QueryReceipts";
 
@@ -61,7 +62,14 @@ export default function AgentPanel() {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen} modal={false}>
       <DialogPrimitive.Trigger asChild>
-        <Button size="sm" aria-label="Open the assistant" className="fixed right-4 bottom-4 z-30 shadow-float">
+        <Button
+          size="sm"
+          aria-label="Open the assistant"
+          className={cn(
+            "fixed right-4 bottom-4 z-30 shadow-float transition-[transform,opacity,background-color] duration-200 ease-out",
+            open && "pointer-events-none scale-95 opacity-0",
+          )}
+        >
           <Bot aria-hidden />
           <span className="hidden sm:inline">Assistant</span>
         </Button>
@@ -69,7 +77,7 @@ export default function AgentPanel() {
       <DialogPrimitive.Portal>
         <DialogPrimitive.Content
           onInteractOutside={(e) => e.preventDefault()}
-          className="fixed inset-y-0 right-0 z-50 flex w-[min(420px,100vw)] flex-col border-l border-border bg-card shadow-float duration-200 data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:animate-in data-[state=open]:slide-in-from-right"
+          className="fixed inset-y-0 right-0 z-50 flex w-[min(420px,100vw)] flex-col border-l border-border bg-card shadow-float duration-200 ease-out data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-right data-[state=closed]:duration-150 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-right"
         >
           <div className="flex h-14 items-center justify-between gap-2 border-b border-border pr-2 pl-4">
             <DialogPrimitive.Title className="text-sm font-semibold">Assistant</DialogPrimitive.Title>
@@ -167,7 +175,7 @@ function Turn({
 }) {
   if (row.kind === "ended") {
     return (
-      <p role="status" className="border-t border-border pt-3 text-center text-xs text-muted-foreground">
+      <p role="status" className="motion-card-pop border-t border-border pt-3 text-center text-xs text-muted-foreground">
         That conversation ended, so this starts a new one.
       </p>
     );
@@ -175,17 +183,17 @@ function Turn({
   const asked = row.kind === "server" ? row.turn.message_masked : row.text;
   return (
     <div className="flex flex-col gap-2">
-      <p className="ml-auto max-w-[90%] whitespace-pre-wrap rounded-md bg-muted px-3 py-2">{asked}</p>
+      <p className="motion-msg-user ml-auto max-w-[90%] whitespace-pre-wrap rounded-md bg-muted px-3 py-2">{asked}</p>
       {row.kind === "sending" || (row.kind === "server" && (row.turn.state === "queued" || row.turn.state === "running")) ? (
         row.kind === "server" && row.turn.trace ? (
           <AgentTrace trace={row.turn.trace} running />
         ) : (
-          <p role="status" className="text-muted-foreground">
+          <p role="status" className="motion-msg-reply text-muted-foreground">
             Working on it…
           </p>
         )
       ) : row.kind === "failed" ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="motion-msg-reply flex flex-wrap items-center gap-2">
           <p role="alert" className="text-danger">
             {row.error}
           </p>
@@ -194,7 +202,7 @@ function Turn({
           </Button>
         </div>
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="motion-msg-reply flex flex-col gap-2">
           <p className="whitespace-pre-wrap">{row.turn.reply}</p>
           {row.turn.trace && <AgentTrace trace={row.turn.trace} />}
           {row.turn.state === "replied" && (row.turn.choices ?? []).length > 0 && (
@@ -274,7 +282,7 @@ function ConfirmCard({
   const change = changeOf(action);
   const resource = resourceOfPath(action.path);
   return (
-    <Card className="flex flex-col gap-2 border-info/40 px-3 py-2.5" aria-label="Confirm this change">
+    <Card className="motion-card-pop flex flex-col gap-2 border-info/40 px-3 py-2.5" aria-label="Confirm this change">
       <p className="font-medium">
         {TOOL_LABEL[action.tool] ?? action.tool}
         {page && <span className="font-normal text-muted-foreground"> · {page.label}</span>}

@@ -55,7 +55,7 @@ export default function AssistantPage() {
             <Welcome name={user.username} onPick={agent.send} />
           ) : (
             <>
-              <p className="border-b border-border pb-3 text-xs text-muted-foreground">
+              <p className="motion-surface-in border-b border-border pb-3 text-xs text-muted-foreground">
                 <span className="eyebrow mr-2">Assistant</span>
                 Personal details are removed before the assistant reads your message.
               </p>
@@ -80,12 +80,12 @@ export default function AssistantPage() {
                 />
               ))}
               {agent.pendingError && (
-                <p role="alert" className="text-sm text-muted-foreground">
+                <p role="alert" className="motion-surface-in text-sm text-muted-foreground">
                   I couldn&apos;t load the confirmation waiting for you. Retrying…
                 </p>
               )}
               {agent.viewingEnded && (
-                <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted px-4 py-3 text-sm">
+                <div role="status" className="motion-surface-in flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted px-4 py-3 text-sm">
                   This conversation has ended, so it can be read but not added to.
                   <Button size="sm" onClick={() => void agent.startNew()}>
                     <Plus aria-hidden /> Start a new one

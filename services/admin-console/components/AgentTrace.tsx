@@ -5,6 +5,7 @@ import { ChevronRight, ExternalLink, ShieldAlert } from "lucide-react";
 import { reasonText } from "@/lib/explain";
 import type { AgentStepOutcome, AgentTraceOut } from "@/lib/types/generated";
 import { Badge } from "@/components/ui/badge";
+import { Collapse, Disclosure } from "@/components/ui/motion";
 import { cn } from "@/lib/utils";
 
 const STEP_BADGE: Record<
@@ -44,8 +45,8 @@ export default function AgentTrace({ trace, running = false }: { trace: AgentTra
           {trace.summary}
         </span>
       </button>
-      {open && (
-        <div className="ml-2 flex flex-col gap-2.5 border-l border-border pl-3">
+      <Collapse open={open} mountOnOpen>
+        <div className="ml-2 flex flex-col gap-2.5 border-l border-border pl-3 pt-0.5">
           {trace.steps.length > 0 && (
             <ol aria-label="Assistant trace steps" className="flex flex-col gap-2">
               {trace.steps.map((step) => {
@@ -85,18 +86,28 @@ export default function AgentTrace({ trace, running = false }: { trace: AgentTra
                       </p>
                     )}
                     {hasArgs && (
-                      <details className="text-[11px]">
-                        <summary className="cursor-pointer text-muted-foreground">Arguments</summary>
-                        <pre className="mt-1 max-h-36 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1 font-mono">
+                      <Disclosure
+                        showChevron
+                        className="text-[11px]"
+                        summaryClassName="inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
+                        bodyClassName="pt-1"
+                        summary="Arguments"
+                      >
+                        <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1 font-mono">
                           {JSON.stringify(args, null, 2)}
                         </pre>
-                      </details>
+                      </Disclosure>
                     )}
                     {(step.query_sent || step.query_link) && (
-                      <details className="text-[11px]">
-                        <summary className="cursor-pointer text-muted-foreground">Query sent</summary>
+                      <Disclosure
+                        showChevron
+                        className="text-[11px]"
+                        summaryClassName="inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
+                        bodyClassName="pt-1"
+                        summary="Query sent"
+                      >
                         {step.query_sent && (
-                          <pre className="mt-1 max-h-36 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1 font-mono">
+                          <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1 font-mono">
                             {step.query_sent}
                           </pre>
                         )}
@@ -111,7 +122,7 @@ export default function AgentTrace({ trace, running = false }: { trace: AgentTra
                             <ExternalLink aria-hidden className="size-3" />
                           </a>
                         )}
-                      </details>
+                      </Disclosure>
                     )}
                   </li>
                 );
@@ -166,7 +177,7 @@ export default function AgentTrace({ trace, running = false }: { trace: AgentTra
             </div>
           )}
         </div>
-      )}
+      </Collapse>
     </div>
   );
 }

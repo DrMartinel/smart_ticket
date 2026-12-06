@@ -2,7 +2,7 @@
 
 // Short confirmations of an action, shown at the bottom of the screen and read out to screen readers.
 
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, AlertTriangle, Info, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -13,6 +13,7 @@ interface Toast {
   tone: Tone;
   message: ReactNode;
   action?: { label: string; onClick: () => void };
+  closing?: boolean;
 }
 
 interface ToastApi {
@@ -24,6 +25,7 @@ interface ToastApi {
 const ToastContext = createContext<ToastApi>({ success: () => undefined, error: () => undefined, info: () => undefined });
 
 const LIFETIME_MS: Record<Tone, number> = { ok: 4000, info: 5000, danger: 7000 };
+const EXIT_MS = 150;
 
 export function useToast(): ToastApi {
   return useContext(ToastContext);
@@ -32,14 +34,43 @@ export function useToast(): ToastApi {
 export function Toaster({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const next = useRef(1);
+  const timers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
 
-  const dismiss = useCallback((id: number) => setToasts((all) => all.filter((t) => t.id !== id)), []);
+  useEffect(() => {
+    const map = timers.current;
+    return () => {
+      map.forEach((timer) => clearTimeout(timer));
+      map.clear();
+    };
+  }, []);
+
+  const dismiss = useCallback((id: number) => {
+    const existing = timers.current.get(id);
+    if (existing !== undefined) {
+      clearTimeout(existing);
+      timers.current.delete(id);
+    }
+
+    const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) {
+      setToasts((all) => all.filter((t) => t.id !== id));
+      return;
+    }
+
+    setToasts((all) => all.map((t) => (t.id === id ? { ...t, closing: true } : t)));
+    const removeTimer = setTimeout(() => {
+      timers.current.delete(id);
+      setToasts((all) => all.filter((t) => t.id !== id));
+    }, EXIT_MS);
+    timers.current.set(id, removeTimer);
+  }, []);
 
   const push = useCallback(
     (tone: Tone, message: ReactNode, action?: Toast["action"]) => {
       const id = next.current++;
       setToasts((all) => [...all.slice(-2), { id, tone, message, action }]);
-      setTimeout(() => dismiss(id), LIFETIME_MS[tone]);
+      const autoTimer = setTimeout(() => dismiss(id), LIFETIME_MS[tone]);
+      timers.current.set(id, autoTimer);
     },
     [dismiss],
   );
@@ -68,7 +99,7 @@ export function Toaster({ children }: { children: ReactNode }) {
               role={t.tone === "danger" ? "alert" : "status"}
               className={cn(
                 "pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-md border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-float",
-                "animate-in fade-in slide-in-from-bottom-2 duration-200",
+                t.closing ? "motion-toast-out" : "motion-toast-in",
                 t.tone === "danger" ? "border-danger/30" : "border-border",
               )}
             >

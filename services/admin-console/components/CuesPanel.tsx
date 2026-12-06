@@ -41,6 +41,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Collapse, Disclosure } from "@/components/ui/motion";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { cn } from "@/lib/utils";
 
@@ -336,12 +337,16 @@ function Detail({ cue }: { cue: CueOut }) {
     }
     case "server.console":
       return (
-        <details>
-          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">{cue.summary}</summary>
-          <pre className="mt-1.5 max-h-48 overflow-auto rounded-sm bg-muted px-2 py-1.5 text-xs leading-5">
+        <Disclosure
+          showChevron
+          summary={cue.summary}
+          summaryClassName="inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
+          bodyClassName="pt-1.5"
+        >
+          <pre className="max-h-48 overflow-auto rounded-sm bg-muted px-2 py-1.5 text-xs leading-5">
             {(Array.isArray(ev.lines) ? ev.lines : []).join("\n")}
           </pre>
-        </details>
+        </Disclosure>
       );
     default:
       return <span>{cue.summary}</span>;
@@ -362,17 +367,24 @@ function ResourceCard({ resource }: { resource: TicketResourceOut }) {
   const worst = resource.cues.some((c) => c.concern === "danger") ? "danger" : resource.cues.some((c) => c.concern) ? "warn" : null;
   const chip = worst === "danger" ? { label: "Problem", variant: "danger" as const } : worst ? { label: "Worth a look", variant: "warn" as const } : resource.cues.length === 0 ? { label: "Couldn't check", variant: "neutral" as const } : { label: "OK", variant: "ok" as const };
   return (
-    <details open={worst !== null} className="group rounded-md border border-border bg-card">
-      <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2 sm:px-4 [&::-webkit-details-marker]:hidden">
-        <Icon aria-hidden className="size-4 text-muted-foreground" />
-        <h4 className="text-sm font-semibold">{resource.name}</h4>
-        {state && <Badge variant={state === "ACTIVE" || state === "in-use" || state === "available" ? "ok" : "danger"}>{state}</Badge>}
-        <Badge variant={chip.variant}>{chip.label}</Badge>
-        <span className="text-xs text-muted-foreground">
-          {resource.kind}, {sourceText(resource)}
-        </span>
-      </summary>
-      <div className="flex flex-col gap-3 border-t border-border p-3 sm:p-4">
+    <Disclosure
+      defaultOpen={worst !== null}
+      showChevron
+      className="rounded-md border border-border bg-card"
+      summaryClassName="flex min-h-11 w-full flex-wrap items-center gap-2 rounded-md px-3 py-2 transition-colors duration-150 hover:bg-muted/40 sm:px-4"
+      bodyClassName="flex flex-col gap-3 border-t border-border p-3 sm:p-4"
+      summary={
+        <>
+          <Icon aria-hidden className="size-4 text-muted-foreground" />
+          <h4 className="text-sm font-semibold">{resource.name}</h4>
+          {state && <Badge variant={state === "ACTIVE" || state === "in-use" || state === "available" ? "ok" : "danger"}>{state}</Badge>}
+          <Badge variant={chip.variant}>{chip.label}</Badge>
+          <span className="text-xs text-muted-foreground">
+            {resource.kind}, {sourceText(resource)}
+          </span>
+        </>
+      }
+    >
       {tiles.length > 0 && <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{tiles.map((c) => <Tile key={c.template} cue={c} />)}</div>}
       {details.length > 0 && (
         <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-[8.5rem_1fr]">
@@ -396,8 +408,7 @@ function ResourceCard({ resource }: { resource: TicketResourceOut }) {
           })}
         </dl>
       )}
-      </div>
-    </details>
+    </Disclosure>
   );
 }
 
@@ -606,10 +617,14 @@ function RunView({
   const headerClass = "flex flex-wrap items-baseline gap-x-2 border-b border-border bg-muted/60 px-4 py-3 text-sm";
   const shell = (children: React.ReactNode) =>
     collapsible ? (
-      <details className="group overflow-hidden rounded-xl border border-border-strong bg-background shadow-sm">
-        <summary className={cn(headerClass, "min-h-11 cursor-pointer list-none [&::-webkit-details-marker]:hidden")}>{title}</summary>
+      <Disclosure
+        showChevron
+        className="overflow-hidden rounded-xl border border-border-strong bg-background shadow-sm"
+        summaryClassName={cn(headerClass, "min-h-11 w-full items-center transition-colors duration-150 hover:bg-muted/80")}
+        summary={title}
+      >
         {children}
-      </details>
+      </Disclosure>
     ) : (
       <article className="overflow-hidden rounded-xl border border-border-strong bg-background shadow-sm motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 duration-300 fill-mode-backwards">
         <header className={headerClass}>{title}</header>
@@ -649,10 +664,15 @@ function RunView({
             </Section>
           )}
 
-          {showAll && wide.length > 0 && (
-            <Section title="Account and cloud">
-              <Facts cues={wide} />
-            </Section>
+          {wide.length > 0 && (
+            <Collapse
+              open={showAll}
+              className={cn("transition-[grid-template-rows,opacity,margin] duration-200 ease-out", !showAll && "-mt-4")}
+            >
+              <Section title="Account and cloud">
+                <Facts cues={wide} />
+              </Section>
+            </Collapse>
           )}
 
           {run.resources.length > 0 && (
@@ -663,20 +683,32 @@ function RunView({
             </Section>
           )}
 
-          {showAll && ranked.length > 0 && (
-            <Section
-              title={<>Across {customer ? `${customer}'s` : "the requester's"} projects</>}
-              aside={<span className="text-xs text-muted-foreground">peak in the window</span>}
+          {ranked.length > 0 && (
+            <Collapse
+              open={showAll}
+              className={cn("transition-[grid-template-rows,opacity,margin] duration-200 ease-out", !showAll && "-mt-4")}
             >
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                {ranked.map((c) => (
-                  <RankingCard key={c.template} cue={c} busy={busy} onLink={onLink} />
-                ))}
-              </div>
-            </Section>
+              <Section
+                title={<>Across {customer ? `${customer}'s` : "the requester's"} projects</>}
+                aside={<span className="text-xs text-muted-foreground">peak in the window</span>}
+              >
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                  {ranked.map((c) => (
+                    <RankingCard key={c.template} cue={c} busy={busy} onLink={onLink} />
+                  ))}
+                </div>
+              </Section>
+            </Collapse>
           )}
 
-          {showAll && <Quiet cues={quiet} />}
+          {quiet.length > 0 && (
+            <Collapse
+              open={showAll}
+              className={cn("transition-[grid-template-rows,opacity,margin] duration-200 ease-out", !showAll && "-mt-4")}
+            >
+              <Quiet cues={quiet} />
+            </Collapse>
+          )}
         </>
       )}
       </div>,
@@ -742,17 +774,22 @@ export default function CuesPanel({ cues, customer }: { cues: Cues; customer: st
       )}
 
       {earlier.length > 0 && (
-        <details className="group rounded-md border border-border">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-sm text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-            <History aria-hidden className="size-4" />
-            {earlier.length === 1 ? "1 earlier check" : `${earlier.length} earlier checks`}
-          </summary>
-          <div className="flex flex-col gap-6 border-t border-border p-3">
-            {earlier.map((run) => (
-              <RunView key={run.id} run={run} customer={customer} busy={busy} onLink={onLink} showAll={showAll} collapsible />
-            ))}
-          </div>
-        </details>
+        <Disclosure
+          showChevron
+          className="rounded-md border border-border"
+          summaryClassName="flex min-h-11 w-full items-center gap-2 rounded-md px-3 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted/40 hover:text-foreground"
+          bodyClassName="flex flex-col gap-6 border-t border-border p-3"
+          summary={
+            <>
+              <History aria-hidden className="size-4" />
+              <span>{earlier.length === 1 ? "1 earlier check" : `${earlier.length} earlier checks`}</span>
+            </>
+          }
+        >
+          {earlier.map((run) => (
+            <RunView key={run.id} run={run} customer={customer} busy={busy} onLink={onLink} showAll={showAll} collapsible />
+          ))}
+        </Disclosure>
       )}
 
       <form

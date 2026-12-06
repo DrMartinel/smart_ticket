@@ -8,7 +8,7 @@ export default function TourOffer({ onAnswer }: { onAnswer: (language: "vi" | "e
   return (
     <section
       aria-label="Guide"
-      className="fixed right-4 bottom-4 z-30 flex w-[min(360px,calc(100vw-2rem))] flex-col gap-3 rounded-md border border-border bg-card p-4 text-sm shadow-float"
+      className="flex w-full flex-col gap-3 rounded-md border border-border bg-card p-4 text-sm shadow-float"
     >
       <p>
         <span className="font-semibold">New here?</span> Take a short tour of the console. You can open it later under Guides.

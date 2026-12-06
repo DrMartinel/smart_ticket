@@ -7,6 +7,7 @@ import { AlertTriangle, ExternalLink } from "lucide-react";
 import { BACKEND_LABEL, CHECK_TEXT, QUERY_KIND_LABEL, QUERY_OUTCOME } from "@/lib/infra";
 import type { InfraQueryReceiptOut } from "@/lib/types/generated";
 import { Badge } from "@/components/ui/badge";
+import { Disclosure } from "@/components/ui/motion";
 
 export default function QueryReceipts({ queries, warnings }: { queries: InfraQueryReceiptOut[]; warnings: string[] }) {
   if (queries.length === 0 && warnings.length === 0) return null;
@@ -62,10 +63,15 @@ function QueryReceipt({ query }: { query: InfraQueryReceiptOut }) {
         </p>
       )}
       {query.sent?.compiled && (
-        <details className="text-xs">
-          <summary className="cursor-pointer text-muted-foreground">What was sent</summary>
-          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1.5 font-mono text-[11px]">{query.sent.compiled}</pre>
-        </details>
+        <Disclosure
+          showChevron
+          className="text-xs"
+          summaryClassName="inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
+          bodyClassName="pt-1"
+          summary="What was sent"
+        >
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1.5 font-mono text-[11px]">{query.sent.compiled}</pre>
+        </Disclosure>
       )}
     </li>
   );

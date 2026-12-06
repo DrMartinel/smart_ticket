@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { FlowDayOut } from "@/lib/types/generated";
+import { Disclosure } from "@/components/ui/motion";
 import { cn } from "@/lib/utils";
 
 export type Series = { label: string; color: string };
@@ -26,9 +27,14 @@ function Legend({ series }: { series: Series[] }) {
 /** The same figures as a table. */
 export function Numbers({ head, rows }: { head: string[]; rows: (string | number)[][] }) {
   return (
-    <details className="mt-3 text-xs text-muted-foreground">
-      <summary className="w-fit cursor-pointer hover:text-foreground">Show the numbers</summary>
-      <div className="mt-2 max-h-64 overflow-auto">
+    <Disclosure
+      showChevron
+      className="mt-3 text-xs text-muted-foreground"
+      summaryClassName="inline-flex w-fit items-center gap-1 transition-colors hover:text-foreground"
+      bodyClassName="pt-2"
+      summary="Show the numbers"
+    >
+      <div className="max-h-64 overflow-auto">
         <table className="w-full">
           <thead>
             <tr>
@@ -52,7 +58,7 @@ export function Numbers({ head, rows }: { head: string[]; rows: (string | number
           </tbody>
         </table>
       </div>
-    </details>
+    </Disclosure>
   );
 }
 

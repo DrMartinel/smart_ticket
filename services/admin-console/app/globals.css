@@ -44,7 +44,10 @@
   --chart-in: #2f6fb5;
   --chart-out: #1a9464;
   --elev-float: 0 1px 2px rgb(31 29 26 / 0.06), 0 8px 24px -6px rgb(31 29 26 / 0.16);
-  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --motion-enter: 220ms;
+  --motion-exit: 150ms;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -223,6 +226,142 @@
   }
 }
 
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes surfaceIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes surfaceOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.992);
+  }
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toastOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+
+@keyframes msgUserIn {
+  from {
+    opacity: 0;
+    transform: translate3d(8px, 10px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes msgReplyIn {
+  from {
+    opacity: 0;
+    transform: translate3d(-6px, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cardPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes staggerIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.motion-page {
+  animation: pageEnter var(--motion-enter) var(--motion-ease) both;
+}
+
+.motion-surface-in {
+  animation: surfaceIn 190ms var(--motion-ease) both;
+}
+
+.motion-surface-out {
+  animation: surfaceOut var(--motion-exit) var(--motion-ease-exit) both;
+}
+
+.motion-toast-in {
+  animation: toastIn 200ms var(--motion-ease) both;
+}
+
+.motion-toast-out {
+  animation: toastOut var(--motion-exit) var(--motion-ease-exit) both;
+}
+
+.motion-msg-user {
+  animation: msgUserIn 240ms var(--motion-ease) both;
+}
+
+.motion-msg-reply {
+  animation: msgReplyIn 260ms var(--motion-ease) both;
+}
+
+.motion-card-pop {
+  animation: cardPopIn 220ms var(--motion-ease) both;
+}
+
+.motion-stagger {
+  animation: staggerIn 240ms var(--motion-ease) both;
+  animation-delay: calc(min(var(--stagger-i, 0), 8) * 38ms);
+}
+
 @keyframes tourStepNext {
   from {
     opacity: 0;
@@ -283,6 +422,23 @@
   70%,
   100% {
     box-shadow: 0 0 0 10px color-mix(in oklab, var(--primary) 0%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-page,
+  .motion-surface-in,
+  .motion-surface-out,
+  .motion-toast-in,
+  .motion-toast-out,
+  .motion-msg-user,
+  .motion-msg-reply,
+  .motion-card-pop,
+  .motion-stagger,
+  .tour-step-next,
+  .tour-step-prev,
+  .tour-spotlight {
+    animation: none !important;
   }
 }
 

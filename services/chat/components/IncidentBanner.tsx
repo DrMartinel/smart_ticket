@@ -16,7 +16,7 @@ export default function IncidentBanner({ incident, publicId }: { incident: Incid
   return (
     <section
       role="status"
-      className={`flex gap-3 rounded-md border px-4 py-3 text-sm ${
+      className={`motion-surface-in flex gap-3 rounded-md border px-4 py-3 text-sm ${
         resolved ? "border-ok/25 bg-ok-soft" : "border-warn/25 bg-warn-soft"
       }`}
     >

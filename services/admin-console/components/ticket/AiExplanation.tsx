@@ -9,6 +9,7 @@ import AgentTrace from "@/components/AgentTrace";
 import TrustSignalsPanel, { type TrustSignalsPanelProps } from "@/components/TrustSignalsPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/motion";
 import { Decision, Proposal } from "@/components/ui/panel";
 import { ApiError, api } from "@/lib/api";
 import { BRANCH_LABEL, INTENT_LABEL, reasonText } from "@/lib/explain";
@@ -90,17 +91,17 @@ export default function AiExplanation({ detail, canSeeScores }: { detail: StaffT
                     </Proposal>
                   )}
                   {reviewItem && (
-                    <details className="group">
-                      <summary className="inline-flex min-h-8 cursor-pointer items-center text-sm font-medium text-primary hover:underline">
-                        Show the scores
-                      </summary>
-                      <div className="mt-3">
-                        <TrustSignalsPanel
-                          trustSignals={reviewItem.trust_signals}
-                          routingDecision={reviewItem.routing_decisions[0] ?? null}
-                        />
-                      </div>
-                    </details>
+                    <Disclosure
+                      showChevron
+                      summary="Show the scores"
+                      summaryClassName="inline-flex min-h-8 items-center gap-1 text-sm font-medium text-primary hover:underline"
+                      bodyClassName="pt-3"
+                    >
+                      <TrustSignalsPanel
+                        trustSignals={reviewItem.trust_signals}
+                        routingDecision={reviewItem.routing_decisions[0] ?? null}
+                      />
+                    </Disclosure>
                   )}
                 </div>
               )}

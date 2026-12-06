@@ -4,6 +4,8 @@
 
 import { type ReactNode, useState } from "react";
 import { ChevronRight } from "lucide-react";
+import { Collapse } from "@/components/ui/motion";
+import { cn } from "@/lib/utils";
 
 export default function Fold({
   title,
@@ -18,15 +20,25 @@ export default function Fold({
   tour?: string;
   children: ReactNode;
 }) {
-  const [opened, setOpened] = useState(open);
+  const [isOpen, setIsOpen] = useState(open);
   return (
-    <details open={open} onToggle={(e) => e.currentTarget.open && setOpened(true)} data-tour={tour} className="group rounded-md border border-border bg-card">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
-        <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-90" aria-hidden />
-        {title}
+    <section data-tour={tour} className="rounded-md border border-border bg-card">
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen((was) => !was)}
+        className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md px-4 py-2 text-left text-sm font-semibold transition-colors duration-150 hover:bg-muted/40"
+      >
+        <ChevronRight
+          className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-out", isOpen && "rotate-90")}
+          aria-hidden
+        />
+        <span>{title}</span>
         {note && <span className="ml-auto min-w-0 truncate text-xs font-normal text-muted-foreground">{note}</span>}
-      </summary>
-      {(open || opened) && <div className="px-4 pb-4">{children}</div>}
-    </details>
+      </button>
+      <Collapse open={isOpen} mountOnOpen>
+        <div className="px-4 pb-4">{children}</div>
+      </Collapse>
+    </section>
   );
 }

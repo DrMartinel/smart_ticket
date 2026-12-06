@@ -17,6 +17,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { TOURS, FIRST_TOUR } from "@/lib/tours";
 import { isTourDemoPath, syncTourMock } from "@/lib/tour-mock";
+import { Presence } from "@/components/ui/motion";
 import TourOffer from "./TourOffer";
 import TourOverlay from "./TourOverlay";
 import type { Tour } from "./types";
@@ -208,7 +209,14 @@ export function TourProvider({ children }: { children: ReactNode }) {
   return (
     <TourContext.Provider value={value}>
       <Fragment key={sandboxModeKey}>{children}</Fragment>
-      {offering && !run && user && <TourOffer onAnswer={answerOffer} />}
+      <Presence
+        show={Boolean(offering && !run && user)}
+        className="fixed right-4 bottom-4 z-30 w-[min(360px,calc(100vw-2rem))]"
+        enterClassName="motion-toast-in"
+        exitClassName="motion-toast-out"
+      >
+        <TourOffer onAnswer={answerOffer} />
+      </Presence>
       {tour && step && run && user && (
         <TourOverlay
           key={run.id}

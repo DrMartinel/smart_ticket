@@ -45,10 +45,16 @@ function firstProblem(request: CloudRequest | null): HelpProblem {
 export type HelpTarget = { kind: ResourceKind; id: string; name: string; request: CloudRequest | null };
 
 export default function HelpBox({ target, onClose }: { target: HelpTarget | null; onClose: () => void }) {
+  const [lastTarget, setLastTarget] = useState<HelpTarget | null>(target);
+  if (target !== null && target !== lastTarget) {
+    setLastTarget(target);
+  }
+  const activeTarget = target ?? lastTarget;
+
   return (
     <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-md">
-        {target && <Filing key={`${target.kind}:${target.id}`} target={target} onClose={onClose} />}
+        {activeTarget && <Filing key={`${activeTarget.kind}:${activeTarget.id}`} target={activeTarget} onClose={onClose} />}
       </DialogContent>
     </Dialog>
   );

@@ -2,7 +2,7 @@
 
 // A ticket in a panel over the list.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Maximize2, X } from "lucide-react";
 import Link from "next/link";
 import { Dialog as DialogPrimitive } from "radix-ui";
@@ -31,6 +31,12 @@ export default function TicketPanel({
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const shown = useRef<string | null>(null);
+  const [lastId, setLastId] = useState<string | null>(id);
+
+  if (id !== null && id !== lastId) {
+    setLastId(id);
+  }
+  const displayId = id ?? lastId;
 
   useEffect(() => {
     if (!id) return;
@@ -54,21 +60,21 @@ export default function TicketPanel({
             e.preventDefault();
             document.querySelector<HTMLElement>(`[data-ticket="${shown.current}"]`)?.focus();
           }}
-          className="fixed inset-y-0 right-0 z-40 flex w-full xl:w-[min(56vw,960px)] flex-col border-l border-border bg-background shadow-float outline-none"
+          className="fixed inset-y-0 right-0 z-40 flex w-full xl:w-[min(56vw,960px)] flex-col border-l border-border bg-background shadow-float outline-none duration-200 ease-out data-[state=open]:animate-in data-[state=open]:slide-in-from-right data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=closed]:fade-out-0 data-[state=closed]:duration-150"
         >
-          <DialogPrimitive.Title className="sr-only">Ticket {id}</DialogPrimitive.Title>
+          <DialogPrimitive.Title className="sr-only">Ticket {displayId}</DialogPrimitive.Title>
           <div className="flex shrink-0 justify-end gap-1 px-3 pt-3">
-            {id && (
-              <Link href={`/tickets/${id}`} aria-label="Open as a page" title="Open as a page" className={`${ICON} radiate`}>
+            {displayId && (
+              <Link href={`/tickets/${displayId}`} aria-label="Open as a page" title="Open as a page" className={`${ICON} radiate transition-colors duration-150`}>
                 <Maximize2 className="size-4" aria-hidden />
               </Link>
             )}
-            <DialogPrimitive.Close aria-label="Close" title="Close" className={ICON}>
+            <DialogPrimitive.Close aria-label="Close" title="Close" className={`${ICON} transition-colors duration-150`}>
               <X className="size-4" aria-hidden />
             </DialogPrimitive.Close>
           </div>
           <div className="flex-1 overflow-y-auto px-5 sm:px-6">
-            {id && <TicketView key={id} id={id} moveTo={moveTo} changes={changes} onMoveShown={onMoveShown} onChanged={onChanged} onOpen={onOpen} />}
+            {displayId && <TicketView key={displayId} id={displayId} moveTo={moveTo} changes={changes} onMoveShown={onMoveShown} onChanged={onChanged} onOpen={onOpen} />}
             <div className="h-8" aria-hidden />
           </div>
         </DialogPrimitive.Content>
