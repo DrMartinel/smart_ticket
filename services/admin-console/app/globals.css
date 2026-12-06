@@ -275,3 +275,22 @@
 .tour-spotlight {
   animation: tourFadeIn 220ms ease-out, tourRingPulse 2.4s ease-in-out 220ms infinite;
 }
+
+@keyframes radiate {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 45%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 10px color-mix(in oklab, var(--primary) 0%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .radiate {
+    animation: radiate 1.8s ease-out infinite;
+  }
+  .radiate:hover {
+    animation: none;
+  }
+}

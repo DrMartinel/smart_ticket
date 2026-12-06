@@ -8,7 +8,7 @@ import TicketView from "@/components/ticket/TicketView";
 export default function TicketPage() {
   const { id } = useParams<{ id: string }>();
   return (
-    <div className="mx-auto w-full max-w-[1100px]">
+    <div className="mx-auto w-full max-w-[1500px]">
       <TicketView key={id} id={id} back />
     </div>
   );

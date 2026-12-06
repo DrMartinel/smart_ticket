@@ -5,9 +5,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Sparkles } from "lucide-react";
+import { ArrowLeft, Columns2, Sparkles, X } from "lucide-react";
 import AgentDrafts from "@/components/AgentDrafts";
+import ActionBar from "@/components/ticket/ActionBar";
 import CuesPanel from "@/components/CuesPanel";
+import CuesStrip from "@/components/ticket/CuesStrip";
 import PiiText from "@/components/PiiText";
 import PriorityDialog from "@/components/PriorityDialog";
 import ReassignDialog from "@/components/ReassignDialog";
@@ -41,6 +43,9 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { agentApi } from "@/lib/agent";
 import { ApiError, api } from "@/lib/api";
+import { useCues } from "@/lib/useCues";
+import { useSplitTab } from "@/lib/useSplitTab";
+import { cn } from "@/lib/utils";
 import { useRequireAuth } from "@/lib/auth";
 import { clearDrafts } from "@/lib/drafts";
 import { customerTierTone } from "@/lib/badges";
@@ -67,6 +72,14 @@ const MOVE_POLL_MS = 4000;
 const FULL_FORM_QUEUES = new Set(["injection", "pii_verify", "runbook_approval"]);
 const SECURITY_QUEUES = new Set(["injection", "pii_verify"]);
 const FULL_FORM_ACTIONS = new Set(["reject", "escalate"]);
+
+const TAB_LABEL: Record<string, string> = {
+  activity: "Activity",
+  cues: "Cues",
+  runbooks: "Runbooks",
+  details: "Details",
+  ai: "How the AI got here",
+};
 
 export default function TicketView({
   id,
@@ -123,6 +136,8 @@ export default function TicketView({
   const reviews = can(user, P.reviewQueue);
   const runsRunbooks = can(user, P.runbooksExecute);
   const reassigns = can(user, P.ticketsReassign);
+  const cues = useCues(id, can(user, P.infraRead));
+  const pane = useSplitTab();
 
   const load = useCallback(async () => {
     try {
@@ -513,7 +528,13 @@ export default function TicketView({
     ? unfinished.length > 0
     : Boolean(runbookItem && can(user, P.runbooksExecute)) ||
       Boolean(runsRunbooks && (unfinished.length > 0 || executions.length > 0 || (stage === "work" && owned)));
-  const shownTab = (tab === "cues" && !showsCues) || (tab === "runbooks" && !showsRunbooks) ? "activity" : tab;
+  const available = ["activity", ...(showsCues ? ["cues"] : []), ...(showsRunbooks ? ["runbooks"] : []), "details", "ai"];
+  const splitTab = pane.wide && pane.split && available.includes(pane.split) ? pane.split : null;
+  const inStrip = available.filter((t) => t !== splitTab);
+  const shownTab = inStrip.includes(tab) ? tab : inStrip[0];
+  const showTab = (name: string) => {
+    if (name !== splitTab) setTab(name);
+  };
   const runbookCount =
     unfinished.length + (runbookItem && can(user, P.runbooksExecute) ? 1 : 0) + (detail.ai?.proposed_runbook && !resolved ? 1 : 0);
 
@@ -525,6 +546,88 @@ export default function TicketView({
           ? "Routed automatically"
           : "Routed, but the AI was unsure",
     take: mine ? "By you" : detail.assignee ? `By ${detail.assignee}` : undefined,
+  };
+
+  const bodies = {
+    activity: (
+      <>
+          <Activity
+            publicId={detail.public_id}
+            version={detail.version}
+            events={events}
+            canWrite={canReply && stage === "work" && owned}
+            hideWhenEmpty={detail.stage === "review"}
+            title={false}
+            onChanged={() => void reload()}
+          />
+      </>
+    ),
+    cues: (
+      <>
+            <CuesPanel cues={cues} customer={detail.customer?.name ?? null} />
+      </>
+    ),
+    runbooks: (
+      <>
+            {runbookItem && can(user, P.runbooksExecute) && (
+              <Panel title="Automatic fix" data-tour="ticket-runbook">
+                <RunbookPanel key={`${runbookItem.id}:${runbookItem.state}`} itemId={runbookItem.id} onChanged={() => void reload()} />
+              </Panel>
+            )}
+            {runsRunbooks && manualRunbooks}
+      </>
+    ),
+    details: (
+      <>
+          <Facts termWidth="120px" className="[&_*]:whitespace-normal">
+            <dt className="text-muted-foreground">Status</dt>
+            <dd>
+              <StatusChip name={detail.status.name} color={detail.status.color} />
+            </dd>
+            <dt className="text-muted-foreground">Type</dt>
+            <dd>{categoryName(detail.category) ?? "Not set"}</dd>
+            <dt className="text-muted-foreground">Team</dt>
+            <dd>{teamName ?? "None"}</dd>
+            {(detail.incident || (can(user, P.incidentsManage) && !resolved)) && (
+              <>
+                <dt className="text-muted-foreground">Incident</dt>
+                <dd>
+                  {detail.incident ? (
+                    detail.incident.title
+                  ) : (
+                    <Button variant="link" size="inline" onClick={() => setLinkOpen(true)}>
+                      Link to an incident
+                    </Button>
+                  )}
+                </dd>
+              </>
+            )}
+            <dt className="text-muted-foreground">Opened</dt>
+            <dd title={dateTime(detail.created_at)}>{relativeTime(detail.created_at)}</dd>
+            <dt className="text-muted-foreground">Requester</dt>
+            <dd className="break-words">{detail.reporter_person.email || detail.reporter_person.username}</dd>
+            {lifecycle?.workflow_name && (
+              <>
+                <dt className="text-muted-foreground">Workflow</dt>
+                <dd>{lifecycle.workflow_name}</dd>
+              </>
+            )}
+            {lifecycle?.field_values
+              .filter((v) => v.value !== null && v.value !== "" && v.value !== false)
+              .map((v) => (
+                <div key={v.field_id} className="contents">
+                  <dt className="text-muted-foreground">{v.field_name}</dt>
+                  <dd className="break-words whitespace-pre-wrap">{v.value === true ? "Yes" : String(v.value)}</dd>
+                </div>
+              ))}
+          </Facts>
+      </>
+    ),
+    ai: (
+      <>
+          <AiExplanation detail={detail} canSeeScores={reviews} />
+      </>
+    ),
   };
 
   const nextStepBar = () => {
@@ -608,8 +711,8 @@ export default function TicketView({
 
 
   return (
-    <div className="@container flex min-w-0 flex-col gap-5">
-      <header className="flex flex-col gap-2">
+    <div ref={pane.ref} className="@container flex min-w-0 flex-col gap-5">
+      <header className="flex flex-col gap-2 motion-safe:animate-in motion-safe:fade-in-0 duration-300 fill-mode-backwards motion-safe:slide-in-from-top-1">
         {back && (
           <Link href="/tickets" className="inline-flex min-h-8 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeft className="size-4" aria-hidden />
@@ -629,10 +732,14 @@ export default function TicketView({
         </p>
       </header>
 
-      {nextStepBar()}
+      <div className="motion-safe:animate-in motion-safe:fade-in-0 duration-300 fill-mode-backwards [animation-delay:60ms]">{nextStepBar()}</div>
 
-      <div className="grid min-w-0 gap-x-6 gap-y-5 @[640px]:grid-cols-[minmax(0,1fr)_236px] @[840px]:grid-cols-[minmax(0,1fr)_270px]">
-      <div className="flex min-w-0 flex-col gap-5">
+      <div
+        className={cn(
+          "grid min-w-0 gap-x-6 gap-y-5 @[640px]:grid-cols-[minmax(0,1fr)_236px] @[840px]:grid-cols-[minmax(0,1fr)_270px] @[1240px]:grid-cols-[minmax(0,1fr)_320px]",
+        )}
+      >
+      <div className="flex min-w-0 flex-col gap-5 motion-safe:animate-in motion-safe:fade-in-0 duration-300 fill-mode-backwards motion-safe:slide-in-from-bottom-2 [animation-delay:120ms]">
 
       {detail.incident &&
         (can(user, P.incidentsRead) ? (
@@ -728,11 +835,21 @@ export default function TicketView({
               canFill={canFill}
               canReply={canReply}
               warning={
-                runbookWarning && (
-                  <Alert variant="warn">
-                    <AlertDescription>{runbookWarning}</AlertDescription>
-                  </Alert>
-                )
+                <>
+                  {runbookWarning && (
+                    <Alert variant="warn">
+                      <AlertDescription>{runbookWarning}</AlertDescription>
+                    </Alert>
+                  )}
+                  {cues.summary && cues.summary.needing > 0 && (
+                    <Alert variant="warn">
+                      <AlertDescription>
+                        {cues.summary.needing} {cues.summary.needing === 1 ? "check still needs" : "checks still need"} a look. Re-check
+                        before resolving.
+                      </AlertDescription>
+                    </Alert>
+                  )}
+                </>
               }
               onBack={() => setResolvingTo(null)}
               onHeld={held}
@@ -773,99 +890,97 @@ export default function TicketView({
             </Panel>
           )}
 
+      {showsCues && <CuesStrip cues={cues} onOpen={() => showTab("cues")} />}
+
+      <div className={cn("grid min-w-0 items-start gap-6", splitTab && "grid-cols-2")}>
       <Tabs value={shownTab} onValueChange={setTab} className="gap-4">
         <TabsList variant="line" className="h-10 w-full justify-start gap-1 overflow-x-auto rounded-none border-b border-border p-0 [&>button]:flex-none [&>button]:px-3 [&>button]:rounded-none [&>button]:after:!bottom-0 [&>button]:after:bg-primary [&>button[data-state=active]]:font-semibold">
-          <TabsTrigger value="activity">Activity</TabsTrigger>
-          {showsCues && <TabsTrigger value="cues">Cues</TabsTrigger>}
-          {showsRunbooks && (
+          {inStrip.includes("activity") && <TabsTrigger value="activity">Activity</TabsTrigger>}
+          {inStrip.includes("cues") && <TabsTrigger value="cues">Cues</TabsTrigger>}
+          {inStrip.includes("runbooks") && (
             <TabsTrigger value="runbooks">
               Runbooks
               {runbookCount > 0 && <span className="num rounded-sm bg-warn/25 px-1 text-[11px] leading-4 text-warn">{runbookCount}</span>}
             </TabsTrigger>
           )}
-          <TabsTrigger value="details">Details</TabsTrigger>
-          <TabsTrigger value="ai">How the AI got here</TabsTrigger>
+          {inStrip.includes("details") && <TabsTrigger value="details">Details</TabsTrigger>}
+          {inStrip.includes("ai") && <TabsTrigger value="ai">How the AI got here</TabsTrigger>}
+          {pane.wide && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="ml-auto shrink-0"
+              title="Show this tab in a second pane beside the others"
+              onClick={() => pane.setSplit(shownTab)}
+            >
+              <Columns2 aria-hidden /> Split
+            </Button>
+          )}
         </TabsList>
-        <TabsContent value="activity">
-          <Activity
-            publicId={detail.public_id}
-            version={detail.version}
-            events={events}
-            canWrite={canReply && stage === "work" && owned}
-            hideWhenEmpty={detail.stage === "review"}
-            title={false}
-            onChanged={() => void reload()}
-          />
+        <TabsContent value="activity" className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 duration-200">
+          {bodies.activity}
         </TabsContent>
         {showsCues && (
-          <TabsContent value="cues" data-tour="ticket-cues">
-            <CuesPanel publicId={detail.public_id} customer={detail.customer?.name ?? null} />
-          </TabsContent>
+          <TabsContent value="cues" data-tour="ticket-cues" className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 duration-200">
+          {bodies.cues}
+        </TabsContent>
         )}
         {showsRunbooks && (
-          <TabsContent value="runbooks" className="flex flex-col gap-5">
-            {runbookItem && can(user, P.runbooksExecute) && (
-              <Panel title="Automatic fix" data-tour="ticket-runbook">
-                <RunbookPanel key={`${runbookItem.id}:${runbookItem.state}`} itemId={runbookItem.id} onChanged={() => void reload()} />
-              </Panel>
-            )}
-            {runsRunbooks && manualRunbooks}
-          </TabsContent>
-        )}
-        <TabsContent value="details">
-          <Facts termWidth="120px" className="[&_*]:whitespace-normal">
-            <dt className="text-muted-foreground">Status</dt>
-            <dd>
-              <StatusChip name={detail.status.name} color={detail.status.color} />
-            </dd>
-            <dt className="text-muted-foreground">Type</dt>
-            <dd>{categoryName(detail.category) ?? "Not set"}</dd>
-            <dt className="text-muted-foreground">Team</dt>
-            <dd>{teamName ?? "None"}</dd>
-            {(detail.incident || (can(user, P.incidentsManage) && !resolved)) && (
-              <>
-                <dt className="text-muted-foreground">Incident</dt>
-                <dd>
-                  {detail.incident ? (
-                    detail.incident.title
-                  ) : (
-                    <Button variant="link" size="inline" onClick={() => setLinkOpen(true)}>
-                      Link to an incident
-                    </Button>
-                  )}
-                </dd>
-              </>
-            )}
-            <dt className="text-muted-foreground">Opened</dt>
-            <dd title={dateTime(detail.created_at)}>{relativeTime(detail.created_at)}</dd>
-            <dt className="text-muted-foreground">Requester</dt>
-            <dd className="break-words">{detail.reporter_person.email || detail.reporter_person.username}</dd>
-            {lifecycle?.workflow_name && (
-              <>
-                <dt className="text-muted-foreground">Workflow</dt>
-                <dd>{lifecycle.workflow_name}</dd>
-              </>
-            )}
-            {lifecycle?.field_values
-              .filter((v) => v.value !== null && v.value !== "" && v.value !== false)
-              .map((v) => (
-                <div key={v.field_id} className="contents">
-                  <dt className="text-muted-foreground">{v.field_name}</dt>
-                  <dd className="break-words whitespace-pre-wrap">{v.value === true ? "Yes" : String(v.value)}</dd>
-                </div>
-              ))}
-          </Facts>
+          <TabsContent value="runbooks" className="flex flex-col gap-5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 duration-200">
+          {bodies.runbooks}
         </TabsContent>
-        <TabsContent value="ai" data-tour="ticket-what-the-ai-concluded">
-          <AiExplanation detail={detail} canSeeScores={reviews} />
+        )}
+        <TabsContent value="details" className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 duration-200">
+          {bodies.details}
+        </TabsContent>
+        <TabsContent value="ai" data-tour="ticket-what-the-ai-concluded" className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 duration-200">
+          {bodies.ai}
         </TabsContent>
       </Tabs>
+      {splitTab && (
+        <section
+          aria-label="Split pane"
+          className="flex min-w-0 border-l border-border pl-6 flex-col gap-3 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-2 duration-300 @[640px]:sticky @[640px]:top-0 @[640px]:max-h-[calc(100dvh-5rem)] @[640px]:self-start @[640px]:overflow-y-auto"
+        >
+          <header className="flex items-center justify-between gap-2 border-b border-border pb-2">
+            <h2 className="text-sm font-semibold">{TAB_LABEL[splitTab]}</h2>
+            <Button type="button" variant="ghost" size="xs" onClick={() => pane.setSplit(null)}>
+              <X aria-hidden /> Close split
+            </Button>
+          </header>
+          {bodies[splitTab as keyof typeof bodies]}
+        </section>
+      )}
+
+      </div>
+
+      {stage === "work" && owned && accepted && !resolving && (
+        <ActionBar
+          cues={showsCues ? cues : null}
+          deadline={<Deadline badge={detail.sla} />}
+          busy={busy}
+          onReply={
+            canReply
+              ? () => {
+                  showTab("activity");
+                  window.setTimeout(() => document.getElementById("reply")?.focus(), 50);
+                }
+              : undefined
+          }
+          onChecks={showsCues ? () => showTab("cues") : undefined}
+          onResolve={(() => {
+            const done = moves.find((m) => m.status.kind === "completed");
+            return done && !lifecycle?.waiting_transform ? () => startMove(done) : undefined;
+          })()}
+        />
+      )}
       </div>
 
       <aside
         aria-label="Details"
         data-tour="ticket-details"
-        className="order-first flex min-w-0 flex-col gap-6 border-b border-border pb-5 @[640px]:order-none @[640px]:border-b-0 @[640px]:pb-0 @[640px]:sticky @[640px]:top-0 @[640px]:max-h-[calc(100dvh-5rem)] @[640px]:self-start @[640px]:overflow-y-auto @[640px]:border-t-0 @[640px]:border-l @[640px]:pt-3 @[640px]:pl-5"
+        className="motion-safe:animate-in motion-safe:fade-in-0 duration-300 fill-mode-backwards motion-safe:slide-in-from-right-2 [animation-delay:180ms] order-first flex min-w-0 flex-col gap-6 border-b border-border pb-5 @[640px]:order-none @[640px]:border-b-0 @[640px]:pb-0 @[640px]:sticky @[640px]:top-0 @[640px]:max-h-[calc(100dvh-5rem)] @[640px]:self-start @[640px]:overflow-y-auto @[640px]:border-t-0 @[640px]:border-l @[640px]:pt-3 @[640px]:pl-5"
       >
           {lifecycle && showsGraph && !deciding && (
             <WorkflowMap

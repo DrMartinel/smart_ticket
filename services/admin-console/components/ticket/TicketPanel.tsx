@@ -59,7 +59,7 @@ export default function TicketPanel({
           <DialogPrimitive.Title className="sr-only">Ticket {id}</DialogPrimitive.Title>
           <div className="flex shrink-0 justify-end gap-1 px-3 pt-3">
             {id && (
-              <Link href={`/tickets/${id}`} aria-label="Open as a page" title="Open as a page" className={ICON}>
+              <Link href={`/tickets/${id}`} aria-label="Open as a page" title="Open as a page" className={`${ICON} radiate`}>
                 <Maximize2 className="size-4" aria-hidden />
               </Link>
             )}
@@ -67,8 +67,9 @@ export default function TicketPanel({
               <X className="size-4" aria-hidden />
             </DialogPrimitive.Close>
           </div>
-          <div className="flex-1 overflow-y-auto px-5 pb-8 sm:px-6">
+          <div className="flex-1 overflow-y-auto px-5 sm:px-6">
             {id && <TicketView key={id} id={id} moveTo={moveTo} changes={changes} onMoveShown={onMoveShown} onChanged={onChanged} onOpen={onOpen} />}
+            <div className="h-8" aria-hidden />
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

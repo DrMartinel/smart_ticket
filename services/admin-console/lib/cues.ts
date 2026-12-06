@@ -4,7 +4,7 @@
 import type { CueOut, ResourceKind } from "@/lib/types/generated";
 
 export type Row = Record<string, unknown>;
-export type Concern = "danger" | "warn";
+export type { Concern } from "@/lib/types/generated";
 
 export const KINDS: ResourceKind[] = ["server", "volume", "network"];
 
@@ -110,57 +110,12 @@ export function unread(cue: CueOut): boolean {
   return cue.status === "unavailable" || cue.status === "refused" || cue.status === "cut";
 }
 
-/** Whether a cue's evidence names something the cloud reports as wrong, and how badly. */
-export function concern(cue: CueOut): Concern | null {
-  if (unread(cue)) return "warn";
-  if (cue.status !== "ok") return null;
-  const ev = cue.evidence;
-  switch (cue.template) {
-    case "server.alerts":
-    case "volume.alerts":
-    case "network.alerts":
-    case "overview.alerts": {
-      const alerts = rows(ev, "alerts");
-      if (alerts.length === 0) return null;
-      return alerts.some((a) => a.severity === "critical") ? "danger" : "warn";
-    }
-    case "overview.servers_not_running":
-      return rows(ev, "servers").length > 0 ? "danger" : null;
-    case "server.state":
-      return text(ev.status) && ev.status !== "ACTIVE" ? "danger" : null;
-    case "server.fault":
-      return "danger";
-    case "server.placement":
-      return ev.host_up === false ? "danger" : null;
-    case "server.error_logs":
-      return (num(ev.total) ?? 0) > 0 ? "warn" : null;
-    case "overview.error_logs":
-      return rows(ev, "servers").length > 0 ? "warn" : null;
-    case "volume.iops_quota":
-      return text(ev.first_full_at) ? "warn" : null;
-    case "volume.state":
-      return Array.isArray(ev.down) && ev.down.length > 0 ? "danger" : null;
-    case "network.ports":
-      return Array.isArray(ev.inactive) && ev.inactive.length > 0 ? "warn" : null;
-    case "context.health":
-      return (Array.isArray(ev.down) && ev.down.length > 0) || (Array.isArray(ev.incidents) && ev.incidents.length > 0)
-        ? "danger"
-        : null;
-    case "context.changes":
-      return rows(ev, "changes").some((c) => c.outcome === "failure") ? "warn" : null;
-    case "context.request": {
-      const change = ev.change as Row | undefined;
-      return change && change.outcome === "failure" ? "warn" : null;
-    }
-    case "context.quota":
-      return rows(ev, "quotas").some((q) => q.at_limit === true) ? "warn" : null;
-    case "context.access":
-      return rows(ev, "keys").some((k) => k.expired === true) || rows(ev, "refused").length > 0 ? "warn" : null;
-    case "context.security":
-      return rows(ev, "addresses").some((a) => a.burst === true) ? "danger" : null;
-    case "context.account":
-      return ev.enabled === false ? "danger" : null;
-    default:
-      return null;
-  }
+/** The service a cue could not reach, or null when it was read. */
+export function unreachedBy(cue: CueOut): string | null {
+  return cue.status === "unavailable" ? (text(cue.evidence.backend) ?? "a service") : null;
+}
+
+/** Names joined as "a, b and c". */
+export function listed(names: string[]): string {
+  return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }

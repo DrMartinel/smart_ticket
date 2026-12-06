@@ -17,7 +17,7 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
-import { api, ApiError } from "@/lib/api";
+import type { Cues } from "@/lib/useCues";
 import { dateTime, relativeTime } from "@/lib/format";
 import {
   KINDS,
@@ -25,16 +25,17 @@ import {
   RANKINGS,
   TICKET_WIDE,
   clock,
-  concern,
+  listed,
   nameOf,
   num,
   rows,
   text,
   unread,
+  unreachedBy,
   type Concern,
   type Row,
 } from "@/lib/cues";
-import type { CueOut, CueRunOut, ResourceKind, TicketCuesOut, TicketResourceOut } from "@/lib/types/generated";
+import type { CueChange, CueOut, CueRunOut, ResourceKind, TicketCuesOut, TicketResourceOut } from "@/lib/types/generated";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,11 +43,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { cn } from "@/lib/utils";
-
-const REFUSAL: Record<string, string> = {
-  infra_not_found: "The cloud has no such resource.",
-  infra_backend_unavailable: "The cloud did not answer. Try again.",
-};
 
 const KIND_ICON: Record<ResourceKind, LucideIcon> = { server: Server, volume: HardDrive, network: Network };
 
@@ -66,11 +62,16 @@ function linkable(row: Row): Linkable | null {
     : null;
 }
 
+function minutes(run: CueRunOut): number {
+  return Math.round((Date.parse(run.window_end ?? "") - Date.parse(run.window_start ?? "")) / 60000);
+}
+
 function outcomeText(run: CueRunOut, customer: string | null): string {
   switch (run.outcome) {
     case "running":
       return "Checking the cloud…";
     case "done":
+      if (run.rechecks) return `Re-checked by ${run.started_by}, reading the last ${minutes(run)} minutes`;
       if (run.started_by) return `Linked by ${run.started_by}`;
       return run.at_report ? "Checked when the requester filed it from the Help Box" : "Checked when the ticket reached the team";
     case "overview":
@@ -117,12 +118,16 @@ function QueryLink({ href }: { href: string | null }) {
   );
 }
 
-function SectionTitle({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
+/** One titled part of a run, boxed apart from the others. */
+function Section({ title, aside, children }: { title: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-2">
-      <h3 className="eyebrow text-foreground/70">{children}</h3>
-      {aside}
-    </div>
+    <section className="overflow-hidden rounded-lg border border-border bg-card motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 duration-300 fill-mode-backwards">
+      <header className="flex items-baseline justify-between gap-2 border-b border-border bg-muted/40 px-3 py-2">
+        <h3 className="eyebrow text-foreground/70">{title}</h3>
+        {aside}
+      </header>
+      <div className="flex flex-col gap-2 p-3">{children}</div>
+    </section>
   );
 }
 
@@ -152,7 +157,7 @@ type Item = { cue: CueOut; tone: Concern; about: string | null };
 
 function itemsOf(run: CueRunOut): Item[] {
   const of = (cue: CueOut, about: string | null): Item | null => {
-    const tone = concern(cue);
+    const tone = cue.concern;
     return tone ? { cue, tone, about } : null;
   };
   const all = [
@@ -354,21 +359,25 @@ function ResourceCard({ resource }: { resource: TicketResourceOut }) {
   const shown = resource.cues.filter((c) => c.status !== "empty" || METRICS[c.template]);
   const tiles = shown.filter((c) => METRICS[c.template]);
   const details = shown.filter((c) => !METRICS[c.template] && !c.template.endsWith(".state"));
+  const worst = resource.cues.some((c) => c.concern === "danger") ? "danger" : resource.cues.some((c) => c.concern) ? "warn" : null;
+  const chip = worst === "danger" ? { label: "Problem", variant: "danger" as const } : worst ? { label: "Worth a look", variant: "warn" as const } : resource.cues.length === 0 ? { label: "Couldn't check", variant: "neutral" as const } : { label: "OK", variant: "ok" as const };
   return (
-    <article className="flex flex-col gap-3 rounded-md border border-border bg-card p-3 sm:p-4">
-      <header className="flex flex-wrap items-center gap-2">
+    <details open={worst !== null} className="group rounded-md border border-border bg-card">
+      <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2 sm:px-4 [&::-webkit-details-marker]:hidden">
         <Icon aria-hidden className="size-4 text-muted-foreground" />
         <h4 className="text-sm font-semibold">{resource.name}</h4>
         {state && <Badge variant={state === "ACTIVE" || state === "in-use" || state === "available" ? "ok" : "danger"}>{state}</Badge>}
+        <Badge variant={chip.variant}>{chip.label}</Badge>
         <span className="text-xs text-muted-foreground">
           {resource.kind}, {sourceText(resource)}
         </span>
-      </header>
+      </summary>
+      <div className="flex flex-col gap-3 border-t border-border p-3 sm:p-4">
       {tiles.length > 0 && <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{tiles.map((c) => <Tile key={c.template} cue={c} />)}</div>}
       {details.length > 0 && (
         <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-[8.5rem_1fr]">
           {details.map((cue) => {
-            const tone = concern(cue);
+            const tone = cue.concern;
             return (
               <div key={cue.template} className="contents">
                 <dt className={cn("flex items-center gap-1.5", tone ? CONCERN[tone].ink : "text-muted-foreground")}>
@@ -387,7 +396,8 @@ function ResourceCard({ resource }: { resource: TicketResourceOut }) {
           })}
         </dl>
       )}
-    </article>
+      </div>
+    </details>
   );
 }
 
@@ -455,114 +465,250 @@ function Quiet({ cues }: { cues: CueOut[] }) {
   );
 }
 
-function RunView({ run, customer, busy, onLink }: { run: CueRunOut; customer: string | null; busy: boolean; onLink: OnLink }) {
+const CHANGE: Record<CueChange, { label: string; ink: string }> = {
+  cleared: { label: "Cleared", ink: "text-ok" },
+  still: { label: "Still there", ink: "text-warn" },
+  worse: { label: "Worse", ink: "text-danger" },
+  new: { label: "New", ink: "text-danger" },
+  unknown: { label: "Couldn't check again", ink: "text-warn" },
+};
+
+/** What a re-check found against the checks it repeated. */
+const IN_ROW = "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-left-2 duration-300 fill-mode-backwards";
+
+function Changes({ run, unreached }: { run: CueRunOut; unreached: number }) {
+  const changed = [
+    ...run.overview.map((c) => ({ cue: c, about: null as string | null })),
+    ...run.resources.flatMap((r) => r.cues.map((c) => ({ cue: c, about: r.name }))),
+  ].filter((x) => x.cue.change);
+  const count = (change: CueChange) => changed.filter((x) => x.cue.change === change).length;
+  const earlier = changed.length - count("new");
+  return (
+    <Section title="Since the last check">
+      {changed.length === 0 ? (
+        <p className="flex items-center gap-2 rounded-md border border-ok/30 bg-ok-soft/60 px-3 py-2 text-sm">
+          <CircleCheck aria-hidden className="size-4 text-ok" />
+          {unreached > 0 ? "Nothing changed in the checks that could be read." : "Nothing was wrong before and nothing is now."}
+        </p>
+      ) : (
+        <>
+          <p className="text-sm font-medium">
+            {count("cleared")} of {earlier} earlier concerns cleared
+            {count("new") > 0 && `, ${count("new")} new`}
+          </p>
+          <ul className="flex flex-col gap-1.5">
+            {changed.map(({ cue, about }, i) => {
+              const { label, ink } = CHANGE[cue.change as CueChange];
+              return (
+                <li key={`${cue.template}:${about}:${i}`} className={`flex flex-col gap-0.5 rounded-md border border-border px-3 py-2 text-sm ${IN_ROW}`} style={{ animationDelay: `${Math.min(i, 8) * 50}ms` }}>
+                  <span className="font-medium">
+                    <span className={ink}>{label}</span> · {nameOf(cue)}
+                    {about && <span className="font-normal text-muted-foreground"> · {about}</span>}
+                  </span>
+                  {cue.before && <span className="text-xs text-muted-foreground">Was: {cue.before}</span>}
+                  <span className="text-xs">Now: {cue.summary}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </Section>
+  );
+}
+
+/** What could not be reached: all of a run's checks, or only some of them. */
+function ServiceError({ services, count, all }: { services: string[]; count: number; all: boolean }) {
+  const named = listed(services);
+  const checks = `${count} check${count === 1 ? "" : "s"}`;
+  if (all) {
+    return (
+      <ErrorState title={`Couldn't reach ${named}`}>
+        None of this ticket's {checks} could run. Press Re-check once {services.length === 1 ? "it is" : "they are"} back.
+      </ErrorState>
+    );
+  }
+  return (
+    <Alert variant="warn">
+      <AlertDescription>
+        Couldn't reach {named}, so {checks} didn't run. What follows is only what could be read.
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function Verdict({ needing, dangerous, unreached }: { needing: number; dangerous: boolean; unreached: number }) {
+  if (needing > 0) {
+    const tone = CONCERN[dangerous ? "danger" : "warn"];
+    return (
+      <p className={cn("flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium", tone.soft)}>
+        <tone.icon aria-hidden className={cn("size-4", tone.ink)} />
+        {needing} {needing === 1 ? "thing needs" : "things need"} a look
+      </p>
+    );
+  }
+  if (unreached > 0) {
+    return (
+      <p className="flex items-center gap-2 rounded-md border border-warn/30 bg-warn-soft/60 px-3 py-2 text-sm font-medium">
+        <TriangleAlert aria-hidden className="size-4 text-warn" />
+        Nothing wrong in what could be read
+      </p>
+    );
+  }
+  return (
+    <p className="flex items-center gap-2 rounded-md border border-ok/30 bg-ok-soft/60 px-3 py-2 text-sm font-medium">
+      <CircleCheck aria-hidden className="size-4 text-ok" />
+      All clear
+    </p>
+  );
+}
+
+function RunView({
+  run: whole,
+  customer,
+  busy,
+  onLink,
+  showAll,
+  collapsible = false,
+}: {
+  run: CueRunOut;
+  customer: string | null;
+  busy: boolean;
+  onLink: OnLink;
+  showAll: boolean;
+  collapsible?: boolean;
+}) {
+  const every = [...whole.overview, ...whole.resources.flatMap((r) => r.cues)];
+  const unreached = every.filter((c) => unreachedBy(c));
+  const run: CueRunOut = {
+    ...whole,
+    overview: whole.overview.filter((c) => !unreachedBy(c)),
+    resources: whole.resources.map((r) => ({ ...r, cues: r.cues.filter((c) => !unreachedBy(c)) })),
+  };
+  const nothingRead = every.length > 0 && unreached.length === every.length;
+  const services = [...new Set(unreached.map((c) => unreachedBy(c) as string))];
   const items = itemsOf(run);
   const wide = run.overview.filter((c) => TICKET_WIDE.has(c.template) && c.status !== "empty");
   const ranked = run.overview.filter((c) => RANKINGS[c.template] && c.status === "ok");
   const quiet = [...run.overview, ...run.resources.flatMap((r) => r.cues)].filter(
     (c) => c.status === "empty" && !METRICS[c.template],
   );
-  const failed = run.outcome === "failed" || run.outcome === "scope_unavailable";
-  return (
-    <div className="flex flex-col gap-5">
-      <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-        <span className={cn("font-medium", failed && "text-danger")}>{outcomeText(run, customer)}</span>
-        <span className="text-xs text-muted-foreground" title={dateTime(run.started_at)}>
-          {relativeTime(run.started_at)}
-        </span>
-      </p>
+  const failed = whole.outcome === "failed" || whole.outcome === "scope_unavailable";
+  const done = whole.outcome !== "running" && !failed;
+  const title = (
+    <>
+      <span className={cn("font-semibold", failed && "text-danger")}>{outcomeText(whole, customer)}</span>
+      <span className="text-xs text-muted-foreground" title={dateTime(whole.started_at)}>
+        {relativeTime(whole.started_at)}
+      </span>
+    </>
+  );
+  const headerClass = "flex flex-wrap items-baseline gap-x-2 border-b border-border bg-muted/60 px-4 py-3 text-sm";
+  const shell = (children: React.ReactNode) =>
+    collapsible ? (
+      <details className="group overflow-hidden rounded-xl border border-border-strong bg-background shadow-sm">
+        <summary className={cn(headerClass, "min-h-11 cursor-pointer list-none [&::-webkit-details-marker]:hidden")}>{title}</summary>
+        {children}
+      </details>
+    ) : (
+      <article className="overflow-hidden rounded-xl border border-border-strong bg-background shadow-sm motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 duration-300 fill-mode-backwards">
+        <header className={headerClass}>{title}</header>
+        {children}
+      </article>
+    );
+  return shell(
+      <div className="flex flex-col gap-4 p-4 [&>*:nth-child(2)]:[animation-delay:70ms] [&>*:nth-child(3)]:[animation-delay:140ms] [&>*:nth-child(4)]:[animation-delay:210ms] [&>*:nth-child(5)]:[animation-delay:280ms] [&>*:nth-child(n+6)]:[animation-delay:350ms]">
 
-      {run.outcome !== "running" && !failed && (
-        <section className="flex flex-col gap-2">
-          <SectionTitle>Needs a look</SectionTitle>
-          {items.length > 0 ? (
-            <Attention items={items} busy={busy} onLink={onLink} />
-          ) : (
-            <p className="flex items-center gap-2 rounded-md border border-ok/30 bg-ok-soft/60 px-3 py-2 text-sm">
-              <CircleCheck aria-hidden className="size-4 text-ok" />
-              No alert, stopped resource, failed change or fault in these checks.
-            </p>
-          )}
-        </section>
-      )}
-
-      {wide.length > 0 && (
-        <section className="flex flex-col gap-2">
-          <SectionTitle>Account and cloud</SectionTitle>
-          <Facts cues={wide} />
-        </section>
-      )}
-
-      {run.resources.length > 0 && (
-        <section className="flex flex-col gap-2">
-          <SectionTitle>Resources</SectionTitle>
-          {run.resources.map((r) => (
-            <ResourceCard key={r.resource_id} resource={r} />
-          ))}
-        </section>
-      )}
-
-      {ranked.length > 0 && (
-        <section className="flex flex-col gap-2">
-          <SectionTitle aside={<span className="text-xs text-muted-foreground">peak in the window</span>}>
-            Across {customer ? `${customer}'s` : "the requester's"} projects
-          </SectionTitle>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
-            {ranked.map((c) => (
-              <RankingCard key={c.template} cue={c} busy={busy} onLink={onLink} />
+      {!done && !failed && (
+        <div role="status" aria-live="polite" className="flex flex-col gap-3">
+          <p className="flex items-center gap-2 text-sm font-medium">
+            <RefreshCw aria-hidden className="size-4 text-muted-foreground motion-safe:animate-spin" />
+            Reading the cloud…
+          </p>
+          <div className="flex flex-col gap-2" aria-hidden>
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="skeleton h-12 w-full" style={{ opacity: 1 - i * 0.2 }} />
             ))}
           </div>
-        </section>
+        </div>
       )}
 
-      <Quiet cues={quiet} />
-    </div>
+      {done && nothingRead && <ServiceError services={services} count={unreached.length} all />}
+
+      {done && !nothingRead && (
+        <>
+          {unreached.length > 0 && <ServiceError services={services} count={unreached.length} all={false} />}
+
+          {whole.rechecks && <Changes run={run} unreached={unreached.length} />}
+
+          <Verdict needing={items.length} dangerous={items.some((i) => i.tone === "danger")} unreached={unreached.length} />
+
+          {items.length > 0 && (
+            <Section title={`Needs a look (${items.length})`}>
+              <Attention items={items} busy={busy} onLink={onLink} />
+            </Section>
+          )}
+
+          {showAll && wide.length > 0 && (
+            <Section title="Account and cloud">
+              <Facts cues={wide} />
+            </Section>
+          )}
+
+          {run.resources.length > 0 && (
+            <Section title={`Resources (${run.resources.length})`}>
+              {run.resources.map((r) => (
+                <ResourceCard key={r.resource_id} resource={r} />
+              ))}
+            </Section>
+          )}
+
+          {showAll && ranked.length > 0 && (
+            <Section
+              title={<>Across {customer ? `${customer}'s` : "the requester's"} projects</>}
+              aside={<span className="text-xs text-muted-foreground">peak in the window</span>}
+            >
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                {ranked.map((c) => (
+                  <RankingCard key={c.template} cue={c} busy={busy} onLink={onLink} />
+                ))}
+              </div>
+            </Section>
+          )}
+
+          {showAll && <Quiet cues={quiet} />}
+        </>
+      )}
+      </div>,
   );
 }
 
-export default function CuesPanel({ publicId, customer }: { publicId: string; customer: string | null }) {
-  const [runs, setRuns] = useState<CueRunOut[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+export default function CuesPanel({ cues, customer }: { cues: Cues; customer: string | null }) {
+  const { runs, latest, failed, busy, refusal, load, recheck, link } = cues;
   const [kind, setKind] = useState<ResourceKind>("server");
   const [resourceId, setResourceId] = useState("");
-
-  const load = useCallback(async () => {
-    try {
-      setRuns((await api.get<TicketCuesOut>(`/api/tickets/${publicId}/cues`)).runs);
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    }
-  }, [publicId]);
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
-    void load();
-  }, [load]);
-
-  const link = async (target: { kind: ResourceKind; resource_id: string }) => {
-    setBusy(true);
-    setRefusal(null);
     try {
-      await api.post(`/api/tickets/${publicId}/cues/resources`, { kind: target.kind, resource_id: target.resource_id });
-      setResourceId("");
-      await load();
-    } catch (err) {
-      setRefusal(
-        err instanceof ApiError ? (err.code && REFUSAL[err.code]) || err.message : "That didn't go through. Try again.",
-      );
-    } finally {
-      setBusy(false);
-    }
+      setShowAll(localStorage.getItem("cues.showAll") === "1");
+    } catch {}
+  }, []);
+
+  const toggleAll = () => {
+    setShowAll((on) => {
+      try {
+        localStorage.setItem("cues.showAll", on ? "0" : "1");
+      } catch {}
+      return !on;
+    });
   };
 
   if (failed) return <ErrorState compact title="The cloud checks didn't load" onRetry={() => void load()} />;
   if (runs === null) return <LoadingState rows={2} label="Loading cloud checks" />;
 
-  const latest = runs.at(-1);
   const earlier = runs.slice(0, -1).reverse();
-  const onLink: OnLink = (t) => void link(t);
+  const onLink: OnLink = (t) => void link(t).then((ok) => ok && setResourceId(""));
 
   return (
     <div className="flex flex-col gap-5">
@@ -572,8 +718,19 @@ export default function CuesPanel({ publicId, customer }: { publicId: string; cu
         </Alert>
       )}
 
+      {latest && latest.outcome !== "running" && (
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" size="sm" onClick={toggleAll}>
+            {showAll ? "Show only what needs a look" : "Show all checks"}
+          </Button>
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => void recheck()}>
+            <RefreshCw aria-hidden className={cn(busy && "motion-safe:animate-spin")} /> Re-check
+          </Button>
+        </div>
+      )}
+
       {latest ? (
-        <RunView run={latest} customer={customer} busy={busy} onLink={onLink} />
+        <RunView run={latest} customer={customer} busy={busy} onLink={onLink} showAll={showAll} />
       ) : (
         <p className="text-sm text-muted-foreground">No cloud checks yet. They run when the ticket reaches a team.</p>
       )}
@@ -592,7 +749,7 @@ export default function CuesPanel({ publicId, customer }: { publicId: string; cu
           </summary>
           <div className="flex flex-col gap-6 border-t border-border p-3">
             {earlier.map((run) => (
-              <RunView key={run.id} run={run} customer={customer} busy={busy} onLink={onLink} />
+              <RunView key={run.id} run={run} customer={customer} busy={busy} onLink={onLink} showAll={showAll} collapsible />
             ))}
           </div>
         </details>
@@ -602,7 +759,7 @@ export default function CuesPanel({ publicId, customer }: { publicId: string; cu
         className="flex flex-col gap-2 rounded-md border border-dashed border-border p-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (resourceId.trim()) void link({ kind, resource_id: resourceId.trim() });
+          if (resourceId.trim()) onLink({ kind, resource_id: resourceId.trim(), resource: resourceId.trim() });
         }}
       >
         <label htmlFor="cue-resource" className="text-sm font-medium">
