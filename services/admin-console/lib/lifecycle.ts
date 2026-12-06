@@ -134,7 +134,7 @@ export function parseCoordinates(coordinates: string | null): { x: number; y: nu
   return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
 }
 
-export const PALETTE = ["#6b665c", "#2d4f78", "#1f5c4a", "#2f6b45", "#85520b", "#a3271c", "#6a3d8a", "#0f6f7a"];
+export const PALETTE = ["#6b665c", "#2d4f78", "#ef0032", "#2f6b45", "#85520b", "#a3271c", "#6a3d8a", "#0f6f7a"];
 
 export interface StatusBrief {
   id: string;

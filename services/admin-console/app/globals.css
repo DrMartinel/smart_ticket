@@ -1,8 +1,10 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --radius: 0.375rem;
   --background: #f6f5f1;
   --foreground: #1f1d1a;
@@ -10,10 +12,10 @@
   --card-foreground: #1f1d1a;
   --popover: #ffffff;
   --popover-foreground: #1f1d1a;
-  --primary: #1f5c4a;
+  --primary: #ef0032;
   --primary-foreground: #ffffff;
-  --primary-hover: #174636;
-  --primary-soft: #e3ece7;
+  --primary-hover: #cc002b;
+  --primary-soft: #fdecef;
   --secondary: #efede6;
   --secondary-foreground: #1f1d1a;
   --muted: #efede6;
@@ -25,7 +27,7 @@
   --border: #dcd8cc;
   --border-strong: #c4bfb1;
   --input: #c4bfb1;
-  --ring: #1f5c4a;
+  --ring: #ef0032;
   --ok: #2f6b45;
   --ok-soft: #e4efe7;
   --info: #2d4f78;
@@ -50,49 +52,48 @@
   --motion-exit: 150ms;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #161513;
-    --foreground: #ece9e2;
-    --card: #1e1d1a;
-    --card-foreground: #ece9e2;
-    --popover: #1e1d1a;
-    --popover-foreground: #ece9e2;
-    --primary: #7cc3a5;
-    --primary-foreground: #10201a;
-    --primary-hover: #96d3b9;
-    --primary-soft: #1f2e28;
-    --secondary: #262420;
-    --secondary-foreground: #ece9e2;
-    --muted: #262420;
-    --muted-foreground: #a8a397;
-    --accent: #262420;
-    --accent-foreground: #ece9e2;
-    --destructive: #f08b80;
-    --destructive-foreground: #2a0f0c;
-    --border: #34312b;
-    --border-strong: #4a463e;
-    --input: #4a463e;
-    --ring: #7cc3a5;
-    --ok: #8cc9a2;
-    --ok-soft: #1c2a21;
-    --info: #9bb8dc;
-    --info-soft: #1d2531;
-    --warn: #e0b16a;
-    --warn-soft: #2c2416;
-    --danger: #f08b80;
-    --danger-soft: #331d1a;
-    --alert: #f2a66f;
-    --alert-soft: #33231a;
-    --proposal: #e2b866;
-    --proposal-soft: #2b2416;
-    --chart-late: #c93a30;
-    --chart-soon: #c08a1c;
-    --chart-calm: #57534a;
-    --chart-in: #4f8fd8;
-    --chart-out: #1f9d6c;
-    --elev-float: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 28px -6px rgb(0 0 0 / 0.55);
-  }
+:root.dark {
+  color-scheme: dark;
+  --background: #161513;
+  --foreground: #ece9e2;
+  --card: #1e1d1a;
+  --card-foreground: #ece9e2;
+  --popover: #1e1d1a;
+  --popover-foreground: #ece9e2;
+  --primary: #ff4d6d;
+  --primary-foreground: #1a060a;
+  --primary-hover: #ff6b86;
+  --primary-soft: #33161c;
+  --secondary: #262420;
+  --secondary-foreground: #ece9e2;
+  --muted: #262420;
+  --muted-foreground: #a8a397;
+  --accent: #262420;
+  --accent-foreground: #ece9e2;
+  --destructive: #f08b80;
+  --destructive-foreground: #2a0f0c;
+  --border: #34312b;
+  --border-strong: #4a463e;
+  --input: #4a463e;
+  --ring: #ff4d6d;
+  --ok: #8cc9a2;
+  --ok-soft: #1c2a21;
+  --info: #9bb8dc;
+  --info-soft: #1d2531;
+  --warn: #e0b16a;
+  --warn-soft: #2c2416;
+  --danger: #f08b80;
+  --danger-soft: #331d1a;
+  --alert: #f2a66f;
+  --alert-soft: #33231a;
+  --proposal: #e2b866;
+  --proposal-soft: #2b2416;
+  --chart-late: #c93a30;
+  --chart-soon: #c08a1c;
+  --chart-calm: #57534a;
+  --chart-in: #4f8fd8;
+  --chart-out: #1f9d6c;
+  --elev-float: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 28px -6px rgb(0 0 0 / 0.55);
 }
 
 @theme inline {

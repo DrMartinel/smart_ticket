@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ApiError, requesterApi } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 import type { ReopenOut } from "@/lib/types/generated";
 import { day } from "./Rating";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ export default function ReopenBox({
   until: string | null;
   onDone?: (result: ReopenOut) => void;
 }) {
+  const { t, locale } = useI18n();
   const [reason, setReason] = useState("");
   const [result, setResult] = useState<ReopenOut | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,8 +37,8 @@ export default function ReopenBox({
     } catch (err) {
       setError(
         err instanceof ApiError && err.code === "reason_required"
-          ? "Say what still doesn't work."
-          : "Couldn't reopen it. Try again in a moment.",
+          ? t("reopen.reasonRequired")
+          : t("reopen.error"),
       );
     } finally {
       setBusy(false);
@@ -45,14 +47,14 @@ export default function ReopenBox({
 
   if (result) {
     return result.reopened ? (
-      <p role="status" className="text-sm">Reopened. A person on the support team will take it from here.</p>
+      <p role="status" className="text-sm">{t("reopen.reopened")}</p>
     ) : (
       <p role="status" className="text-sm">
-        A new ticket{" "}
+        {t("reopen.linkedPre")}{" "}
         <Link href={`/tickets/${result.new_ticket}`} className="num text-primary underline">
           {result.new_ticket}
         </Link>{" "}
-        is linked to this one.
+        {t("reopen.linkedPost")}
       </p>
     );
   }
@@ -61,19 +63,19 @@ export default function ReopenBox({
     <div className="flex flex-col gap-2">
       <p className="text-xs text-muted-foreground">
         {until && !late
-          ? `You can reopen it until ${day(until)}. After that we open a new ticket linked to this one.`
-          : "It's been more than 7 days, so we'll open a new ticket linked to this one."}
+          ? t("reopen.until", { day: day(until, locale) })
+          : t("reopen.expired")}
       </p>
       <Textarea
         value={reason}
         onChange={(e) => setReason(e.target.value)}
         maxLength={2000}
-        placeholder="What still doesn't work?"
-        aria-label="Why it isn't solved"
+        placeholder={t("reopen.placeholder")}
+        aria-label={t("reopen.aria")}
         className="min-h-[64px] text-sm"
       />
       <Button variant="outline" onClick={() => void send()} disabled={busy || !reason.trim()} className="self-start">
-        {late ? "Open a new linked ticket" : "Reopen ticket"}
+        {late ? t("reopen.openLinked") : t("reopen.reopenBtn")}
       </Button>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
     </div>

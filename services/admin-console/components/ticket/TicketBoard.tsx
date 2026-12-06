@@ -14,6 +14,7 @@ import { useCategories } from "@/lib/categories";
 import { ownerText, statusText, teamText } from "@/lib/next-step";
 import { QUEUE_LABEL } from "@/lib/explain";
 import { humanize } from "@/lib/format";
+import { useI18n, type MessageKey } from "@/lib/i18n";
 import type { TicketMove } from "@/lib/lifecycle";
 import type { BoardCard, BoardColumn, StaffTicketBoard } from "@/lib/types/generated";
 import { Button } from "@/components/ui/button";
@@ -23,12 +24,12 @@ import { ErrorState, Skeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { P, can } from "@/lib/permissions";
 
-const COLUMNS: { key: BoardColumn; label: string; color: string; empty: string }[] = [
-  { key: "review", label: "Review", color: "var(--warn)", empty: "Nothing to review." },
-  { key: "to_claim", label: "To claim", color: "var(--primary)", empty: "Nothing waits to be claimed." },
-  { key: "in_progress", label: "In progress", color: "var(--info)", empty: "Nothing in progress." },
-  { key: "resolved", label: "Resolved", color: "var(--ok)", empty: "Nothing resolved." },
-  { key: "closed", label: "Closed", color: "var(--border-strong)", empty: "Nothing closed." },
+const COLUMNS: { key: BoardColumn; labelKey: MessageKey; color: string; emptyKey: MessageKey }[] = [
+  { key: "review", labelKey: "board.col.review", color: "var(--warn)", emptyKey: "board.empty.review" },
+  { key: "to_claim", labelKey: "board.col.to_claim", color: "var(--primary)", emptyKey: "board.empty.to_claim" },
+  { key: "in_progress", labelKey: "board.col.in_progress", color: "var(--info)", emptyKey: "board.empty.in_progress" },
+  { key: "resolved", labelKey: "board.col.resolved", color: "var(--ok)", emptyKey: "board.empty.resolved" },
+  { key: "closed", labelKey: "board.col.closed", color: "var(--border-strong)", emptyKey: "board.empty.closed" },
 ];
 
 interface Drag {
@@ -72,6 +73,7 @@ export default function TicketBoard({
   onOpen: OpenTicket;
   onMoved: () => void;
 }) {
+  const { t } = useI18n();
   const quickMove = useQuickMove(user, onOpen);
   const { categories } = useCategories();
   const [cards, setCards] = useState<BoardCard[] | null>(null);
@@ -80,6 +82,7 @@ export default function TicketBoard({
   const [over, setOver] = useState<BoardColumn | null>(null);
   const [choice, setChoice] = useState<{ card: BoardCard; to: BoardColumn; moves: TicketMove[] } | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(null);
+  const [canRetry, setCanRetry] = useState(false);
 
   const latest = useRef(0);
 
@@ -94,11 +97,14 @@ export default function TicketBoard({
       setCards(board.items);
       setCounts(board.counts);
       setUnavailable(null);
+      setCanRetry(false);
     } catch (err) {
       if (request !== latest.current) return;
-      setUnavailable(err instanceof ApiError && err.status === 403 ? "The board isn't available to your role." : "Couldn't load the board.");
+      const forbidden = err instanceof ApiError && err.status === 403;
+      setUnavailable(forbidden ? t("board.forbidden") : t("board.loadError"));
+      setCanRetry(!forbidden);
     }
-  }, [scope, filters, query]);
+  }, [scope, filters, query, t]);
 
   useEffect(() => {
     void load();
@@ -113,12 +119,12 @@ export default function TicketBoard({
     setClaiming(card.public_id);
     try {
       await api.post(`/api/tickets/${card.public_id}/${card.assignee ? "accept" : "take"}`, { expected_version: card.version });
-      toast.success(`${card.public_id} is yours to work on.`);
+      toast.success(t("board.claimed", { id: card.public_id }));
     } catch (err) {
       toast.error(
         err instanceof ApiError && err.code === "already_assigned"
-          ? `Someone took ${card.public_id} a moment ago.`
-          : `Couldn't claim ${card.public_id}. Try again.`,
+          ? t("board.alreadyClaimed", { id: card.public_id })
+          : t("board.claimError", { id: card.public_id }),
       );
     } finally {
       setClaiming(null);
@@ -162,9 +168,9 @@ export default function TicketBoard({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {unavailable ? (
-        <ErrorState title={unavailable} onRetry={unavailable.startsWith("Couldn't") ? () => void load() : undefined} />
+        <ErrorState title={unavailable} onRetry={canRetry ? () => void load() : undefined} />
       ) : !cards ? (
-        <div className="flex gap-3 overflow-hidden" role="status" aria-label="Loading the board">
+        <div className="flex gap-3 overflow-hidden" role="status" aria-label={t("board.loading")}>
           {columns.map((c) => (
             <div key={c.key} className="flex min-w-64 flex-1 flex-col gap-2 rounded-md border border-border bg-muted/60 p-3">
               <Skeleton className="h-4 w-24" />
@@ -176,6 +182,7 @@ export default function TicketBoard({
       ) : (
         <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-2" data-tour="board">
           {columns.map((column) => {
+            const colLabel = t(column.labelKey);
             const items = cards
               .filter((c) => c.column === column.key)
               .sort((a, b) => Number(isUnowned(b)) - Number(isUnowned(a)));
@@ -186,7 +193,7 @@ export default function TicketBoard({
             return (
               <section
                 key={column.key}
-                aria-label={column.label}
+                aria-label={colLabel}
                 onDragOver={(e) => {
                   if (allowed) {
                     e.preventDefault();
@@ -204,11 +211,11 @@ export default function TicketBoard({
               >
                 <div className="flex items-center gap-2 px-3 pb-2 pt-3">
                   <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: column.color }} />
-                  <h2 className="truncate text-sm font-semibold">{column.label}</h2>
+                  <h2 className="truncate text-sm font-semibold">{colLabel}</h2>
                   <span className="num text-xs text-muted-foreground">{total}</span>
                 </div>
                 <ul className="flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">
-                  {items.length === 0 && <li className="px-1 py-1 text-xs text-muted-foreground">{column.empty}</li>}
+                  {items.length === 0 && <li className="px-1 py-1 text-xs text-muted-foreground">{t(column.emptyKey)}</li>}
                   {items.map((c) => (
                     <li
                       key={c.public_id}
@@ -245,10 +252,10 @@ export default function TicketBoard({
                         {isUnowned(c) && (
                           <Badge variant="warn">
                             <UserRoundX aria-hidden />
-                            Nobody has it
+                            {t("board.nobodyHas")}
                           </Badge>
                         )}
-                        {statusText(c.status.name).toLowerCase() !== column.label.toLowerCase() && (
+                        {statusText(c.status.name).toLowerCase() !== colLabel.toLowerCase() && (
                           <Badge variant="neutral" title={c.review ? (QUEUE_LABEL[c.review.queue] ?? humanize(c.review.queue)) : undefined}>
                             {statusText(c.status.name)}
                           </Badge>
@@ -264,14 +271,14 @@ export default function TicketBoard({
                       </div>
                       {claimable(c) && (
                         <Button size="xs" variant="outline" className="mt-2" disabled={claiming !== null} onClick={() => void claim(c)}>
-                          {c.assignee ? "Claim" : "Take"}
+                          {c.assignee ? t("board.claim") : t("board.take")}
                         </Button>
                       )}
                     </li>
                   ))}
                   {total > items.length && (
                     <li className="px-1 py-1 text-xs text-muted-foreground">
-                      Showing the newest {items.length} of {total}. Search or filter to find the rest.
+                      {t("board.showingNewest", { shown: items.length, total })}
                     </li>
                   )}
                 </ul>
@@ -283,9 +290,9 @@ export default function TicketBoard({
       <Dialog open={choice !== null} onOpenChange={(shown) => !shown && setChoice(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Move {choice?.card.public_id}</DialogTitle>
+            <DialogTitle>{t("board.moveTitle", { id: choice?.card.public_id ?? "" })}</DialogTitle>
             <DialogDescription>
-              {COLUMNS.find((c) => c.key === choice?.to)?.label} has more than one status. Choose one.
+              {t("board.moveDesc", { col: choice ? t(COLUMNS.find((c) => c.key === choice.to)?.labelKey ?? "board.col.in_progress") : "" })}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2">

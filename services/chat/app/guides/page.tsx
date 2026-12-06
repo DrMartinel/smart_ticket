@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, type CSSProperties } from "react";
 import { useTours } from "@/components/tour/TourProvider";
 import { useAuth } from "@/lib/auth";
+import { useI18n } from "@/lib/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -13,7 +14,7 @@ export default function GuidesPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const { tours, done, start } = useTours();
-  const language = user?.language ?? "vi";
+  const { locale, t } = useI18n();
 
   useEffect(() => {
     if (!loading && !user) router.replace("/login");
@@ -26,14 +27,10 @@ export default function GuidesPage() {
       <main id="main" className="flex-1">
         <Page width="form" className="motion-page flex flex-col gap-5 px-4 py-6 sm:px-6">
           <PageHeader
-            eyebrow="Help"
+            eyebrow={t("guides.eyebrow")}
             vi="Hướng dẫn"
-            title="Guides"
-            description={
-              language === "vi"
-                ? "Mỗi hướng dẫn đi từng bước qua một phần của IT Help trên màn hình thật với dữ liệu mẫu an toàn — luôn dùng được kể cả khi bạn chưa có yêu cầu nào."
-                : "Each guide walks through one part of IT Help, step by step, on the real screens using safe sample data — even before you have any requests."
-            }
+            title={t("guides.title")}
+            description={t("guides.desc")}
           />
           <ul className="flex flex-col gap-3">
             {tours.map((tour, idx) => (
@@ -45,16 +42,16 @@ export default function GuidesPage() {
               >
                 <li className="flex flex-col gap-2 px-4 py-4">
                   <div className="flex items-start justify-between gap-3">
-                    <h2 className="font-medium">{tour.title[language]}</h2>
-                    {done.includes(tour.id) && <Badge variant="ok">{language === "vi" ? "Đã xem" : "Done"}</Badge>}
+                    <h2 className="font-medium">{tour.title[locale]}</h2>
+                    {done.includes(tour.id) && <Badge variant="ok">{t("guides.done")}</Badge>}
                   </div>
-                  <p className="text-sm text-muted-foreground">{tour.summary[language]}</p>
+                  <p className="text-sm text-muted-foreground">{tour.summary[locale]}</p>
                   <div className="flex items-center justify-between gap-3 pt-1">
                     <span className="text-xs text-muted-foreground">
-                      <span className="num">{tour.steps.length}</span> {language === "vi" ? "bước" : "steps"}
+                      <span className="num">{tour.steps.length}</span> {t("guides.steps")}
                     </span>
                     <Button size="sm" variant={done.includes(tour.id) ? "outline" : "default"} onClick={() => start(tour.id)}>
-                      {done.includes(tour.id) ? (language === "vi" ? "Xem lại" : "Replay") : language === "vi" ? "Bắt đầu" : "Start"}
+                      {done.includes(tour.id) ? t("guides.replay") : t("guides.start")}
                     </Button>
                   </div>
                 </li>

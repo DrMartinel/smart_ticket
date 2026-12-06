@@ -9,6 +9,7 @@ import { Dialog as DialogPrimitive } from "radix-ui";
 import { Bot, Plus, X } from "lucide-react";
 import { AGENT_MESSAGE_MAX, TOOL_LABEL, useAgentConversation, type ActionResult, type AgentRow } from "@/lib/agent";
 import { reasonText } from "@/lib/explain";
+import { useI18n, type MessageKey } from "@/lib/i18n";
 import { CHANGE_LABEL, RESOURCE_LABEL, changeOf, resourceOfPath } from "@/lib/infra";
 import type { AgentActionOut, AgentReceiptOut } from "@/lib/types/generated";
 import { Badge } from "@/components/ui/badge";
@@ -19,13 +20,13 @@ import { cn } from "@/lib/utils";
 import AgentTrace from "@/components/AgentTrace";
 import QueryReceipts from "@/components/infra/QueryReceipts";
 
-const OUTCOME: Record<AgentReceiptOut["outcome"], { label: string; variant: "ok" | "info" | "warn" | "danger" }> = {
-  done: { label: "Done", variant: "ok" },
-  awaiting_confirmation: { label: "Needs your OK", variant: "info" },
-  draft_waiting: { label: "Draft waiting", variant: "info" },
-  refused: { label: "Not allowed", variant: "warn" },
-  failed: { label: "Failed", variant: "danger" },
-  unknown: { label: "Not sure it went through", variant: "warn" },
+const OUTCOME_KEY: Record<AgentReceiptOut["outcome"], { key: MessageKey; variant: "ok" | "info" | "warn" | "danger" }> = {
+  done: { key: "agent.outcome.done", variant: "ok" },
+  awaiting_confirmation: { key: "agent.outcome.awaiting_confirmation", variant: "info" },
+  draft_waiting: { key: "agent.outcome.draft_waiting", variant: "info" },
+  refused: { key: "agent.outcome.refused", variant: "warn" },
+  failed: { key: "agent.outcome.failed", variant: "danger" },
+  unknown: { key: "agent.outcome.unknown", variant: "warn" },
 };
 
 function decoded(segment: string): string {
@@ -48,6 +49,7 @@ function pageOf(path: string): { href: string; label: string } | null {
 }
 
 export default function AgentPanel() {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const agent = useAgentConversation(open);
   const [draft, setDraft] = useState("");
@@ -64,14 +66,14 @@ export default function AgentPanel() {
       <DialogPrimitive.Trigger asChild>
         <Button
           size="sm"
-          aria-label="Open the assistant"
+          aria-label={t("agent.openBtn")}
           className={cn(
             "fixed right-4 bottom-4 z-30 shadow-float transition-[transform,opacity,background-color] duration-200 ease-out",
             open && "pointer-events-none scale-95 opacity-0",
           )}
         >
           <Bot aria-hidden />
-          <span className="hidden sm:inline">Assistant</span>
+          <span className="hidden sm:inline">{t("agent.label")}</span>
         </Button>
       </DialogPrimitive.Trigger>
       <DialogPrimitive.Portal>
@@ -80,15 +82,15 @@ export default function AgentPanel() {
           className="fixed inset-y-0 right-0 z-50 flex w-[min(420px,100vw)] flex-col border-l border-border bg-card shadow-float duration-200 ease-out data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-right data-[state=closed]:duration-150 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-right"
         >
           <div className="flex h-14 items-center justify-between gap-2 border-b border-border pr-2 pl-4">
-            <DialogPrimitive.Title className="text-sm font-semibold">Assistant</DialogPrimitive.Title>
+            <DialogPrimitive.Title className="text-sm font-semibold">{t("agent.label")}</DialogPrimitive.Title>
             <DialogPrimitive.Description className="sr-only">
-              Ask the assistant to look things up or prepare changes for you to confirm.
+              {t("agent.srDesc")}
             </DialogPrimitive.Description>
             <div className="flex items-center gap-1">
               <Button variant="ghost" size="sm" onClick={() => void agent.startNew()} disabled={agent.busy}>
-                <Plus aria-hidden /> New
+                <Plus aria-hidden /> {t("agent.new")}
               </Button>
-              <DialogPrimitive.Close aria-label="Close the assistant" className="inline-flex size-9 items-center justify-center rounded-md hover:bg-muted">
+              <DialogPrimitive.Close aria-label={t("agent.closeBtn")} className="inline-flex size-9 items-center justify-center rounded-md hover:bg-muted">
                 <X className="size-4" />
               </DialogPrimitive.Close>
             </div>
@@ -96,8 +98,7 @@ export default function AgentPanel() {
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 text-sm">
             {agent.rows.length === 0 ? (
               <p className="text-muted-foreground">
-                Ask about tickets or your review queue. The assistant acts as you; it asks before any change, and
-                decisions it suggests wait as drafts on the ticket for you to apply.
+                {t("agent.emptyHint")}
               </p>
             ) : (
               agent.rows.map((row) => (
@@ -135,12 +136,12 @@ export default function AgentPanel() {
               }}
               maxLength={AGENT_MESSAGE_MAX}
               rows={2}
-              aria-label="Message to the assistant"
-              placeholder="e.g. Which items in my review queue look straightforward?"
+              aria-label={t("agent.placeholder")}
+              placeholder={t("agent.placeholder")}
             />
             <div className="flex justify-end">
               <Button type="submit" size="sm" disabled={agent.busy || !draft.trim()}>
-                Send
+                {t("agent.send")}
               </Button>
             </div>
           </form>
@@ -173,10 +174,11 @@ function Turn({
   busy: boolean;
   onAsk: (text: string) => void;
 }) {
+  const { t } = useI18n();
   if (row.kind === "ended") {
     return (
       <p role="status" className="motion-card-pop border-t border-border pt-3 text-center text-xs text-muted-foreground">
-        That conversation ended, so this starts a new one.
+        {t("agent.emptyHint")}
       </p>
     );
   }
@@ -189,7 +191,7 @@ function Turn({
           <AgentTrace trace={row.turn.trace} running />
         ) : (
           <p role="status" className="motion-msg-reply text-muted-foreground">
-            Working on it…
+            {t("agent.working")}…
           </p>
         )
       ) : row.kind === "failed" ? (
@@ -198,7 +200,7 @@ function Turn({
             {row.error}
           </p>
           <Button size="sm" variant="ghost" onClick={() => onRetry(row.key)}>
-            Retry
+            {t("state.tryAgain")}
           </Button>
         </div>
       ) : (
@@ -206,7 +208,7 @@ function Turn({
           <p className="whitespace-pre-wrap">{row.turn.reply}</p>
           {row.turn.trace && <AgentTrace trace={row.turn.trace} />}
           {row.turn.state === "replied" && (row.turn.choices ?? []).length > 0 && (
-            <div role="group" aria-label="Choose one" className="flex flex-wrap gap-2">
+            <div role="group" className="flex flex-wrap gap-2">
               {(row.turn.choices ?? []).map((c) => (
                 <Button key={`${c.kind}:${c.id ?? ""}`} size="sm" variant="outline" disabled={busy} onClick={() => onAsk(c.label)}>
                   {c.label}
@@ -215,14 +217,16 @@ function Turn({
             </div>
           )}
           {row.turn.state === "handed_off" && row.turn.stop_reason && (
-            <p className="text-xs text-muted-foreground">Stopped: {reasonText(row.turn.stop_reason)}</p>
+            <p className="text-xs text-muted-foreground">{reasonText(row.turn.stop_reason)}</p>
           )}
           {row.turn.receipts.length > 0 && (
-            <ul aria-label="What the assistant did" className="flex flex-col gap-1.5 border-t border-border pt-2">
+            <ul className="flex flex-col gap-1.5 border-t border-border pt-2">
               {row.turn.receipts.map((r, i) => {
                 const page = pageOf(r.path);
                 const result = r.action_id ? results[r.action_id] : undefined;
-                const badge = result ? { label: result.label, variant: result.tone } : OUTCOME[r.outcome];
+                const badge = result
+                  ? { label: result.label, variant: result.tone }
+                  : { label: t(OUTCOME_KEY[r.outcome].key), variant: OUTCOME_KEY[r.outcome].variant };
                 return (
                   <li key={i} className="flex flex-wrap items-center gap-2">
                     <Badge variant={badge.variant}>{badge.label}</Badge>
@@ -277,12 +281,13 @@ function ConfirmCard({
   onConfirm: () => void;
   onDismiss: () => void;
 }) {
+  const { t } = useI18n();
   const payload = (action.arguments.payload ?? {}) as Record<string, unknown>;
   const page = pageOf(action.path);
   const change = changeOf(action);
   const resource = resourceOfPath(action.path);
   return (
-    <Card className="motion-card-pop flex flex-col gap-2 border-info/40 px-3 py-2.5" aria-label="Confirm this change">
+    <Card className="motion-card-pop flex flex-col gap-2 border-info/40 px-3 py-2.5" aria-label={t("agent.confirmAria")}>
       <p className="font-medium">
         {TOOL_LABEL[action.tool] ?? action.tool}
         {page && <span className="font-normal text-muted-foreground"> · {page.label}</span>}
@@ -313,10 +318,10 @@ function ConfirmCard({
       )}
       <div className="flex gap-2">
         <Button size="sm" onClick={onConfirm} disabled={busy}>
-          Send
+          {t("agent.send")}
         </Button>
         <Button size="sm" variant="ghost" onClick={onDismiss} disabled={busy}>
-          Cancel
+          {t("agent.cancel")}
         </Button>
       </div>
     </Card>

@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useI18n } from "@/lib/i18n";
 
 export default function SignOutDialog({
   open,
@@ -15,6 +16,7 @@ export default function SignOutDialog({
   onConfirm: () => Promise<void>;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const signOut = async () => {
     setBusy(true);
@@ -29,17 +31,17 @@ export default function SignOutDialog({
     <Dialog open={open} onOpenChange={(next) => !next && !busy && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Sign out?</DialogTitle>
+          <DialogTitle>{t("signOut.title")}</DialogTitle>
           <DialogDescription>
-            You&apos;ll be signed out of IT Help and of your company account in this browser.
+            {t("signOut.desc")}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={busy}>
-            Cancel
+            {t("signOut.cancel")}
           </Button>
           <Button onClick={() => void signOut()} disabled={busy}>
-            {busy ? "Signing out…" : "Sign out"}
+            {busy ? t("signOut.busy") : t("signOut.confirm")}
           </Button>
         </DialogFooter>
       </DialogContent>

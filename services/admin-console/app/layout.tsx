@@ -3,6 +3,8 @@ import { Suspense } from "react";
 import { IBM_Plex_Mono, IBM_Plex_Sans, IBM_Plex_Serif } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/lib/auth";
+import { I18nProvider } from "@/lib/i18n";
+import { ThemeProvider } from "@/lib/theme";
 import AppShell from "@/components/AppShell";
 import { TourProvider } from "@/components/tour/TourProvider";
 import { Toaster } from "@/components/ui/toast";
@@ -21,19 +23,40 @@ export const metadata: Metadata = {
   description: "Tickets, review, routing and help-page governance for Smart Ticket Triage. Humans decide, AI proposes.",
 };
 
+const INIT_THEME_AND_LOCALE_SCRIPT = `(() => {
+  try {
+    var t = localStorage.getItem("st_theme");
+    if (t !== "light" && t !== "dark") {
+      t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    var r = document.documentElement;
+    r.classList.toggle("dark", t === "dark");
+    r.style.colorScheme = t;
+    var l = localStorage.getItem("st_locale");
+    if (l === "en" || l === "vi") r.lang = l;
+  } catch (e) {}
+})();`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${sans.variable} ${serif.variable} ${mono.variable}`}>
+    <html lang="en" suppressHydrationWarning className={`${sans.variable} ${serif.variable} ${mono.variable}`}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: INIT_THEME_AND_LOCALE_SCRIPT }} />
+      </head>
       <body>
-        <AuthProvider>
-          <Suspense>
-            <Toaster>
-              <TourProvider>
-                <AppShell>{children}</AppShell>
-              </TourProvider>
-            </Toaster>
-          </Suspense>
-        </AuthProvider>
+        <ThemeProvider>
+          <I18nProvider>
+            <AuthProvider>
+              <Suspense>
+                <Toaster>
+                  <TourProvider>
+                    <AppShell>{children}</AppShell>
+                  </TourProvider>
+                </Toaster>
+              </Suspense>
+            </AuthProvider>
+          </I18nProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

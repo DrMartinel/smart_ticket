@@ -1,6 +1,7 @@
 "use client";
 
 import { Card } from "@/components/ui/card";
+import { useI18n } from "@/lib/i18n";
 
 // The masking placeholders core-api writes in place of PII, e.g. [EMAIL_1].
 export const PLACEHOLDER = /\[[A-Z]+(?:_[A-Z]+)*_\d+\]/;
@@ -16,15 +17,16 @@ export function Question({
   at?: string;
   ticket?: string;
 }) {
+  const { t } = useI18n();
   return (
     <article className="motion-msg-user flex flex-col items-end gap-1.5">
-      <Byline who="You" at={at} ticket={ticket} />
+      <Byline who={t("turn.you")} at={at} ticket={ticket} />
       <div className="ml-auto max-w-[92%] whitespace-pre-wrap break-words rounded-md bg-muted px-4 py-3 text-[15px] leading-6 sm:max-w-[85%]">
         {text}
       </div>
       {masked && (
         <p className="text-xs text-muted-foreground">
-          Personal details (shown in brackets) were removed before anyone else read this.
+          {t("turn.maskedNote")}
         </p>
       )}
     </article>
@@ -32,9 +34,10 @@ export function Question({
 }
 
 export function Reply({ children }: { children: React.ReactNode }) {
+  const { t } = useI18n();
   return (
     <article className="motion-msg-reply flex flex-col gap-1.5">
-      <Byline who="IT Help" />
+      <Byline who={t("turn.assistant")} />
       <Card className="border-l-2 border-l-primary px-4 py-3.5 text-[15px] leading-6">{children}</Card>
     </article>
   );
@@ -59,6 +62,7 @@ function formatTime(iso: string): string {
 }
 
 export function Working({ label, slow = false }: { label: string; slow?: boolean }) {
+  const { t } = useI18n();
   return (
     <div role="status" className="flex flex-col gap-2">
       <p className="flex items-center gap-2 text-muted-foreground">
@@ -72,7 +76,7 @@ export function Working({ label, slow = false }: { label: string; slow?: boolean
       <span className="progress" aria-hidden />
       {slow && (
         <p className="motion-card-pop text-xs text-muted-foreground">
-          This is taking longer than usual. You can leave; the answer will be here when you return.
+          {t("turn.slowNote")}
         </p>
       )}
     </div>

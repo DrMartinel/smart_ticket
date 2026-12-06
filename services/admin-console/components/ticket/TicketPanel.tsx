@@ -7,6 +7,7 @@ import { Maximize2, X } from "lucide-react";
 import Link from "next/link";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import TicketView from "@/components/ticket/TicketView";
+import { useI18n } from "@/lib/i18n";
 
 const ICON = "inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground";
 
@@ -29,6 +30,7 @@ export default function TicketPanel({
   onChanged: () => void;
   onOpen: (id: string) => void;
 }) {
+  const { t } = useI18n();
   const panel = useRef<HTMLDivElement>(null);
   const shown = useRef<string | null>(null);
   const [lastId, setLastId] = useState<string | null>(id);
@@ -65,11 +67,11 @@ export default function TicketPanel({
           <DialogPrimitive.Title className="sr-only">Ticket {displayId}</DialogPrimitive.Title>
           <div className="flex shrink-0 justify-end gap-1 px-3 pt-3">
             {displayId && (
-              <Link href={`/tickets/${displayId}`} aria-label="Open as a page" title="Open as a page" className={`${ICON} radiate transition-colors duration-150`}>
+              <Link href={`/tickets/${displayId}`} aria-label={t("panel.openAsPage")} title={t("panel.openAsPage")} className={`${ICON} radiate transition-colors duration-150`}>
                 <Maximize2 className="size-4" aria-hidden />
               </Link>
             )}
-            <DialogPrimitive.Close aria-label="Close" title="Close" className={`${ICON} transition-colors duration-150`}>
+            <DialogPrimitive.Close aria-label={t("panel.close")} title={t("panel.close")} className={`${ICON} transition-colors duration-150`}>
               <X className="size-4" aria-hidden />
             </DialogPrimitive.Close>
           </div>

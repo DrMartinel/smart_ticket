@@ -13,6 +13,7 @@ import type {
 } from "@/lib/types/generated";
 import type { ActionResult, AgentRow } from "@/lib/agent";
 import { agentApi } from "@/lib/api";
+import { useI18n, type MessageKey } from "@/lib/i18n";
 import { CLOUD_TOOL_LABEL } from "@/lib/infra";
 import AnswerText from "./AnswerText";
 import AgentTrace from "./AgentTrace";
@@ -33,13 +34,19 @@ const TOOL_LABEL: Record<string, string> = {
   ...CLOUD_TOOL_LABEL,
 };
 
-const OUTCOME: Record<AgentReceiptOut["outcome"], { label: string; variant: "ok" | "info" | "warn" | "danger" }> = {
-  done: { label: "Done", variant: "ok" },
-  awaiting_confirmation: { label: "Needs your OK", variant: "info" },
-  draft_waiting: { label: "Draft waiting", variant: "info" },
-  refused: { label: "Not allowed", variant: "warn" },
-  failed: { label: "Failed", variant: "danger" },
-  unknown: { label: "Not sure it went through", variant: "warn" },
+const OUTCOME_KEY: Record<AgentReceiptOut["outcome"], { key: MessageKey; variant: "ok" | "info" | "warn" | "danger" }> = {
+  done: { key: "outcome.done", variant: "ok" },
+  awaiting_confirmation: { key: "outcome.awaiting_confirmation", variant: "info" },
+  draft_waiting: { key: "outcome.draft_waiting", variant: "info" },
+  refused: { key: "outcome.refused", variant: "warn" },
+  failed: { key: "outcome.failed", variant: "danger" },
+  unknown: { key: "outcome.unknown", variant: "warn" },
+};
+
+const TOOL_KEY: Record<string, MessageKey> = {
+  request_ticket: "tool.request_ticket",
+  reply_to_my_ticket: "tool.reply_to_my_ticket",
+  reopen_my_ticket: "tool.reopen_my_ticket",
 };
 
 const TICKET_IN_PATH = /\/tickets\/([^/]+)/;
@@ -87,10 +94,11 @@ export default function AgentTurnView({
   busy: boolean;
   viewingEnded: boolean;
 }) {
+  const { t: tr } = useI18n();
   if (row.kind === "ended") {
     return (
       <p role="status" className="motion-surface-in border-t border-border pt-3 text-center text-xs text-muted-foreground">
-        That conversation ended, so this starts a new one.
+        {tr("turn.endedRow")}
       </p>
     );
   }
@@ -99,7 +107,7 @@ export default function AgentTurnView({
       <>
         <Question text={row.text} />
         <Reply>
-          <Working label="Sending" />
+          <Working label={tr("turn.sending")} />
         </Reply>
       </>
     );
@@ -128,7 +136,7 @@ export default function AgentTurnView({
           t.trace ? (
             <AgentTrace trace={t.trace} running />
           ) : (
-            <Working label="The assistant is working on it" />
+            <Working label={tr("turn.working")} />
           )
         ) : (
           <div className="motion-card-pop flex flex-col gap-3">
@@ -147,7 +155,7 @@ export default function AgentTurnView({
               language={t.language}
             />
             {acts.length > 0 && (
-              <ul aria-label="What the assistant did" className="flex flex-col gap-1.5 border-t border-border pt-3">
+              <ul aria-label={tr("turn.whatDid")} className="flex flex-col gap-1.5 border-t border-border pt-3">
                 {acts.map((r, i) => (
                   <Receipt key={i} receipt={r} result={r.action_id ? results[r.action_id] : undefined} />
                 ))}
@@ -214,12 +222,16 @@ export default function AgentTurnView({
 }
 
 function Receipt({ receipt, result }: { receipt: AgentReceiptOut; result: ActionResult | undefined }) {
-  const outcome = result ? { label: result.label, variant: result.tone } : OUTCOME[receipt.outcome];
+  const { t } = useI18n();
+  const outcome = result
+    ? { label: result.label, variant: result.tone }
+    : { label: t(OUTCOME_KEY[receipt.outcome].key), variant: OUTCOME_KEY[receipt.outcome].variant };
+  const toolLabel = TOOL_KEY[receipt.tool] ? t(TOOL_KEY[receipt.tool]) : (TOOL_LABEL[receipt.tool] ?? receipt.tool);
   const ticket = ticketIn(receipt.path);
   return (
     <li className="flex flex-wrap items-center gap-2 text-sm">
       <Badge variant={outcome.variant}>{outcome.label}</Badge>
-      <span>{TOOL_LABEL[receipt.tool] ?? receipt.tool}</span>
+      <span>{toolLabel}</span>
       {ticket && (
         <Link href={`/tickets/${encodeURIComponent(ticket)}`} className="num text-primary hover:underline">
           {ticket}
@@ -242,20 +254,21 @@ function ConfirmCard({
   onConfirm: () => void;
   onDismiss: () => void;
 }) {
+  const { t } = useI18n();
   const payload = (action.arguments.payload ?? {}) as Record<string, unknown>;
   const text = typeof payload.body === "string" ? payload.body : typeof payload.reason === "string" ? payload.reason : null;
   const ticket = ticketIn(action.path);
+  const toolLabel = TOOL_KEY[action.tool] ? t(TOOL_KEY[action.tool]) : (TOOL_LABEL[action.tool] ?? action.tool);
   return (
-    <Card className="motion-card-pop flex flex-col gap-3 border-info/40 px-4 py-3" aria-label="Confirm this change">
+    <Card className="motion-card-pop flex flex-col gap-3 border-info/40 px-4 py-3" aria-label={t("turn.confirmAria")}>
       <p className="text-sm font-medium">
-        {TOOL_LABEL[action.tool] ?? action.tool}
+        {toolLabel}
         {ticket && <span className="num"> · {ticket}</span>}
       </p>
       {action.target_kind === "server" && <ServerChange action={action} />}
       {text && <blockquote className="whitespace-pre-wrap rounded-md bg-muted px-3 py-2 text-sm">{text}</blockquote>}
       <p className="text-xs text-muted-foreground">
-        Nothing is sent until you choose Send. This expires at{" "}
-        {new Date(action.expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.
+        {t("turn.confirmWarning", { time: new Date(action.expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}
       </p>
       {error && (
         <p role="alert" className="text-sm text-danger">
@@ -264,10 +277,10 @@ function ConfirmCard({
       )}
       <div className="flex gap-2">
         <Button size="sm" onClick={onConfirm} disabled={busy}>
-          Send
+          {t("composer.send")}
         </Button>
         <Button size="sm" variant="ghost" onClick={onDismiss} disabled={busy}>
-          Cancel
+          {t("turn.cancel")}
         </Button>
       </div>
     </Card>
@@ -275,13 +288,14 @@ function ConfirmCard({
 }
 
 function Handoff({ publicId, ticket }: { publicId: string; ticket: ChatTurnOut | undefined }) {
+  const { t } = useI18n();
   const link = (
     <Link href={`/tickets/${encodeURIComponent(publicId)}`} className="num text-primary hover:underline">
       {publicId}
     </Link>
   );
-  if (!ticket || ticket.state === "thinking") return <Working label="Passing this to the helpdesk" />;
-  return <p className="motion-surface-in border-t border-border pt-3 text-sm">Your message is with support as {link}.</p>;
+  if (!ticket || ticket.state === "thinking") return <Working label={t("turn.passingHandoff")} />;
+  return <p className="motion-surface-in border-t border-border pt-3 text-sm">{t("turn.handoffDone")} {link}.</p>;
 }
 
 /** The reply's choices as buttons; a press hands the choice to `onPick`. */
@@ -294,8 +308,9 @@ function ChoiceCard({
   disabled: boolean;
   onPick: (choice: AgentChoiceOut) => void;
 }) {
+  const { t } = useI18n();
   return (
-    <div role="group" aria-label="Choose one" className="motion-surface-in flex flex-wrap gap-2">
+    <div role="group" aria-label={t("turn.chooseOne")} className="motion-surface-in flex flex-wrap gap-2">
       {choices.map((c) => (
         <Button
           key={`${c.kind}:${c.id ?? ""}`}
@@ -382,6 +397,7 @@ function TicketDraft({
   label: string;
   onOpen: (sent?: AgentTicketIn) => void;
 }) {
+  const { t } = useI18n();
   const [subject, setSubject] = useState(draft?.subject ?? "");
   const [body, setBody] = useState(draft?.body ?? "");
   const [drafted, setDrafted] = useState(draft?.drafted ?? false);
@@ -423,13 +439,13 @@ function TicketDraft({
     >
       <p className="text-xs text-muted-foreground" role={drafting ? "status" : undefined}>
         {drafting
-          ? "Drafting your ticket from our conversation…"
+          ? t("turn.drafting")
           : drafted
-            ? "I drafted your ticket from our conversation. Check it and change anything before you send it."
-            : "Your ticket, from your message. Change anything before you send it."}
+            ? t("turn.drafted")
+            : t("turn.draftManual")}
       </p>
       <label className="flex flex-col gap-1">
-        <span className="text-xs font-medium">Subject</span>
+        <span className="text-xs font-medium">{t("turn.subject")}</span>
         <Input
           value={subject}
           maxLength={200}
@@ -441,7 +457,7 @@ function TicketDraft({
         />
       </label>
       <label className="flex flex-col gap-1">
-        <span className="text-xs font-medium">Details</span>
+        <span className="text-xs font-medium">{t("turn.details")}</span>
         <Textarea
           rows={5}
           value={body}
@@ -455,7 +471,7 @@ function TicketDraft({
       </label>
       {HIDDEN_DETAIL.test(`${subject} ${body}`) && (
         <p className="text-xs text-muted-foreground">
-          Items in brackets, like [PHONE_VN_1], stand for details we keep hidden. Leave them as they are.
+          {t("turn.hiddenDetail")}
         </p>
       )}
       <div>
@@ -481,15 +497,16 @@ function TicketOffer({
   error: string | undefined;
   onOpen: (sent?: AgentTicketIn) => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="motion-surface-in flex flex-col gap-2 border-t border-border pt-3 text-sm">
-      <p>A person can take this from here. Open a ticket?</p>
+      <p>{t("turn.offerPrompt")}</p>
       {error && (
         <p role="alert" className="text-danger">
           {error}
         </p>
       )}
-      <TicketDraft turnId={turnId} draft={draft} busy={busy} label="Open a ticket" onOpen={onOpen} />
+      <TicketDraft turnId={turnId} draft={draft} busy={busy} label={t("turn.openTicket")} onOpen={onOpen} />
     </div>
   );
 }

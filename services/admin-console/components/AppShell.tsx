@@ -38,13 +38,50 @@ import {
 } from "lucide-react";
 import { useAuth, type CurrentUser } from "@/lib/auth";
 import { adminGroups, areaOf, isActive, type AdminLink } from "@/lib/areas";
+import { useI18n, type MessageKey } from "@/lib/i18n";
 import { P, can } from "@/lib/permissions";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import AgentPanel from "./AgentPanel";
 import NotificationBell from "./NotificationBell";
+import { ThemeLangControls } from "./ThemeLangControls";
 import { useTours } from "./tour/TourProvider";
+
+const ADMIN_GROUP_KEYS: Record<string, MessageKey> = {
+  Insights: "admin.group.Insights",
+  Governance: "admin.group.Governance",
+  Settings: "admin.group.Settings",
+};
+
+const ADMIN_LINK_KEYS: Record<string, MessageKey> = {
+  Dashboard: "admin.link.Dashboard",
+  Reports: "admin.link.Reports",
+  "Security alerts": "admin.link.Security alerts",
+  "Help pages": "admin.link.Help pages",
+  "Authority queue": "admin.link.Authority queue",
+  "All help pages": "admin.link.All help pages",
+  "Authority log": "admin.link.Authority log",
+  Rollout: "admin.link.Rollout",
+  Thresholds: "admin.link.Thresholds",
+  Categories: "admin.link.Categories",
+  Customers: "admin.link.Customers",
+  Workflows: "admin.link.Workflows",
+  SLA: "admin.link.SLA",
+  Policies: "admin.link.Policies",
+  Calendars: "admin.link.Calendars",
+  Holidays: "admin.link.Holidays",
+  "People & access": "admin.link.People & access",
+  People: "admin.link.People",
+  Departments: "admin.link.Departments",
+  Roles: "admin.link.Roles",
+  "Access reviews": "admin.link.Access reviews",
+  Notifications: "admin.link.Notifications",
+  Matrix: "admin.link.Matrix",
+  "Delivery log": "admin.link.Delivery log",
+  Webhooks: "admin.link.Webhooks",
+  Runbooks: "admin.link.Runbooks",
+};
 
 function adminIconFor(link: AdminLink): LucideIcon {
   if (link.href.startsWith("/admin/dashboard")) return LayoutDashboard;
@@ -81,6 +118,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "";
   const search = useSearchParams();
   const { user } = useAuth();
+  const { t } = useI18n();
   const { expandSidebar, phaseKey } = useTours();
   const [drawer, setDrawer] = useState(false);
   const [pinned, setPinned] = useState(false);
@@ -128,14 +166,14 @@ export default function AppShell({ children }: { children: ReactNode }) {
         href="#main"
         className="sr-only z-[70] rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
       >
-        Skip to content
+        {t("nav.skipToContent")}
       </a>
 
       <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-2 border-b border-border bg-card/95 px-2 backdrop-blur-sm lg:hidden">
         <button
           type="button"
           onClick={() => setDrawer(true)}
-          aria-label="Open navigation"
+          aria-label={t("nav.openNav")}
           className="inline-flex size-11 items-center justify-center rounded-md text-foreground hover:bg-muted"
         >
           <Menu className="size-5" />
@@ -143,6 +181,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <Link href={home} className="min-w-0 flex-1 truncate">
           <Brand collapsed={false} />
         </Link>
+        <ThemeLangControls variant="header" />
         <NotificationBell />
       </header>
 
@@ -150,11 +189,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <DialogPrimitive.Portal>
           <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[rgb(22_21_19/0.45)] duration-200 ease-out data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:duration-150 data-[state=open]:animate-in data-[state=open]:fade-in-0 lg:hidden" />
           <DialogPrimitive.Content className="fixed inset-y-0 left-0 z-50 flex w-[min(300px,86vw)] flex-col bg-card shadow-float duration-200 ease-out data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left data-[state=closed]:duration-150 data-[state=open]:animate-in data-[state=open]:slide-in-from-left lg:hidden">
-            <DialogPrimitive.Title className="sr-only">Navigation</DialogPrimitive.Title>
-            <DialogPrimitive.Description className="sr-only">The console&apos;s pages</DialogPrimitive.Description>
+            <DialogPrimitive.Title className="sr-only">{t("nav.navTitle")}</DialogPrimitive.Title>
+            <DialogPrimitive.Description className="sr-only">{t("nav.navDesc")}</DialogPrimitive.Description>
             <div className="flex h-14 items-center justify-between border-b border-border pr-2 pl-5">
               <Brand collapsed={false} />
-              <DialogPrimitive.Close aria-label="Close navigation" className="inline-flex size-11 items-center justify-center rounded-md hover:bg-muted">
+              <DialogPrimitive.Close aria-label={t("nav.closeNav")} className="inline-flex size-11 items-center justify-center rounded-md hover:bg-muted">
                 <X className="size-5" />
               </DialogPrimitive.Close>
             </div>
@@ -192,7 +231,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             collapsed ? "justify-center px-2" : "justify-between gap-1 pr-2 pl-4",
           )}
         >
-          <Link href={home} className="min-w-0" title="Smart Ticket">
+          <Link href={home} className="min-w-0" title={t("brand.title")}>
             <Brand collapsed={collapsed} />
           </Link>
           {!collapsed && (
@@ -201,8 +240,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={() => setPinned((p) => !p)}
-                aria-label={pinned ? "Unpin sidebar (auto-collapse)" : "Pin sidebar open"}
-                title={pinned ? "Unpin sidebar (auto-collapse)" : "Pin sidebar open"}
+                aria-label={pinned ? t("nav.unpin") : t("nav.pin")}
+                title={pinned ? t("nav.unpin") : t("nav.pin")}
                 className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 {pinned ? <PinOff className="size-4" aria-hidden /> : <Pin className="size-4" aria-hidden />}
@@ -228,6 +267,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
 }
 
 function Brand({ collapsed }: { collapsed: boolean }) {
+  const { t } = useI18n();
   return (
     <span className="flex items-center gap-2.5">
       <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary font-display text-sm font-semibold text-primary-foreground">
@@ -235,8 +275,8 @@ function Brand({ collapsed }: { collapsed: boolean }) {
       </span>
       {!collapsed && (
         <span className="min-w-0 leading-tight">
-          <span className="block truncate text-sm font-semibold">Smart Ticket</span>
-          <span className="eyebrow block !text-[10px] !leading-3">Support console</span>
+          <span className="block truncate text-sm font-semibold">{t("brand.title")}</span>
+          <span className="eyebrow block !text-[10px] !leading-3">{t("brand.subtitle")}</span>
         </span>
       )}
     </span>
@@ -257,6 +297,7 @@ function Navigation({
   onDialogOpenChange?: (open: boolean) => void;
 }) {
   const { logout } = useAuth();
+  const { t: tr } = useI18n();
   const [youOpen, setYouOpen] = useState(false);
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
   const area = areaOf(pathname);
@@ -265,23 +306,23 @@ function Navigation({
 
   const youItems = (
     <ul className="flex flex-col gap-0.5 text-[13px]" onClick={() => setYou(false)}>
-      <NavItem href="/guides" icon={CircleHelp} label="Guides" collapsed={false} active={pathname === "/guides"} quiet>
-        Guides
+      <NavItem href="/guides" icon={CircleHelp} label={tr("nav.guides")} collapsed={false} active={pathname === "/guides"} quiet>
+        {tr("nav.guides")}
       </NavItem>
-      <NavItem href="/me/notifications" icon={Bell} label="My notifications" collapsed={false} active={pathname === "/me/notifications"} quiet>
-        My notifications
+      <NavItem href="/me/notifications" icon={Bell} label={tr("nav.myNotifications")} collapsed={false} active={pathname === "/me/notifications"} quiet>
+        {tr("nav.myNotifications")}
       </NavItem>
       {can(user, P.availabilityOwn) && (
-        <NavItem href="/me/availability" icon={CalendarClock} label="My availability" collapsed={false} active={pathname === "/me/availability"} quiet>
-          My availability
+        <NavItem href="/me/availability" icon={CalendarClock} label={tr("nav.myAvailability")} collapsed={false} active={pathname === "/me/availability"} quiet>
+          {tr("nav.myAvailability")}
         </NavItem>
       )}
-      <NavItem href="/me/access" icon={KeyRound} label="My access" collapsed={false} active={pathname === "/me/access"} quiet>
-        My access
+      <NavItem href="/me/access" icon={KeyRound} label={tr("nav.myAccess")} collapsed={false} active={pathname === "/me/access"} quiet>
+        {tr("nav.myAccess")}
       </NavItem>
       {can(user, P.reviewRespond) && (
-        <NavItem href="/me/access-reviews" icon={ClipboardCheck} label="Access reviews" collapsed={false} active={pathname === "/me/access-reviews"} quiet>
-          Access reviews
+        <NavItem href="/me/access-reviews" icon={ClipboardCheck} label={tr("nav.accessReviews")} collapsed={false} active={pathname === "/me/access-reviews"} quiet>
+          {tr("nav.accessReviews")}
         </NavItem>
       )}
     </ul>
@@ -297,15 +338,15 @@ function Navigation({
       <PopoverTrigger asChild>
         <button
           type="button"
-          title="Your settings"
-          aria-label="Your settings"
+          title={tr("nav.yourSettings")}
+          aria-label={tr("nav.yourSettings")}
           data-tour="guides-link"
           className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground"
         >
           <Settings className="size-4" aria-hidden />
         </button>
       </PopoverTrigger>
-      <PopoverContent side="right" align="end" sideOffset={8} collisionPadding={8} className="w-56 p-2" aria-label="Your settings">
+      <PopoverContent side="right" align="end" sideOffset={8} collisionPadding={8} className="w-56 p-2" aria-label={tr("nav.yourSettings")}>
         {youItems}
       </PopoverContent>
     </Popover>
@@ -323,8 +364,8 @@ function Navigation({
           <div className="mb-3 flex justify-center px-2" data-tour="area-switch">
             <Link
               href={area === "admin" ? "/tickets" : "/admin"}
-              title={area === "admin" ? "Admin area — switch to Workspace" : "Workspace — switch to Admin"}
-              aria-label={area === "admin" ? "Switch to Workspace" : "Switch to Admin"}
+              title={area === "admin" ? tr("nav.switchToWorkspace") : tr("nav.switchToAdmin")}
+              aria-label={area === "admin" ? tr("nav.switchToWorkspace") : tr("nav.switchToAdmin")}
               className="flex size-9 items-center justify-center rounded-md bg-muted text-foreground hover:bg-primary-soft hover:text-primary"
             >
               {area === "admin" ? <Shield className="size-4" aria-hidden /> : <Briefcase className="size-4" aria-hidden />}
@@ -333,10 +374,10 @@ function Navigation({
         ) : (
           <div className="mx-3 mt-3 mb-4 grid grid-cols-2 rounded-md bg-muted p-0.5 text-xs lg:mt-0" data-tour="area-switch">
             <AreaTab href="/tickets" active={area === "workspace"}>
-              Workspace
+              {tr("nav.workspace")}
             </AreaTab>
             <AreaTab href="/admin" active={area === "admin"}>
-              Admin
+              {tr("nav.admin")}
             </AreaTab>
           </div>
         ))}
@@ -346,36 +387,42 @@ function Navigation({
         className={cn("scrollbar-none flex-1 overflow-y-auto pt-1 text-sm", collapsed ? "px-2" : "px-3")}
       >
         {area === "admin" ? (
-          admin.map((g) => (
-            <Group key={g.label} label={g.label} collapsed={collapsed}>
-              {g.links.map((l) => (
-                <NavItem
-                  key={l.href}
-                  href={l.href}
-                  icon={adminIconFor(l)}
-                  label={l.label}
-                  collapsed={collapsed}
-                  active={isActive(l, pathname)}
-                >
-                  {l.label}
-                </NavItem>
-              ))}
-            </Group>
-          ))
+          admin.map((g) => {
+            const groupLabel = ADMIN_GROUP_KEYS[g.label] ? tr(ADMIN_GROUP_KEYS[g.label]) : g.label;
+            return (
+              <Group key={g.label} label={groupLabel} tourKey={g.label} collapsed={collapsed}>
+                {g.links.map((l) => {
+                  const linkLabel = ADMIN_LINK_KEYS[l.label] ? tr(ADMIN_LINK_KEYS[l.label]) : l.label;
+                  return (
+                    <NavItem
+                      key={l.href}
+                      href={l.href}
+                      icon={adminIconFor(l)}
+                      label={linkLabel}
+                      collapsed={collapsed}
+                      active={isActive(l, pathname)}
+                    >
+                      {linkLabel}
+                    </NavItem>
+                  );
+                })}
+              </Group>
+            );
+          })
         ) : (
           <>
             <ul className={cn("flex flex-col gap-0.5", collapsed ? "mb-3" : "mb-5")} data-tour="nav-tickets">
-              <NavItem href="/tickets" icon={Inbox} label="Work" collapsed={collapsed} active={pathname.startsWith("/tickets")}>
-                Work
+              <NavItem href="/tickets" icon={Inbox} label={tr("nav.work")} collapsed={collapsed} active={pathname.startsWith("/tickets")}>
+                {tr("nav.work")}
               </NavItem>
               {can(user, P.incidentsRead) && (
-                <NavItem href="/incidents" icon={Siren} label="Incidents" collapsed={collapsed} active={pathname.startsWith("/incidents")}>
-                  Incidents
+                <NavItem href="/incidents" icon={Siren} label={tr("nav.incidents")} collapsed={collapsed} active={pathname.startsWith("/incidents")}>
+                  {tr("nav.incidents")}
                 </NavItem>
               )}
             </ul>
             {can(user, P.teamsRead) && ((user.teams ?? []).length > 0 || allTeams) && (
-              <Group label="Teams" collapsed={collapsed}>
+              <Group label={tr("nav.teams")} tourKey="teams" collapsed={collapsed}>
                 {(user.teams ?? []).map((t) => (
                   <NavItem
                     key={t.team}
@@ -386,38 +433,38 @@ function Navigation({
                     active={pathname.startsWith(`/teams/${t.team}/`)}
                   >
                     {t.name || t.team}
-                    {t.role === "lead" && <span className="ml-1.5 text-xs font-normal text-muted-foreground">lead</span>}
+                    {t.role === "lead" && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{tr("nav.lead")}</span>}
                   </NavItem>
                 ))}
                 {allTeams && (
-                  <NavItem href="/teams" icon={Users} label="All teams" collapsed={collapsed} active={pathname.startsWith("/teams") && !(user.teams ?? []).some((t) => pathname.startsWith(`/teams/${t.team}/`))}>
-                    All teams
+                  <NavItem href="/teams" icon={Users} label={tr("nav.allTeams")} collapsed={collapsed} active={pathname.startsWith("/teams") && !(user.teams ?? []).some((t) => pathname.startsWith(`/teams/${t.team}/`))}>
+                    {tr("nav.allTeams")}
                   </NavItem>
                 )}
               </Group>
             )}
-            <Group label="Knowledge" collapsed={collapsed}>
-              <NavItem href="/kb" icon={BookOpen} label="Help pages" collapsed={collapsed} active={pathname.startsWith("/kb")}>
-                Help pages
+            <Group label={tr("nav.knowledge")} tourKey="knowledge" collapsed={collapsed}>
+              <NavItem href="/kb" icon={BookOpen} label={tr("nav.helpPages")} collapsed={collapsed} active={pathname.startsWith("/kb")}>
+                {tr("nav.helpPages")}
               </NavItem>
             </Group>
             {can(user, P.infraRead) && (
-              <Group label="Cloud" collapsed={collapsed}>
-                <NavItem href="/infra" icon={Server} label="Resources" collapsed={collapsed} active={pathname.startsWith("/infra")}>
-                  Resources
+              <Group label={tr("nav.cloud")} tourKey="cloud" collapsed={collapsed}>
+                <NavItem href="/infra" icon={Server} label={tr("nav.resources")} collapsed={collapsed} active={pathname.startsWith("/infra")}>
+                  {tr("nav.resources")}
                 </NavItem>
               </Group>
             )}
             {(can(user, P.securityQueue) || can(user, P.piiAccessLog)) && (
-              <Group label="Security" collapsed={collapsed}>
+              <Group label={tr("nav.security")} tourKey="security" collapsed={collapsed}>
                 {can(user, P.securityQueue) && (
-                  <NavItem href="/security/alerts" icon={ShieldAlert} label="Alerts" collapsed={collapsed} active={pathname.startsWith("/security/alerts")}>
-                    Alerts
+                  <NavItem href="/security/alerts" icon={ShieldAlert} label={tr("nav.alerts")} collapsed={collapsed} active={pathname.startsWith("/security/alerts")}>
+                    {tr("nav.alerts")}
                   </NavItem>
                 )}
                 {can(user, P.piiAccessLog) && (
-                  <NavItem href="/security/access-log" icon={FileLock2} label="PII access log" collapsed={collapsed} active={pathname.startsWith("/security/access-log")}>
-                    PII access log
+                  <NavItem href="/security/access-log" icon={FileLock2} label={tr("nav.piiAccessLog")} collapsed={collapsed} active={pathname.startsWith("/security/access-log")}>
+                    {tr("nav.piiAccessLog")}
                   </NavItem>
                 )}
               </Group>
@@ -430,6 +477,7 @@ function Navigation({
         className={cn("border-t border-border py-3 text-sm", collapsed ? "flex flex-col items-center gap-1.5 px-2" : "px-3")}
         data-tour="account"
       >
+        <ThemeLangControls compact={collapsed} variant="sidebar" className={collapsed ? "mb-1" : "mb-2.5 justify-between"} />
         {collapsed ? (
           <>
             <NotificationBell compact onOpenChange={onBellOpenChange} />
@@ -443,8 +491,8 @@ function Navigation({
             <button
               type="button"
               data-slot="nav-item"
-              title="Sign out"
-              aria-label="Sign out"
+              title={tr("nav.signOut")}
+              aria-label={tr("nav.signOut")}
               onClick={() => setConfirm(true)}
               className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground"
             >
@@ -471,7 +519,7 @@ function Navigation({
                   className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground"
                 >
                   <LogOut className="size-4 shrink-0" aria-hidden />
-                  Sign out
+                  {tr("nav.signOut")}
                 </button>
               </li>
             </ul>
@@ -480,12 +528,12 @@ function Navigation({
       </div>
       <ConfirmDialog
         open={confirmingSignOut}
-        title="Sign out?"
-        confirmLabel="Sign out"
+        title={tr("nav.signOutTitle")}
+        confirmLabel={tr("nav.signOut")}
         onConfirm={logout}
         onClose={() => setConfirm(false)}
       >
-        You&apos;ll be signed out of the support console and of your company account in this browser.
+        {tr("nav.signOutDesc")}
       </ConfirmDialog>
     </>
   );
@@ -506,9 +554,9 @@ function AreaTab({ href, active, children }: { href: string; active: boolean; ch
   );
 }
 
-function Group({ label, collapsed, children }: { label: string; collapsed: boolean; children: ReactNode }) {
+function Group({ label, tourKey, collapsed, children }: { label: string; tourKey?: string; collapsed: boolean; children: ReactNode }) {
   return (
-    <div className={collapsed ? "mb-3" : "mb-5"} data-tour={`nav-${label.toLowerCase()}`}>
+    <div className={collapsed ? "mb-3" : "mb-5"} data-tour={`nav-${(tourKey ?? label).toLowerCase()}`}>
       {collapsed ? (
         <div className="mx-1 mb-2 border-t border-border/60 first:hidden" aria-hidden />
       ) : (

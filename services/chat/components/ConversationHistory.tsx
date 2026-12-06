@@ -6,19 +6,13 @@
 import { useState, type CSSProperties } from "react";
 import { Check, Trash2 } from "lucide-react";
 import { ApiError } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 import type { AgentConversationSummaryOut } from "@/lib/types/generated";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Collapse } from "@/components/ui/motion";
 import { cn } from "@/lib/utils";
-
-function deleteErrorMessage(err: unknown): string {
-  if (err instanceof ApiError && err.code === "turn_running") {
-    return "Wait for the assistant to finish replying before deleting that conversation.";
-  }
-  return "Couldn't delete that right now. Try again in a moment.";
-}
 
 export default function ConversationHistory({
   history,
@@ -33,6 +27,7 @@ export default function ConversationHistory({
   onOpen: (id: string) => void;
   onDelete: (ids: string[]) => Promise<void>;
 }) {
+  const { t } = useI18n();
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [confirmIds, setConfirmIds] = useState<string[] | null>(null);
@@ -42,7 +37,7 @@ export default function ConversationHistory({
   if (error) {
     return (
       <p role="alert" className="px-2 text-xs text-muted-foreground">
-        I couldn&apos;t load your earlier conversations.
+        {t("history.loadError")}
       </p>
     );
   }
@@ -85,7 +80,9 @@ export default function ConversationHistory({
       setConfirmIds(null);
       if (selecting) exitSelect();
     } catch (err) {
-      setDeleteError(deleteErrorMessage(err));
+      setDeleteError(
+        err instanceof ApiError && err.code === "turn_running" ? t("history.errRunning") : t("history.errGeneric"),
+      );
     } finally {
       setDeleting(false);
     }
@@ -94,7 +91,7 @@ export default function ConversationHistory({
   const pendingCount = confirmIds?.length ?? 0;
 
   return (
-    <section aria-label="Recents" className="flex min-h-0 flex-1 flex-col gap-1.5">
+    <section aria-label={t("history.recents")} className="flex min-h-0 flex-1 flex-col gap-1.5">
       <div className="flex shrink-0 items-center justify-between gap-2 px-2">
         {selecting ? (
           <>
@@ -103,19 +100,19 @@ export default function ConversationHistory({
               onClick={toggleAll}
               className="text-xs font-medium text-primary transition-colors hover:underline"
             >
-              {allSelected ? "Deselect all" : "Select all"}
+              {allSelected ? t("history.deselectAll") : t("history.selectAll")}
             </button>
             <button
               type="button"
               onClick={exitSelect}
               className="text-xs text-muted-foreground transition-colors hover:text-foreground"
             >
-              Cancel
+              {t("history.cancel")}
             </button>
           </>
         ) : (
           <>
-            <h2 className="eyebrow">Recents</h2>
+            <h2 className="eyebrow">{t("history.recents")}</h2>
             <button
               type="button"
               onClick={() => {
@@ -124,7 +121,7 @@ export default function ConversationHistory({
               }}
               className="text-2xs font-medium text-muted-foreground transition-colors hover:text-foreground"
             >
-              Select
+              {t("history.select")}
             </button>
           </>
         )}
@@ -133,7 +130,7 @@ export default function ConversationHistory({
       <Collapse open={selecting} className="shrink-0">
         <div className="flex items-center justify-between gap-2 rounded-md bg-muted/70 px-2.5 py-1.5">
           <span className="text-xs text-muted-foreground">
-            {activeSelected.length === 0 ? "Pick conversations" : `${activeSelected.length} selected`}
+            {activeSelected.length === 0 ? t("history.pick") : t("history.selectedCount", { count: activeSelected.length })}
           </span>
           <Button
             type="button"
@@ -143,7 +140,7 @@ export default function ConversationHistory({
             onClick={() => askDelete(activeSelected)}
           >
             <Trash2 aria-hidden />
-            Delete
+            {t("history.delete")}
           </Button>
         </div>
       </Collapse>
@@ -152,7 +149,7 @@ export default function ConversationHistory({
         {history.map((c, idx) => {
           const isCurrent = c.conversation_id === currentId;
           const isSelected = selected.has(c.conversation_id);
-          const title = c.first_message || "Conversation";
+          const title = c.first_message || t("history.defaultTitle");
 
           if (selecting) {
             return (
@@ -179,7 +176,7 @@ export default function ConversationHistory({
                     {isSelected && <Check className="size-3 stroke-[2.5]" />}
                   </span>
                   <span className="min-w-0 flex-1 truncate">{title}</span>
-                  {c.state === "ended" && <Badge variant="neutral" className="shrink-0">Ended</Badge>}
+                  {c.state === "ended" && <Badge variant="neutral" className="shrink-0">{t("history.ended")}</Badge>}
                 </button>
               </li>
             );
@@ -200,13 +197,13 @@ export default function ConversationHistory({
                   className="flex min-w-0 flex-1 items-center justify-between gap-2 py-1.5 pl-2 pr-1 text-left text-sm"
                 >
                   <span className="min-w-0 flex-1 truncate">{title}</span>
-                  {c.state === "ended" && <Badge variant="neutral" className="shrink-0">Ended</Badge>}
+                  {c.state === "ended" && <Badge variant="neutral" className="shrink-0">{t("history.ended")}</Badge>}
                 </button>
                 <button
                   type="button"
                   onClick={() => askDelete([c.conversation_id])}
-                  aria-label={`Delete ${title}`}
-                  title="Delete conversation"
+                  aria-label={t("history.deleteAria", { title })}
+                  title={t("history.deleteTitle")}
                   className="mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-[opacity,color,background-color] duration-150 hover:bg-danger-soft hover:text-danger focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100"
                 >
                   <Trash2 aria-hidden className="size-3.5" />
@@ -221,12 +218,12 @@ export default function ConversationHistory({
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {pendingCount === 1 ? "Delete conversation?" : `Delete ${pendingCount} conversations?`}
+              {pendingCount === 1 ? t("history.deleteOne") : t("history.deleteMany", { count: pendingCount })}
             </DialogTitle>
             <DialogDescription>
               {pendingCount === 1
-                ? "This removes the conversation from your history. Any tickets already opened from it stay in My tickets."
-                : `This removes the ${pendingCount} selected conversations from your history. Any tickets already opened from them stay in My tickets.`}
+                ? t("history.deleteOneDesc")
+                : t("history.deleteManyDesc", { count: pendingCount })}
             </DialogDescription>
           </DialogHeader>
           {deleteError && (
@@ -236,10 +233,10 @@ export default function ConversationHistory({
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmIds(null)} disabled={deleting}>
-              Cancel
+              {t("history.cancel")}
             </Button>
             <Button variant="destructive" onClick={() => void confirmDelete()} disabled={deleting}>
-              {deleting ? "Deleting…" : pendingCount === 1 ? "Delete" : `Delete ${pendingCount}`}
+              {deleting ? t("history.deleting") : pendingCount === 1 ? t("history.delete") : t("history.deleteBtnCount", { count: pendingCount })}
             </Button>
           </DialogFooter>
         </DialogContent>

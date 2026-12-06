@@ -2,23 +2,16 @@
 
 import type { CSSProperties } from "react";
 import { ArrowRight } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
-// Three kinds of common question:
-// - an introduction to the assistant itself,
-// - questions about the signed-in user's own resources (answered by the chat
-//   agent's infra and ticket tools: list_servers, list_alerts, list_my_tickets),
-// - KB questions. Each KB one is answered by a page approved for auto-reply in
-//   demo_kb/curation.json, worded after the golden set's auto-reply tickets
-//   (g001, g016, g026). A KB suggestion whose page is not approved can only
-//   ever end in "Create a ticket"; change those together with curation.json.
-const SUGGESTIONS = [
-  "What is this assistant and what can it help me with?",
-  "Which servers and services do I have right now, and are any of them alerting?",
-  "Show me the status of my open tickets.",
-  "I forgot my AWS access portal password and I'm locked out. How do I reset it?",
-  "The AWS VPN Client on my Windows laptop won't connect to the company VPN.",
-  "When I ssh to my Linux EC2 instance I get Connection timed out.",
-];
+const SUGGESTION_KEYS = [
+  "welcome.s1",
+  "welcome.s2",
+  "welcome.s3",
+  "welcome.s4",
+  "welcome.s5",
+  "welcome.s6",
+] as const;
 
 function WelcomeEmblem() {
   return (
@@ -45,41 +38,43 @@ function WelcomeEmblem() {
 }
 
 export default function Welcome({ name, onPick }: { name: string; onPick: (text: string) => void }) {
+  const { t } = useI18n();
   return (
     <section className="motion-page pt-6 sm:pt-12">
       <WelcomeEmblem />
-      <p className="eyebrow">Signed in as {name}</p>
-      <h1 className="mt-2 font-display text-title font-semibold tracking-tight sm:text-display">What&apos;s the problem?</h1>
+      <p className="eyebrow">{t("welcome.signedInAs", { name })}</p>
+      <h1 className="mt-2 font-display text-title font-semibold tracking-tight sm:text-display">{t("welcome.heading")}</h1>
       <p className="mt-2 max-w-xl text-[15px] leading-6 text-muted-foreground">
-        If one of IT&apos;s approved help pages covers it, the answer appears here with the page it came from.
-        If not, you can hand it to the support team as a ticket.
+        {t("welcome.desc")}
       </p>
 
-      <h2 className="eyebrow mt-8">Common requests</h2>
+      <h2 className="eyebrow mt-8">{t("welcome.commonRequests")}</h2>
       <ul className="mt-2 divide-y divide-border overflow-hidden rounded-md border border-border bg-card">
-        {SUGGESTIONS.map((s, idx) => (
-          <li
-            key={s}
-            className="motion-stagger"
-            style={{ "--stagger-i": idx } as CSSProperties}
-          >
-            <button
-              onClick={() => onPick(s)}
-              className="group flex min-h-11 w-full items-center justify-between gap-4 px-4 py-3 text-left text-[15px] leading-6 transition-[background-color,color,padding-left] duration-150 hover:bg-muted/70 hover:pl-5 hover:text-primary active:bg-muted"
+        {SUGGESTION_KEYS.map((key, idx) => {
+          const s = t(key);
+          return (
+            <li
+              key={key}
+              className="motion-stagger"
+              style={{ "--stagger-i": idx } as CSSProperties}
             >
-              <span>{s}</span>
-              <ArrowRight
-                aria-hidden
-                className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-1 group-hover:text-primary"
-              />
-            </button>
-          </li>
-        ))}
+              <button
+                onClick={() => onPick(s)}
+                className="group flex min-h-11 w-full items-center justify-between gap-4 px-4 py-3 text-left text-[15px] leading-6 transition-[background-color,color,padding-left] duration-150 hover:bg-muted/70 hover:pl-5 hover:text-primary active:bg-muted"
+              >
+                <span>{s}</span>
+                <ArrowRight
+                  aria-hidden
+                  className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-1 group-hover:text-primary"
+                />
+              </button>
+            </li>
+          );
+        })}
       </ul>
 
       <p className="mt-6 text-xs leading-5 text-muted-foreground">
-        Names, emails and other personal details are removed before your question is read. Anything the assistant
-        isn&apos;t sure about goes to a person.
+        {t("welcome.privacyNote")}
       </p>
     </section>
   );

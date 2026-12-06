@@ -15,6 +15,7 @@ import {
 } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/auth";
+import { useI18n } from "@/lib/i18n";
 import { TOURS, FIRST_TOUR } from "@/lib/tours";
 import { isTourDemoPath, syncTourMock } from "@/lib/tour-mock";
 import { Presence } from "@/components/ui/motion";
@@ -80,6 +81,7 @@ function isAt(href: string, pathname: string, search: URLSearchParams): boolean 
 }
 
 export function TourProvider({ children }: { children: ReactNode }) {
+  const { locale, setLocale } = useI18n();
   const { user } = useAuth();
   const router = useRouter();
   const pathname = usePathname() ?? "";
@@ -184,6 +186,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
   const answerOffer = (language: "vi" | "en" | null) => {
     setOffering(false);
     if (language) {
+      setLocale(language);
       start(FIRST_TOUR);
       setRun({ id: FIRST_TOUR, step: 0, language });
     } else if (user) {
@@ -223,7 +226,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
           step={step}
           index={run.step}
           count={tour.steps.length}
-          language={run.language ?? user.language ?? "en"}
+          language={locale}
           sandbox
           onBack={() => setRun({ ...run, step: Math.max(0, run.step - 1) })}
           onNext={() => (run.step + 1 >= tour.steps.length ? finish() : setRun({ ...run, step: run.step + 1 }))}

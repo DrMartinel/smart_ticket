@@ -11,6 +11,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useCategories } from "@/lib/categories";
 import { humanize } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 import type { FindingCode, FindingOut, ShareOut, TicketSummaryOut } from "@/lib/types/generated";
 
 const PRIORITY_WORD: Record<string, string> = { P1: "Urgent", P2: "High", P3: "Normal", P4: "Low" };
@@ -47,6 +48,7 @@ export default function TicketSummary({
   listOf: (more: Record<string, string>) => string;
 }) {
   const { categories } = useCategories();
+  const { t } = useI18n();
   const [data, setData] = useState<TicketSummaryOut | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -67,12 +69,12 @@ export default function TicketSummary({
 
   useEffect(() => load(), [load, attempt]);
 
-  if (failed) return <ErrorState title="Couldn't load the summary" onRetry={load} />;
-  if (!data) return <LoadingState rows={5} label="Loading the summary" />;
+  if (failed) return <ErrorState title={t("summary.loadError")} onRetry={load} />;
+  if (!data) return <LoadingState rows={5} label={t("summary.loading")} />;
 
   const quietFlow = data.flow.every((d) => d.opened + d.finished + d.open_at_end === 0);
   if (data.total === 0 && quietFlow)
-    return <EmptyState title="No tickets to summarise">Charts appear here when this tab has tickets.</EmptyState>;
+    return <EmptyState title={t("summary.emptyTitle")}>{t("summary.emptyDesc")}</EmptyState>;
 
   const typeName = (key: string) =>
     key ? (categories.find((c) => c.slug === key)?.name ?? humanize(key)) : "Not set";
@@ -178,9 +180,9 @@ export default function TicketSummary({
       </p>
       <div className="grid gap-4 lg:grid-cols-2">
         {panel(
-          "Deadlines",
+          t("summary.deadlines"),
           found("at_risk_unowned", "late"),
-          "No ticket is late.",
+          t("summary.noLate"),
           <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
             <Ring series={DEADLINES} values={[data.late, data.due_soon - data.late, notDue]} label="late" />
             <div className="min-w-64 flex-1">
@@ -189,7 +191,7 @@ export default function TicketSummary({
           </div>,
         )}
         {panel(
-          "Is the queue growing?",
+          t("summary.queueGrowing"),
           found("backlog_growing", "backlog_shrinking"),
           data.flow.length > 0
             ? "About as many tickets are finished as opened."
@@ -197,7 +199,7 @@ export default function TicketSummary({
           data.flow.length > 0 && <FlowChart days={data.flow} />,
         )}
         {panel(
-          "Where tickets wait",
+          t("summary.whereWait"),
           found("aging"),
           `No ticket is over ${oldest} days old.`,
           <HeatGrid
@@ -212,13 +214,13 @@ export default function TicketSummary({
           />,
         )}
         {panel(
-          "Who has the work",
+          t("summary.whoHasWork"),
           overloaded,
           "No one person has far more than the others.",
           byDeadline(data.by_owner, (s) => s.name || "Nobody yet", overloaded, "owner"),
         )}
         {panel(
-          "Teams",
+          t("summary.teams"),
           lateTeam,
           "No team is late much more than the others.",
           <>
@@ -227,7 +229,7 @@ export default function TicketSummary({
           </>,
         )}
         {panel(
-          "Types of ticket",
+          t("summary.types"),
           lateType,
           "No type is late much more than the others.",
           <>

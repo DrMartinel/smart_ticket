@@ -23,6 +23,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
+import { useI18n, type MessageKey } from "@/lib/i18n";
 import { nextStep } from "@/lib/next-step";
 import { P, can } from "@/lib/permissions";
 import type { ScopeTabOut, StaffTicketPage, StaffTicketRow } from "@/lib/types/generated";
@@ -33,16 +34,16 @@ const PAGE_SIZE = 50;
 const PANEL_FITS = "(min-width: 1280px)";
 
 const LAYOUTS = [
-  { key: "board", label: "Board", icon: Columns3 },
-  { key: "list", label: "List", icon: List },
-  { key: "summary", label: "Summary", icon: ChartNoAxesColumn },
+  { key: "board", labelKey: "work.layout.board" as MessageKey, icon: Columns3 },
+  { key: "list", labelKey: "work.layout.list" as MessageKey, icon: List },
+  { key: "summary", labelKey: "work.layout.summary" as MessageKey, icon: ChartNoAxesColumn },
 ];
 const MINE: ScopeTabOut = { key: "mine", label: "Mine", count: 0 };
-const PRIORITIES = [
-  { key: "P1", label: "Urgent" },
-  { key: "P2", label: "High" },
-  { key: "P3", label: "Normal" },
-  { key: "P4", label: "Low" },
+const PRIORITIES: { key: string; labelKey: MessageKey }[] = [
+  { key: "P1", labelKey: "priority.P1" },
+  { key: "P2", labelKey: "priority.P2" },
+  { key: "P3", labelKey: "priority.P3" },
+  { key: "P4", labelKey: "priority.P4" },
 ];
 const FILTERS = ["team", "priority", "step", "due_soon", "owner"];
 
@@ -56,6 +57,7 @@ export default function TicketsPage() {
 
 function Work() {
   const user = useRequireAuth();
+  const { t: tr } = useI18n();
   const router = useRouter();
   const search = useSearchParams();
   const toast = useToast();
@@ -157,13 +159,13 @@ function Work() {
     setTaking(true);
     try {
       await api.post(`/api/tickets/${t.public_id}/take`, { expected_version: t.version });
-      toast.success(`${t.public_id} is yours.`);
+      toast.success(tr("work.took", { id: t.public_id }));
       openTicket(t.public_id);
     } catch (err) {
       toast.error(
         err instanceof ApiError && err.code === "already_assigned"
-          ? `Someone took ${t.public_id} a moment ago.`
-          : `Couldn't take ${t.public_id}. Try again.`,
+          ? tr("work.alreadyTook", { id: t.public_id })
+          : tr("work.takeError", { id: t.public_id }),
       );
     } finally {
       setTaking(false);
@@ -178,8 +180,8 @@ function Work() {
   };
   const takeButton = (t: StaffTicketRow) =>
     !t.assignee && !t.status.is_completed && can(user, P.ticketsTake) && (t.stage === "work" || t.review?.may_decide) ? (
-      <Button size="sm" variant="outline" disabled={taking} aria-label={`Take ${t.public_id}`} onClick={() => void take(t)}>
-        Take
+      <Button size="sm" variant="outline" disabled={taking} aria-label={`${tr("work.take")} ${t.public_id}`} onClick={() => void take(t)}>
+        {tr("work.take")}
       </Button>
     ) : null;
 
@@ -195,11 +197,11 @@ function Work() {
         className="grid min-h-12 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-2 py-2 text-sm"
       >
         <span className="col-span-2 truncate" title={t.subject_masked}>
-          {t.priority === "P1" && <span className="mr-2 font-semibold">Urgent</span>}
-          {t.priority === "P2" && <span className="mr-2 font-medium">High</span>}
+          {t.priority === "P1" && <span className="mr-2 font-semibold">{tr("priority.P1")}</span>}
+          {t.priority === "P2" && <span className="mr-2 font-medium">{tr("priority.P2")}</span>}
           {t.reopened_count > 0 && !t.status.is_completed && (
             <Badge variant="warn" className="mr-2">
-              Reopened
+              {tr("board.reopened")}
             </Badge>
           )}
           {t.subject_masked}
@@ -232,8 +234,8 @@ function Work() {
       )}
     >
       <header className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3">
-        <h1 className="font-display text-xl font-semibold">Work</h1>
-        <nav aria-label="Whose tickets" className="flex flex-wrap gap-1 text-sm">
+        <h1 className="font-display text-xl font-semibold">{tr("work.title")}</h1>
+        <nav aria-label={tr("work.whoseTickets")} className="flex flex-wrap gap-1 text-sm">
           {shownTabs.map((t) => (
             <Link
               key={t.key}
@@ -244,12 +246,12 @@ function Work() {
                 t.key === scope ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground",
               )}
             >
-              {t.label}
+              {t.key === "mine" ? tr("work.scope.mine") : t.key === "security" ? tr("work.scope.security") : t.key === "everyone" ? tr("work.scope.everyone") : t.label}
               <span className="num ml-1.5 text-xs text-muted-foreground">{t.count}</span>
             </Link>
           ))}
         </nav>
-        <nav aria-label="How to show them" className="flex gap-1 text-sm" data-tour="work-layout">
+        <nav aria-label={tr("work.howToShow")} className="flex gap-1 text-sm" data-tour="work-layout">
           {LAYOUTS.map((l) => (
             <Link
               key={l.key}
@@ -262,7 +264,7 @@ function Work() {
               )}
             >
               <l.icon className="size-4" aria-hidden />
-              {l.label}
+              {tr(l.labelKey)}
             </Link>
           ))}
         </nav>
@@ -281,17 +283,17 @@ function Work() {
               setQuery(e.target.value);
               if (!e.target.value) setSubmitted("");
             }}
-            placeholder="Search"
-            aria-label="Search tickets by ID or subject"
+            placeholder={tr("work.searchPlaceholder")}
+            aria-label={tr("work.searchAria")}
           />
         </form>
       </header>
 
       <div className="mb-4 flex flex-wrap gap-2" data-tour="work-filters">
-        <DepartmentPicker size="sm" className="w-auto" aria-label="Team" nodes={teamNodes(teams)} value={filters.get("team") ?? ""} blank="Any team" onValueChange={(v) => setFilter("team", v)} />
-        <Choice label="Priority" value={filters.get("priority") ?? ""} any="Any priority" onChange={(v) => setFilter("priority", v)} options={PRIORITIES} />
-        <Choice label="Deadline" value={filters.get("due_soon") ?? ""} any="Any deadline" onChange={(v) => setFilter("due_soon", v)} options={[{ key: "true", label: "Late or due soon" }]} />
-        {filters.get("owner") && <Choice label="Owner" value={filters.get("owner")!} any="Anyone" onChange={(v) => setFilter("owner", v)} options={[]} />}
+        <DepartmentPicker size="sm" className="w-auto" aria-label={tr("work.teamFilter")} nodes={teamNodes(teams)} value={filters.get("team") ?? ""} blank={tr("work.allTeams")} onValueChange={(v) => setFilter("team", v)} />
+        <Choice label={tr("work.priorityFilter")} value={filters.get("priority") ?? ""} any={tr("work.allPriorities")} onChange={(v) => setFilter("priority", v)} options={PRIORITIES.map((p) => ({ key: p.key, label: tr(p.labelKey) }))} />
+        <Choice label={tr("work.deadlineFilter")} value={filters.get("due_soon") ?? ""} any={tr("work.anyDeadline")} onChange={(v) => setFilter("due_soon", v)} options={[{ key: "true", label: tr("work.dueSoon") }]} />
+        {filters.get("owner") && <Choice label={tr("work.ownerFilter")} value={filters.get("owner")!} any={tr("work.anyone")} onChange={(v) => setFilter("owner", v)} options={[]} />}
       </div>
 
       {board ? (
@@ -324,18 +326,18 @@ function Work() {
           }}
         />
       ) : error ? (
-        <ErrorState title="Couldn't load tickets" onRetry={refresh}>
-          Check your connection and try again.
+        <ErrorState title={tr("work.loadError")} onRetry={refresh}>
+          {tr("work.loadErrorDesc")}
         </ErrorState>
       ) : !data ? (
-        <LoadingState rows={8} label="Loading tickets" />
+        <LoadingState rows={8} label={tr("work.loading")} />
       ) : rows.length === 0 ? (
         <EmptyState
-          title={submitted ? `Nothing matches "${submitted}"` : narrowed ? "Nothing matches these filters" : scope === "mine" ? "Nothing is yours right now." : "No tickets here."}
+          title={submitted ? tr("work.emptySearch", { q: submitted }) : narrowed ? tr("work.emptyFilters") : scope === "mine" ? tr("work.emptyMine") : tr("work.emptyTitle")}
           action={
             narrowed ? (
               <Button asChild variant="outline">
-                <Link href={show(scope)}>Clear filters</Link>
+                <Link href={show(scope)}>{tr("work.clearFilters")}</Link>
               </Button>
             ) : undefined
           }
@@ -350,10 +352,10 @@ function Work() {
             {page} / {pages}
           </span>
           <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-            Previous
+            {tr("work.prev")}
           </Button>
           <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>
-            Next
+            {tr("work.next")}
           </Button>
         </footer>
       )}

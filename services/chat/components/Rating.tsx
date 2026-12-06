@@ -5,6 +5,7 @@
 
 import { useState } from "react";
 import { ApiError, requesterApi } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 import type { RatingOut } from "@/lib/types/generated";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +21,7 @@ export default function Rating({
   until: string | null;
   compact?: boolean;
 }) {
+  const { t, locale } = useI18n();
   const [score, setScore] = useState(current?.score ?? 0);
   const [hovered, setHovered] = useState<number | null>(null);
   const [popStar, setPopStar] = useState<number | null>(null);
@@ -38,8 +40,8 @@ export default function Rating({
     } catch (err) {
       setError(
         err instanceof ApiError && err.code === "rating_window_closed"
-          ? "The rating window has closed."
-          : "Couldn't save the rating. Try again.",
+          ? t("rating.closed")
+          : t("rating.error"),
       );
     } finally {
       setBusy(false);
@@ -48,10 +50,10 @@ export default function Rating({
 
   return (
     <div className="flex flex-col gap-3">
-      {!compact && <h2 className="font-medium">How was the help?</h2>}
+      {!compact && <h2 className="font-medium">{t("ticket.rateHeading")}</h2>}
       <div
         role="radiogroup"
-        aria-label="Rating"
+        aria-label={t("rating.label")}
         className="-ml-2 flex gap-0.5"
         onMouseLeave={() => setHovered(null)}
       >
@@ -60,7 +62,7 @@ export default function Rating({
             key={n}
             role="radio"
             aria-checked={score === n}
-            aria-label={`${n} out of 5`}
+            aria-label={t("rating.outOf5", { n })}
             onMouseEnter={() => setHovered(n)}
             onClick={() => {
               setScore(n);
@@ -77,17 +79,17 @@ export default function Rating({
         value={comment}
         onChange={(e) => setComment(e.target.value)}
         maxLength={2000}
-        placeholder="Anything to add? (optional)"
-        aria-label="Comment"
+        placeholder={t("rating.commentPlaceholder")}
+        aria-label={t("rating.commentAria")}
         className="text-sm"
       />
       <div className="flex flex-wrap items-center gap-3">
         <Button onClick={() => void send()} disabled={busy || score === 0}>
-          {busy ? "Saving…" : saved ? "Update rating" : "Send rating"}
+          {busy ? t("rating.saving") : saved ? t("rating.update") : t("rating.send")}
         </Button>
         <span className="text-xs text-muted-foreground">
-          {saved ? "Saved. " : ""}
-          {until ? `You can change it until ${day(until)}.` : ""}
+          {saved ? t("rating.saved") : ""}
+          {until ? t("rating.until", { day: day(until, locale) }) : ""}
         </span>
       </div>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
@@ -95,6 +97,10 @@ export default function Rating({
   );
 }
 
-export function day(iso: string): string {
-  return new Date(iso).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+export function day(iso: string, locale: "en" | "vi" = "en"): string {
+  return new Date(iso).toLocaleDateString(locale === "vi" ? "vi-VN" : "en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
 }

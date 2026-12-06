@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { useRequireAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
 import { duration, percent } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
@@ -73,6 +74,7 @@ const WINDOW_DAYS = 30;
 
 export default function DashboardPage() {
   const user = useRequireAuth();
+  const { t } = useI18n();
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -81,18 +83,18 @@ export default function DashboardPage() {
     api
       .get<DashboardData>(`/api/metrics/dashboard?window_days=${WINDOW_DAYS}`)
       .then(setData)
-      .catch(() => setError("Couldn't load the dashboard."));
-  }, [user]);
+      .catch(() => setError(t("dashboard.loadError")));
+  }, [user, t]);
 
   if (!user) return null;
   if (error || !data)
     return (
       <Page width="record">
-        <PageHeader eyebrow="Admin / Insights" title="Dashboard" description={`Last ${WINDOW_DAYS} days`} />
+        <PageHeader eyebrow={t("dashboard.eyebrow")} title={t("dashboard.title")} description={t("dashboard.desc", { days: WINDOW_DAYS })} />
         {error ? (
           <ErrorState title={error} onRetry={() => window.location.reload()} />
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" role="status" aria-label="Loading the dashboard">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" role="status" aria-label={t("dashboard.loading")}>
             {[0, 1, 2].map((i) => (
               <Card key={i} className="flex flex-col gap-3 p-4">
                 <Skeleton className="h-3 w-24" />
@@ -111,27 +113,27 @@ export default function DashboardPage() {
     <Page width="record" className="flex flex-col gap-4">
       <PageHeader
         className="mb-2"
-        eyebrow="Admin / Insights"
-        title="Dashboard"
-        description={<>Last {WINDOW_DAYS} days · full reports under{" "}
+        eyebrow={t("dashboard.eyebrow")}
+        title={t("dashboard.title")}
+        description={<>{t("dashboard.desc", { days: WINDOW_DAYS })} ·{" "}
           <Link href="/admin/reports" className="text-primary hover:underline">
-            Reports
+            {t("dashboard.reportsLink")}
           </Link></>}
       />
 
       <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Headline
-          label="Automation, live"
+          label={t("dashboard.automationLive")}
           value={percent(data.business.automation_rate_live)}
           note={`Carried out without a person. Would have, counting shadow decisions: ${percent(data.business.automation_rate_would_have)}. Not a target (BR-F10-09).`}
         />
         <Headline
-          label="Resolution SLA"
+          label={t("dashboard.resolutionSla")}
           value={percent(data.business.sla_compliance)}
           note="Resolution clocks stopped in the period that met their target, in business time; incident-linked tickets excluded (BR-F10-02)."
         />
         <Headline
-          label="Waiting for review"
+          label={t("dashboard.waitingReview")}
           value={String(waiting)}
           note={`Half wait under ${duration(data.hitl_health.time_in_queue_p50_sec)}; the slowest 5% wait over ${duration(data.hitl_health.time_in_queue_p95_sec)}.`}
         />
@@ -139,7 +141,7 @@ export default function DashboardPage() {
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <Rows
-          title="Quality of AI decisions"
+          title={t("dashboard.aiQuality")}
           rows={[
             { label: "Overridden by a reviewer", value: percent(data.quality.override_rate), note: "Reviews where the person did something other than approve." },
             { label: "Rerouted", value: percent(data.quality.reroute_rate), note: "Sent to a different team than proposed." },
@@ -147,7 +149,7 @@ export default function DashboardPage() {
           ]}
         />
         <Rows
-          title="System"
+          title={t("dashboard.system")}
           rows={[
             { label: "Time to triage (median)", value: duration((data.ops.latency_p50_ms ?? 0) / 1000), note: "From submission to a routing decision." },
             { label: "Time to triage (slowest 5%)", value: duration((data.ops.latency_p95_ms ?? 0) / 1000), note: "Cold model loads land here." },
@@ -159,17 +161,17 @@ export default function DashboardPage() {
 
       <Card asChild>
         <section className="mt-6">
-          <h2 className="eyebrow border-b border-border px-5 py-3">Reviewers</h2>
+          <h2 className="eyebrow border-b border-border px-5 py-3">{t("dashboard.reviewers")}</h2>
           {data.hitl_health.approve_rate_per_reviewer.length === 0 ? (
-            <EmptyState compact title="No reviews in this period" />
+            <EmptyState compact title={t("dashboard.noReviews")} />
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="px-5">Reviewer</TableHead>
-                  <TableHead className="px-5 text-right">Reviews</TableHead>
-                  <TableHead className="px-5 text-right">Approved as proposed</TableHead>
-                  <TableHead className="px-5 text-right">Median time per review</TableHead>
+                  <TableHead className="px-5">{t("dashboard.col.reviewer")}</TableHead>
+                  <TableHead className="px-5 text-right">{t("dashboard.col.reviews")}</TableHead>
+                  <TableHead className="px-5 text-right">{t("dashboard.col.approved")}</TableHead>
+                  <TableHead className="px-5 text-right">{t("dashboard.col.medianTime")}</TableHead>
                   <TableHead className="px-5" />
                 </TableRow>
               </TableHeader>

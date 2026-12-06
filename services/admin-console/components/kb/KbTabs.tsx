@@ -5,6 +5,7 @@
 import { usePathname } from "next/navigation";
 import { canEditKb } from "@/lib/areas";
 import type { CurrentUser } from "@/lib/auth";
+import { useI18n, type MessageKey } from "@/lib/i18n";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { TabNav } from "@/components/TabNav";
 
@@ -12,7 +13,7 @@ export { canEditKb };
 
 interface Tab {
   href: string;
-  label: string;
+  labelKey: MessageKey;
   show: boolean;
   exact?: boolean;
 }
@@ -23,9 +24,9 @@ export function KbTabs({ user }: { user: CurrentUser }) {
   return (
     <Tabs
       tabs={[
-        { href: "/kb", label: "Pages", show: true, exact: true },
-        { href: "/kb/drafts", label: "Drafts", show: editor },
-        { href: "/kb/gaps", label: "Gaps", show: editor },
+        { href: "/kb", labelKey: "kb.pages", show: true, exact: true },
+        { href: "/kb/drafts", labelKey: "kb.drafts", show: editor },
+        { href: "/kb/gaps", labelKey: "kb.gaps", show: editor },
       ]}
     />
   );
@@ -33,11 +34,12 @@ export function KbTabs({ user }: { user: CurrentUser }) {
 
 function Tabs({ tabs }: { tabs: Tab[] }) {
   const pathname = usePathname();
+  const { t: tr } = useI18n();
   return (
     <TabNav
       tabs={tabs
         .filter((t) => t.show)
-        .map((t) => ({ ...t, active: t.exact ? pathname === t.href : pathname.startsWith(t.href) }))}
+        .map((t) => ({ href: t.href, label: tr(t.labelKey), active: t.exact ? pathname === t.href : pathname.startsWith(t.href) }))}
     />
   );
 }

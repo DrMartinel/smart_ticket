@@ -1,5 +1,9 @@
+"use client";
+
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
+import { useOptionalLocale } from "@/lib/i18n"
+import { translateNode, translateText } from "@/lib/phrases"
 import { cn } from "@/lib/utils"
 import { Slot } from "radix-ui"
 
@@ -49,6 +53,10 @@ function Button({
     asChild?: boolean
   }) {
   const Comp = asChild ? Slot.Root : "button"
+  const locale = useOptionalLocale()
+  const translatedChildren = asChild ? props.children : translateNode(props.children, locale)
+  const ariaLabel = typeof props["aria-label"] === "string" ? translateText(props["aria-label"], locale) : props["aria-label"]
+  const titleAttr = typeof props.title === "string" ? translateText(props.title, locale) : props.title
 
   return (
     <Comp
@@ -57,7 +65,11 @@ function Button({
       data-size={size}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
-    />
+      aria-label={ariaLabel}
+      title={titleAttr}
+    >
+      {translatedChildren}
+    </Comp>
   )
 }
 

@@ -5,6 +5,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { notificationsApi } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 import type { NotificationOut } from "@/lib/types/generated";
 import { BellIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,7 @@ export default function NotificationBell({
   compact?: boolean;
 } = {}) {
   const router = useRouter();
+  const { t } = useI18n();
   const [unread, setUnread] = useState(0);
   const [tick, setTick] = useState(0);
   const [open, setOpen] = useState(false);
@@ -115,7 +117,7 @@ export default function NotificationBell({
         <Button
           variant="ghost"
           size="sm"
-          aria-label={count ? `Notifications, ${unread} unread` : "Notifications"}
+          aria-label={count ? t("notif.unreadAria", { count: unread }) : t("notif.label")}
           className="group relative gap-1 px-2 text-muted-foreground hover:text-foreground"
         >
           <BellIcon
@@ -136,29 +138,29 @@ export default function NotificationBell({
       <PopoverContent
         align="end"
         collisionPadding={12}
-        aria-label="Notifications"
+        aria-label={t("notif.label")}
         className="flex max-h-[70dvh] w-[min(400px,calc(100vw-24px))] flex-col overflow-hidden p-0"
       >
         <header className="flex items-center justify-between border-b border-border px-4 py-3">
-          <h2 className="eyebrow">Notifications</h2>
+          <h2 className="eyebrow">{t("notif.label")}</h2>
           <Button variant="link" size="inline" className="text-xs disabled:opacity-50" disabled={!unread} onClick={() => void readAll()}>
-            Mark all read
+            {t("notif.markAllRead")}
           </Button>
         </header>
         <ul className="flex-1 overflow-y-auto">
           {error && (
             <li className="p-3">
-              <ErrorState compact title="Couldn't load notifications" />
+              <ErrorState compact title={t("notif.loadError")} />
             </li>
           )}
           {!error && items === null && (
             <li className="px-4 py-3">
-              <LoadingState rows={3} label="Loading notifications" />
+              <LoadingState rows={3} label={t("notif.loading")} />
             </li>
           )}
           {items?.length === 0 && (
             <li>
-              <EmptyState compact title="You're all caught up">Updates on your tickets appear here.</EmptyState>
+              <EmptyState compact title={t("notif.emptyTitle")}>{t("notif.emptyDesc")}</EmptyState>
             </li>
           )}
           {items?.map((notice) => (
@@ -169,7 +171,7 @@ export default function NotificationBell({
               >
                 <span className="num text-2xs text-muted-foreground">
                   {noticeTime(notice.created_at)}
-                  {!notice.read_at && <span className="sr-only"> · unread</span>}
+                  {!notice.read_at && <span className="sr-only">{t("notif.unreadSr")}</span>}
                 </span>
                 <span className="text-sm">{notice.subject}</span>
               </button>

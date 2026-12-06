@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BellIcon } from "lucide-react";
 import { notificationEventTone } from "@/lib/badges";
+import { useI18n } from "@/lib/i18n";
 import { badgeCount, notificationsApi, useUnreadCount, type Notice } from "@/lib/notifications";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,7 @@ export default function NotificationBell({
   compact?: boolean;
 } = {}) {
   const router = useRouter();
+  const { t } = useI18n();
   const { unread, refresh } = useUnreadCount(true);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Notice[] | null>(null);
@@ -74,7 +76,7 @@ export default function NotificationBell({
         <Button
           variant="ghost"
           size="sm"
-          aria-label={count ? `Notifications, ${unread} unread` : "Notifications"}
+          aria-label={count ? t("notif.unreadAria", { count: unread }) : t("notif.label")}
           className="relative h-9 gap-1 px-2 text-muted-foreground hover:text-foreground"
         >
           <BellIcon className="size-[18px]" aria-hidden />
@@ -92,30 +94,30 @@ export default function NotificationBell({
         side="bottom"
         align="start"
         collisionPadding={12}
-        aria-label="Notifications"
+        aria-label={t("notif.label")}
         className="flex max-h-[min(560px,calc(100dvh-24px))] w-[min(440px,calc(100vw-24px))] flex-col overflow-hidden p-0"
       >
         <header className="flex items-center justify-between border-b border-border px-4 py-3">
-          <h2 className="text-sm font-semibold">Notifications</h2>
+          <h2 className="text-sm font-semibold">{t("notif.label")}</h2>
           <Button variant="link" size="inline" className="text-xs disabled:opacity-50" disabled={!unread} onClick={() => void readAll()}>
-            Mark all read
+            {t("notif.markAllRead")}
           </Button>
         </header>
         <ul className="flex-1 overflow-y-auto">
           {error && (
             <li className="p-3">
-              <ErrorState compact title="Couldn't load notifications" onRetry={() => setAttempt((n) => n + 1)} />
+              <ErrorState compact title={t("notif.loadError")} onRetry={() => setAttempt((n) => n + 1)} />
             </li>
           )}
           {!error && !items && (
             <li className="px-4 py-3">
-              <LoadingState rows={3} label="Loading notifications" />
+              <LoadingState rows={3} label={t("notif.loading")} />
             </li>
           )}
           {items?.length === 0 && (
             <li>
-              <EmptyState compact icon={BellIcon} title="You're all caught up">
-                Assignments, approvals and SLA warnings for you show up here.
+              <EmptyState compact icon={BellIcon} title={t("notif.emptyTitle")}>
+                {t("notif.emptyDesc")}
               </EmptyState>
             </li>
           )}
@@ -128,7 +130,7 @@ export default function NotificationBell({
                 <span className="flex items-center gap-2">
                   <Badge variant={notificationEventTone(notice.event)}>{notice.event}</Badge>
                   <span className="text-xs text-muted-foreground">{noticeTime(notice.created_at)}</span>
-                  {!notice.read_at && <span className="sr-only">unread</span>}
+                  {!notice.read_at && <span className="sr-only">{t("notif.unreadSr")}</span>}
                 </span>
                 <span className="text-sm">{notice.subject}</span>
               </button>
@@ -137,7 +139,7 @@ export default function NotificationBell({
         </ul>
         <footer className="border-t border-border px-4 py-2.5">
           <Link href="/me/notifications" onClick={() => setOpen(false)} className="text-xs text-primary hover:underline">
-            Notification settings
+            {t("notif.settings")}
           </Link>
         </footer>
       </PopoverContent>

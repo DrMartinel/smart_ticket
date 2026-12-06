@@ -1,8 +1,12 @@
+"use client";
+
 // The one loading, empty and error pattern every data view uses.
 
 import type { ReactNode } from "react";
 import { AlertTriangle, Inbox, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n";
+import { translateNode, translateText } from "@/lib/phrases";
 import { cn } from "@/lib/utils";
 
 export function Skeleton({ className }: { className?: string }) {
@@ -10,10 +14,12 @@ export function Skeleton({ className }: { className?: string }) {
 }
 
 /** Placeholder rows shown while a list or page loads. */
-export function LoadingState({ rows = 4, label = "Loading", className }: { rows?: number; label?: string; className?: string }) {
+export function LoadingState({ rows = 4, label, className }: { rows?: number; label?: string; className?: string }) {
+  const { locale, t } = useI18n();
+  const displayLabel = label ? translateText(label, locale) : t("state.loading");
   return (
     <div role="status" aria-live="polite" className={cn("flex flex-col gap-3 py-2", className)}>
-      <span className="sr-only">{label}…</span>
+      <span className="sr-only">{displayLabel}…</span>
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="flex items-center gap-4">
           <Skeleton className="h-4 flex-1" />
@@ -63,7 +69,7 @@ export function EmptyState({
 
 /** Something failed to load: what, and a way to try again. */
 export function ErrorState({
-  title = "This didn't load",
+  title,
   children,
   onRetry,
   compact = false,
@@ -75,6 +81,8 @@ export function ErrorState({
   compact?: boolean;
   className?: string;
 }) {
+  const { locale, t } = useI18n();
+  const displayTitle = title ? translateText(title, locale) : t("state.errorTitle");
   return (
     <div
       role="alert"
@@ -86,12 +94,12 @@ export function ErrorState({
     >
       <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
       <div className="min-w-0 flex-1 text-sm">
-        <p className="font-medium">{title}</p>
-        {children && <div className="mt-0.5 text-danger/90">{children}</div>}
+        <p className="font-medium">{displayTitle}</p>
+        {children && <div className="mt-0.5 text-danger/90">{translateNode(children, locale)}</div>}
       </div>
       {onRetry && (
         <Button variant="outline" size="sm" onClick={onRetry} className="shrink-0 border-danger/30 bg-transparent text-danger hover:bg-danger/10 hover:text-danger">
-          Try again
+          {t("state.tryAgain")}
         </Button>
       )}
     </div>

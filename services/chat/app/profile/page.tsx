@@ -9,10 +9,12 @@ import { Page, PageHeader } from "@/components/ui/page-header";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { profileApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useI18n } from "@/lib/i18n";
 import type { UserOut } from "@/lib/types/generated";
 
 export default function ProfilePage() {
   const { user, loading } = useAuth();
+  const { t } = useI18n();
   const router = useRouter();
   const [me, setMe] = useState<UserOut | null>(null);
   const [error, setError] = useState(false);
@@ -28,21 +30,21 @@ export default function ProfilePage() {
   if (!user) return null;
   const rows: [string, string][] = me
     ? [
-        ["Name", me.name || "—"],
-        ["Username", me.username],
-        ["Email", me.email || "—"],
-        ["Department", me.department ? `${me.department.name} (${me.department.code})` : "—"],
-        ["Line manager", me.line_manager ?? "—"],
-        ["Job title", me.job_title || "—"],
-        ["Location", me.location || "—"],
+        [t("profile.name"), me.name || "—"],
+        [t("profile.username"), me.username],
+        [t("profile.email"), me.email || "—"],
+        [t("profile.department"), me.department ? `${me.department.name} (${me.department.code})` : "—"],
+        [t("profile.lineManager"), me.line_manager ?? "—"],
+        [t("profile.jobTitle"), me.job_title || "—"],
+        [t("profile.location"), me.location || "—"],
       ]
     : [];
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <main id="main" className="flex-1">
         <Page width="form" className="motion-page flex flex-col gap-6 px-4 py-6 sm:px-6">
-          <PageHeader eyebrow="Account" title="My profile" description="Your company directory record. Ask IT to change anything that's wrong." />
-          {error && <ErrorState title="Couldn't load your profile." />}
+          <PageHeader eyebrow={t("profile.eyebrow")} title={t("profile.title")} description={t("profile.desc")} />
+          {error && <ErrorState title={t("profile.loadError")} />}
           {!me && !error && <LoadingState rows={4} />}
           {me && (
             <Card className="motion-card-pop p-4 sm:p-5">

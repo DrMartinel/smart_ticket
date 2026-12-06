@@ -12,6 +12,7 @@ import { IncidentStatusChip, StageChip, eta } from "@/components/incidents/chips
 import { vnTime } from "@/components/security/badges";
 import { api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
+import { useI18n } from "@/lib/i18n";
 import type { IncidentRowOut } from "@/lib/types/generated";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ const ORDER: Record<string, number> = { proposed: 0, confirmed: 1, resolved: 2 }
 
 export default function IncidentsPage() {
   const user = useRequireAuth();
+  const { t } = useI18n();
   const [status, setStatus] = useState("");
   const [rows, setRows] = useState<IncidentRowOut[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -47,19 +49,19 @@ export default function IncidentsPage() {
     <Page className="flex flex-col gap-4">
       <PageHeader
         className="mb-2"
-        eyebrow="Workspace / Incidents"
+        eyebrow={t("incidents.eyebrow")}
         vi="Sự cố diện rộng"
-        title="Incidents"
-        description="Outages affecting many people. The detector only proposes an incident; an incident manager confirms or dismisses it."
+        title={t("incidents.title")}
+        description={t("incidents.desc")}
         actions={
         <div className="flex w-full flex-wrap items-end gap-3 sm:w-auto">
-          <Labeled label="Status" className="w-full sm:w-44">
+          <Labeled label={t("incidents.status")} className="w-full sm:w-44">
             <Select value={status} onValueChange={(v) => setStatus(v)}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="">Open and resolved</SelectItem>
+                <SelectItem value="">{t("incidents.openResolved")}</SelectItem>
                 <SelectItem value="proposed">proposed</SelectItem>
                 <SelectItem value="confirmed">confirmed</SelectItem>
                 <SelectItem value="resolved">resolved</SelectItem>
@@ -71,7 +73,7 @@ export default function IncidentsPage() {
           {isManager && (
             <Button asChild>
               <Link href="/incidents/new">
-                <Plus aria-hidden /> Declare incident
+                <Plus aria-hidden /> {t("incidents.declare")}
               </Link>
             </Button>
           )}
@@ -79,19 +81,19 @@ export default function IncidentsPage() {
         }
       />
 
-      {error && <ErrorState title={error} onRetry={() => { setError(null); setAttempt((n) => n + 1); }} />}
+      {error && <ErrorState title={t("incidents.loadError")} onRetry={() => { setError(null); setAttempt((n) => n + 1); }} />}
 
       <Card className="overflow-x-auto">
         <Table className="min-w-[860px]">
           <TableHeader>
             <TableRow>
-              <TableHead>Incident</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Stage</TableHead>
-              <TableHead>Tickets</TableHead>
-              <TableHead>ETA</TableHead>
-              <TableHead>Target</TableHead>
-              <TableHead>Opened</TableHead>
+              <TableHead>{t("incidents.col.incident")}</TableHead>
+              <TableHead>{t("incidents.col.status")}</TableHead>
+              <TableHead>{t("incidents.col.stage")}</TableHead>
+              <TableHead>{t("incidents.col.tickets")}</TableHead>
+              <TableHead>{t("incidents.col.eta")}</TableHead>
+              <TableHead>{t("incidents.col.target")}</TableHead>
+              <TableHead>{t("incidents.col.opened")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -130,8 +132,8 @@ export default function IncidentsPage() {
               rows={rows}
               error={!!error}
               empty={
-                <EmptyState compact icon={Siren} title={status ? `No ${status} incidents` : "No incidents"}>
-                  When many similar tickets arrive at once, the detector proposes an incident here for a manager to confirm.
+                <EmptyState compact icon={Siren} title={status ? `${t("incidents.emptyAll")} (${status})` : t("incidents.emptyAll")}>
+                  {t("incidents.emptyDesc")}
                 </EmptyState>
               }
             />

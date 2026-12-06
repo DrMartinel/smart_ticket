@@ -5,6 +5,7 @@
 import { useState, type ReactNode } from "react";
 import Modal from "@/components/Modal";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n";
 
 export function ConfirmDialog({
   open,
@@ -23,6 +24,7 @@ export function ConfirmDialog({
   onConfirm: () => Promise<unknown> | void;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const run = async () => {
     setBusy(true);
@@ -42,10 +44,10 @@ export function ConfirmDialog({
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={busy}>
-            Cancel
+            {t("confirm.cancel")}
           </Button>
           <Button variant={destructive ? "destructive" : "default"} onClick={() => void run()} disabled={busy}>
-            {busy ? "Working…" : confirmLabel}
+            {busy ? t("confirm.working") : confirmLabel}
           </Button>
         </>
       }

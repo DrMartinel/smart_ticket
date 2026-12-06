@@ -12,11 +12,13 @@ import { Page, PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { requesterApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useI18n } from "@/lib/i18n";
 import { DEPARTMENT_READ } from "@/lib/session";
 import type { DepartmentTicketOut } from "@/lib/types/generated";
 
 export default function DepartmentTicketsPage() {
   const { user, loading } = useAuth();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const [rows, setRows] = useState<DepartmentTicketOut[] | null>(null);
   const [openOnly, setOpenOnly] = useState(true);
@@ -47,48 +49,48 @@ export default function DepartmentTicketsPage() {
       <main id="main" className="flex-1">
         <Page width="form" className="motion-page flex flex-col gap-6 px-4 py-6 sm:px-6">
           <PageHeader
-            eyebrow="Department"
-            title="Department tickets"
-            description="Tickets raised by people in the departments you head, and every department under them. You can read them here; support works them."
+            eyebrow={t("dept.eyebrow")}
+            title={t("dept.title")}
+            description={t("dept.desc")}
             actions={
               allowed && (
                 <div className="flex gap-1">
                   <Button size="sm" variant={openOnly ? "default" : "outline"} onClick={() => setOpenOnly(true)}>
-                    Open
+                    {t("dept.open")}
                   </Button>
                   <Button size="sm" variant={openOnly ? "outline" : "default"} onClick={() => setOpenOnly(false)}>
-                    All
+                    {t("dept.all")}
                   </Button>
                 </div>
               )
             }
           />
           {!allowed && (
-            <EmptyState icon={Building2} title="You don't head a department">
-              A department head sees their department's tickets here.
+            <EmptyState icon={Building2} title={t("dept.notHead")}>
+              {t("dept.notHeadDesc")}
             </EmptyState>
           )}
-          {allowed && error && <ErrorState title="Couldn't load your department's tickets." onRetry={load} />}
+          {allowed && error && <ErrorState title={t("dept.loadError")} onRetry={load} />}
           {allowed && !rows && !error && <LoadingState rows={4} />}
-          {allowed && rows && rows.length === 0 && <EmptyState title={openOnly ? "No open tickets" : "No tickets"} />}
+          {allowed && rows && rows.length === 0 && <EmptyState title={openOnly ? t("dept.emptyOpen") : t("dept.emptyAll")} />}
           {allowed && rows && rows.length > 0 && (
             <Card className="divide-y divide-border">
-              {rows.map((t, idx) => (
+              {rows.map((row, idx) => (
                 <div
-                  key={t.public_id}
+                  key={row.public_id}
                   className="motion-stagger flex flex-wrap items-start justify-between gap-2 px-4 py-3 transition-colors hover:bg-muted/40"
                   style={{ "--stagger-i": idx } as CSSProperties}
                 >
                   <div className="min-w-0">
-                    <p className="truncate font-medium">{t.subject_masked}</p>
+                    <p className="truncate font-medium">{row.subject_masked}</p>
                     <p className="text-xs text-muted-foreground">
-                      <span className="font-mono">{t.public_id}</span> · {t.requester_name || t.requester}
-                      {t.department ? ` · ${t.department}` : ""} · {day(t.created_at)}
+                      <span className="font-mono">{row.public_id}</span> · {row.requester_name || row.requester}
+                      {row.department ? ` · ${row.department}` : ""} · {day(row.created_at, locale)}
                     </p>
                   </div>
                   <div className="text-right text-sm">
-                    <span>{t.status_label}</span>
-                    {t.team && <span className="block text-xs text-muted-foreground">{t.team}</span>}
+                    <span>{row.status_label}</span>
+                    {row.team && <span className="block text-xs text-muted-foreground">{row.team}</span>}
                   </div>
                 </div>
               ))}

@@ -15,6 +15,7 @@ import { Page, PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { ApiError, infraApi, type ServerAction } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useI18n } from "@/lib/i18n";
 import { CHANGE_REFUSAL, serverState } from "@/lib/infra";
 import { HELP_BOX, INFRA_READ_OWN } from "@/lib/session";
 import type { NetworkOut, ResourceKind, ServerOut, VolumeOut } from "@/lib/types/generated";
@@ -24,10 +25,10 @@ type Holdings = { servers: ServerOut[]; volumes: VolumeOut[]; networks: NetworkO
 /** What a failed change left: what the person sees, and the request the Help Box attaches. */
 type Failure = { message: string; request: CloudRequest | null };
 
-const ACTIONS: { action: ServerAction; label: string }[] = [
-  { action: "reboot", label: "Restart" },
-  { action: "start", label: "Start" },
-  { action: "stop", label: "Stop" },
+const ACTIONS: { action: ServerAction; labelKey: "cloud.restart" | "cloud.start" | "cloud.stop" }[] = [
+  { action: "reboot", labelKey: "cloud.restart" },
+  { action: "start", labelKey: "cloud.start" },
+  { action: "stop", labelKey: "cloud.stop" },
 ];
 
 function tone(status: string): Tone {
@@ -46,6 +47,7 @@ function cloudRequest(error: unknown, action: ServerAction): CloudRequest | null
 
 export default function CloudConsolePage() {
   const { user, loading } = useAuth();
+  const { t } = useI18n();
   const router = useRouter();
   const [holdings, setHoldings] = useState<Holdings | null>(null);
   const [error, setError] = useState(false);
@@ -79,7 +81,7 @@ export default function CloudConsolePage() {
       load();
     } catch (e) {
       const code = e instanceof ApiError ? e.code : null;
-      const message = (code && CHANGE_REFUSAL[code]) ?? "The change didn't go through.";
+      const message = (code && CHANGE_REFUSAL[code]) ?? t("cloud.changeFailed");
       const request = cloudRequest(e, action);
       setFailures((all) => ({ ...all, [server.id]: { message, request } }));
       if (canFile) setHelp({ kind: "server", id: server.id, name: server.name, request });
@@ -97,39 +99,39 @@ export default function CloudConsolePage() {
       <main id="main" className="flex-1">
         <Page width="list" className="motion-page flex flex-col gap-6 px-4 py-6 sm:px-6">
           <PageHeader
-            eyebrow="Cloud"
-            title="Your cloud"
-            description="Your company's servers, volumes and networks. If something isn't working, press Get help and we'll file a ticket with the details."
+            eyebrow={t("cloud.eyebrow")}
+            title={t("cloud.title")}
+            description={t("cloud.desc")}
           />
           {!allowed && (
-            <EmptyState icon={Cloud} title="You have no cloud account">
-              Ask your company&apos;s administrator for access.
+            <EmptyState icon={Cloud} title={t("cloud.noAccount")}>
+              {t("cloud.noAccountDesc")}
             </EmptyState>
           )}
-          {allowed && error && <ErrorState title="Couldn't load your cloud resources." onRetry={load} />}
+          {allowed && error && <ErrorState title={t("cloud.loadError")} onRetry={load} />}
           {allowed && !holdings && !error && <LoadingState rows={5} />}
           {allowed && holdings && (
             <>
-              <Section title="Servers" empty={holdings.servers.length === 0}>
+              <Section title={t("cloud.servers")} empty={holdings.servers.length === 0}>
                 {holdings.servers.map((s) => (
                   <Row
                     key={s.id}
                     name={s.name}
                     status={s.status}
                     statusText={serverState(s.status)}
-                    detail={`${s.flavor} · ${s.addresses.map((a) => a.ip).join(", ") || "no address"}`}
+                    detail={`${s.flavor} · ${s.addresses.map((a) => a.ip).join(", ") || t("cloud.noAddress")}`}
                     failure={failures[s.id]?.message}
                     onHelp={canFile ? () => ask("server", s.id, s.name) : undefined}
                   >
                     {ACTIONS.map((a) => (
                       <Button key={a.action} size="xs" variant="outline" disabled={busy !== null} onClick={() => void change(s, a.action)}>
-                        {a.label}
+                        {t(a.labelKey)}
                       </Button>
                     ))}
                   </Row>
                 ))}
               </Section>
-              <Section title="Volumes" empty={holdings.volumes.length === 0}>
+              <Section title={t("cloud.volumes")} empty={holdings.volumes.length === 0}>
                 {holdings.volumes.map((v) => (
                   <Row
                     key={v.id}
@@ -141,7 +143,7 @@ export default function CloudConsolePage() {
                   />
                 ))}
               </Section>
-              <Section title="Networks" empty={holdings.networks.length === 0}>
+              <Section title={t("cloud.networks")} empty={holdings.networks.length === 0}>
                 {holdings.networks.map((n) => (
                   <Row
                     key={n.id}
@@ -163,11 +165,12 @@ export default function CloudConsolePage() {
 }
 
 function Section({ title, empty, children }: { title: string; empty: boolean; children: React.ReactNode }) {
+  const { t } = useI18n();
   return (
     <section className="flex flex-col gap-2">
       <h2 className="text-sm font-semibold">{title}</h2>
       {empty ? (
-        <p className="text-sm text-muted-foreground">None.</p>
+        <p className="text-sm text-muted-foreground">{t("cloud.none")}</p>
       ) : (
         <Card className="divide-y divide-border">{children}</Card>
       )}
@@ -192,6 +195,7 @@ function Row({
   onHelp?: () => void;
   children?: React.ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <div className="flex flex-col gap-1.5 px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -203,7 +207,7 @@ function Row({
           {children}
           {onHelp && (
             <Button size="xs" variant={failure ? "default" : "ghost"} onClick={onHelp}>
-              <LifeBuoy /> Get help
+              <LifeBuoy /> {t("cloud.getHelp")}
             </Button>
           )}
         </div>
@@ -211,7 +215,7 @@ function Row({
       {detail && <p className="text-xs text-muted-foreground">{detail}</p>}
       {failure && (
         <p role="alert" className="text-sm text-destructive">
-          {failure} {onHelp && "Press Get help to file a ticket about it."}
+          {failure} {onHelp && t("cloud.pressGetHelp")}
         </p>
       )}
     </div>

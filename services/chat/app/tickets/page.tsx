@@ -10,6 +10,7 @@ import { day } from "@/components/Rating";
 import { StatusChip } from "@/components/StatusChip";
 import { requesterApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useI18n } from "@/lib/i18n";
 import type { RequesterTicketRow } from "@/lib/types/generated";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader } from "@/components/ui/page-header";
@@ -18,6 +19,7 @@ import { useToast } from "@/components/ui/toast";
 
 export default function MyTicketsPage() {
   const { user, loading } = useAuth();
+  const { t } = useI18n();
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState<RequesterTicketRow[] | null>(null);
@@ -52,7 +54,7 @@ export default function MyTicketsPage() {
     const page = await requesterApi.list(more).catch(() => null);
     setLoadingMore(false);
     if (!page) {
-      toast.error("Couldn't load older tickets.");
+      toast.error(t("tickets.loadOlderError"));
       return;
     }
     setRecent((rows) => [...(rows ?? []), ...page.recent]);
@@ -67,35 +69,35 @@ export default function MyTicketsPage() {
       <main id="main" className="flex-1">
         <Page width="form" className="motion-page flex flex-col gap-6 px-4 py-6 sm:px-6">
           <PageHeader
-            eyebrow="My tickets"
+            eyebrow={t("tickets.eyebrow")}
             vi="Đơn của tôi"
-            title="My tickets"
-            description="Everything you've asked IT, from the chat and from forms. Open tickets come first."
+            title={t("tickets.title")}
+            description={t("tickets.desc")}
           />
-          {error && <ErrorState title="Couldn't load your tickets" onRetry={load} />}
-          {!error && open === null && <LoadingState rows={4} label="Loading your tickets" />}
+          {error && <ErrorState title={t("tickets.loadError")} onRetry={load} />}
+          {!error && open === null && <LoadingState rows={4} label={t("tickets.loading")} />}
           {nothing ? (
             <EmptyState
               icon={Inbox}
-              title="You haven't asked IT anything yet"
+              title={t("tickets.emptyTitle")}
               action={
                 <Button asChild>
                   <Link href="/">
-                    <MessageSquare aria-hidden /> Ask a question
+                    <MessageSquare aria-hidden /> {t("tickets.askBtn")}
                   </Link>
                 </Button>
               }
             >
-              Questions you ask in the chat appear here, with their answer or the ticket they became.
+              {t("tickets.emptyDesc")}
             </EmptyState>
           ) : (
             open !== null && (
               <>
-                <Section title="Open" rows={open} empty="Nothing open. Every ticket you raised is resolved." />
-                <Section title="Last 30 days" rows={recent ?? []} empty="Nothing resolved in the last 30 days." />
+                <Section title={t("tickets.openSection")} rows={open} empty={t("tickets.openEmpty")} />
+                <Section title={t("tickets.recentSection")} rows={recent ?? []} empty={t("tickets.recentEmpty")} />
                 {more && (
                   <Button variant="outline" onClick={() => void loadMore()} disabled={loadingMore} className="self-center">
-                    {loadingMore ? "Loading…" : "Show older tickets"}
+                    {loadingMore ? t("tickets.loadingMore") : t("tickets.showOlder")}
                   </Button>
                 )}
               </>
@@ -130,11 +132,12 @@ function Section({ title, rows, empty }: { title: string; rows: RequesterTicketR
 }
 
 function TicketRow({ row }: { row: RequesterTicketRow }) {
-  const facts = [row.team ?? (row.source === "chat" ? "Chat" : "Form ticket")];
-  if (row.sla_paused) facts.push("Waiting for you");
-  else if (row.resolution_due_at) facts.push(`Due ${day(row.resolution_due_at)}`);
-  if (row.can_reopen_until && Date.parse(row.can_reopen_until) > Date.now()) facts.push(`Reopen until ${day(row.can_reopen_until)}`);
-  if (row.rating) facts.push(`Rated ${row.rating}/5`);
+  const { t, locale } = useI18n();
+  const facts = [row.team ?? (row.source === "chat" ? t("tickets.sourceChat") : t("tickets.sourceForm"))];
+  if (row.sla_paused) facts.push(t("tickets.waitingForYou"));
+  else if (row.resolution_due_at) facts.push(t("tickets.due", { day: day(row.resolution_due_at, locale) }));
+  if (row.can_reopen_until && Date.parse(row.can_reopen_until) > Date.now()) facts.push(t("tickets.reopenUntil", { day: day(row.can_reopen_until, locale) }));
+  if (row.rating) facts.push(t("tickets.rated", { score: row.rating }));
   const done = row.resolved_at !== null;
   return (
     <Link href={`/tickets/${row.public_id}`} className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/60">
@@ -144,11 +147,11 @@ function TicketRow({ row }: { row: RequesterTicketRow }) {
           <StatusChip label={row.status_label} waiting={row.sla_paused} done={done} />
           {row.unread_comments > 0 && (
             <span className="rounded-full bg-danger-soft px-2 py-0.5 text-2xs font-medium text-danger">
-              {row.unread_comments} new {row.unread_comments === 1 ? "reply" : "replies"}
+              {row.unread_comments === 1 ? t("tickets.newReply", { count: row.unread_comments }) : t("tickets.newReplies", { count: row.unread_comments })}
             </span>
           )}
           {done && !row.rating && row.can_reopen_until && Date.parse(row.can_reopen_until) > Date.now() && (
-            <span className="text-2xs font-medium text-primary">Rate the help</span>
+            <span className="text-2xs font-medium text-primary">{t("tickets.rateHelp")}</span>
           )}
         </span>
         <span className="mt-1 line-clamp-2 text-[15px] leading-6">{row.subject_masked}</span>

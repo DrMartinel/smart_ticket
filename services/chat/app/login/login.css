@@ -6,10 +6,10 @@
   --border: #dcd8cc;
   --text-primary: #1c1a17;
   --text-muted: #625d53;
-  --decision: #1f5c4a;
-  --decision-hover: #174636;
+  --decision: #ef0032;
+  --decision-hover: #cc002b;
   --decision-fg: #ffffff;
-  --decision-tint: rgba(31, 92, 74, 0.08);
+  --decision-tint: rgba(239, 0, 50, 0.08);
   --proposal: #8a5d12;
   --danger: #a3271c;
   --danger-hover: #861f16;
@@ -24,23 +24,21 @@
   animation: loginPageFade 200ms ease-out both;
 }
 
-@media (prefers-color-scheme: dark) {
-  .login-shell {
-    --bg-page: #161513;
-    --bg-surface: #1a1917;
-    --border: #34312b;
-    --text-primary: #f0ede6;
-    --text-muted: #a8a397;
-    --decision: #7cc3a5;
-    --decision-hover: #93d1b7;
-    --decision-fg: #161513;
-    --decision-tint: rgba(124, 195, 165, 0.12);
-    --proposal: #e2b866;
-    --danger: #f08b80;
-    --danger-hover: #f4a399;
-    --danger-fg: #161513;
-    --danger-tint: rgba(240, 139, 128, 0.12);
-  }
+:root.dark .login-shell {
+  --bg-page: #161513;
+  --bg-surface: #1a1917;
+  --border: #34312b;
+  --text-primary: #f0ede6;
+  --text-muted: #a8a397;
+  --decision: #ff4d6d;
+  --decision-hover: #ff6b86;
+  --decision-fg: #1a060a;
+  --decision-tint: rgba(255, 77, 109, 0.14);
+  --proposal: #e2b866;
+  --danger: #f08b80;
+  --danger-hover: #f4a399;
+  --danger-fg: #161513;
+  --danger-tint: rgba(240, 139, 128, 0.12);
 }
 
 @keyframes loginPageFade {
@@ -81,13 +79,14 @@
 .login-topbar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   padding: 28px 36px 0;
 }
 
 @media (max-width: 1023px) {
   .login-topbar {
-    justify-content: center;
-    padding: 32px 24px 0;
+    padding: 24px 24px 0;
   }
 }
 
@@ -149,21 +148,19 @@
   justify-content: center;
   overflow: hidden;
   padding: 32px;
-  background: linear-gradient(135deg, #133c32 0%, #1f5c4a 52%, #2e846b 100%);
+  background: linear-gradient(135deg, #8f001e 0%, #c8002a 52%, #ef0032 100%);
 }
 
 .login-visual-panel--danger {
   background: linear-gradient(135deg, #2d1816 0%, #4d2420 55%, #73332b 100%);
 }
 
-@media (prefers-color-scheme: dark) {
-  .login-visual-panel {
-    background: linear-gradient(135deg, #0b1f1a 0%, #14362c 55%, #1e4f40 100%);
-  }
+:root.dark .login-visual-panel {
+  background: linear-gradient(135deg, #2b060e 0%, #4d0a18 55%, #751025 100%);
+}
 
-  .login-visual-panel--danger {
-    background: linear-gradient(135deg, #1a0f0e 0%, #301715 55%, #4b221d 100%);
-  }
+:root.dark .login-visual-panel--danger {
+  background: linear-gradient(135deg, #1a0f0e 0%, #301715 55%, #4b221d 100%);
 }
 
 @media (min-width: 1024px) {

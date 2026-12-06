@@ -44,7 +44,7 @@
   overflow: hidden;
   padding: 36px 48px;
   color: #f3f1ea;
-  background: linear-gradient(145deg, #11352b 0%, #1a4f40 52%, #246854 100%);
+  background: linear-gradient(145deg, #6e0017 0%, #a80023 52%, #d9002d 100%);
   border-right: 1px solid rgba(255, 255, 255, 0.08);
 }
 
@@ -52,14 +52,12 @@
   background: linear-gradient(145deg, #2b1614 0%, #48221e 55%, #662e28 100%);
 }
 
-@media (prefers-color-scheme: dark) {
-  .console-showcase {
-    background: linear-gradient(145deg, #0b1f1a 0%, #13332a 54%, #1b473a 100%);
-  }
+:root.dark .console-showcase {
+  background: linear-gradient(145deg, #24050b 0%, #420915 54%, #660e20 100%);
+}
 
-  .console-showcase--danger {
-    background: linear-gradient(145deg, #190e0d 0%, #2e1614 55%, #46201c 100%);
-  }
+:root.dark .console-showcase--danger {
+  background: linear-gradient(145deg, #190e0d 0%, #2e1614 55%, #46201c 100%);
 }
 
 @media (min-width: 1024px) {
@@ -84,7 +82,7 @@
   width: 420px;
   height: 420px;
   border-radius: 9999px;
-  background: radial-gradient(circle, rgba(124, 195, 165, 0.16) 0%, rgba(124, 195, 165, 0) 70%);
+  background: radial-gradient(circle, rgba(255, 77, 109, 0.18) 0%, rgba(255, 77, 109, 0) 70%);
   pointer-events: none;
 }
 
@@ -126,7 +124,7 @@
   width: 6px;
   height: 6px;
   border-radius: 9999px;
-  background-color: #7cc3a5;
+  background-color: #ff4d6d;
 }
 
 .console-showcase--danger .console-brand-dot {
@@ -202,7 +200,7 @@
 
 .console-feature-card:hover {
   background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(124, 195, 165, 0.35);
+  border-color: rgba(255, 143, 163, 0.45);
   transform: translateY(-2px);
 }
 
@@ -211,7 +209,7 @@
 }
 
 .console-feature-card--decision {
-  border-left: 2px solid #7cc3a5;
+  border-left: 2px solid #ff4d6d;
 }
 
 .console-feature-head {
@@ -231,8 +229,8 @@
 }
 
 .console-feature-icon--mint {
-  background: rgba(124, 195, 165, 0.16);
-  color: #8ee3c3;
+  background: rgba(255, 77, 109, 0.18);
+  color: #ff8fa3;
 }
 
 .console-feature-icon--ochre {
@@ -271,11 +269,12 @@
   gap: 6px;
   font-family: var(--font-mono);
   font-size: 11px;
-  color: #8ee3c3;
+  color: #ff8fa3;
 }
 
 /* Right Sign-In Column */
 .console-login-main {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;

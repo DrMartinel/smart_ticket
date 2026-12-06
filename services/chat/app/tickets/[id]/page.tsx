@@ -13,6 +13,7 @@ import ReopenBox from "@/components/ReopenBox";
 import { StatusChip } from "@/components/StatusChip";
 import { ApiError, notificationsApi, requesterApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useI18n } from "@/lib/i18n";
 import type { RequesterTicketOut, ThreadCommentOut } from "@/lib/types/generated";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ const FIRST_POLL_SEC = 15;
 export default function TicketPage() {
   const { id } = useParams<{ id: string }>();
   const { user, loading } = useAuth();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const [ticket, setTicket] = useState<RequesterTicketOut | null>(null);
   const [missing, setMissing] = useState(false);
@@ -88,15 +90,15 @@ export default function TicketPage() {
       const comment = await requesterApi.reply(id, text);
       setText("");
       if (comment.credential_masked)
-        setNotice("Your reply was saved with personal details hidden. Please don't send passwords here.");
-      else if (comment.state === "checking") toast.info("Received. It's being checked before the team sees it.");
-      else toast.success("Reply sent.");
+        setNotice(t("ticket.replyMasked"));
+      else if (comment.state === "checking") toast.info(t("ticket.replyChecking"));
+      else toast.success(t("ticket.replySent"));
       await load();
     } catch (err) {
       setNotice(
         err instanceof ApiError && err.code === "ticket_closed"
-          ? "This ticket is resolved. Reopen it below to keep going."
-          : "Couldn't send your reply. Your text is still in the box; try again.",
+          ? t("ticket.replyClosed")
+          : t("ticket.replyError"),
       );
     } finally {
       setSending(false);
@@ -105,15 +107,15 @@ export default function TicketPage() {
 
   const meta = ticket
     ? [
-        ticket.team ? `${ticket.team} team` : null,
-        `Opened ${day(ticket.created_at)}`,
+        ticket.team ? t("ticket.teamSuffix", { team: ticket.team }) : null,
+        t("ticket.opened", { day: day(ticket.created_at, locale) }),
         ticket.sla_paused
           ? ticket.incident?.status === "confirmed"
-            ? "Clock paused while the incident is fixed"
-            : "Clock paused while we wait for you"
+            ? t("ticket.pausedIncident")
+            : t("ticket.pausedRequester")
           : null,
-        ticket.resolution_due_at ? `Due ${day(ticket.resolution_due_at)}` : null,
-        ticket.reopened_from ? `Related to ${ticket.reopened_from}` : null,
+        ticket.resolution_due_at ? t("tickets.due", { day: day(ticket.resolution_due_at, locale) }) : null,
+        ticket.reopened_from ? t("ticket.relatedTo", { id: ticket.reopened_from }) : null,
       ].filter(Boolean)
     : [];
 
@@ -124,20 +126,20 @@ export default function TicketPage() {
           {missing && (
             <EmptyState
               icon={SearchX}
-              title="No such ticket"
+              title={t("ticket.notFound")}
               action={
                 <Button asChild variant="outline">
-                  <Link href="/tickets">Back to My tickets</Link>
+                  <Link href="/tickets">{t("ticket.backToList")}</Link>
                 </Button>
               }
             >
-              It may belong to someone else, or the link has a typo.
+              {t("ticket.notFoundDesc")}
             </EmptyState>
           )}
-          {failed && !ticket && <ErrorState title="Couldn't load this ticket" onRetry={() => void load()} />}
+          {failed && !ticket && <ErrorState title={t("ticket.loadError")} onRetry={() => void load()} />}
           {!ticket && !missing && !failed && (
             <div role="status" className="flex flex-col gap-3">
-              <span className="sr-only">Loading the ticket…</span>
+              <span className="sr-only">{t("ticket.loading")}</span>
               <Skeleton className="h-3 w-24" />
               <Skeleton className="h-7 w-3/4" />
               <Skeleton className="h-3 w-1/2" />
@@ -148,7 +150,7 @@ export default function TicketPage() {
           {ticket && (
             <>
               <PageHeader
-                back={{ href: "/tickets", label: "My tickets" }}
+                back={{ href: "/tickets", label: t("tickets.title") }}
                 eyebrow={ticket.public_id}
                 title={ticket.subject_masked}
                 meta={
@@ -164,16 +166,16 @@ export default function TicketPage() {
               {ticket.incident && <IncidentBanner incident={ticket.incident} publicId={ticket.public_id} />}
 
               {ticket.body_masked.trim() && (
-                <Panel title="Request" aria-label="Request">
+                <Panel title={t("ticket.requestTitle")} aria-label={t("ticket.requestTitle")}>
                   <p className="whitespace-pre-wrap break-words text-[15px] leading-6">{ticket.body_masked}</p>
                 </Panel>
               )}
 
-              <section aria-label="Conversation" className="flex flex-col gap-2">
-                <h2 className="eyebrow">Conversation</h2>
+              <section aria-label={t("ticket.conversation")} className="flex flex-col gap-2">
+                <h2 className="eyebrow">{t("ticket.conversation")}</h2>
                 {ticket.thread.length === 0 ? (
                   <p className="rounded-md border border-dashed border-border-strong px-4 py-3 text-sm text-muted-foreground">
-                    No replies yet. The team will write here.
+                    {t("ticket.noReplies")}
                   </p>
                 ) : (
                   <ol className="flex flex-col gap-3">
@@ -205,16 +207,16 @@ export default function TicketPage() {
                       value={text}
                       onChange={(e) => setText(e.target.value)}
                       maxLength={10_000}
-                      placeholder="Write a reply…"
-                      aria-label="Reply"
+                      placeholder={t("ticket.replyPlaceholder")}
+                      aria-label={t("ticket.replyLabel")}
                       className="min-h-[72px] resize-none rounded-none border-0 bg-transparent p-0 text-[15px] leading-6 shadow-none focus-visible:ring-0 md:text-[15px]"
                     />
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-2">
                       <span className="text-xs text-muted-foreground">
-                        {ticket.sla_paused ? "Replying moves the ticket back to the team." : "Personal details are hidden before saving."}
+                        {ticket.sla_paused ? t("ticket.replyPausedHint") : t("ticket.replyPrivacyHint")}
                       </span>
                       <Button type="submit" disabled={sending || !text.trim()}>
-                        {sending ? "Sending…" : "Send reply"}
+                        {sending ? t("ticket.sending") : t("ticket.sendReply")}
                       </Button>
                     </div>
                   </form>
@@ -224,11 +226,11 @@ export default function TicketPage() {
               {ticket.resolved_at && (
                 <>
                   {ticket.can_rate && (
-                    <Panel title="How was the help?">
+                    <Panel title={t("ticket.rateHeading")}>
                       <Rating publicId={ticket.public_id} current={ticket.rating_detail} until={ticket.can_reopen_until} compact />
                     </Panel>
                   )}
-                  <Panel title="Still not fixed?">
+                  <Panel title={t("ticket.reopenHeading")}>
                     <ReopenBox publicId={ticket.public_id} until={ticket.can_reopen_until} onDone={() => void load()} />
                   </Panel>
                 </>
@@ -242,12 +244,13 @@ export default function TicketPage() {
 }
 
 function Comment({ comment }: { comment: ThreadCommentOut }) {
-  const who = comment.mine ? "You" : comment.author_kind === "system" ? "IT Help" : comment.author;
+  const { t, locale } = useI18n();
+  const who = comment.mine ? t("turn.you") : comment.author_kind === "system" ? t("turn.assistant") : comment.author;
   const body =
     comment.state === "checking"
-      ? "Received. It's being checked before the team sees it."
+      ? t("ticket.commentChecking")
       : comment.state === "discarded"
-        ? "This reply couldn't be delivered. Please send it again."
+        ? t("ticket.commentDiscarded")
         : comment.body_masked;
   return (
     <article
@@ -255,7 +258,7 @@ function Comment({ comment }: { comment: ThreadCommentOut }) {
     >
       <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{who}</span>
-        {new Date(comment.created_at).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+        {new Date(comment.created_at).toLocaleString(locale === "vi" ? "vi-VN" : [], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
       </p>
       <p className={`mt-1 whitespace-pre-wrap break-words text-[15px] ${comment.state === "shown" ? "" : "italic text-muted-foreground"}`}>
         {body}

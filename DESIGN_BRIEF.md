@@ -43,12 +43,13 @@ Type scale (rem at 16px root), used through Tailwind tokens:
 ## Color
 
 One brand color, one accent, warm-tinted neutrals, four semantics. Light and
-dark both follow the operating system (`prefers-color-scheme`); the app has no
-manual switch, so none was added.
+dark both default to the operating system (`prefers-color-scheme`) and provide a
+manual Light/Dark toggle (`st_theme`), alongside an English/Vietnamese (`EN`/`VI`)
+language switch (`st_locale`).
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `primary` (Forest) | `#1f5c4a` | `#7cc3a5` | The existing brand green: primary actions, current page, links, human decisions |
+| `primary` (Viettel Red) | `#ef0032` | `#ff4d6d` | Primary brand red: primary actions, current page, links, human decisions |
 | `accent` (Ochre) | `#8a5d12` | `#e2b866` | Only for **AI proposals**: the proposal rule and tag |
 | `background` (paper) | `#f6f5f1` | `#161513` | Page |
 | `card` | `#ffffff` | `#1e1d1a` | Raised surfaces: panels, tables, inputs |
@@ -95,7 +96,7 @@ text-on-soft pair meets WCAG AA.
 2. **Proposed vs decided.** Anything a model wrote (a drafted answer, a
    proposed category, a detector's incident) sits in a *proposal block*: a
    dashed ochre left rule and a small `AI PROPOSAL` mono tag. Decisions made
-   by a person or a rule use a solid rule in Forest. Dashed means "not yet
+   by a person or a rule use a solid rule in Viettel Red. Dashed means "not yet
    decided" everywhere, including empty states.
 3. **Mono facts.** IDs, counts, scores, durations and times are set in Plex
    Mono with tabular figures, and ticket IDs appear as quiet mono tags, so the

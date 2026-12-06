@@ -6,9 +6,11 @@
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/auth";
+import { useI18n } from "@/lib/i18n";
 import { startSignIn } from "@/lib/oidc";
 import { AuthError } from "@/lib/session";
 import { signInError } from "@/lib/signInErrors";
+import { ThemeLangControls } from "@/components/ThemeLangControls";
 import LoginVisual, { BrandMark, WarningTriangleIcon } from "./LoginVisual";
 import "./login.css";
 
@@ -23,6 +25,7 @@ function Login() {
   const params = useSearchParams();
   const router = useRouter();
   const { user } = useAuth();
+  const { t, locale } = useI18n();
   const paramError = params.get("error");
   const isLocal = params.get("local") === "1";
   const [error, setError] = useState<string | null>(paramError);
@@ -59,29 +62,37 @@ function Login() {
   return (
     <LoginShell>
       <p className="login-eyebrow">
-        <span className="login-eyebrow-en">SIGN IN</span>
-        <span aria-hidden="true" className="login-eyebrow-sep">
-          ·
-        </span>
-        <span lang="vi" className="login-eyebrow-vi">
-          Đăng nhập
-        </span>
+        <span className="login-eyebrow-en">{t("login.eyebrowEn")}</span>
+        {locale !== "vi" && (
+          <>
+            <span aria-hidden="true" className="login-eyebrow-sep">
+              ·
+            </span>
+            <span lang="vi" className="login-eyebrow-vi">
+              Đăng nhập
+            </span>
+          </>
+        )}
       </p>
-      <h1 className="login-heading">Ask IT, and track what you asked</h1>
-      <p lang="vi" className="login-subheading-vi">
-        Hỏi bộ phận IT và theo dõi yêu cầu của bạn
-      </p>
+      <h1 className="login-heading">{t("login.heading")}</h1>
+      {locale !== "vi" && (
+        <p lang="vi" className="login-subheading-vi">
+          Hỏi bộ phận IT và theo dõi yêu cầu của bạn
+        </p>
+      )}
       <p className="login-description">
-        Answers come from IT&apos;s approved help pages. Anything they don&apos;t cover goes to a person.
+        {t("login.desc")}
       </p>
       <button type="button" onClick={() => void signIn()} className="login-btn login-btn--primary">
-        Sign in with your company account
+        {t("login.ssoBtn")}
       </button>
       <div className="login-hint">
-        <p className="login-hint-en">The same sign-in you use for email and VPN.</p>
-        <p lang="vi" className="login-hint-vi">
-          Dùng tài khoản email và VPN công ty của bạn.
-        </p>
+        <p className="login-hint-en">{t("login.hint")}</p>
+        {locale !== "vi" && (
+          <p lang="vi" className="login-hint-vi">
+            Dùng tài khoản email và VPN công ty của bạn.
+          </p>
+        )}
       </div>
     </LoginShell>
   );
@@ -89,6 +100,7 @@ function Login() {
 
 function BreakGlass() {
   const { login } = useAuth();
+  const { t, locale } = useI18n();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -101,7 +113,7 @@ function BreakGlass() {
     try {
       await login(username, password);
     } catch {
-      setError("Invalid username or password, or this isn't a break-glass account.");
+      setError(t("login.breakGlassError"));
     } finally {
       setSubmitting(false);
     }
@@ -110,25 +122,28 @@ function BreakGlass() {
   return (
     <LoginShell danger>
       <p className="login-eyebrow">
-        <span className="login-eyebrow-en login-eyebrow-en--danger">EMERGENCY ACCESS</span>
-        <span aria-hidden="true" className="login-eyebrow-sep">
-          ·
-        </span>
-        <span lang="vi" className="login-eyebrow-vi">
-          Truy cập khẩn cấp
-        </span>
+        <span className="login-eyebrow-en login-eyebrow-en--danger">{t("login.emergencyEyebrow")}</span>
+        {locale !== "vi" && (
+          <>
+            <span aria-hidden="true" className="login-eyebrow-sep">
+              ·
+            </span>
+            <span lang="vi" className="login-eyebrow-vi">
+              Truy cập khẩn cấp
+            </span>
+          </>
+        )}
       </p>
-      <h1 className="login-heading">Break-glass sign-in</h1>
+      <h1 className="login-heading">{t("login.breakGlassHeading")}</h1>
       <div role="alert" className="login-warning">
         <WarningTriangleIcon className="login-warning-icon" />
         <p>
-          Only for break-glass accounts when company sign-in is unavailable. Every emergency local sign-in is logged and
-          alerts IT security immediately.
+          {t("login.breakGlassWarn")}
         </p>
       </div>
       <form onSubmit={onSubmit} className="login-form">
         <label className="login-field">
-          <span className="login-label">Username</span>
+          <span className="login-label">{t("login.username")}</span>
           <input
             type="text"
             autoComplete="username"
@@ -140,7 +155,7 @@ function BreakGlass() {
           />
         </label>
         <label className="login-field">
-          <span className="login-label">Password</span>
+          <span className="login-label">{t("login.password")}</span>
           <input
             type="password"
             autoComplete="current-password"
@@ -156,7 +171,7 @@ function BreakGlass() {
           </p>
         )}
         <button type="submit" disabled={submitting} className="login-btn login-btn--danger">
-          {submitting ? "Signing in…" : "Sign in with local account"}
+          {submitting ? t("login.signingIn") : t("login.signInLocal")}
         </button>
       </form>
     </LoginShell>
@@ -164,32 +179,37 @@ function BreakGlass() {
 }
 
 function SignInError({ code, onRetry }: { code: string; onRetry: () => void }) {
+  const { t, locale } = useI18n();
   const text = signInError(code);
   const displayCode = safeErrorCode(code, text.code);
 
   return (
     <LoginShell danger>
       <p className="login-eyebrow">
-        <span className="login-eyebrow-en login-eyebrow-en--danger">SIGN-IN DIDN&apos;T WORK</span>
+        <span className="login-eyebrow-en login-eyebrow-en--danger">{t("login.errorEyebrow")}</span>
       </p>
-      <h1 className="login-heading">{text.en}</h1>
-      <p lang="vi" className="login-subheading-vi">
-        {text.vi}
-      </p>
-      <p className="login-error-code">Error code: {displayCode}</p>
+      <h1 className="login-heading">{locale === "vi" ? text.vi : text.en}</h1>
+      {locale !== "vi" && (
+        <p lang="vi" className="login-subheading-vi">
+          {text.vi}
+        </p>
+      )}
+      <p className="login-error-code">{t("login.errorCode", { code: displayCode })}</p>
       <button type="button" onClick={onRetry} className="login-btn login-btn--outline">
-        Try again
+        {t("login.tryAgain")}
       </button>
     </LoginShell>
   );
 }
 
 function LoginShell({ danger = false, children }: { danger?: boolean; children: React.ReactNode }) {
+  const { t } = useI18n();
   return (
     <div className="login-shell">
       <main id="main" className="login-column">
         <header className="login-topbar">
-          <BrandMark />
+          <BrandMark title={t("brand.title")} />
+          <ThemeLangControls variant="login" />
         </header>
         <div className="login-column-body">
           <section className="login-card">{children}</section>

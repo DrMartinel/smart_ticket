@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { SendHorizontal } from "lucide-react";
 
@@ -29,6 +30,7 @@ export default function Composer({
   /** A line above the text box saying what to include. */
   note?: string;
 }) {
+  const { t } = useI18n();
   const [text, setText] = useState("");
   const [focused, setFocused] = useState(Boolean(autoFocus));
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -75,7 +77,7 @@ export default function Composer({
       )}
     >
       <label htmlFor="composer" className="sr-only">
-        Describe your problem
+        {t("composer.srLabel")}
       </label>
       {note && (
         <div
@@ -110,8 +112,8 @@ export default function Composer({
         }}
         placeholder={
           expanded
-            ? "Describe the problem: what you tried, what happened, any error message."
-            : "Describe your problem…"
+            ? t("composer.placeholderExpanded")
+            : t("composer.placeholderCompact")
         }
         className={cn(
           "block w-full resize-none rounded-none border-0 bg-transparent text-[15px] leading-6 shadow-none [field-sizing:fixed] transition-[height,padding] duration-200 ease-out focus-visible:ring-0 md:text-[15px]",
@@ -131,11 +133,11 @@ export default function Composer({
           <div className="flex min-h-12 items-center gap-3 px-5 pt-1 pb-2.5 pr-28 [@media(pointer:coarse)]:min-h-[56px]">
             <p className="text-xs text-muted-foreground transition-colors duration-150" aria-live="polite">
               {tooShort ? (
-                `Add a little more detail (${minChars}+ characters).`
+                t("composer.tooShort", { min: minChars })
               ) : (
                 <>
-                  <span className="hidden sm:inline">Enter to send, Shift+Enter for a new line</span>
-                  <span className="sm:hidden">Describe it in a sentence or two</span>
+                  <span className="hidden sm:inline">{t("composer.hintDesktop")}</span>
+                  <span className="sm:hidden">{t("composer.hintMobile")}</span>
                 </>
               )}
             </p>
@@ -147,7 +149,7 @@ export default function Composer({
         size={expanded ? "sm" : "icon"}
         onClick={() => send(false)}
         disabled={!canSend}
-        aria-label="Send"
+        aria-label={t("composer.send")}
         className={cn(
           "group absolute rounded-full transition-[right,bottom,padding,background-color,color,opacity,transform] duration-200 ease-out",
           expanded
@@ -156,7 +158,7 @@ export default function Composer({
         )}
       >
         <SendHorizontal aria-hidden className="size-4 transition-transform duration-150 group-hover:translate-x-0.5" />
-        {expanded && <span>Send</span>}
+        {expanded && <span>{t("composer.send")}</span>}
       </Button>
     </div>
   );

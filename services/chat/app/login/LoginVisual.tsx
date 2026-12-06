@@ -68,21 +68,21 @@ function SupportSpecialist({ x, y, z, accentLight }: { x: number; y: number; z: 
   const [cx, cy] = iso(x, y, z);
   return (
     <g transform={`translate(${cx}, ${cy})`}>
-      <ellipse cx="0" cy="2" rx="18" ry="9" fill="#0b221b" opacity="0.28" />
-      <ellipse cx="-6" cy="-1" rx="6" ry="3.2" fill="#132b24" />
-      <ellipse cx="6" cy="2" rx="6" ry="3.2" fill="#132b24" />
+      <ellipse cx="0" cy="2" rx="18" ry="9" fill="#2b070f" opacity="0.28" />
+      <ellipse cx="-6" cy="-1" rx="6" ry="3.2" fill="#3a0a14" />
+      <ellipse cx="6" cy="2" rx="6" ry="3.2" fill="#3a0a14" />
       {/* Trousers */}
-      <path d="M -9 -38 L -10 -2 L -2 -2 L -1 -36 Z" fill="#165242" />
-      <path d="M 1 -36 L 2 1 L 10 1 L 11 -38 Z" fill="#22745d" />
+      <path d="M -9 -38 L -10 -2 L -2 -2 L -1 -36 Z" fill="#9e0022" />
+      <path d="M 1 -36 L 2 1 L 10 1 L 11 -38 Z" fill="#c8002a" />
       {/* Crisp collared shirt + ID lanyard */}
       <path
         d="M -13 -76 C -13 -84 13 -84 13 -76 L 15 -38 C 8 -34 -8 -34 -14 -38 Z"
         fill="#ebe7dc"
-        stroke="#163b30"
+        stroke="#590a1c"
         strokeWidth="0.9"
         strokeOpacity="0.35"
       />
-      <path d="M -5 -81 L 0 -72 L 5 -81" fill="none" stroke="#1f5c4a" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M -5 -81 L 0 -72 L 5 -81" fill="none" stroke="#ef0032" strokeWidth="1.5" strokeLinecap="round" />
       <rect x="-2.5" y="-71" width="5" height="7" rx="1" fill={accentLight} />
       {/* Left arm holding tablet */}
       <path d="M -11 -72 L -26 -58 L -18 -51 L -6 -62 Z" fill="#dbd5c7" />
@@ -90,12 +90,12 @@ function SupportSpecialist({ x, y, z, accentLight }: { x: number; y: number; z: 
       <path d="M 11 -70 L 18 -52 L 10 -49 L 4 -62 Z" fill="#e2ddd0" />
       {/* Glowing tablet with checkmark */}
       <g className="iso-tablet-glow">
-        <polygon points="-34,-70 -15,-79 -11,-57 -30,-48" fill="#102720" />
-        <polygon points="-32,-68 -17,-75 -14,-59 -29,-52" fill="#8ee3c3" />
+        <polygon points="-34,-70 -15,-79 -11,-57 -30,-48" fill="#330812" />
+        <polygon points="-32,-68 -17,-75 -14,-59 -29,-52" fill="#ffb3c1" />
         <path
           d="M -26 -62 L -23 -59 L -18 -66"
           fill="none"
-          stroke="#13382d"
+          stroke="#590a1c"
           strokeWidth="1.8"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -106,12 +106,12 @@ function SupportSpecialist({ x, y, z, accentLight }: { x: number; y: number; z: 
       <circle cx="0" cy="-96" r="10.5" fill="#f0c4a4" />
       <path
         d="M -10.5 -97 C -11 -108 10 -110 11.5 -97 C 11.5 -92 8 -88 5 -89 C 6 -95 1 -98 -6 -96 C -9 -95 -10.5 -94 -10.5 -97 Z"
-        fill="#162420"
+        fill="#261418"
       />
       {/* Headset band, earcup & mic boom */}
-      <path d="M -10.5 -97 A 11.5 11.5 0 0 1 11 -97" fill="none" stroke="#1f5c4a" strokeWidth="2.2" strokeLinecap="round" />
-      <rect x="-12.5" y="-99" width="4" height="7" rx="2" fill={accentLight} stroke="#132b24" strokeWidth="0.9" />
-      <path d="M -10.5 -93 Q -8 -89 -2.5 -90" fill="none" stroke="#132b24" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M -10.5 -97 A 11.5 11.5 0 0 1 11 -97" fill="none" stroke="#ef0032" strokeWidth="2.2" strokeLinecap="round" />
+      <rect x="-12.5" y="-99" width="4" height="7" rx="2" fill={accentLight} stroke="#3a0a14" strokeWidth="0.9" />
+      <path d="M -10.5 -93 Q -8 -89 -2.5 -90" fill="none" stroke="#3a0a14" strokeWidth="1.3" strokeLinecap="round" />
     </g>
   );
 }
@@ -121,12 +121,12 @@ function SeatedEmployee({ x, y, z }: { x: number; y: number; z: number }) {
   const [cx, cy] = iso(x, y, z);
   return (
     <g transform={`translate(${cx}, ${cy})`}>
-      <ellipse cx="4" cy="4" rx="22" ry="10" fill="#0b221b" opacity="0.24" />
+      <ellipse cx="4" cy="4" rx="22" ry="10" fill="#2b070f" opacity="0.24" />
       {/* Seated legs */}
-      <path d="M -8 -28 L 12 -18 L 18 4 L 10 6 L 5 -13 L -12 -20 Z" fill="#165242" />
-      <path d="M -2 -30 L 18 -20 L 24 1 L 17 3 L 11 -15 L -6 -22 Z" fill="#257b63" />
-      <ellipse cx="14" cy="6" rx="5.5" ry="2.8" fill="#132b24" />
-      <ellipse cx="21" cy="3" rx="5.5" ry="2.8" fill="#132b24" />
+      <path d="M -8 -28 L 12 -18 L 18 4 L 10 6 L 5 -13 L -12 -20 Z" fill="#9e0022" />
+      <path d="M -2 -30 L 18 -20 L 24 1 L 17 3 L 11 -15 L -6 -22 Z" fill="#c8002a" />
+      <ellipse cx="14" cy="6" rx="5.5" ry="2.8" fill="#3a0a14" />
+      <ellipse cx="21" cy="3" rx="5.5" ry="2.8" fill="#3a0a14" />
       {/* Warm ochre sweater */}
       <path
         d="M -15 -62 C -15 -70 7 -70 9 -60 L 10 -28 C 2 -24 -12 -24 -16 -30 Z"
@@ -137,13 +137,13 @@ function SeatedEmployee({ x, y, z }: { x: number; y: number; z: number }) {
       />
       <path d="M 3 -56 L 19 -42 L 14 -37 L -1 -48 Z" fill="#ce8b2d" />
       {/* Mini laptop on lap */}
-      <polygon points="10,-38 25,-31 19,-26 4,-33" fill="#dcebe4" />
-      <polygon points="25,-31 28,-46 21,-49 18,-34" fill="#143229" />
+      <polygon points="10,-38 25,-31 19,-26 4,-33" fill="#f5e1e6" />
+      <polygon points="25,-31 28,-46 21,-49 18,-34" fill="#3d0914" />
       {/* Head & hair */}
       <circle cx="-3" cy="-76" r="10" fill="#f2c9aa" />
       <path
         d="M -14 -72 C -15 -88 8 -90 9 -75 C 7 -80 -5 -82 -9 -73 C -10 -66 -12 -64 -14 -72 Z"
-        fill="#1c2f29"
+        fill="#2b171b"
       />
     </g>
   );
@@ -166,7 +166,7 @@ function IsoShield({
   const [cx, cy] = iso(x, y, z);
   return (
     <g transform={`translate(${cx}, ${cy})`}>
-      <ellipse cx="0" cy="28" rx="18" ry="8.5" fill="#0b221b" opacity="0.28" />
+      <ellipse cx="0" cy="28" rx="18" ry="8.5" fill="#2b070f" opacity="0.28" />
       <g className="iso-float-slow">
         <path
           d="M 4 -30 L 24 -18 L 24 2 C 24 18 10 28 4 32 C -2 28 -16 18 -16 2 L -16 -18 Z"
@@ -209,7 +209,7 @@ function IsoLaptopWithWifi({
   const [wx, wy] = iso(x + 22, y - 4, z + 52);
   return (
     <g>
-      <IsoBox x={x} y={y} z={z} dx={44} dy={32} dz={3.5} top="#f2f6f4" left="#b8d4c8" right="#79ab97" />
+      <IsoBox x={x} y={y} z={z} dx={44} dy={32} dz={3.5} top="#fbf3f5" left="#f0c7d0" right="#cf8a99" />
       <polygon
         points={pts([
           [x + 6, y + 6, z + 3.6],
@@ -217,7 +217,7 @@ function IsoLaptopWithWifi({
           [x + 36, y + 24, z + 3.6],
           [x + 6, y + 24, z + 3.6],
         ])}
-        fill="#2a5749"
+        fill="#7a1b30"
         opacity="0.35"
       />
       <polygon
@@ -227,7 +227,7 @@ function IsoLaptopWithWifi({
           [x + 44, y - 6, z + 34],
           [x, y - 6, z + 34],
         ])}
-        fill="#16352c"
+        fill="#470c19"
       />
       <polygon
         points={pts([
@@ -236,7 +236,7 @@ function IsoLaptopWithWifi({
           [x + 41, y - 5.2, z + 31],
           [x + 3, y - 5.2, z + 31],
         ])}
-        fill="#e6f7f0"
+        fill="#fcebef"
       />
       {/* Chat/help lines on laptop display */}
       <polygon
@@ -246,7 +246,7 @@ function IsoLaptopWithWifi({
           [x + 26, y - 2.8, z + 26.5],
           [x + 8, y - 2.8, z + 26.5],
         ])}
-        fill="#1f5c4a"
+        fill="#ef0032"
         className="iso-pulse-line"
       />
       <polygon
@@ -266,7 +266,7 @@ function IsoLaptopWithWifi({
           [x + 28, y - 1.6, z + 14.2],
           [x + 8, y - 1.6, z + 14.2],
         ])}
-        fill="#4fa888"
+        fill="#ff4d6d"
       />
 
       {/* Animated Wi-Fi / VPN connection arcs floating gently above the laptop */}
@@ -318,8 +318,8 @@ function IsoRequestSlips({
   const [bx, by] = iso(x + 42, y + 14, z + 15.5);
   return (
     <g>
-      <IsoBox x={x} y={y} z={z} dx={56} dy={46} dz={8} top="#eef6f2" left="#a8d1c1" right="#6fa490" />
-      <IsoBox x={x + 2} y={y + 2} z={z + 8} dx={52} dy={42} dz={6} top="#ffffff" left="#c6e2d7" right="#8bbca9" />
+      <IsoBox x={x} y={y} z={z} dx={56} dy={46} dz={8} top="#fdf2f4" left="#f0c7d0" right="#cf8a99" />
+      <IsoBox x={x + 2} y={y + 2} z={z + 8} dx={52} dy={42} dz={6} top="#ffffff" left="#f6d8df" right="#dc9fad" />
       {[0, 1, 2].map((row) => (
         <line
           key={row}
@@ -327,13 +327,13 @@ function IsoRequestSlips({
           y1={iso(x + 11, y + 16 + row * 8, z + 14.3)[1]}
           x2={iso(x + (row === 2 ? 30 : 38), y + 16 + row * 8, z + 14.3)[0]}
           y2={iso(x + (row === 2 ? 30 : 38), y + 16 + row * 8, z + 14.3)[1]}
-          stroke="#467c6a"
+          stroke="#9e2a43"
           strokeWidth="1.6"
           strokeLinecap="round"
           opacity={row === 0 ? 0.65 : 0.35}
         />
       ))}
-      {/* Crisp emerald checkmark seal on the top slip */}
+      {/* Crisp checkmark seal on the top slip */}
       <g transform={`translate(${bx}, ${by})`}>
         <ellipse cx="0" cy="0" rx="8.5" ry="5.5" fill={accentLight} stroke={accent} strokeWidth="0.9" />
         <path
@@ -369,18 +369,18 @@ function IsoGuideBook({
   return (
     <g>
       {/* Book hard cover base */}
-      <IsoBox x={x} y={y} z={z} dx={48} dy={40} dz={4} top={accent} left="#13382d" right="#0d2820" />
+      <IsoBox x={x} y={y} z={z} dx={48} dy={40} dz={4} top={accent} left="#5e091b" right="#3d0511" />
       {/* Left open page stack */}
-      <IsoBox x={x + 3} y={y + 3} z={z + 4} dx={20} dy={34} dz={7} top="#ffffff" left="#c8e1d7" right="#9bc2b3" />
+      <IsoBox x={x + 3} y={y + 3} z={z + 4} dx={20} dy={34} dz={7} top="#ffffff" left="#f3d4dc" right="#d69ba8" />
       {/* Right open page stack */}
-      <IsoBox x={x + 25} y={y + 3} z={z + 4} dx={20} dy={34} dz={7} top="#f8fcfa" left="#c8e1d7" right="#8bb9a7" />
+      <IsoBox x={x + 25} y={y + 3} z={z + 4} dx={20} dy={34} dz={7} top="#fff8fa" left="#f3d4dc" right="#cc8d9c" />
       {/* Spine crease */}
       <line
         x1={iso(x + 24, y + 3, z + 11.2)[0]}
         y1={iso(x + 24, y + 3, z + 11.2)[1]}
         x2={iso(x + 24, y + 37, z + 11.2)[0]}
         y2={iso(x + 24, y + 37, z + 11.2)[1]}
-        stroke="#4f8572"
+        stroke="#a33c53"
         strokeWidth="1.4"
       />
       {/* Left page text lines */}
@@ -391,7 +391,7 @@ function IsoGuideBook({
           y1={iso(x + 7, y + 10 + r * 8, z + 11.3)[1]}
           x2={iso(x + 19, y + 10 + r * 8, z + 11.3)[0]}
           y2={iso(x + 19, y + 10 + r * 8, z + 11.3)[1]}
-          stroke="#467c6a"
+          stroke="#9e2a43"
           strokeWidth="1.4"
           strokeLinecap="round"
           opacity="0.45"
@@ -405,7 +405,7 @@ function IsoGuideBook({
           y1={iso(x + 29, y + 10 + r * 8, z + 11.3)[1]}
           x2={iso(x + (r === 2 ? 38 : 41), y + 10 + r * 8, z + 11.3)[0]}
           y2={iso(x + (r === 2 ? 38 : 41), y + 10 + r * 8, z + 11.3)[1]}
-          stroke="#467c6a"
+          stroke="#9e2a43"
           strokeWidth="1.4"
           strokeLinecap="round"
           opacity="0.45"
@@ -449,7 +449,7 @@ function IsoTypingBubble({
         {/* Frosted speech bubble */}
         <path
           d="M -26 -16 H 26 A 8 8 0 0 1 34 -8 V 8 A 8 8 0 0 1 26 16 H 4 L -6 25 L -6 16 H -26 A 8 8 0 0 1 -34 8 V -8 A 8 8 0 0 1 -26 -16 Z"
-          fill="#184336"
+          fill="#5c091c"
           fillOpacity="0.88"
           stroke={accentLight}
           strokeWidth="1.3"
@@ -463,13 +463,13 @@ function IsoTypingBubble({
   );
 }
 
-export function BrandMark() {
+export function BrandMark({ title = "IT Help" }: { title?: string }) {
   return (
     <span className="login-brand">
       <span aria-hidden="true" className="login-brand-square">
         S
       </span>
-      <span className="login-brand-name">IT Help</span>
+      <span className="login-brand-name">{title}</span>
     </span>
   );
 }
@@ -499,8 +499,8 @@ export default function LoginVisual({ mood = "default" }: { mood?: VisualMood })
   const cardWarmId = `${uid}-card-warm`;
   const cardDarkId = `${uid}-card-dark`;
 
-  const accentPrimary = isDanger ? "#b83b2e" : "#1f5c4a";
-  const accentLight = isDanger ? "#f08b80" : "#5dc29c";
+  const accentPrimary = isDanger ? "#b83b2e" : "#ef0032";
+  const accentLight = isDanger ? "#f08b80" : "#ff6b86";
   const warmTop = isDanger ? "#f39c92" : "#f0b95b";
   const warmBottom = isDanger ? "#b83b2e" : "#c77d1e";
 
@@ -517,9 +517,9 @@ export default function LoginVisual({ mood = "default" }: { mood?: VisualMood })
       <svg viewBox="80 80 660 560" fill="none" className="login-iso-svg">
         <defs>
           <linearGradient id={screenGlowId} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#ecfaf4" />
-            <stop offset="55%" stopColor="#b8ebda" />
-            <stop offset="100%" stopColor="#72cba9" />
+            <stop offset="0%" stopColor="#fff5f7" />
+            <stop offset="55%" stopColor="#ffd1db" />
+            <stop offset="100%" stopColor="#ff8fa3" />
           </linearGradient>
           <linearGradient id={beamGradId} x1="0" y1="1" x2="0" y2="0">
             <stop offset="0%" stopColor={accentLight} stopOpacity="0.28" />
@@ -530,8 +530,8 @@ export default function LoginVisual({ mood = "default" }: { mood?: VisualMood })
             <stop offset="100%" stopColor={warmBottom} />
           </linearGradient>
           <linearGradient id={cardDarkId} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#1e4d3f" />
-            <stop offset="100%" stopColor="#112e26" />
+            <stop offset="0%" stopColor="#6e0920" />
+            <stop offset="100%" stopColor="#3d0512" />
           </linearGradient>
         </defs>
 
@@ -543,7 +543,7 @@ export default function LoginVisual({ mood = "default" }: { mood?: VisualMood })
             [172, 172, -24],
             [-172, 172, -24],
           ])}
-          fill="#071a14"
+          fill="#24040b"
           opacity="0.34"
         />
 
@@ -555,10 +555,10 @@ export default function LoginVisual({ mood = "default" }: { mood?: VisualMood })
           dx={334}
           dy={328}
           dz={15}
-          top={isDanger ? "#291a19" : "#153d32"}
-          left={isDanger ? "#1b100f" : "#0e2b23"}
-          right={isDanger ? "#130b0a" : "#091f19"}
-          stroke={isDanger ? "#733731" : "#2f7560"}
+          top={isDanger ? "#291a19" : "#540a1a"}
+          left={isDanger ? "#1b100f" : "#3a0611"}
+          right={isDanger ? "#130b0a" : "#29040c"}
+          stroke={isDanger ? "#733731" : "#b81d3f"}
           strokeWidth={1.1}
         />
 
@@ -597,14 +597,14 @@ export default function LoginVisual({ mood = "default" }: { mood?: VisualMood })
         </circle>
 
         {/* Left Pedestal + Seated Employee asking IT */}
-        <IsoBox x={-148} y={-24} z={15} dx={74} dy={72} dz={22} top="#f1f7f4" left="#bce0d2" right="#6ea893" />
+        <IsoBox x={-148} y={-24} z={15} dx={74} dy={72} dz={22} top="#fcf2f4" left="#f0c7d0" right="#cf8a99" />
         <SeatedEmployee x={-114} y={10} z={37} />
 
         {/* Floating Speech Bubble with animated typing dots above/beside seated employee */}
         <IsoTypingBubble x={-140} y={14} z={134} accentLight={accentLight} warmTop={warmTop} />
 
         {/* Center Hero Pedestal */}
-        <IsoBox x={-50} y={-72} z={15} dx={112} dy={112} dz={32} top="#f4faf7" left="#b9dfd0" right="#63a18b" />
+        <IsoBox x={-50} y={-72} z={15} dx={112} dy={112} dz={32} top="#fff5f7" left="#f0c7d0" right="#cc7e90" />
         <polygon
           points={pts([
             [-34, -56, 47.5],
@@ -631,7 +631,7 @@ export default function LoginVisual({ mood = "default" }: { mood?: VisualMood })
 
         {/* Central Tall Isometric IT Help Chat Display */}
         <g>
-          <IsoBox x={-24} y={-54} z={47} dx={14} dy={80} dz={138} top="#1a3d33" left="#0f2720" right="#15352b" />
+          <IsoBox x={-24} y={-54} z={47} dx={14} dy={80} dz={138} top="#590a1c" left="#380611" right="#4a0817" />
           <polygon
             points={pts([
               [-9.6, -48, 55],
@@ -649,7 +649,7 @@ export default function LoginVisual({ mood = "default" }: { mood?: VisualMood })
               [-9.4, -4, 176],
               [-9.4, -24, 176],
             ])}
-            fill="#15352b"
+            fill="#4a0817"
           />
           {/* Chat bubble 1 (employee question — top right of screen) */}
           <polygon
@@ -667,12 +667,12 @@ export default function LoginVisual({ mood = "default" }: { mood?: VisualMood })
             y1={iso(-9.1, -18, 154)[1]}
             x2={iso(-9.1, 8, 154)[0]}
             y2={iso(-9.1, 8, 154)[1]}
-            stroke="#2a5749"
+            stroke="#7a1b30"
             strokeWidth="2.2"
             strokeLinecap="round"
             opacity="0.55"
           />
-          {/* Chat bubble 2 (resolved green confirmation — lower left of screen) */}
+          {/* Chat bubble 2 (resolved confirmation — lower left of screen) */}
           <polygon
             points={pts([
               [-9.3, -42, 70],
@@ -839,22 +839,22 @@ export default function LoginVisual({ mood = "default" }: { mood?: VisualMood })
         </g>
 
         {/* Front-left Pedestal + Floating Security Shield */}
-        <IsoBox x={-122} y={76} z={15} dx={60} dy={60} dz={24} top="#f2f8f5" left="#b3dcd0" right="#63a18b" />
+        <IsoBox x={-122} y={76} z={15} dx={60} dy={60} dz={24} top="#fff5f7" left="#f0c7d0" right="#cc7e90" />
         <IsoShield x={-92} y={106} z={68} accent={accentPrimary} accentLight={accentLight} />
 
         {/* Front-center Tracked Request Slips with Checkmark Seal */}
         <IsoRequestSlips x={-32} y={104} z={15} accent={accentPrimary} accentLight={accentLight} />
 
         {/* Front-right Pedestal + IT Support Specialist with Headset */}
-        <IsoBox x={58} y={58} z={15} dx={60} dy={60} dz={38} top="#f2f8f5" left="#b3dcd0" right="#63a18b" />
+        <IsoBox x={58} y={58} z={15} dx={60} dy={60} dz={38} top="#fff5f7" left="#f0c7d0" right="#cc7e90" />
         <SupportSpecialist x={88} y={88} z={53} accentLight={accentLight} />
 
         {/* Mid-right Pedestal + Open IT Help Guide Book */}
-        <IsoBox x={100} y={-28} z={15} dx={56} dy={56} dz={22} top="#f2f8f5" left="#b3dcd0" right="#63a18b" />
+        <IsoBox x={100} y={-28} z={15} dx={56} dy={56} dz={22} top="#fff5f7" left="#f0c7d0" right="#cc7e90" />
         <IsoGuideBook x={104} y={-20} z={37} accent={accentPrimary} warmTop={warmTop} warmBottom={warmBottom} />
 
         {/* Far-right Pedestal + Open Laptop with Animated Wi-Fi / VPN Signal */}
-        <IsoBox x={96} y={-114} z={15} dx={60} dy={54} dz={20} top="#f2f8f5" left="#b3dcd0" right="#63a18b" />
+        <IsoBox x={96} y={-114} z={15} dx={60} dy={54} dz={20} top="#fff5f7" left="#f0c7d0" right="#cc7e90" />
         <IsoLaptopWithWifi x={104} y={-102} z={35} accentLight={accentLight} warmTop={warmTop} />
 
         {/* Ambient Floating Geometric Motes */}

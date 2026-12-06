@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { P, can } from "@/lib/permissions";
+import { useI18n } from "@/lib/i18n";
 import { CategorySelect } from "@/components/CategorySelect";
 
 interface KbArticle {
@@ -41,6 +42,7 @@ interface ArticlePage {
 const PAGE_SIZE = 50;
 
 export function ArticleList({ user, manage }: { user: CurrentUser; manage: boolean }) {
+  const { t } = useI18n();
   const [articles, setArticles] = useState<KbArticle[] | null>(null);
   const [count, setCount] = useState(0);
   const [query, setQuery] = useState("");
@@ -94,8 +96,8 @@ export function ArticleList({ user, manage }: { user: CurrentUser; manage: boole
     <>
       <PageHeader
         className="mb-4"
-        eyebrow={manage ? "Admin / Help pages" : "Knowledge / Help pages"}
-        title={manage ? "All help pages" : "Help pages"}
+        eyebrow={manage ? t("kb.adminEyebrow") : t("kb.eyebrow")}
+        title={manage ? t("kb.adminTitle") : t("kb.title")}
         description={
           manage
             ? "Only pages allowed here can be used for automatic answers. Changing that needs a reason, and every change is logged. The AI can never grant it."
@@ -105,7 +107,7 @@ export function ArticleList({ user, manage }: { user: CurrentUser; manage: boole
           isEditor && (
             <Button asChild>
               <Link href="/kb/drafts/new">
-                <Plus aria-hidden /> New page
+                <Plus aria-hidden /> {t("kb.newPage")}
               </Link>
             </Button>
           )
@@ -116,8 +118,8 @@ export function ArticleList({ user, manage }: { user: CurrentUser; manage: boole
         <Input
           type="search"
           className="min-w-0 basis-full sm:max-w-md sm:basis-auto sm:flex-1"
-          placeholder="Search by title or slug"
-          aria-label="Search help pages"
+          placeholder={t("kb.searchPlaceholder")}
+          aria-label={t("kb.searchAria")}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -128,20 +130,20 @@ export function ArticleList({ user, manage }: { user: CurrentUser; manage: boole
           className="w-full sm:w-48"
           aria-label="Category"
           value={category}
-          blank="All categories"
+          blank={t("kb.allCategories")}
           onValueChange={(v) => {
             setCategory(v);
             setOffset(0);
           }}
         />
         <span className="num ml-auto text-xs text-muted-foreground">
-          {count === 0 ? "0" : `${offset + 1}–${Math.min(offset + PAGE_SIZE, count)}`} of {count}
+          {count === 0 ? "0" : `${offset + 1}–${Math.min(offset + PAGE_SIZE, count)}`} / {count}
         </span>
         <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
-          Previous
+          {t("work.prev")}
         </Button>
         <Button variant="outline" size="sm" disabled={offset + PAGE_SIZE >= count} onClick={() => setOffset(offset + PAGE_SIZE)}>
-          Next
+          {t("work.next")}
         </Button>
       </div>
 

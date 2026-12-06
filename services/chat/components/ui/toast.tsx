@@ -4,6 +4,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, AlertTriangle, Info, X } from "lucide-react";
+import { useOptionalLocale } from "@/lib/i18n";
+import { translateNode, translateText } from "@/lib/phrases";
 import { cn } from "@/lib/utils";
 
 type Tone = "ok" | "danger" | "info";
@@ -32,6 +34,7 @@ export function useToast(): ToastApi {
 }
 
 export function Toaster({ children }: { children: ReactNode }) {
+  const locale = useOptionalLocale();
   const [toasts, setToasts] = useState<Toast[]>([]);
   const next = useRef(1);
   const timers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
@@ -104,7 +107,7 @@ export function Toaster({ children }: { children: ReactNode }) {
               )}
             >
               <Icon className={cn("mt-0.5 size-4 shrink-0", t.tone === "ok" ? "text-ok" : t.tone === "danger" ? "text-danger" : "text-info")} aria-hidden />
-              <div className="min-w-0 flex-1">{t.message}</div>
+              <div className="min-w-0 flex-1">{translateNode(t.message, locale)}</div>
               {t.action && (
                 <button
                   className="shrink-0 font-medium text-primary hover:underline"
@@ -113,10 +116,10 @@ export function Toaster({ children }: { children: ReactNode }) {
                     dismiss(t.id);
                   }}
                 >
-                  {t.action.label}
+                  {translateText(t.action.label, locale)}
                 </button>
               )}
-              <button aria-label="Dismiss" className="-mr-1 shrink-0 rounded text-muted-foreground hover:text-foreground" onClick={() => dismiss(t.id)}>
+              <button aria-label={translateText("Dismiss", locale)} className="-mr-1 shrink-0 rounded text-muted-foreground hover:text-foreground" onClick={() => dismiss(t.id)}>
                 <X className="size-4" />
               </button>
             </div>

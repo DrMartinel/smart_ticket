@@ -18,6 +18,7 @@ import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import type { CurrentUser } from "@/lib/auth";
 import { dateTime, relativeTime } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 import type { TicketMove } from "@/lib/lifecycle";
 import { nextStep, ownerText, teamText } from "@/lib/next-step";
 import { P, can } from "@/lib/permissions";
@@ -47,6 +48,7 @@ export default function TicketTable({
   // The button that takes a ticket, when this person may.
   take: (ticket: StaffTicketRow) => React.ReactNode;
 }) {
+  const { t: tr } = useI18n();
   const toast = useToast();
   const [priorityOf, setPriorityOf] = useState<StaffTicketRow | null>(null);
   const [giving, setGiving] = useState<{ ticket: StaffTicketRow; options: ReassignOptionsOut } | null>(null);
@@ -78,14 +80,14 @@ export default function TicketTable({
         <caption className="sr-only">{label}</caption>
         <thead className="border-b border-border">
           <tr>
-            <th scope="col" className={head}>Ticket</th>
-            <th scope="col" className={`${head} hidden w-44 md:table-cell`}>Status</th>
-            <th scope="col" className={`${head} hidden w-32 md:table-cell`}>Priority</th>
-            <th scope="col" className={`${head} hidden w-36 lg:table-cell`}>Owner</th>
-            <th scope="col" className={`${head} hidden w-28 xl:table-cell`}>Team</th>
-            <th scope="col" className={`${head} hidden w-32 lg:table-cell`}>Deadline</th>
-            <th scope="col" className={`${head} hidden w-32 2xl:table-cell`}>Requester</th>
-            <th scope="col" className={`${head} hidden w-24 xl:table-cell`}>Opened</th>
+            <th scope="col" className={head}>{tr("table.ticket")}</th>
+            <th scope="col" className={`${head} hidden w-44 md:table-cell`}>{tr("table.status")}</th>
+            <th scope="col" className={`${head} hidden w-32 md:table-cell`}>{tr("table.priority")}</th>
+            <th scope="col" className={`${head} hidden w-36 lg:table-cell`}>{tr("table.owner")}</th>
+            <th scope="col" className={`${head} hidden w-28 xl:table-cell`}>{tr("table.team")}</th>
+            <th scope="col" className={`${head} hidden w-32 lg:table-cell`}>{tr("table.deadline")}</th>
+            <th scope="col" className={`${head} hidden w-32 2xl:table-cell`}>{tr("table.requester")}</th>
+            <th scope="col" className={`${head} hidden w-24 xl:table-cell`}>{tr("table.opened")}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
@@ -104,7 +106,7 @@ export default function TicketTable({
                     <span className="block truncate font-medium" title={t.subject_masked}>
                       {t.reopened_count > 0 && !t.status.is_completed && (
                         <Badge variant="warn" className="mr-2">
-                          Reopened
+                          {tr("table.reopened")}
                         </Badge>
                       )}
                       {t.subject_masked}

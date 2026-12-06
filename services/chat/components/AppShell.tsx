@@ -10,11 +10,13 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { BookOpen, Building2, Cloud, History, LogOut, Menu, Pin, PinOff, Plus, Ticket, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import { useI18n } from "@/lib/i18n";
 import { AGENT_USE, DEPARTMENT_READ, INFRA_READ_OWN } from "@/lib/session";
 import { useAssistant } from "./AssistantProvider";
 import ConversationHistory from "./ConversationHistory";
 import NotificationBell from "./NotificationBell";
 import SignOutDialog from "./SignOutDialog";
+import { ThemeLangControls } from "./ThemeLangControls";
 import { useTours } from "./tour/TourProvider";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -37,6 +39,7 @@ function SidebarBody({
   onDialogOpenChange?: (open: boolean) => void;
 }) {
   const { user, logout } = useAuth();
+  const { t } = useI18n();
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
   const assistant = useAssistant();
   const path = usePathname();
@@ -44,10 +47,10 @@ function SidebarBody({
   const canChat = !!user?.permissions?.includes(AGENT_USE);
   const currentId = assistant.rows.find((r) => r.kind === "server")?.turn.conversation_id ?? null;
   const links = [
-    { href: "/tickets", label: "My tickets", icon: Ticket },
-    ...(user?.permissions?.includes(INFRA_READ_OWN) ? [{ href: "/cloud", label: "Cloud", icon: Cloud }] : []),
-    ...(user?.permissions?.includes(DEPARTMENT_READ) ? [{ href: "/department", label: "Department", icon: Building2 }] : []),
-    { href: "/guides", label: "Guides", icon: BookOpen, tour: "guides-link" },
+    { href: "/tickets", label: t("nav.myTickets"), icon: Ticket },
+    ...(user?.permissions?.includes(INFRA_READ_OWN) ? [{ href: "/cloud", label: t("nav.cloud"), icon: Cloud }] : []),
+    ...(user?.permissions?.includes(DEPARTMENT_READ) ? [{ href: "/department", label: t("nav.department"), icon: Building2 }] : []),
+    { href: "/guides", label: t("nav.guides"), icon: BookOpen, tour: "guides-link" },
   ];
   const onProfile = path.startsWith("/profile");
 
@@ -59,14 +62,14 @@ function SidebarBody({
   return (
     <div className={cn("flex h-full min-h-0 flex-col gap-4", collapsed ? "items-center px-2 py-3" : "p-3")}>
       <div className={cn("flex shrink-0 items-center", collapsed ? "justify-center" : "justify-between gap-1")}>
-        <Link href="/" title="IT Help" className={cn("group flex min-w-0 items-center gap-2.5 rounded-md", collapsed ? "p-0" : "px-1")}>
+        <Link href="/" title={t("brand.title")} className={cn("group flex min-w-0 items-center gap-2.5 rounded-md", collapsed ? "p-0" : "px-1")}>
           <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary font-display text-sm font-semibold text-primary-foreground transition-transform duration-150 group-hover:scale-105">
             S
           </span>
           {!collapsed && (
             <span className="flex min-w-0 flex-col leading-tight">
-              <span className="truncate text-sm font-semibold">IT Help</span>
-              <span className="truncate text-2xs text-muted-foreground">Answers from approved help pages</span>
+              <span className="truncate text-sm font-semibold">{t("brand.title")}</span>
+              <span className="truncate text-2xs text-muted-foreground">{t("brand.subtitle")}</span>
             </span>
           )}
         </Link>
@@ -74,8 +77,8 @@ function SidebarBody({
           <button
             type="button"
             onClick={onTogglePin}
-            aria-label={pinned ? "Unpin sidebar (auto-collapse)" : "Pin sidebar open"}
-            title={pinned ? "Unpin sidebar (auto-collapse)" : "Pin sidebar open"}
+            aria-label={pinned ? t("nav.unpin") : t("nav.pin")}
+            title={pinned ? t("nav.unpin") : t("nav.pin")}
             className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             {pinned ? <PinOff className="size-4" aria-hidden /> : <Pin className="size-4" aria-hidden />}
@@ -87,8 +90,8 @@ function SidebarBody({
         <Button
           variant="outline"
           size={collapsed ? "sm" : "default"}
-          title={collapsed ? "New chat" : undefined}
-          aria-label={collapsed ? "New chat" : undefined}
+          title={collapsed ? t("nav.newChat") : undefined}
+          aria-label={collapsed ? t("nav.newChat") : undefined}
           onClick={() => {
             void assistant.startNew();
             router.push("/");
@@ -96,11 +99,11 @@ function SidebarBody({
           disabled={assistant.rows.some((r) => r.kind === "sending")}
           className={collapsed ? "size-9 p-0" : "justify-start"}
         >
-          <Plus aria-hidden /> {!collapsed && "New chat"}
+          <Plus aria-hidden /> {!collapsed && t("nav.newChat")}
         </Button>
       )}
 
-      <nav aria-label="Main" className={cn("flex flex-col gap-0.5", collapsed ? "items-center" : "w-full")}>
+      <nav aria-label={t("nav.mainAria")} className={cn("flex flex-col gap-0.5", collapsed ? "items-center" : "w-full")}>
         {links.map(({ href, label, icon: Icon, tour }) => {
           const active = path.startsWith(href);
           return (
@@ -140,7 +143,7 @@ function SidebarBody({
         <div className="flex flex-1 flex-col items-center pt-2">
           {canChat && collapsed && (assistant.history?.length ?? 0) > 0 && (
             <span
-              title={`${assistant.history?.length ?? 0} recent conversations — hover to view`}
+              title={t("nav.recentTooltip", { count: assistant.history?.length ?? 0 })}
               className="flex size-9 items-center justify-center rounded-md text-muted-foreground/70"
             >
               <History className="size-4" aria-hidden />
@@ -151,52 +154,55 @@ function SidebarBody({
 
       <div
         className={cn(
-          "mt-auto flex shrink-0 border-t border-border pt-3",
-          collapsed ? "flex-col items-center gap-1.5" : "w-full items-center gap-1",
+          "mt-auto flex shrink-0 flex-col gap-2 border-t border-border pt-3",
+          collapsed ? "items-center" : "w-full",
         )}
       >
-        {collapsed ? (
-          <>
-            <NotificationBell compact onOpenChange={onBellOpenChange} />
-            {user && (
-              <Link
-                href="/profile"
-                title={user.username}
-                aria-label={user.username}
-                aria-current={onProfile ? "page" : undefined}
-                className="flex size-8 items-center justify-center rounded-full bg-muted font-mono text-xs font-medium uppercase text-foreground hover:bg-primary-soft hover:text-primary"
+        <ThemeLangControls compact={collapsed} variant="sidebar" className={collapsed ? "" : "justify-between px-1"} />
+        <div className={cn("flex", collapsed ? "flex-col items-center gap-1.5" : "w-full items-center gap-1")}>
+          {collapsed ? (
+            <>
+              <NotificationBell compact onOpenChange={onBellOpenChange} />
+              {user && (
+                <Link
+                  href="/profile"
+                  title={user.username}
+                  aria-label={user.username}
+                  aria-current={onProfile ? "page" : undefined}
+                  className="flex size-8 items-center justify-center rounded-full bg-muted font-mono text-xs font-medium uppercase text-foreground hover:bg-primary-soft hover:text-primary"
+                >
+                  {user.username.slice(0, 2)}
+                </Link>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setConfirm(true)}
+                className="size-9 p-0 text-muted-foreground"
+                title={t("nav.signOut")}
+                aria-label={t("nav.signOut")}
               >
-                {user.username.slice(0, 2)}
-              </Link>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setConfirm(true)}
-              className="size-9 p-0 text-muted-foreground"
-              title="Sign out"
-              aria-label="Sign out"
-            >
-              <LogOut className="size-4" aria-hidden />
-            </Button>
-          </>
-        ) : (
-          <>
-            {user && (
-              <Link
-                href="/profile"
-                aria-current={onProfile ? "page" : undefined}
-                className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:text-foreground"
-              >
-                {user.username}
-              </Link>
-            )}
-            <NotificationBell onOpenChange={onBellOpenChange} />
-            <Button variant="ghost" size="sm" onClick={() => setConfirm(true)} className="text-muted-foreground" aria-label="Sign out">
-              <LogOut aria-hidden />
-            </Button>
-          </>
-        )}
+                <LogOut className="size-4" aria-hidden />
+              </Button>
+            </>
+          ) : (
+            <>
+              {user && (
+                <Link
+                  href="/profile"
+                  aria-current={onProfile ? "page" : undefined}
+                  className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:text-foreground"
+                >
+                  {user.username}
+                </Link>
+              )}
+              <NotificationBell onOpenChange={onBellOpenChange} />
+              <Button variant="ghost" size="sm" onClick={() => setConfirm(true)} className="text-muted-foreground" title={t("nav.signOut")} aria-label={t("nav.signOut")}>
+                <LogOut aria-hidden />
+              </Button>
+            </>
+          )}
+        </div>
         <SignOutDialog open={confirmingSignOut} onConfirm={logout} onClose={() => setConfirm(false)} />
       </div>
     </div>
@@ -205,6 +211,7 @@ function SidebarBody({
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
+  const { t } = useI18n();
   const { expandSidebar, phaseKey } = useTours();
   const path = usePathname();
   const [open, setOpen] = useState(false);
@@ -242,7 +249,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:shadow-float"
       >
-        Skip to content
+        {t("nav.skipToContent")}
       </a>
 
       {/* Layout spacer: stays 56px when auto-collapsing so chat never shifts on hover */}
@@ -281,10 +288,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <DialogPrimitive.Portal>
           <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-foreground/40 duration-200 ease-out data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:duration-150 md:hidden" />
           <DialogPrimitive.Content className="fixed inset-y-0 left-0 z-50 h-full w-72 max-w-[85vw] border-r border-border bg-card shadow-float duration-200 ease-out outline-none data-[state=open]:animate-in data-[state=open]:slide-in-from-left data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left data-[state=closed]:duration-150 md:hidden">
-            <DialogPrimitive.Title className="sr-only">Menu</DialogPrimitive.Title>
-            <DialogPrimitive.Description className="sr-only">IT Help navigation and recent conversations</DialogPrimitive.Description>
+            <DialogPrimitive.Title className="sr-only">{t("nav.menuTitle")}</DialogPrimitive.Title>
+            <DialogPrimitive.Description className="sr-only">{t("nav.menuDesc")}</DialogPrimitive.Description>
             <DialogPrimitive.Close asChild>
-              <Button variant="ghost" size="sm" aria-label="Close menu" className="absolute right-2 top-2">
+              <Button variant="ghost" size="sm" aria-label={t("nav.closeMenu")} className="absolute right-2 top-2">
                 <X aria-hidden />
               </Button>
             </DialogPrimitive.Close>
@@ -294,11 +301,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </DialogPrimitive.Root>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3 md:hidden">
-          <Button variant="ghost" size="sm" onClick={() => setOpen(true)} aria-label="Open menu">
-            <Menu aria-hidden />
-          </Button>
-          <span className="text-sm font-semibold">IT Help</span>
+        <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-3 md:hidden">
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setOpen(true)} aria-label={t("nav.openMenu")}>
+              <Menu aria-hidden />
+            </Button>
+            <span className="text-sm font-semibold">{t("brand.title")}</span>
+          </div>
+          <ThemeLangControls variant="header" />
         </div>
         <Fragment key={phaseKey}>{children}</Fragment>
       </div>

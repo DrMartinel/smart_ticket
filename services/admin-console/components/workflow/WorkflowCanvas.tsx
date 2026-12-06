@@ -23,6 +23,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import { DEFAULT_TAKES, TriggerKeys } from "@/components/workflow/Triggers";
 import { KIND_LABEL, POINTS, POINT_PLACEMENT, parseCoordinates, type Point, type Status, type Transition } from "@/lib/lifecycle";
+import { useTheme } from "@/lib/theme";
 import type { EventRuleOut, IdleTimerOut, WorkflowTriggerOut } from "@/lib/types/generated";
 
 type StatusNodeData = {
@@ -239,14 +240,8 @@ export default function WorkflowCanvas({
   onEditTransition: (transition: Transition) => void;
   onEditTrigger: (trigger: WorkflowTriggerOut | null) => void;
 }) {
-  const [dark, setDark] = useState(false);
-  useEffect(() => {
-    const q = window.matchMedia("(prefers-color-scheme: dark)");
-    setDark(q.matches);
-    const on = (e: MediaQueryListEvent) => setDark(e.matches);
-    q.addEventListener("change", on);
-    return () => q.removeEventListener("change", on);
-  }, []);
+  const { theme } = useTheme();
+  const dark = theme === "dark";
 
   const entryKeys = useMemo(() => handoffEntryKeys(triggers, isDefault), [triggers, isDefault]);
 

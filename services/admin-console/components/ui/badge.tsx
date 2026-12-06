@@ -1,5 +1,9 @@
+"use client";
+
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
+import { useOptionalLocale } from "@/lib/i18n"
+import { translateNode } from "@/lib/phrases"
 import { cn } from "@/lib/utils"
 import { Slot } from "radix-ui"
 
@@ -39,6 +43,8 @@ function Badge({
 }: React.ComponentProps<"span"> &
   VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
   const Comp = asChild ? Slot.Root : "span"
+  const locale = useOptionalLocale()
+  const translatedChildren = asChild ? props.children : translateNode(props.children, locale)
 
   return (
     <Comp
@@ -46,7 +52,9 @@ function Badge({
       data-variant={variant}
       className={cn(badgeVariants({ variant }), className)}
       {...props}
-    />
+    >
+      {translatedChildren}
+    </Comp>
   )
 }
 
