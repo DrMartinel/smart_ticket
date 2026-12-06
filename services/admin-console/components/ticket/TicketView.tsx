@@ -513,7 +513,7 @@ export default function TicketView({
     ? unfinished.length > 0
     : Boolean(runbookItem && can(user, P.runbooksExecute)) ||
       Boolean(runsRunbooks && (unfinished.length > 0 || executions.length > 0 || (stage === "work" && owned)));
-  const shownTab = (tab === "cloud" && !showsCues) || (tab === "runbooks" && !showsRunbooks) ? "activity" : tab;
+  const shownTab = (tab === "cues" && !showsCues) || (tab === "runbooks" && !showsRunbooks) ? "activity" : tab;
   const runbookCount =
     unfinished.length + (runbookItem && can(user, P.runbooksExecute) ? 1 : 0) + (detail.ai?.proposed_runbook && !resolved ? 1 : 0);
 
@@ -776,7 +776,7 @@ export default function TicketView({
       <Tabs value={shownTab} onValueChange={setTab} className="gap-4">
         <TabsList variant="line" className="h-10 w-full justify-start gap-1 overflow-x-auto rounded-none border-b border-border p-0 [&>button]:flex-none [&>button]:px-3 [&>button]:rounded-none [&>button]:after:!bottom-0 [&>button]:after:bg-primary [&>button[data-state=active]]:font-semibold">
           <TabsTrigger value="activity">Activity</TabsTrigger>
-          {showsCues && <TabsTrigger value="cloud">What we know</TabsTrigger>}
+          {showsCues && <TabsTrigger value="cues">Cues</TabsTrigger>}
           {showsRunbooks && (
             <TabsTrigger value="runbooks">
               Runbooks
@@ -798,7 +798,7 @@ export default function TicketView({
           />
         </TabsContent>
         {showsCues && (
-          <TabsContent value="cloud" data-tour="ticket-cues">
+          <TabsContent value="cues" data-tour="ticket-cues">
             <CuesPanel publicId={detail.public_id} customer={detail.customer?.name ?? null} />
           </TabsContent>
         )}
