@@ -611,6 +611,8 @@ def main() -> None:
     from apps.infra.domain.changes import InfraChange, InfraResource
     from apps.infra.domain.resources import AlertResource
     from apps.infra.domain.vocabulary import (
+        Concern,
+        CueChange,
         CueRunOutcome,
         CueStatus,
         HelpProblem,
@@ -634,6 +636,8 @@ def main() -> None:
         InfraResource,
         CueRunOutcome,
         CueStatus,
+        Concern,
+        CueChange,
         ResourceKind,
         ResourceSource,
         HelpProblem,

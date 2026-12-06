@@ -611,6 +611,10 @@ class CuesThresholds(BaseModel):
     # The most points a resource's metric cue, and the overview's IOPS cue, read per series.
     max_points: int = Field(ge=2)
     overview_points: int = Field(ge=2)
+    # Seconds a person waits between re-checks of one ticket's cues (ADR-0075).
+    recheck_cooldown_seconds: int = Field(ge=0)
+    # Minutes before now a re-check reads (ADR-0075).
+    recheck_window_minutes: int = Field(ge=1)
 
 
 class HelpBoxThresholds(BaseModel):

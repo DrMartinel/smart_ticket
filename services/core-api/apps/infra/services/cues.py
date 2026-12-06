@@ -52,6 +52,7 @@ from apps.infra.domain.context import (
     volume_state_finding,
 )
 from apps.infra.domain.cues import (
+    OVERVIEW,
     OVERVIEW_GROUP,
     RANKED,
     RESOURCE_CONTEXT,
@@ -84,10 +85,12 @@ from apps.infra.domain.cues import (
 from apps.infra.domain.enrichment import Holdings, linked
 from apps.infra.domain.observations import Series
 from apps.infra.domain.queries import MetricQuery, Window
+from apps.infra.domain.verdicts import compare
 from apps.infra.domain.vocabulary import (
     CueRunOutcome,
     HelpProblem,
     InfraError,
+    InfraRefusal,
     ResourceKind,
     ResourceSource,
 )
@@ -253,6 +256,53 @@ class Collector:
                 query = self.request()[1] if template is CueTemplate.CONTEXT_REQUEST else None
                 self.store(template, None, partial(self.finding, template, first), query)
         return self.seq
+
+    def repeat(
+        self,
+        source: CueRun,
+        fresh: dict[uuid.UUID, TicketResource],
+        holdings: Callable[[], tuple[Holdings, InfraQuery | None]],
+    ) -> None:
+        """Reads again each cue of `source`, in its order, about the resource `fresh` holds for
+        it, then records how each stands against the one it repeats."""
+        overview_read = False
+        for old in source.cues.order_by("seq"):
+            try:
+                template = CueTemplate(old.template)
+            except ValueError:
+                logger.warning("infra: cue %s names unknown template %r", old.id, old.template)
+                continue
+            resource = fresh.get(old.resource_id) if old.resource_id else None
+            if old.resource_id and resource is None:
+                continue
+            if resource is not None:
+                self.store(template, resource, partial(self.finding, template, resource))
+            elif template in OVERVIEW:
+                if not overview_read:
+                    self.overview(*holdings())
+                    overview_read = True
+            else:
+                query = self.request()[1] if template is CueTemplate.CONTEXT_REQUEST else None
+                self.store(template, None, partial(self.finding, template, None), query)
+        self.compare(source)
+
+    def compare(self, source: CueRun) -> None:
+        """Sets each cue of this run's `change` and `before` against the cue of `source` about
+        the same template and resource."""
+        earlier = {
+            (c.template, c.resource.resource_id if c.resource else None): c
+            for c in source.cues.select_related("resource")
+        }
+        for cue in self.run.cues.select_related("resource"):
+            old = earlier.get((cue.template, cue.resource.resource_id if cue.resource else None))
+            if old is None:
+                continue
+            change = compare(
+                (old.template, old.status, old.evidence), (cue.template, cue.status, cue.evidence)
+            )
+            cue.change = change.value if change else None
+            cue.before = old.summary
+            cue.save(update_fields=["change", "before"])
 
     def templates(self, kind: ResourceKind | None) -> tuple[CueTemplate, ...]:
         return templates_for(
@@ -663,6 +713,98 @@ class Cues:
             collector.about(resource)
         return CueRunOutcome.DONE
 
+    # ── a person re-checks a ticket's cues (ADR-0075) ──
+
+    def recheck(self, ticket: Ticket, caller: Caller) -> CueRun:
+        """Queues a run that reads again every cue of the ticket's latest handoff, report or
+        re-check run, as `caller`; refuses a ticket with none, and one re-checked within
+        `cues.recheck_cooldown_seconds` or still being re-checked."""
+        cooldown = timedelta(seconds=settings.THRESHOLDS.cues.recheck_cooldown_seconds)
+        with transaction.atomic():
+            Ticket.objects.select_for_update().get(pk=ticket.pk)
+            source = CueRun.objects.recheckable(ticket.id)
+            if source is None:
+                raise InfraError(
+                    InfraRefusal.NOTHING_TO_RECHECK, "this ticket has no cues to check again"
+                )
+            if CueRun.objects.rechecking(ticket.id, timezone.now() - cooldown):
+                raise InfraError(
+                    InfraRefusal.RECHECK_TOO_SOON, "the cues were checked again a moment ago"
+                )
+            run = CueRun.objects.create(ticket=ticket, started_by=caller.user, rechecks=source)
+            from apps.infra import tasks
+
+            run_id = str(run.id)
+            transaction.on_commit(lambda: tasks.recheck_cues.delay(run_id), robust=True)
+        return run
+
+    def collect_recheck(self, run_id: uuid.UUID) -> None:
+        """Runs a person's re-check once; leaves one past `running`, or with cues, as it is."""
+        run = (
+            CueRun.objects.select_related("ticket__reporter", "started_by", "rechecks")
+            .filter(
+                pk=run_id,
+                outcome=CueRunOutcome.RUNNING.value,
+                started_by__isnull=False,
+                rechecks__isnull=False,
+            )
+            .first()
+        )
+        if run is not None and not run.cues.exists():
+            self.finish(run, lambda: self.recheck_outcome(run))
+
+    def recheck_outcome(self, run: CueRun) -> CueRunOutcome:
+        """Reads again the cues of the run `run` repeats, as the person who started it, across
+        every project as their `infra:read` reaches; fails a run whose person is no longer
+        active, holds `infra:read` no more or no longer reaches the ticket."""
+        person, source = run.started_by, run.rechecks
+        assert person is not None and source is not None
+        access = Access.of(person)
+        if not (
+            person.is_active
+            and access.holds(Permission.INFRA_READ)
+            and access.covers_ticket(Permission.TICKETS_READ, run.ticket)
+        ):
+            logger.warning("infra: %s can no longer read run %s", person, run.id)
+            return CueRunOutcome.FAILED
+        self.open_window(run, run.ticket)
+        log, cloud = QueryLog(person, InfraVia.HUMAN, ticket=run.ticket), cue_openstack()
+        scope = InfraScope.all()
+        inventory = Inventory(log, scope, cloud, cue_alertmanager())
+        collector = Collector(
+            run,
+            log,
+            inventory,
+            Observability(
+                log, scope, Catalog(Surface.STAFF), cloud, cue_prometheus(), cue_elasticsearch()
+            ),
+            Clock(Calendar.objects.default_zone()),
+            Context(log, scope, cloud),
+            run.ticket,
+            HelpRequest.objects.filter(ticket=run.ticket).first(),
+        )
+        fresh = {
+            old.pk: TicketResource.objects.create(
+                run=run,
+                seq=old.seq,
+                project_id=old.project_id,
+                kind=old.kind,
+                resource_id=old.resource_id,
+                name=old.name,
+                source=old.source,
+                token=old.token,
+            )
+            for old in source.resources.order_by("seq")
+        }
+
+        def holdings() -> tuple[Holdings, InfraQuery | None]:
+            before = len(log.recorded)
+            found = Enrichment(inventory).holdings()
+            return found, next(iter(log.recorded[before:]), None)
+
+        collector.repeat(source, fresh, holdings)
+        return CueRunOutcome.DONE if fresh else CueRunOutcome.OVERVIEW
+
     # ── a person picks a resource in the chat (BR-F17-26) ──
 
     def pick(
@@ -708,8 +850,14 @@ class Cues:
 
     def open_window(self, run: CueRun, ticket: Ticket) -> None:
         """Sets the run's window: from `cues.lookback_minutes` before the ticket was opened, or
-        `infra.max_range_hours` before now when that is later, until now."""
+        `infra.max_range_hours` before now when that is later, until now; a re-check's is the
+        last `cues.recheck_window_minutes`."""
         now, caps = timezone.now(), settings.THRESHOLDS
+        if run.rechecks_id:
+            run.window_start = now - timedelta(minutes=caps.cues.recheck_window_minutes)
+            run.window_end = now
+            run.save(update_fields=["window_start", "window_end"])
+            return
         run.window_start = max(
             ticket.created_at - timedelta(minutes=caps.cues.lookback_minutes),
             now - timedelta(hours=caps.infra.max_range_hours),

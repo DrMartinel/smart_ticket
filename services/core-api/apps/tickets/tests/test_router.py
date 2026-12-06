@@ -197,6 +197,8 @@ def make_thresholds(**overrides) -> Thresholds:
             log_lines=3,
             max_points=120,
             overview_points=12,
+            recheck_cooldown_seconds=30,
+            recheck_window_minutes=15,
         ),
         help_box=HelpBoxThresholds(max_per_hour=10),
         enrichment=EnrichmentThresholds(

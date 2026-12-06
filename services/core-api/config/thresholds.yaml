@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-031"
+version: "CR-2026-033"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 retrieval:
@@ -382,6 +382,13 @@ cues:
   # shown as cut, never as complete. 🔧 assumptions, not measured.
   max_points: 120
   overview_points: 12
+  # Seconds a person waits after starting a re-check of a ticket's cues before
+  # the next one is accepted (ADR-0075). 🔧 assumption, not measured.
+  recheck_cooldown_seconds: 30
+  # A re-check reads only this many minutes before it runs, so what a fix
+  # already stopped is not read again as still happening (ADR-0075). 🔧
+  # assumption, not measured.
+  recheck_window_minutes: 15
 
 help_box:
   # Help Box filing (ADR-0069): the most tickets one person may file from the

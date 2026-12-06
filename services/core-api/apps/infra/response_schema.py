@@ -12,7 +12,10 @@ from ninja import Schema
 
 from apps.infra.domain.changes import InfraChange, InfraResource
 from apps.infra.domain.resources import AlertResource
+from apps.infra.domain.verdicts import concern
 from apps.infra.domain.vocabulary import (
+    Concern,
+    CueChange,
     CueRunOutcome,
     CueStatus,
     InfraRefusal,
@@ -340,6 +343,13 @@ class CueOut(Schema):
     summary: str
     evidence: dict[str, Any]
     link: str | None
+    concern: Concern | None = None
+    change: CueChange | None = None
+    before: str | None = None
+
+    @staticmethod
+    def resolve_concern(cue: TicketCue) -> Concern | None:
+        return concern(cue.template, cue.status, cue.evidence)
 
 
 class TicketResourceOut(Schema):
@@ -361,8 +371,13 @@ class CueRunOut(Schema):
     window_start: datetime | None
     window_end: datetime | None
     at_report: bool
+    rechecks: uuid.UUID | None = None
     resources: list[TicketResourceOut]
     overview: list[CueOut]
+
+    @staticmethod
+    def resolve_rechecks(run: CueRun) -> uuid.UUID | None:
+        return run.rechecks_id
 
     @staticmethod
     def resolve_started_by(run: CueRun) -> str | None:

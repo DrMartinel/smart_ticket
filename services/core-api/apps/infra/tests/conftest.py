@@ -362,6 +362,7 @@ def queued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
 
     monkeypatch.setattr(tasks.ticket_cues, "delay", run)
     monkeypatch.setattr(tasks.linked_cues, "delay", lambda r: tasks.linked_cues.apply(args=(r,)))
+    monkeypatch.setattr(tasks.recheck_cues, "delay", lambda r: tasks.recheck_cues.apply(args=(r,)))
     monkeypatch.setattr(notification_tasks.dispatch, "delay", lambda *a: None)
     return found
 

@@ -97,6 +97,10 @@ export type CueRunOutcome = "running" | "done" | "overview" | "no_cloud_user" | 
 
 export type CueStatus = "ok" | "empty" | "refused" | "unavailable" | "cut";
 
+export type Concern = "warn" | "danger";
+
+export type CueChange = "cleared" | "still" | "worse" | "new" | "unknown";
+
 export type ResourceKind = "server" | "volume" | "network";
 
 export type ResourceSource = "picked" | "named" | "attached" | "every_server" | "linked" | "help_box";
@@ -111,7 +115,7 @@ export type InfraQueryKind = "structured" | "promql" | "resource";
 
 export type InfraOutcome = "ok" | "refused" | "backend_unavailable" | "scope_unavailable";
 
-export type InfraRefusal = "infra_not_found" | "infra_query_refused" | "infra_scope_unavailable" | "infra_backend_unavailable" | "infra_ticket_required" | "infra_state_changed" | "infra_change_refused" | "infra_outcome_unknown" | "customer_exists" | "unknown_domain" | "reason_required" | "help_box_limit" | "help_box_in_progress";
+export type InfraRefusal = "infra_not_found" | "infra_query_refused" | "infra_scope_unavailable" | "infra_backend_unavailable" | "infra_ticket_required" | "infra_state_changed" | "infra_change_refused" | "infra_outcome_unknown" | "customer_exists" | "unknown_domain" | "reason_required" | "help_box_limit" | "help_box_in_progress" | "nothing_to_recheck" | "recheck_too_soon";
 
 export type QueryCheck = "range" | "window" | "step" | "series" | "size" | "field" | "dataset" | "function" | "match_all" | "selectors" | "unsupported" | "backend_refused";
 
@@ -2568,6 +2572,9 @@ export interface CueOut {
   summary: string;
   evidence: Record<string, unknown>;
   link: string | null;
+  concern?: Concern | null;
+  change?: CueChange | null;
+  before?: string | null;
 }
 
 export interface TicketResourceOut {
@@ -2589,6 +2596,7 @@ export interface CueRunOut {
   window_start: string | null;
   window_end: string | null;
   at_report: boolean;
+  rechecks?: string | null;
   resources: TicketResourceOut[];
   overview: CueOut[];
 }

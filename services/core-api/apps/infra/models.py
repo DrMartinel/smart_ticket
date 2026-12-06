@@ -18,6 +18,7 @@ from django.db import models
 
 from apps.core.models import BaseModel
 from apps.infra.domain.vocabulary import (
+    CueChange,
     CueRunOutcome,
     CueStatus,
     HelpProblem,
@@ -153,6 +154,28 @@ class Customer(BaseModel):
 
 
 class CueRunQuerySet(models.QuerySet["CueRun"]):
+    def recheckable(self, ticket_id: uuid.UUID) -> CueRun | None:
+        """The latest finished handoff, report or re-check run of the ticket that holds cues."""
+        return (
+            self.filter(ticket_id=ticket_id, finished_at__isnull=False, cues__isnull=False)
+            .filter(
+                models.Q(transfer__isnull=False)
+                | models.Q(at_report=True)
+                | models.Q(rechecks__isnull=False)
+            )
+            .order_by("-started_at")
+            .distinct()
+            .first()
+        )
+
+    def rechecking(self, ticket_id: uuid.UUID, since: datetime) -> bool:
+        """Whether a re-check of the ticket started at or after `since`, or is still running."""
+        rechecks = self.filter(ticket_id=ticket_id, rechecks__isnull=False)
+        return (
+            rechecks.filter(started_at__gte=since).exists()
+            or rechecks.filter(outcome=CueRunOutcome.RUNNING.value).exists()
+        )
+
     def shown_for(self, ticket_id: uuid.UUID) -> Self:
         """The ticket's report-time run, its latest handoff run and every run a person started
         after it, oldest first, with their resources and cues."""
@@ -193,6 +216,9 @@ class CueRun(BaseModel):
         max_length=20, choices=_choices(CueRunOutcome), default=CueRunOutcome.RUNNING.value
     )
     at_report = models.BooleanField(default=False)
+    rechecks = models.ForeignKey(
+        "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
 
     objects = CueRunQuerySet.as_manager()
 
@@ -262,6 +288,8 @@ class TicketCue(BaseModel):
         InfraQuery, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
     link = models.TextField(null=True, blank=True)
+    change = models.CharField(max_length=12, null=True, blank=True, choices=_choices(CueChange))
+    before = models.TextField(null=True, blank=True)
 
     class Meta(BaseModel.Meta):
         db_table = "infra_ticket_cues"

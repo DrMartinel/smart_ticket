@@ -318,6 +318,13 @@ def link_cue_resource(
     return Status(202, cues.link(ticket, request.auth, payload.kind, payload.resource_id))
 
 
+@ticket_router.post("/{public_id}/cues/recheck", auth=SessionAuth(), response={202: CueRunOut})
+@require(Permission.INFRA_READ, agent=AgentTier.NONE)
+def recheck_cues(request: AuthedRequest, public_id: str) -> Status[CueRun]:
+    ticket = _reached_ticket(request, public_id)
+    return Status(202, cues.recheck(ticket, request.auth))
+
+
 def _reached_ticket(request: AuthedRequest, public_id: str) -> Ticket:
     try:
         ticket = Ticket.objects.select_related("reporter").get(public_id=public_id)

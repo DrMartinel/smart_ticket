@@ -23,6 +23,8 @@ class InfraRefusal(StrEnum):
     REASON_REQUIRED = "reason_required"
     HELP_BOX_LIMIT = "help_box_limit"
     HELP_BOX_IN_PROGRESS = "help_box_in_progress"
+    NOTHING_TO_RECHECK = "nothing_to_recheck"
+    RECHECK_TOO_SOON = "recheck_too_soon"
 
 
 class QueryCheck(StrEnum):
@@ -57,6 +59,8 @@ _STATUS = {
     InfraRefusal.REASON_REQUIRED: 422,
     InfraRefusal.HELP_BOX_LIMIT: 429,
     InfraRefusal.HELP_BOX_IN_PROGRESS: 409,
+    InfraRefusal.NOTHING_TO_RECHECK: 422,
+    InfraRefusal.RECHECK_TOO_SOON: 409,
 }
 
 
@@ -94,6 +98,23 @@ class CueRunOutcome(StrEnum):
     NOT_CONFIGURED = "not_configured"
     SCOPE_UNAVAILABLE = "scope_unavailable"
     FAILED = "failed"
+
+
+class Concern(StrEnum):
+    """How badly a cue's evidence says the cloud is wrong."""
+
+    WARN = "warn"
+    DANGER = "danger"
+
+
+class CueChange(StrEnum):
+    """How a repeated cue stands against the one it repeats (ADR-0075)."""
+
+    CLEARED = "cleared"
+    STILL = "still"
+    WORSE = "worse"
+    NEW = "new"
+    UNKNOWN = "unknown"
 
 
 class ResourceKind(StrEnum):
