@@ -287,3 +287,43 @@ class IdleTimerPatch(In):
 
 class IdleTimerDeleteIn(In):
     reason: Reason = ""
+
+
+# ── workflow simulator ──
+
+
+class SimTicketStateIn(In):
+    public_id: str = "TKT-DEMO-001"
+    subject: str = "Demo ticket"
+    body: str = "Simulated ticket for workflow testing."
+    category: str | None = None
+    branch: Branch | None = None
+    priority: Priority = Priority.P3
+    assigned_team: str | None = None
+    assignee: str | None = None
+    reporter: str = "demo.requester"
+    reporter_email: str = "demo.requester@example.com"
+    customer_tier: str = "standard"
+    routing_reason_code: str | None = None
+    held_by_security: bool = False
+    text_withheld: bool = False
+    status_id: uuid.UUID | None = None
+    status_key: str | None = None
+    status_name: str | None = None
+    status_kind: str | None = None
+    sla_state: Literal["not_started", "running", "paused", "stopped"] = "not_started"
+    fields: dict[str, Any] = Field(default_factory=dict)
+    timer_occurrences: dict[str, int] = Field(default_factory=dict)
+    visited_status_ids: list[str] = Field(default_factory=list)
+    traversed_transition_ids: list[str] = Field(default_factory=list)
+
+
+class SimulateIn(In):
+    command: Literal["init", "move", "set_fields", "fire_event", "fire_idle_timer"]
+    state: SimTicketStateIn = Field(default_factory=SimTicketStateIn)
+    target_status_id: uuid.UUID | None = None
+    field_updates: dict[str, Any] = Field(default_factory=dict)
+    event_name: str | None = None
+    event_data: dict[str, Any] = Field(default_factory=dict)
+    timer_id: uuid.UUID | None = None
+    simulate_before_abort: bool = False

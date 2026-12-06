@@ -43,6 +43,7 @@ from apps.lifecycle.request_schema import (
     MoveIn,
     PositionIn,
     ReorderIn,
+    SimulateIn,
     StatusIn,
     StatusPatch,
     TransitionIn,
@@ -63,6 +64,7 @@ from apps.lifecycle.response_schema import (
     FieldOut,
     IdleTimerOut,
     MoveOptionOut,
+    SimulateOut,
     StatusOut,
     TicketLifecycleOut,
     TransferOut,
@@ -79,6 +81,7 @@ from apps.lifecycle.services.engine import Adoption, lifecycle
 from apps.lifecycle.services.event_rules import event_rules
 from apps.lifecycle.services.fields import FieldCheck, field_values
 from apps.lifecycle.services.idle import idle_timers
+from apps.lifecycle.services.simulator import workflow_simulator
 from apps.lifecycle.services.triggers import Preview, workflow_triggers
 from apps.lifecycle.domain.resolver import MoveOption
 from apps.sla.models import Priority
@@ -187,6 +190,14 @@ def adopt_tickets(request: AuthedRequest, workflow_id: uuid.UUID, payload: Adopt
         payload.status_mapping,
         actor=request.auth.user,
     )
+
+
+@router.post("/workflows/{workflow_id}/simulate", auth=SessionAuth(), response=SimulateOut)
+@require(Permission.WORKFLOWS_READ, agent=AgentTier.NONE)
+def simulate_workflow(
+    request: AuthedRequest, workflow_id: uuid.UUID, payload: SimulateIn
+) -> dict[str, object]:
+    return workflow_simulator.simulate(_workflow(workflow_id), payload)
 
 
 # ── workflow triggers (ADR-0058) ──

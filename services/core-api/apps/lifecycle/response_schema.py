@@ -463,3 +463,93 @@ class WorkflowTriggerPreviewOut(Schema):
     selected_by: str
     trigger_id: uuid.UUID | None
     tied_workflows: list[str]
+
+
+# ── workflow simulator ──
+
+
+class SimTicketStateOut(Schema):
+    public_id: str
+    subject: str
+    body: str
+    category: str | None
+    branch: str | None
+    priority: str
+    assigned_team: str | None
+    assignee: str | None
+    reporter: str
+    reporter_email: str
+    customer_tier: str
+    routing_reason_code: str | None
+    held_by_security: bool
+    text_withheld: bool
+    status_id: uuid.UUID | None
+    status_key: str | None
+    status_name: str | None
+    status_kind: str | None
+    sla_state: str
+    fields: dict[str, Any]
+    timer_occurrences: dict[str, int]
+    visited_status_ids: list[str]
+    traversed_transition_ids: list[str]
+
+
+class SimTriggerMatchOut(Schema):
+    matched_this_workflow: bool
+    selected_workflow_id: uuid.UUID | None
+    selected_workflow_name: str | None
+    selected_by: str
+    matched_trigger_id: uuid.UUID | None
+    tied_workflow_ids: list[uuid.UUID]
+    explanation: str
+
+
+class SimRuleCheckOut(Schema):
+    field_id: str
+    field_name: str
+    rule: str
+    params: dict[str, Any]
+    passed: bool
+    message: str
+
+
+class SimMoveOptionOut(Schema):
+    status_id: uuid.UUID
+    status_key: str
+    status_name: str
+    status_color: str
+    status_kind: str
+    pauses_sla: bool
+    transition_id: uuid.UUID | None
+    transition_name: str | None
+    direction: str | None
+    is_usual: bool
+    allowed: bool
+    waits: bool
+    rules: list[SimRuleCheckOut]
+    effects: list[dict[str, str]]
+
+
+class SimArmedTimerOut(Schema):
+    id: uuid.UUID
+    status_key: str
+    business_minutes: int
+    repeat: bool
+    next_occurrence: int
+
+
+class SimTraceEntryOut(Schema):
+    kind: str
+    title: str
+    detail: str = ""
+    status: str = "info"
+    phase: str | None = None
+    data: dict[str, Any] = {}
+
+
+class SimulateOut(Schema):
+    state: SimTicketStateOut
+    trigger_match: SimTriggerMatchOut
+    moves: list[SimMoveOptionOut]
+    armed_timers: list[SimArmedTimerOut]
+    trace: list[SimTraceEntryOut]

@@ -22,9 +22,16 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { DEFAULT_TAKES, TriggerKeys } from "@/components/workflow/Triggers";
-import { KIND_LABEL, POINTS, POINT_PLACEMENT, parseCoordinates, type Point, type Status, type Transition } from "@/lib/lifecycle";
+import { KIND_LABEL, POINTS, POINT_PLACEMENT, parseCoordinates, type Point, type SimSlaState, type Status, type Transition, type WorkflowCanvasSimulation } from "@/lib/lifecycle";
 import { useTheme } from "@/lib/theme";
 import type { EventRuleOut, IdleTimerOut, WorkflowTriggerOut } from "@/lib/types/generated";
+
+type StatusSimInfo = {
+  isCurrent: boolean;
+  slaState?: SimSlaState;
+  isVisited: boolean;
+  reachability: "allowed" | "blocked" | null;
+};
 
 type StatusNodeData = {
   status: Status;
@@ -33,6 +40,7 @@ type StatusNodeData = {
   selected: boolean;
   ruleCount: number;
   timerCount: number;
+  sim?: StatusSimInfo;
 };
 type StatusNode = Node<StatusNodeData, "status">;
 type TriggerNodeData = {
@@ -40,9 +48,17 @@ type TriggerNodeData = {
   isDefault: boolean;
   editable: boolean;
   onEdit: (trigger: WorkflowTriggerOut | null) => void;
+  sim?: { matchedTriggerId: string | null; matchedThisWorkflow: boolean };
 };
 type TriggerNode = Node<TriggerNodeData, "trigger">;
 type CanvasNode = StatusNode | TriggerNode;
+
+const SLA_BADGE: Record<SimSlaState, { label: string; cls: string }> = {
+  running: { label: "SLA running", cls: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
+  paused: { label: "SLA paused", cls: "bg-amber-500/15 text-amber-700 dark:text-amber-300" },
+  stopped: { label: "SLA stopped", cls: "bg-muted text-muted-foreground" },
+  not_started: { label: "SLA idle", cls: "bg-muted text-muted-foreground" },
+};
 
 const TRIGGER_NODE = "triggers";
 const DEFAULT_HANDOFF_KEYS = ["auto_routed", "pending_review", "escalated"] as const;
@@ -101,12 +117,33 @@ const ROW = 144;
 const DOUBLE_CLICK_MS = 400;
 
 function StatusNodeView({ data }: NodeProps<StatusNode>) {
-  const { status, used, editable, selected, ruleCount, timerCount } = data;
+  const { status, used, editable, selected, ruleCount, timerCount, sim } = data;
   const color = status.color || "#6b665c";
+  const sla = sim?.isCurrent && sim.slaState ? SLA_BADGE[sim.slaState] : null;
+  const borderColor = sim?.isCurrent
+    ? "#10b981"
+    : sim?.reachability === "allowed"
+      ? "#10b98199"
+      : sim?.reachability === "blocked"
+        ? "#d97706aa"
+        : selected
+          ? "var(--foreground)"
+          : `${color}66`;
+  const boxShadow = sim?.isCurrent
+    ? "0 0 0 3px rgba(16, 185, 129, 0.28)"
+    : sim?.reachability === "allowed"
+      ? "0 0 0 1px rgba(16, 185, 129, 0.45)"
+      : selected
+        ? "0 0 0 1px var(--foreground)"
+        : undefined;
+  const dimmed = Boolean(sim && !sim.isCurrent && !sim.isVisited && !sim.reachability);
+
   return (
     <div
-      className="group relative w-[184px] rounded-lg border bg-card text-left shadow-sm"
-      style={{ borderColor: selected ? "var(--foreground)" : `${color}66`, boxShadow: selected ? `0 0 0 1px var(--foreground)` : undefined }}
+      className={`group relative w-[184px] rounded-lg border bg-card text-left shadow-sm transition-opacity ${
+        sim?.reachability === "allowed" ? "cursor-pointer hover:ring-2 hover:ring-emerald-500/50" : ""
+      } ${sim?.reachability === "blocked" ? "border-dashed" : ""} ${dimmed ? "opacity-55" : ""}`}
+      style={{ borderColor, boxShadow }}
     >
       {POINTS.map((p) => {
         const { side, at } = POINT_PLACEMENT[p];
@@ -132,11 +169,28 @@ function StatusNodeView({ data }: NodeProps<StatusNode>) {
       <div className="px-3 pb-2.5 pt-2">
         <div className="flex items-center justify-between gap-2">
           <span className="truncate text-[13px] font-semibold">{status.name}</span>
-          {status.is_pipeline && (
-            <span title="Triage status: only the pipeline moves tickets in" className="text-[10px] uppercase tracking-wide text-muted-foreground">
-              Triage
-            </span>
-          )}
+          <div className="flex shrink-0 items-center gap-1">
+            {sim?.isCurrent && (
+              <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">
+                Here
+              </span>
+            )}
+            {!sim?.isCurrent && sim?.isVisited && (
+              <span title="Visited in this simulation" className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                ✓
+              </span>
+            )}
+            {sim?.reachability === "blocked" && (
+              <span title="Blocked by transition rules" className="text-[11px]">
+                🔒
+              </span>
+            )}
+            {!sim && status.is_pipeline && (
+              <span title="Triage status: only the pipeline moves tickets in" className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                Triage
+              </span>
+            )}
+          </div>
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <span className="truncate">{KIND_LABEL[status.kind]}</span>
@@ -149,13 +203,18 @@ function StatusNodeView({ data }: NodeProps<StatusNode>) {
             )}
           </span>
         </div>
+        {sla && (
+          <div className="mt-1.5 flex items-center">
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${sla.cls}`}>{sla.label}</span>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
 function TriggerNodeView({ data }: NodeProps<TriggerNode>) {
-  const { triggers, isDefault, editable, onEdit } = data;
+  const { triggers, isDefault, editable, onEdit, sim } = data;
   return (
     <div className="w-[240px] rounded-lg border-2 border-dashed bg-card text-left shadow-sm" style={{ borderColor: `${TRIGGER_COLOR}99` }}>
       <Handle id="out" type="source" position={Position.Right} isConnectable={false} style={{ background: TRIGGER_COLOR, borderColor: TRIGGER_COLOR }} />
@@ -175,23 +234,42 @@ function TriggerNodeView({ data }: NodeProps<TriggerNode>) {
           </button>
         )}
       </div>
+      {sim && !sim.matchedThisWorkflow && (
+        <div className="border-b border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+          Another workflow wins this demo ticket
+        </div>
+      )}
       <ul className="flex flex-col gap-1 p-2">
-        {triggers.map((t) => (
-          <li key={t.id}>
-            <button
-              type="button"
-              disabled={!editable}
-              className={`nodrag w-full rounded-md border border-border px-2 py-1.5 text-left text-xs enabled:hover:bg-muted ${t.is_active ? "" : "opacity-50"}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onEdit(t);
-              }}
-              title={t.is_active ? (editable ? "Edit entry rule" : undefined) : "Off: matches no ticket"}
-            >
-              <TriggerKeys trigger={t} />
-            </button>
-          </li>
-        ))}
+        {triggers.map((t) => {
+          const isMatched = sim?.matchedTriggerId === t.id;
+          return (
+            <li key={t.id}>
+              <button
+                type="button"
+                disabled={!editable}
+                className={`nodrag w-full rounded-md border px-2 py-1.5 text-left text-xs enabled:hover:bg-muted ${
+                  isMatched
+                    ? "border-emerald-500 bg-emerald-500/10 ring-1 ring-emerald-500/40"
+                    : "border-border"
+                } ${t.is_active ? "" : "opacity-50"}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEdit(t);
+                }}
+                title={t.is_active ? (editable ? "Edit entry rule" : undefined) : "Off: matches no ticket"}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <TriggerKeys trigger={t} />
+                  {isMatched && (
+                    <span className="shrink-0 rounded bg-emerald-600 px-1 py-0.5 text-[9px] font-semibold uppercase text-white">
+                      Matched
+                    </span>
+                  )}
+                </div>
+              </button>
+            </li>
+          );
+        })}
         {triggers.length === 0 && (
           <li className="px-1 py-1 text-xs text-muted-foreground">
             {isDefault ? `${DEFAULT_TAKES}.` : "No entry rules: no ticket enters at handoff."}
@@ -217,6 +295,7 @@ export default function WorkflowCanvas({
   editable,
   showAllTriage = false,
   selected,
+  simulation = null,
   onSelect,
   onMove,
   onConnect,
@@ -233,6 +312,7 @@ export default function WorkflowCanvas({
   editable: boolean;
   showAllTriage?: boolean;
   selected: { kind: "status" | "transition"; id: string } | null;
+  simulation?: WorkflowCanvasSimulation | null;
   onSelect: (sel: { kind: "status" | "transition"; id: string } | null) => void;
   onMove: (status: Status, at: { x: number; y: number }) => void;
   onConnect: (c: { from: string; to: string; pointStart: Point; pointEnd: Point }) => void;
@@ -242,6 +322,7 @@ export default function WorkflowCanvas({
 }) {
   const { theme } = useTheme();
   const dark = theme === "dark";
+  const effectiveEditable = editable && !simulation;
 
   const entryKeys = useMemo(() => handoffEntryKeys(triggers, isDefault), [triggers, isDefault]);
 
@@ -249,13 +330,16 @@ export default function WorkflowCanvas({
     if (showAllTriage) return statuses;
     const selectedTransition =
       selected?.kind === "transition" ? transitions.find((t) => t.id === selected.id) : undefined;
+    const visitedSet = new Set(simulation?.visitedStatusIds ?? []);
     return statuses.filter(
       (s) =>
         isStatusVisibleOnCanvas(s, entryKeys, eventRules, idleTimers, selected) ||
         selectedTransition?.from_status_id === s.id ||
-        selectedTransition?.to_status_id === s.id,
+        selectedTransition?.to_status_id === s.id ||
+        simulation?.currentStatusId === s.id ||
+        visitedSet.has(s.id),
     );
-  }, [statuses, transitions, showAllTriage, entryKeys, eventRules, idleTimers, selected]);
+  }, [statuses, transitions, showAllTriage, entryKeys, eventRules, idleTimers, selected, simulation]);
 
   const visibleIds = useMemo(() => new Set(visibleStatuses.map((s) => s.id)), [visibleStatuses]);
 
@@ -263,6 +347,18 @@ export default function WorkflowCanvas({
     () => transitions.filter((t) => visibleIds.has(t.from_status_id) && visibleIds.has(t.to_status_id)),
     [transitions, visibleIds],
   );
+
+  const moveByStatusId = useMemo(
+    () => new Map((simulation?.availableMoves ?? []).map((m) => [m.status_id, m])),
+    [simulation],
+  );
+  const moveByTransitionId = useMemo(() => {
+    const map = new Map<string, (typeof simulation extends null | undefined ? never : NonNullable<typeof simulation>["availableMoves"][number])>();
+    for (const m of simulation?.availableMoves ?? []) {
+      if (m.transition_id) map.set(m.transition_id, m);
+    }
+    return map;
+  }, [simulation]);
 
   const builtNodes = useMemo<CanvasNode[]>(() => {
     const ordered = [...visibleStatuses].sort((a, b) => a.order - b.order);
@@ -272,13 +368,25 @@ export default function WorkflowCanvas({
     let unplaced = 0;
     const positions = new Map(ordered.map((s) => [s.id, parseCoordinates(s.coordinates) ?? autoPlace(unplaced++, left, top)]));
     const handoffY = ordered.filter((s) => entryKeys.has(s.key)).map((s) => positions.get(s.id)!.y);
+    const visitedSet = new Set(simulation?.visitedStatusIds ?? []);
     const trigger: TriggerNode = {
       id: TRIGGER_NODE,
       type: "trigger",
       position: { x: left - COLUMN - 96, y: handoffY.length ? Math.min(...handoffY) : 0 },
       draggable: false,
       selectable: false,
-      data: { triggers, isDefault, editable, onEdit: onEditTrigger },
+      data: {
+        triggers,
+        isDefault,
+        editable: effectiveEditable,
+        onEdit: onEditTrigger,
+        sim: simulation
+          ? {
+              matchedTriggerId: simulation.matchedTriggerId,
+              matchedThisWorkflow: simulation.matchedThisWorkflow,
+            }
+          : undefined,
+      },
     };
     return [trigger, ...ordered.map((status): StatusNode => {
       const used = new Set<Point>();
@@ -288,45 +396,111 @@ export default function WorkflowCanvas({
       }
       const ruleCount = eventRules.filter((r) => r.is_active && r.status_id === status.id).length;
       const timerCount = idleTimers.filter((t) => t.is_active && t.status_key === status.key).length;
+      const move = moveByStatusId.get(status.id);
+      const sim: StatusSimInfo | undefined = simulation
+        ? {
+            isCurrent: simulation.currentStatusId === status.id,
+            slaState: simulation.currentStatusId === status.id ? simulation.slaState : undefined,
+            isVisited: visitedSet.has(status.id),
+            reachability: move ? (move.allowed ? "allowed" : "blocked") : null,
+          }
+        : undefined;
       return {
         id: status.id,
         type: "status",
         position: positions.get(status.id)!,
-        draggable: editable,
+        draggable: effectiveEditable,
         data: {
           status,
           used,
-          editable,
-          selected: selected?.kind === "status" && selected.id === status.id,
+          editable: effectiveEditable,
+          selected: !simulation && selected?.kind === "status" && selected.id === status.id,
           ruleCount,
           timerCount,
+          sim,
         },
       };
     })];
-  }, [visibleStatuses, visibleTransitions, triggers, entryKeys, eventRules, idleTimers, isDefault, editable, selected, onEditTrigger]);
+  }, [
+    visibleStatuses,
+    visibleTransitions,
+    triggers,
+    entryKeys,
+    eventRules,
+    idleTimers,
+    isDefault,
+    effectiveEditable,
+    selected,
+    simulation,
+    moveByStatusId,
+    onEditTrigger,
+  ]);
 
   const builtEdges = useMemo<Edge[]>(() => {
     const byId = Object.fromEntries(visibleStatuses.map((s) => [s.id, s]));
     const colorOf = Object.fromEntries(visibleStatuses.map((s) => [s.id, s.color || "#6b665c"]));
     const activeRules = eventRules.filter((r) => r.is_active);
+    const entryStatusId = simulation?.visitedStatusIds[0];
+    const traversedSet = new Set(simulation?.traversedTransitionIds ?? []);
     const entries: Edge[] = visibleStatuses
       .filter((s) => entryKeys.has(s.key))
-      .map((s) => ({
-        id: `${TRIGGER_NODE}-${s.id}`,
-        source: TRIGGER_NODE,
-        sourceHandle: "out",
-        target: s.id,
-        targetHandle: "8",
-        type: "smoothstep",
-        selectable: false,
-        focusable: false,
-        style: { stroke: TRIGGER_COLOR, strokeWidth: 1.5, strokeDasharray: "6 4" },
-        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: TRIGGER_COLOR },
-      }));
+      .map((s) => {
+        const isSimEntry = Boolean(simulation && entryStatusId === s.id);
+        const dimEntry = Boolean(simulation && !isSimEntry);
+        return {
+          id: `${TRIGGER_NODE}-${s.id}`,
+          source: TRIGGER_NODE,
+          sourceHandle: "out",
+          target: s.id,
+          targetHandle: "8",
+          type: "smoothstep",
+          selectable: false,
+          focusable: false,
+          animated: isSimEntry && simulation?.currentStatusId === s.id,
+          style: {
+            stroke: isSimEntry ? "#10b981" : TRIGGER_COLOR,
+            strokeWidth: isSimEntry ? 2.5 : 1.5,
+            strokeDasharray: isSimEntry ? undefined : "6 4",
+            opacity: dimEntry ? 0.25 : 1,
+          },
+          markerEnd: {
+            type: MarkerType.ArrowClosed,
+            width: 14,
+            height: 14,
+            color: isSimEntry ? "#10b981" : TRIGGER_COLOR,
+          },
+        };
+      });
     return [...entries, ...visibleTransitions.map((t): Edge => {
-      const isSelected = selected?.kind === "transition" && selected.id === t.id;
-      const stroke = isSelected ? "var(--foreground)" : colorOf[t.from_status_id];
-      const marker = { type: MarkerType.ArrowClosed, width: 14, height: 14, color: isSelected ? (dark ? "#ece9e2" : "#1f1d1a") : colorOf[t.from_status_id] };
+      const isSelected = !simulation && selected?.kind === "transition" && selected.id === t.id;
+      const simMove = simulation ? moveByTransitionId.get(t.id) : undefined;
+      const isTraversed = Boolean(simulation && traversedSet.has(t.id));
+      let stroke = isSelected ? "var(--foreground)" : colorOf[t.from_status_id];
+      let markerColor = isSelected ? (dark ? "#ece9e2" : "#1f1d1a") : colorOf[t.from_status_id];
+      let strokeWidth = isSelected ? 2.5 : 1.75;
+      let strokeDasharray: string | undefined;
+      let animated = false;
+      let opacity = 1;
+      if (simulation) {
+        if (simMove?.allowed) {
+          stroke = "#10b981";
+          markerColor = "#10b981";
+          strokeWidth = 2.75;
+          animated = true;
+        } else if (simMove && !simMove.allowed) {
+          stroke = "#d97706";
+          markerColor = "#d97706";
+          strokeWidth = 2;
+          strokeDasharray = "5 5";
+        } else if (isTraversed) {
+          stroke = "#3b82f6";
+          markerColor = "#3b82f6";
+          strokeWidth = 2.5;
+        } else {
+          opacity = 0.28;
+        }
+      }
+      const marker = { type: MarkerType.ArrowClosed, width: 14, height: 14, color: markerColor };
       const extras = t.rules.length + t.actions.length;
       const fromKey = byId[t.from_status_id]?.key;
       const toKey = byId[t.to_status_id]?.key;
@@ -347,6 +521,7 @@ export default function WorkflowCanvas({
       const uniqueEvents = Array.from(new Set(matchingEvents));
       const baseLabel = extras ? `${t.name} · ${extras}` : t.name;
       const autoSuffix = uniqueEvents.length ? ` ⚡ ${uniqueEvents.join(", ")}` : "";
+      const simPrefix = simMove ? (simMove.allowed ? "▶ " : "🔒 ") : "";
       return {
         id: t.id,
         source: t.from_status_id,
@@ -354,17 +529,18 @@ export default function WorkflowCanvas({
         sourceHandle: t.point_start,
         targetHandle: t.point_end,
         type: "smoothstep",
-        label: `${baseLabel}${autoSuffix}`,
-        labelStyle: { fontSize: 11, fill: "var(--foreground)", fontWeight: isSelected ? 600 : 400 },
-        labelBgStyle: { fill: "var(--card)" },
+        animated,
+        label: `${simPrefix}${baseLabel}${autoSuffix}`,
+        labelStyle: { fontSize: 11, fill: "var(--foreground)", fontWeight: isSelected || simMove ? 600 : 400, opacity },
+        labelBgStyle: { fill: "var(--card)", opacity },
         labelBgPadding: [4, 2] as [number, number],
         labelBgBorderRadius: 3,
-        style: { stroke, strokeWidth: isSelected ? 2.5 : 1.75 },
+        style: { stroke, strokeWidth, strokeDasharray, opacity },
         markerEnd: marker,
         markerStart: t.is_bidirectional ? marker : undefined,
       };
     })];
-  }, [visibleStatuses, visibleTransitions, entryKeys, eventRules, selected, dark]);
+  }, [visibleStatuses, visibleTransitions, entryKeys, eventRules, selected, simulation, moveByTransitionId, dark]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(builtNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(builtEdges);
@@ -410,18 +586,28 @@ export default function WorkflowCanvas({
       onNodeDragStop={(_, node) => byId[node.id] && onMove(byId[node.id], node.position)}
       onNodeClick={(_, node) => {
         if (node.type === "trigger") return;
+        if (simulation) {
+          const move = moveByStatusId.get(node.id);
+          if (move?.allowed) simulation.onMoveToStatus(node.id);
+          return;
+        }
         onSelect({ kind: "status", id: node.id });
         if (isSecondClick(node.id) && byId[node.id]) onEditStatus(byId[node.id]);
       }}
       onEdgeClick={(_, edge) => {
         if (edge.source === TRIGGER_NODE) return;
+        if (simulation) {
+          const move = moveByTransitionId.get(edge.id);
+          if (move?.allowed) simulation.onMoveToStatus(move.status_id);
+          return;
+        }
         onSelect({ kind: "transition", id: edge.id });
         if (isSecondClick(edge.id) && transitionById[edge.id]) onEditTransition(transitionById[edge.id]);
       }}
       onPaneClick={() => onSelect(null)}
       onConnect={handleConnect}
       connectionMode={ConnectionMode.Loose}
-      nodesConnectable={editable}
+      nodesConnectable={effectiveEditable}
       edgesFocusable
       deleteKeyCode={null}
       zoomOnDoubleClick={false}

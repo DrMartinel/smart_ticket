@@ -6,12 +6,14 @@ import { ErrorState, LoadingState } from "@/components/ui/states";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
+import { Play, Square } from "lucide-react";
 import { useRequireAuth } from "@/lib/auth";
 import { api, ApiError } from "@/lib/api";
 import { humanize } from "@/lib/format";
 import StatusChip from "@/components/StatusChip";
 import { Tabs } from "@/components/Modal";
 import WorkflowCanvas, { handoffEntryKeys, isStatusVisibleOnCanvas } from "@/components/workflow/WorkflowCanvas";
+import WorkflowSimulatorPanel, { WorkflowTracePanel, type TraceGroup } from "@/components/workflow/WorkflowSimulatorPanel";
 import FieldDialog from "@/components/workflow/FieldDialog";
 import { DeleteDialog, ReorderDialog, StatusDialog, TransitionDialog, type TransitionDraft } from "@/components/workflow/Dialogs";
 import { TriggerDialog } from "@/components/workflow/Triggers";
@@ -22,7 +24,23 @@ import {
   formatMinutes,
   type EventRulePreset,
 } from "@/components/workflow/EventRules";
-import { KIND_LABEL, type Action, type Catalog, type Field, type Status, type Transition, type Workflow, type WorkflowDetail } from "@/lib/lifecycle";
+import {
+  KIND_LABEL,
+  type Action,
+  type Catalog,
+  type Field,
+  type SimArmedTimer,
+  type SimMoveOption,
+  type SimTicketState,
+  type SimTriggerMatch,
+  type SimulateRequest,
+  type SimulateResponse,
+  type Status,
+  type Transition,
+  type Workflow,
+  type WorkflowCanvasSimulation,
+  type WorkflowDetail,
+} from "@/lib/lifecycle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -32,6 +50,13 @@ import { P, can } from "@/lib/permissions";
 import type { ConditionCatalogOut, EventRuleOut, EventRuleRunOut, IdleTimerOut, WorkflowTriggerOut } from "@/lib/types/generated";
 
 type Selection = { kind: "status" | "transition"; id: string } | null;
+type SimSnapshot = {
+  state: SimTicketState;
+  triggerMatch: SimTriggerMatch;
+  moves: SimMoveOption[];
+  armedTimers: SimArmedTimer[];
+  traceLog: TraceGroup[];
+};
 type Open =
   | { kind: "status"; status: Status | null }
   | { kind: "transition"; transition: Transition | null; draft?: TransitionDraft }
@@ -61,6 +86,10 @@ export default function WorkflowEditorPage() {
   const [showAllTriage, setShowAllTriage] = useState(false);
   const [selected, setSelected] = useState<Selection>(null);
   const [open, setOpen] = useState<Open>(null);
+  const [testMode, setTestMode] = useState(false);
+  const [simBusy, setSimBusy] = useState(false);
+  const [simCurrent, setSimCurrent] = useState<SimSnapshot | null>(null);
+  const [simHistory, setSimHistory] = useState<SimSnapshot[]>([]);
 
   useEffect(() => {
     if (tabParam === "diagram" || tabParam === "automation" || tabParam === "fields") {
@@ -103,6 +132,95 @@ export default function WorkflowEditorPage() {
   }, [user, load]);
 
   const onEditTrigger = useCallback((trigger: WorkflowTriggerOut | null) => setOpen({ kind: "trigger", trigger }), []);
+
+  const runSim = useCallback(
+    async (body: SimulateRequest, label: string, resetHistory: boolean) => {
+      setSimBusy(true);
+      setError(null);
+      try {
+        const res = await api.post<SimulateResponse>(`/api/lifecycle/workflows/${id}/simulate`, body);
+        setSimCurrent((prev) => {
+          if (!resetHistory && prev) {
+            setSimHistory((h) => [...h, prev]);
+          } else if (resetHistory) {
+            setSimHistory([]);
+          }
+          const nextStepId = resetHistory ? 1 : ((prev?.traceLog[0]?.id ?? 0) + 1);
+          const nextGroup: TraceGroup = { id: nextStepId, label, entries: res.trace };
+          return {
+            state: res.state,
+            triggerMatch: res.trigger_match,
+            moves: res.moves,
+            armedTimers: res.armed_timers,
+            traceLog: resetHistory ? [nextGroup] : [nextGroup, ...(prev?.traceLog ?? [])],
+          };
+        });
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : "Simulation failed.");
+      } finally {
+        setSimBusy(false);
+      }
+    },
+    [id],
+  );
+
+  const startTestMode = useCallback(
+    (setup?: Partial<SimTicketState>) => {
+      setTestMode(true);
+      setTab("diagram");
+      setSelected(null);
+      void runSim(
+        {
+          command: "init",
+          state: {
+            branch: "auto_route",
+            priority: "P3",
+            ...(setup ?? {}),
+          },
+        },
+        "Demo ticket initialized",
+        true,
+      );
+    },
+    [runSim],
+  );
+
+  const exitTestMode = useCallback(() => {
+    setTestMode(false);
+    setSimCurrent(null);
+    setSimHistory([]);
+  }, []);
+
+  const simStepBack = useCallback(() => {
+    setSimHistory((h) => {
+      if (h.length === 0) return h;
+      const last = h[h.length - 1];
+      setSimCurrent(last);
+      return h.slice(0, -1);
+    });
+  }, []);
+
+  const simulationOverlay = useMemo<WorkflowCanvasSimulation | null>(() => {
+    if (!testMode || !simCurrent) return null;
+    return {
+      currentStatusId: simCurrent.state.status_id,
+      slaState: simCurrent.state.sla_state,
+      visitedStatusIds: simCurrent.state.visited_status_ids,
+      traversedTransitionIds: simCurrent.state.traversed_transition_ids,
+      availableMoves: simCurrent.moves,
+      matchedTriggerId: simCurrent.triggerMatch.matched_trigger_id,
+      matchedThisWorkflow: simCurrent.triggerMatch.matched_this_workflow,
+      onMoveToStatus: (targetStatusId: string) => {
+        if (simBusy) return;
+        const targetName = simCurrent.moves.find((m) => m.status_id === targetStatusId)?.status_name ?? "status";
+        void runSim(
+          { command: "move", state: simCurrent.state, target_status_id: targetStatusId },
+          `Move to ${targetName}`,
+          false,
+        );
+      },
+    };
+  }, [testMode, simCurrent, simBusy, runSim]);
 
   const context = useMemo(
     () => ({ fields: wf?.fields ?? [], statuses: wf?.statuses ?? [], workflows: workflows.filter((w) => w.id !== id) }),
@@ -167,7 +285,21 @@ export default function WorkflowEditorPage() {
         }
         actions={
         <div className="flex flex-wrap items-center gap-2 text-sm" data-tour="wf-header-actions">
-          {canEdit && (
+          <Button
+            variant={testMode ? "secondary" : "default"}
+            onClick={() => (testMode ? exitTestMode() : startTestMode())}
+          >
+            {testMode ? (
+              <>
+                <Square className="mr-1.5 h-3.5 w-3.5" /> Exit test mode
+              </>
+            ) : (
+              <>
+                <Play className="mr-1.5 h-3.5 w-3.5" /> Test workflow
+              </>
+            )}
+          </Button>
+          {canEdit && !testMode && (
             <>
               <Select value={wf.transition_policy} onValueChange={(v) => void patchWorkflow({ transition_policy: v })}>
                 <SelectTrigger className="w-full sm:w-60" aria-label="Which moves are allowed">
@@ -214,7 +346,7 @@ export default function WorkflowEditorPage() {
                 {showAllTriage ? "Hide unused triage" : `Show all triage (${hiddenTriageCount} hidden)`}
               </Button>
             )}
-            {canEdit && (
+            {canEdit && !testMode && (
               <>
                 <Button variant="outline" onClick={() => setOpen({ kind: "trigger", trigger: null })}>
                   Add entry rule
@@ -232,7 +364,7 @@ export default function WorkflowEditorPage() {
             )}
           </div>
         )}
-        {canEdit && tab === "fields" && (
+        {canEdit && !testMode && tab === "fields" && (
           <Button className="mb-3" onClick={() => setOpen({ kind: "field", field: null })}>
             Add field
           </Button>
@@ -240,7 +372,18 @@ export default function WorkflowEditorPage() {
       </div>
 
       {tab === "diagram" ? (
-        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_320px]">
+        <div className={`grid min-h-0 flex-1 gap-4 ${testMode ? "lg:grid-cols-[340px_1fr_360px]" : "lg:grid-cols-[1fr_320px]"}`}>
+          {testMode && (
+            <Card asChild>
+              <aside className="min-h-0 overflow-hidden" data-tour="wf-trace">
+                {simCurrent ? (
+                  <WorkflowTracePanel traceLog={simCurrent.traceLog} />
+                ) : (
+                  <div className="p-4 text-xs text-muted-foreground">Starting workflow simulator…</div>
+                )}
+              </aside>
+            </Card>
+          )}
           <Card className="relative min-h-[420px] overflow-hidden" data-tour="wf-canvas">
             <WorkflowCanvas
               statuses={wf.statuses}
@@ -252,6 +395,7 @@ export default function WorkflowEditorPage() {
               editable={canEdit}
               showAllTriage={showAllTriage}
               selected={selected}
+              simulation={simulationOverlay}
               onSelect={setSelected}
               onMove={savePosition}
               onConnect={(c) => {
@@ -265,15 +409,77 @@ export default function WorkflowEditorPage() {
               onEditTransition={(t) => canEdit && setOpen({ kind: "transition", transition: t })}
               onEditTrigger={onEditTrigger}
             />
-            {canEdit && (
-              <p className="pointer-events-none absolute left-3 top-3 rounded-md bg-card/90 px-2 py-1 text-xs text-muted-foreground">
-                Drag from a status's edge to another status to connect them. Double-click to edit. Click an entry rule to change it.
+            {testMode ? (
+              <p className="pointer-events-none absolute left-3 top-3 rounded-md border border-emerald-500/30 bg-card/95 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                Test mode — click a green status or transition to move the demo ticket, or use the simulator panel.
               </p>
+            ) : (
+              canEdit && (
+                <p className="pointer-events-none absolute left-3 top-3 rounded-md bg-card/90 px-2 py-1 text-xs text-muted-foreground">
+                  Drag from a status's edge to another status to connect them. Double-click to edit. Click an entry rule to change it.
+                </p>
+              )
             )}
           </Card>
           <Card asChild>
-            <aside className="min-h-0 overflow-y-auto" data-tour="wf-inspector">
-              {selectedStatus ? (
+            <aside className={testMode ? "min-h-0 overflow-hidden" : "min-h-0 overflow-y-auto"} data-tour="wf-inspector">
+              {testMode && simCurrent ? (
+                <WorkflowSimulatorPanel
+                  wf={wf}
+                  conditionCatalog={conditionCatalog}
+                  state={simCurrent.state}
+                  triggerMatch={simCurrent.triggerMatch}
+                  moves={simCurrent.moves}
+                  armedTimers={simCurrent.armedTimers}
+                  busy={simBusy}
+                  canStepBack={simHistory.length > 0}
+                  onStepBack={simStepBack}
+                  onRestart={(setup) => startTestMode(setup)}
+                  onMove={(targetStatusId, simulateBeforeAbort) => {
+                    const targetName =
+                      simCurrent.moves.find((m) => m.status_id === targetStatusId)?.status_name ?? "status";
+                    void runSim(
+                      {
+                        command: "move",
+                        state: simCurrent.state,
+                        target_status_id: targetStatusId,
+                        simulate_before_abort: simulateBeforeAbort,
+                      },
+                      `Move to ${targetName}`,
+                      false,
+                    );
+                  }}
+                  onSetFields={(updates) => {
+                    void runSim(
+                      { command: "set_fields", state: simCurrent.state, field_updates: updates },
+                      `Update ${Object.keys(updates).join(", ")}`,
+                      false,
+                    );
+                  }}
+                  onFireEvent={(eventName, eventData) => {
+                    void runSim(
+                      {
+                        command: "fire_event",
+                        state: simCurrent.state,
+                        event_name: eventName,
+                        event_data: eventData,
+                      },
+                      `Event: ${eventName}`,
+                      false,
+                    );
+                  }}
+                  onFireIdleTimer={(timerId) => {
+                    void runSim(
+                      { command: "fire_idle_timer", state: simCurrent.state, timer_id: timerId },
+                      "Idle timer fired",
+                      false,
+                    );
+                  }}
+                  onExit={exitTestMode}
+                />
+              ) : testMode ? (
+                <div className="p-4 text-xs text-muted-foreground">Starting workflow simulator…</div>
+              ) : selectedStatus ? (
                 <StatusPanel
                   status={selectedStatus}
                   wf={wf}

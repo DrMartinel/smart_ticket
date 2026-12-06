@@ -230,3 +230,131 @@ export function needsForm(move: TicketMove, canReply: boolean): boolean {
 export function moveName(move: TicketMove): string {
   return move.transition_name || `Move to ${move.status.name}`;
 }
+
+// ── Workflow simulator ──
+
+export type SimSlaState = "not_started" | "running" | "paused" | "stopped";
+
+export interface SimTicketState {
+  public_id: string;
+  subject: string;
+  body: string;
+  category: string | null;
+  branch: string | null;
+  priority: "P1" | "P2" | "P3" | "P4";
+  assigned_team: string | null;
+  assignee: string | null;
+  reporter: string;
+  reporter_email: string;
+  customer_tier: string;
+  routing_reason_code: string | null;
+  held_by_security: boolean;
+  text_withheld: boolean;
+  status_id: string | null;
+  status_key: string | null;
+  status_name: string | null;
+  status_kind: string | null;
+  sla_state: SimSlaState;
+  fields: Record<string, unknown>;
+  timer_occurrences: Record<string, number>;
+  visited_status_ids: string[];
+  traversed_transition_ids: string[];
+}
+
+export interface SimTriggerMatch {
+  matched_this_workflow: boolean;
+  selected_workflow_id: string | null;
+  selected_workflow_name: string | null;
+  selected_by: string;
+  matched_trigger_id: string | null;
+  tied_workflow_ids: string[];
+  explanation: string;
+}
+
+export interface SimRuleCheck {
+  field_id: string;
+  field_name: string;
+  rule: string;
+  params: Record<string, unknown>;
+  passed: boolean;
+  message: string;
+}
+
+export interface SimMoveOption {
+  status_id: string;
+  status_key: string;
+  status_name: string;
+  status_color: string;
+  status_kind: StatusKind;
+  pauses_sla: boolean;
+  transition_id: string | null;
+  transition_name: string | null;
+  direction: string | null;
+  is_usual: boolean;
+  allowed: boolean;
+  waits: boolean;
+  rules: SimRuleCheck[];
+  effects: { kind: string; text: string }[];
+}
+
+export interface SimArmedTimer {
+  id: string;
+  status_key: string;
+  business_minutes: number;
+  repeat: boolean;
+  next_occurrence: number;
+}
+
+export type SimTraceKind =
+  | "entry"
+  | "rule_check"
+  | "field_update"
+  | "field_event"
+  | "status_change"
+  | "sla_change"
+  | "action"
+  | "event_emitted"
+  | "event_rule"
+  | "warning"
+  | "error";
+
+export type SimTraceStatus = "info" | "pass" | "fail" | "warn" | "dry_run";
+
+export interface SimTraceEntry {
+  kind: SimTraceKind;
+  title: string;
+  detail: string;
+  status: SimTraceStatus;
+  phase: string | null;
+  data: Record<string, unknown>;
+}
+
+export interface SimulateRequest {
+  command: "init" | "move" | "set_fields" | "fire_event" | "fire_idle_timer";
+  state: Partial<SimTicketState>;
+  target_status_id?: string | null;
+  field_updates?: Record<string, unknown>;
+  event_name?: string | null;
+  event_data?: Record<string, unknown>;
+  timer_id?: string | null;
+  simulate_before_abort?: boolean;
+}
+
+export interface SimulateResponse {
+  state: SimTicketState;
+  trigger_match: SimTriggerMatch;
+  moves: SimMoveOption[];
+  armed_timers: SimArmedTimer[];
+  trace: SimTraceEntry[];
+}
+
+export interface WorkflowCanvasSimulation {
+  currentStatusId: string | null;
+  slaState: SimSlaState;
+  visitedStatusIds: string[];
+  traversedTransitionIds: string[];
+  availableMoves: SimMoveOption[];
+  matchedTriggerId: string | null;
+  matchedThisWorkflow: boolean;
+  onMoveToStatus: (statusId: string) => void;
+}
