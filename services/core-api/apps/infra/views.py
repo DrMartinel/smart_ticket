@@ -6,6 +6,7 @@ routes (`infra:customers:manage`, F17 §o.9); and a ticket's cue routes under `/
 (`infra:read`, for a ticket the caller reaches, F17 §o.9)."""
 
 import uuid
+from typing import Any
 
 from django.conf import settings
 from ninja import Router, Status
@@ -18,6 +19,7 @@ from apps.infra.domain.catalog import Catalog, Listing, Surface
 from apps.infra.models import CueRun, Customer, ResourcePick
 from apps.infra.request_schema import (
     AttachVolumeIn,
+    CategoryCuesIn,
     CueResourceIn,
     CustomerIn,
     CustomerPatch,
@@ -36,6 +38,8 @@ from apps.infra.request_schema import (
 from apps.infra.response_schema import (
     AlertOut,
     CatalogOut,
+    CategoryCuesOut,
+    CueProfilesOut,
     CueRunOut,
     CustomerListingOut,
     CustomerOut,
@@ -59,6 +63,7 @@ from apps.infra.response_schema import (
     VolumeOut,
 )
 from apps.infra.services.changes import ChangeDone, InfraChanges
+from apps.infra.services.cue_profiles import cue_profiles
 from apps.infra.services.cues import cues
 from apps.infra.services.customers import CustomerListing, customers
 from apps.infra.services.help_box import help_box
@@ -275,6 +280,24 @@ def change_customer(
     request: AuthedRequest, customer_id: uuid.UUID, payload: CustomerPatch
 ) -> Customer:
     return customers.change(request.auth.user, customer_id, payload.model_dump())
+
+
+# ── the cues a category carries (`/api/infra/cue-templates`) ──
+
+
+@router.get("/cue-templates", auth=SessionAuth(), response=CueProfilesOut)
+@require(Permission.CATEGORIES_READ, agent=AgentTier.NONE)
+def cue_templates(request: AuthedRequest) -> dict[str, Any]:
+    return cue_profiles.catalog()
+
+
+@router.put("/categories/{slug}/cue-templates", auth=SessionAuth(), response=CategoryCuesOut)
+@require(Permission.CATEGORIES_CUES, agent=AgentTier.NONE)
+def change_category_cues(
+    request: AuthedRequest, slug: str, payload: CategoryCuesIn
+) -> dict[str, Any]:
+    templates = cue_profiles.replace(request.auth.user, slug, payload.templates, payload.reason)
+    return {"slug": slug, "templates": templates}
 
 
 # ── a ticket's cues (`/api/tickets/{public_id}/cues`) ──

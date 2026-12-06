@@ -12,6 +12,7 @@ class CategoryRefusal(StrEnum):
     NOT_ALLOWED = "not_allowed"
     REASON_REQUIRED = "reason_required"
     UNKNOWN_CATEGORY = "unknown_category"
+    UNKNOWN_CUE_TEMPLATE = "unknown_cue_template"
 
 
 class CategoryError(CodedError):

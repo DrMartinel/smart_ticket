@@ -31,6 +31,8 @@ WITHDRAWN_SINCE_SNAPSHOT = {
 }
 
 ADDED_SINCE_SNAPSHOT: dict[str, Permission] = {
+    "GET /api/infra/cue-templates": Permission.CATEGORIES_READ,
+    "PUT /api/infra/categories/{slug}/cue-templates": Permission.CATEGORIES_CUES,
     "GET /api/teams/workload": Permission.TEAMS_READ,
     "GET /api/teams/overview": Permission.TEAMS_READ,
     "GET /api/tickets/summary": Permission.TICKETS_READ,

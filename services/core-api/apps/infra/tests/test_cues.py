@@ -57,6 +57,7 @@ NEEDS_STAFF = {"agent_handoff_reason": ReasonCode.AGENT_NEEDS_STAFF.value}
 
 def opened(reporter: User, subject: str, body: str = "", **fields: Any) -> Ticket:
     """A ticket at `new` whose masked text is `subject` and `body`."""
+    fields.setdefault("category", "compute")
     ticket = Ticket.objects.create(
         public_id=f"TKT-CUES-{next(_numbers):06d}",
         reporter=reporter,

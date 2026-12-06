@@ -108,6 +108,11 @@ class Permission(StrEnum):
         "Change what a ticket category means and whether it is routed automatically",
         locked=True,
     )
+    CATEGORIES_CUES = _p(
+        "urn:smart-ticket:perm:categories:cues",
+        "Choose which cues a ticket category's tickets show",
+        locked=True,
+    )
     CATEGORIES_MANAGE = _p(
         "urn:smart-ticket:perm:categories:manage",
         "Rename and reorder ticket categories and choose the workflow their tickets enter",
@@ -593,6 +598,7 @@ SYSTEM_ROLE_PERMISSIONS: dict[SystemRole, frozenset[Permission]] = {
         {
             Permission.AGENT_USE,
             Permission.CATEGORIES_DEFINE,
+            Permission.CATEGORIES_CUES,
             Permission.CATEGORIES_MANAGE,
             Permission.CATEGORIES_READ,
             Permission.KB_DRAFTS_WITHDRAW_ANY,

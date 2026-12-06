@@ -52,6 +52,7 @@ from apps.infra.domain.context import (
     volume_state_finding,
 )
 from apps.infra.domain.cues import (
+    OVERVIEW_GROUP,
     RANKED,
     RESOURCE_CONTEXT,
     TEMPLATES,
@@ -100,6 +101,7 @@ from apps.infra.models import (
     TicketResource,
 )
 from apps.infra.services.context import Context
+from apps.infra.services.cue_profiles import cue_profiles
 from apps.infra.services.inventory import Inventory
 from apps.infra.services.observability import Observability
 from apps.infra.services.recording import QueryLog
@@ -172,6 +174,7 @@ class Collector:
         context: Context,
         ticket: Ticket,
         filed: HelpRequest | None = None,
+        baseline: frozenset[str] | None = None,
     ) -> None:
         assert run.window_start is not None and run.window_end is not None
         self.run = run
@@ -182,6 +185,7 @@ class Collector:
         self.context = context
         self.ticket = ticket
         self.filed = filed
+        self.baseline = baseline
         self.problem = HelpProblem(filed.problem) if filed else None
         self.request_id = filed.cloud_request_id if filed else None
         self.caps = settings.THRESHOLDS.cues
@@ -233,23 +237,27 @@ class Collector:
         self,
         resources: list[TicketResource],
         holdings: Callable[[], tuple[Holdings, InfraQuery | None]],
-    ) -> None:
-        """Runs `templates_for` each resource, or the overview when there are none, then the
-        ticket-wide templates once."""
+    ) -> int:
+        """Runs `templates_for` each resource, or the overview when there are none and the
+        run's baseline holds it, then the ticket-wide templates once; returns how many cues it
+        stored."""
         for resource in resources:
             for template in self.templates(ResourceKind(resource.kind)):
                 if template not in TICKET_WIDE:
                     self.store(template, resource, partial(self.finding, template, resource))
-        if not resources:
+        if not resources and (self.baseline is None or OVERVIEW_GROUP in self.baseline):
             self.overview(*holdings())
         first = resources[0] if resources else None
         for template in self.templates(ResourceKind(first.kind) if first else None):
             if template in TICKET_WIDE:
                 query = self.request()[1] if template is CueTemplate.CONTEXT_REQUEST else None
                 self.store(template, None, partial(self.finding, template, first), query)
+        return self.seq
 
     def templates(self, kind: ResourceKind | None) -> tuple[CueTemplate, ...]:
-        return templates_for(kind, self.problem, self.request_id, self.request_status())
+        return templates_for(
+            kind, self.problem, self.request_id, self.request_status(), self.baseline
+        )
 
     def about(self, resource: TicketResource) -> None:
         """Runs only the templates of `resource`'s kind."""
@@ -502,9 +510,12 @@ class Cues:
             Context(log, scope, cloud),
             ticket,
             HelpRequest.objects.filter(ticket=ticket).first(),
+            cue_profiles.baseline(ticket.category),
         )
-        collector.collect(resources, lambda: (holdings, servers_read))
-        return CueRunOutcome.DONE if resources else CueRunOutcome.OVERVIEW
+        stored = collector.collect(resources, lambda: (holdings, servers_read))
+        if resources:
+            return CueRunOutcome.DONE
+        return CueRunOutcome.OVERVIEW if stored else CueRunOutcome.NOT_CONFIGURED
 
     # ── when a ticket is filed from the Help Box (ADR-0069) ──
 

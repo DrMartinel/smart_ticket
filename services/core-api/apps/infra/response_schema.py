@@ -395,3 +395,18 @@ class HelpBoxOut(Schema):
     ticket: str
     status: str
     verified: bool
+
+
+class OfferedCueOut(Schema):
+    template: str
+    label: str
+
+
+class CategoryCuesOut(Schema):
+    slug: str
+    templates: list[str]
+
+
+class CueProfilesOut(Schema):
+    offered: list[OfferedCueOut]
+    categories: list[CategoryCuesOut]

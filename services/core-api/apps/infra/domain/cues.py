@@ -127,17 +127,69 @@ TICKET_WIDE = frozenset(
 )
 
 
+OVERVIEW_GROUP = "overview"
+
+
+class CueNeeds(StrEnum):
+    """What a template needs from its ticket before it can be read."""
+
+    NOTHING = "nothing"
+    RESOURCE = "resource"
+    REQUEST = "request"
+
+
+NEEDS: dict[CueTemplate, CueNeeds] = {
+    **{
+        t: CueNeeds.RESOURCE
+        for t in CueTemplate
+        if t.value.split(".")[0] in {k.value for k in ResourceKind}
+    },
+    **{t: CueNeeds.NOTHING for t in OVERVIEW},
+    CueTemplate.CONTEXT_ACCOUNT: CueNeeds.NOTHING,
+    CueTemplate.CONTEXT_HEALTH: CueNeeds.NOTHING,
+    CueTemplate.CONTEXT_ACCESS: CueNeeds.NOTHING,
+    CueTemplate.CONTEXT_SECURITY: CueNeeds.NOTHING,
+    CueTemplate.CONTEXT_REQUEST: CueNeeds.REQUEST,
+    CueTemplate.CONTEXT_CHANGES: CueNeeds.RESOURCE,
+    CueTemplate.CONTEXT_HISTORY: CueNeeds.RESOURCE,
+    CueTemplate.CONTEXT_QUOTA: CueNeeds.RESOURCE,
+}
+
+# What a category may carry on its own: the overview set as one entry, and the templates about
+# the ticket that need neither a resource nor a request.
+BASELINE_OFFERED: tuple[str, ...] = (
+    OVERVIEW_GROUP,
+    CueTemplate.CONTEXT_ACCOUNT.value,
+    CueTemplate.CONTEXT_HEALTH.value,
+    CueTemplate.CONTEXT_ACCESS.value,
+    CueTemplate.CONTEXT_SECURITY.value,
+)
+
+BASELINE_LABELS: dict[str, str] = {
+    OVERVIEW_GROUP: "Cloud overview: alerts, stopped servers, errors, IOPS, CPU, memory, disk",
+    CueTemplate.CONTEXT_ACCOUNT.value: "The reporter's account",
+    CueTemplate.CONTEXT_HEALTH.value: "Platform health and open incidents",
+    CueTemplate.CONTEXT_ACCESS.value: "The reporter's current access",
+    CueTemplate.CONTEXT_SECURITY.value: "Recent security events",
+}
+
+
 def templates_for(
     kind: ResourceKind | None,
     problem: HelpProblem | None,
     request_id: str | None,
     request_status: int | None,
+    baseline: frozenset[str] | None = None,
 ) -> tuple[CueTemplate, ...]:
-    """The templates a handoff or Help Box run reads: about a resource of `kind`, or the
-    overview when there is none, then the ticket-wide ones, for the problem filed and the
-    status the cloud answered the request the ticket names."""
+    """The templates a run reads: about a resource of `kind`, or the overview when there is
+    none, then the ticket-wide ones, for the problem filed and the status the cloud answered the
+    request the ticket names. A `baseline` (the templates its category carries) replaces the
+    overview, account and health a run reads by default, and adds access and security; without
+    one the run reads them all."""
+    chosen: list[CueTemplate] = []
     if kind is None:
-        chosen = list(OVERVIEW)
+        if baseline is None or OVERVIEW_GROUP in baseline:
+            chosen = list(OVERVIEW)
     else:
         chosen = [*TEMPLATES[kind], *ABOUT_RESOURCE[kind]]
         if kind is ResourceKind.SERVER and problem is HelpProblem.UNREACHABLE:
@@ -148,12 +200,21 @@ def templates_for(
             or request_status == OVER_LIMIT_STATUS
         ):
             chosen.append(CueTemplate.CONTEXT_QUOTA)
-    chosen += [CueTemplate.CONTEXT_ACCOUNT, CueTemplate.CONTEXT_HEALTH]
+    for template in (CueTemplate.CONTEXT_ACCOUNT, CueTemplate.CONTEXT_HEALTH):
+        if baseline is None or template.value in baseline:
+            chosen.append(template)
     if request_id:
         chosen.append(CueTemplate.CONTEXT_REQUEST)
-    if problem is HelpProblem.ACCESS_DENIED or request_status in ACCESS_STATUSES:
+    held = baseline or frozenset()
+    if (
+        problem is HelpProblem.ACCESS_DENIED
+        or request_status in ACCESS_STATUSES
+        or CueTemplate.CONTEXT_ACCESS.value in held
+    ):
         chosen.append(CueTemplate.CONTEXT_ACCESS)
-    if problem in (HelpProblem.SECURITY, HelpProblem.ACCESS_DENIED):
+    if problem in (HelpProblem.SECURITY, HelpProblem.ACCESS_DENIED) or (
+        CueTemplate.CONTEXT_SECURITY.value in held
+    ):
         chosen.append(CueTemplate.CONTEXT_SECURITY)
     return tuple(chosen)
 

@@ -93,7 +93,7 @@ export type InfraChange = "soft_reboot" | "hard_reboot" | "start" | "stop" | "at
 
 export type InfraResource = "server" | "volume" | "security_group";
 
-export type CueRunOutcome = "running" | "done" | "overview" | "no_cloud_user" | "scope_unavailable" | "failed";
+export type CueRunOutcome = "running" | "done" | "overview" | "no_cloud_user" | "not_configured" | "scope_unavailable" | "failed";
 
 export type CueStatus = "ok" | "empty" | "refused" | "unavailable" | "cut";
 
@@ -2591,6 +2591,26 @@ export interface CueRunOut {
   at_report: boolean;
   resources: TicketResourceOut[];
   overview: CueOut[];
+}
+
+export interface CueProfilesOut {
+  offered: OfferedCueOut[];
+  categories: CategoryCuesOut[];
+}
+
+export interface CategoryCuesIn {
+  templates: string[];
+  reason?: string;
+}
+
+export interface CategoryCuesOut {
+  slug: string;
+  templates: string[];
+}
+
+export interface OfferedCueOut {
+  template: string;
+  label: string;
 }
 
 export interface TicketCuesOut {

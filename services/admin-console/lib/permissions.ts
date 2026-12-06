@@ -61,6 +61,7 @@ export const P = {
   slaActivate: perm("sla:policies:activate"),
   categoriesRead: perm("categories:read"),
   categoriesManage: perm("categories:manage"),
+  categoriesCues: perm("categories:cues"),
   categoriesDefine: perm("categories:define"),
   infraRead: perm("infra:read"),
   infraCustomersManage: perm("infra:customers:manage"),

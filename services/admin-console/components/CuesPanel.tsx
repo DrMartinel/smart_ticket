@@ -75,6 +75,8 @@ function outcomeText(run: CueRunOut, customer: string | null): string {
       return run.at_report ? "Checked when the requester filed it from the Help Box" : "Checked when the ticket reached the team";
     case "overview":
       return `No resource named, so ${customer ? `${customer}'s` : "the requester's"} projects were scanned, ${clock(run.window_start)}–${clock(run.window_end)}`;
+    case "not_configured":
+      return "No cues are configured for this type of ticket.";
     case "no_cloud_user":
       return "The requester has no cloud account, so no resource was looked for.";
     case "scope_unavailable":

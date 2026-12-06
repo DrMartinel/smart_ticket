@@ -200,3 +200,10 @@ class HelpBoxIn(Schema):
     request_id: str | None = Field(
         default=None, pattern=r"^req-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
     )
+
+
+class CategoryCuesIn(Schema):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    templates: list[str] = Field(max_length=20)
+    reason: str = Field("", max_length=500)

@@ -91,6 +91,7 @@ class CueRunOutcome(StrEnum):
     DONE = "done"
     OVERVIEW = "overview"
     NO_CLOUD_USER = "no_cloud_user"
+    NOT_CONFIGURED = "not_configured"
     SCOPE_UNAVAILABLE = "scope_unavailable"
     FAILED = "failed"
 

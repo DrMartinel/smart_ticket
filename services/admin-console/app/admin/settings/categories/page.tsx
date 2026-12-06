@@ -19,7 +19,7 @@ import { ApiError, api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import { forgetCategories } from "@/lib/categories";
 import { P, can } from "@/lib/permissions";
-import type { CategoryOut, CategoryPatch, TeamOut } from "@/lib/types/generated";
+import type { CategoryCuesIn, CategoryCuesOut, CategoryOut, CategoryPatch, CueProfilesOut, TeamOut } from "@/lib/types/generated";
 
 interface Draft {
   slug: string;
@@ -31,22 +31,32 @@ interface Draft {
   reason: string;
 }
 
+interface CuesDraft {
+  slug: string;
+  templates: string[];
+  reason: string;
+}
+
 export default function CategoriesPage() {
   const user = useRequireAuth();
   const [categories, setCategories] = useState<CategoryOut[] | null>(null);
   const [owners, setOwners] = useState<Record<string, string>>({});
   const [teamsFailed, setTeamsFailed] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [profiles, setProfiles] = useState<CueProfilesOut | null>(null);
+  const [cuesDraft, setCuesDraft] = useState<CuesDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [all, teams] = await Promise.all([
+      const [all, teams, cues] = await Promise.all([
         api.get<CategoryOut[]>("/api/categories"),
         api.get<TeamOut[]>("/api/teams").catch(() => null),
+        api.get<CueProfilesOut>("/api/infra/cue-templates").catch(() => null),
       ]);
       setCategories(all);
+      setProfiles(cues);
       setTeamsFailed(teams === null);
       setOwners(
         Object.fromEntries((teams ?? []).filter((t) => t.is_active).flatMap((t) => t.categories.map((c) => [c, t.name]))),
@@ -63,6 +73,22 @@ export default function CategoriesPage() {
   if (!user) return null;
   const canEdit = can(user, P.categoriesManage);
   const canDefine = can(user, P.categoriesDefine);
+  const canCues = can(user, P.categoriesCues) && !!profiles;
+  const carried = (slug: string) => profiles?.categories.find((c) => c.slug === slug)?.templates ?? [];
+  const labelOf = (template: string) => profiles?.offered.find((o) => o.template === template)?.label ?? template;
+
+  const saveCues = async () => {
+    if (!cuesDraft) return;
+    setSaveError(null);
+    const body: CategoryCuesIn = { templates: cuesDraft.templates, reason: cuesDraft.reason.trim() };
+    try {
+      await api.put<CategoryCuesOut>(`/api/infra/categories/${cuesDraft.slug}/cue-templates`, body);
+      setCuesDraft(null);
+      await load();
+    } catch (err) {
+      setSaveError(err instanceof ApiError ? err.message : "Couldn't save the cues.");
+    }
+  };
 
   const save = async () => {
     if (!draft) return;
@@ -112,11 +138,12 @@ export default function CategoriesPage() {
               <TableHead>Category</TableHead>
               <TableHead>What it covers</TableHead>
               <TableHead>Owning team</TableHead>
+              <TableHead>Cues</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
-            <TableStatus colSpan={5} rows={categories} error={!!error} empty={<EmptyState compact title="No categories" />} />
+            <TableStatus colSpan={6} rows={categories} error={!!error} empty={<EmptyState compact title="No categories" />} />
             {categories?.map((c) => (
               <TableRow key={c.slug} className={c.is_active ? "" : "text-muted-foreground"}>
                 <TableCell className="align-top tabular-nums">{c.sort_order}</TableCell>
@@ -139,6 +166,28 @@ export default function CategoriesPage() {
                     <span className="text-muted-foreground">?</span>
                   ) : (
                     (owners[c.slug] ?? <span className="text-muted-foreground">—</span>)
+                  )}
+                </TableCell>
+                <TableCell className="max-w-[260px] align-top text-xs whitespace-normal text-muted-foreground">
+                  {!profiles ? (
+                    "?"
+                  ) : carried(c.slug).length ? (
+                    carried(c.slug).map(labelOf).map((l) => l.split(":")[0]).join(", ")
+                  ) : (
+                    "None configured"
+                  )}
+                  {canCues && (
+                    <Button
+                      className="mt-1 block"
+                      variant="outline"
+                      size="xs"
+                      onClick={() => {
+                        setSaveError(null);
+                        setCuesDraft({ slug: c.slug, templates: carried(c.slug), reason: "" });
+                      }}
+                    >
+                      Edit cues
+                    </Button>
                   )}
                 </TableCell>
                 <TableCell className="align-top text-right">
@@ -223,6 +272,47 @@ export default function CategoriesPage() {
               <Textarea value={draft.reason} maxLength={500} onChange={(e) => setDraft({ ...draft, reason: e.target.value })} />
             </Labeled>
             {saveError && <ErrorState compact title="The category wasn't saved">{saveError}</ErrorState>}
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={!!cuesDraft}
+        onClose={() => setCuesDraft(null)}
+        title={cuesDraft ? `Cues for ${cuesDraft.slug}` : "Cues"}
+        subtitle="What a ticket in this category shows in What we know. A resource the ticket names, or a request, adds its own checks on top."
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setCuesDraft(null)}>
+              Cancel
+            </Button>
+            <Button disabled={!cuesDraft?.reason.trim()} onClick={() => void saveCues()}>
+              Save
+            </Button>
+          </>
+        }
+      >
+        {cuesDraft && profiles && (
+          <div className="flex flex-col gap-3">
+            {profiles.offered.map((o) => (
+              <label key={o.template} className="flex items-start gap-2 text-sm">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={cuesDraft.templates.includes(o.template)}
+                  onCheckedChange={(on) =>
+                    setCuesDraft({
+                      ...cuesDraft,
+                      templates: on === true ? [...cuesDraft.templates, o.template] : cuesDraft.templates.filter((t) => t !== o.template),
+                    })
+                  }
+                />
+                <span>{o.label}</span>
+              </label>
+            ))}
+            <Labeled label="Reason" required>
+              <Textarea value={cuesDraft.reason} maxLength={500} onChange={(e) => setCuesDraft({ ...cuesDraft, reason: e.target.value })} />
+            </Labeled>
+            {saveError && <ErrorState compact title="The cues weren't saved">{saveError}</ErrorState>}
           </div>
         )}
       </Modal>

@@ -206,6 +206,26 @@ class CueRun(BaseModel):
         ]
 
 
+class CategoryCueTemplate(BaseModel):
+    """One template a ticket category carries as its baseline, or the whole overview set when
+    `template` is `overview`."""
+
+    category = models.ForeignKey(
+        "categories.Category", on_delete=models.CASCADE, related_name="cue_templates"
+    )
+    template = models.CharField(max_length=40)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta(BaseModel.Meta):
+        db_table = "category_cue_templates"
+        ordering = ["category", "sort_order", "template"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["category", "template"], name="uq_category_cue_template"
+            ),
+        ]
+
+
 class TicketResource(BaseModel):
     """A cloud resource a cue run linked its ticket to, and how it came to."""
 
