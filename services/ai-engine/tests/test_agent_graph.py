@@ -2825,6 +2825,17 @@ def test_console_resolution_projections_wrap_untrusted_and_drop_authority_fields
                             "resource_id": "srv-1",
                             "name": "web-01",
                             "token": "secret-token",
+                            "cues": [
+                                {
+                                    "template": "server_cpu",
+                                    "status": "warn",
+                                    "summary": "CPU at 95%",
+                                    "concern": "high_cpu",
+                                    "change": "up",
+                                    "before": "40%",
+                                    "evidence": {"cpu": 95},
+                                }
+                            ],
                         }
                     ],
                     "overview": [
@@ -2841,9 +2852,44 @@ def test_console_resolution_projections_wrap_untrusted_and_drop_authority_fields
         },
         context,
     )
+    assert cues["runs"][0]["resources"][0]["resource_id"] == "srv-1"
     assert cues["runs"][0]["resources"][0]["name"] == {UNTRUSTED: "web-01"}
     assert "token" not in cues["runs"][0]["resources"][0]
+    assert cues["runs"][0]["resources"][0]["cues"] == [
+        {
+            "template": "server_cpu",
+            "status": "warn",
+            "summary": {UNTRUSTED: "CPU at 95%"},
+            "concern": "high_cpu",
+            "change": "up",
+            "before": "40%",
+        }
+    ]
     assert cues["runs"][0]["overview"][0]["summary"] == {UNTRUSTED: "High CPU"}
+
+    user_field_id = str(uuid4())
+    text_field_id = str(uuid4())
+    lifecycle = TOOLS["get_ticket_lifecycle"].project(
+        {
+            "public_id": "TK-1",
+            "status": "auto_routed",
+            "workflow_name": "Default",
+            "workflow_status": {"id": str(uuid4()), "name": "Open", "kind": "active"},
+            "version": 2,
+            "fields": [
+                {"id": user_field_id, "name": "Approver", "field_type": "user", "options": []},
+                {"id": text_field_id, "name": "Summary", "field_type": "text", "options": []},
+            ],
+            "field_values": [
+                {"field_id": user_field_id, "field_name": "Approver", "value": "bob.secret"},
+                {"field_id": text_field_id, "field_name": "Summary", "value": "Check logs"},
+            ],
+        },
+        context,
+    )
+    assert lifecycle["field_values"][0]["value"] == "someone else"
+    assert "bob.secret" not in json.dumps(lifecycle)
+    assert lifecycle["field_values"][1]["value"] == {UNTRUSTED: "Check logs"}
 
     runbooks = TOOLS["list_ticket_runbooks"].project(
         {

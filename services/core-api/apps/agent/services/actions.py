@@ -189,7 +189,7 @@ class AgentActions:
             if kind is AgentActionKind.DRAFT:
                 if raised_from is not None:
                     audit_payload["raised_from"] = raised_from
-                if guard_name is not None:
+                if guard_name:
                     audit_payload["guard"] = guard_name
             AuditLog.objects.record(
                 "agent_action_proposed"

@@ -363,11 +363,19 @@ def require(
                             {"guard": decision.guard, "reason": decision.reason},
                         )
                     if decision.kind == "raise":
+                        assert gate.agent_tier is not AgentTier.READ, (
+                            "a guard cannot raise a read route"
+                        )
                         assert (
                             decision.tier is not None
                             and effective_tier is not None
                             and _TIER_RANK[decision.tier] > _TIER_RANK[effective_tier]
                         ), "a guard can only raise an agent tier, never lower or keep it"
+                        assert decision.tier in (
+                            AgentTier.SELF,
+                            AgentTier.CONFIRM,
+                            AgentTier.HUMAN_ONLY,
+                        ), "a guard may only raise to self, confirm, or human_only"
                         raised_from = effective_tier
                         raised_by = decision.guard
                         effective_tier = decision.tier

@@ -253,6 +253,15 @@ def ticket_lifecycle(body: Any, context: Context) -> dict[str, Any]:
     public_id = body.get("public_id")
     item = {"ref": ref(context, "ticket", public_id, public_id)} if public_id else {}
     ws = body.get("workflow_status") or {}
+    fields = body.get("fields") or []
+    field_types = {f.get("id"): f.get("field_type") for f in fields}
+
+    def project_value(fv: Any) -> Any:
+        val = fv.get("value")
+        if field_types.get(fv.get("field_id")) == "user":
+            return person(val, context.actor_username) if val is not None else None
+        return untrusted(val) if isinstance(val, str) else val
+
     return {
         **item,
         "public_id": public_id,
@@ -273,15 +282,13 @@ def ticket_lifecycle(body: Any, context: Context) -> dict[str, Any]:
                 "field_type": f.get("field_type"),
                 "options": [untrusted(str(opt)) for opt in (f.get("options") or [])],
             }
-            for f in body.get("fields") or []
+            for f in fields
         ],
         "field_values": [
             {
                 "field_id": fv.get("field_id"),
                 "field_name": untrusted(fv.get("field_name")),
-                "value": untrusted(fv.get("value"))
-                if isinstance(fv.get("value"), str)
-                else fv.get("value"),
+                "value": project_value(fv),
             }
             for fv in body.get("field_values") or []
         ],
@@ -346,6 +353,8 @@ def kb_hits(body: Any, context: Context) -> list[dict[str, Any]]:
 
 def ticket_cues(body: Any, context: Context) -> dict[str, Any]:
     """The latest diagnostic cue runs on a ticket."""
+    from ai_engine.agent.tools.infra import cloud_name
+
     runs = []
     for run in (body.get("runs") or [])[:3]:
         runs.append(
@@ -358,8 +367,19 @@ def ticket_cues(body: Any, context: Context) -> dict[str, Any]:
                 "resources": [
                     {
                         "kind": res.get("kind"),
-                        "resource_id": res.get("resource_id"),
+                        "resource_id": cloud_name(res.get("resource_id")),
                         "name": untrusted(res.get("name")),
+                        "cues": [
+                            {
+                                "template": cue.get("template"),
+                                "status": cue.get("status"),
+                                "summary": untrusted(cue.get("summary")),
+                                "concern": cue.get("concern"),
+                                "change": cue.get("change"),
+                                "before": cue.get("before"),
+                            }
+                            for cue in res.get("cues") or []
+                        ],
                     }
                     for res in run.get("resources") or []
                 ],

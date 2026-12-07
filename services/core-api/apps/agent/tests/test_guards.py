@@ -281,3 +281,29 @@ def test_console_agent_can_read_cues_runbooks_and_kb_search(
     )
     assert client.get(f"/api/tickets/{ticket.public_id}/cues").status_code == 200
     assert client.get(f"/api/itsm/tickets/{ticket.public_id}/runbooks").status_code == 200
+
+
+def test_console_agent_cannot_read_runbooks_on_uncovered_ticket(technician_user, employee_user):
+    from apps.categories.models import Category
+
+    hr = Category.objects.create(
+        slug="hr-priv",
+        name="HR Private",
+        description="Private HR",
+        is_private=True,
+    )
+    private_ticket = Ticket.objects.create(
+        public_id=f"TKT-HR-{uuid.uuid4().hex[:6]}",
+        reporter=employee_user,
+        category=hr.slug,
+        subject_masked="HR issue",
+        body_masked="Private HR ticket",
+        pii_level=PIILevel.ROUTINE.value,
+    )
+
+    response = as_agent(technician_user, "list_ticket_runbooks").get(
+        f"/api/itsm/tickets/{private_ticket.public_id}/runbooks"
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "permission_missing"

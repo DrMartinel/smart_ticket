@@ -1,12 +1,14 @@
 import uuid
 
 from django.db.models import QuerySet
+from django.shortcuts import get_object_or_404
 from ninja import Header, Router, Status
 
 from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import AgentTier, AuthedRequest, SessionAuth, require
 from apps.agent.models import AgentTargetKind
 from apps.itsm_mock.models import ExecutionState, Runbook, RunbookExecution
+from apps.tickets.models import Ticket
 from apps.itsm_mock.request_schema import (
     CallbackIn,
     ExecuteIn,
@@ -57,6 +59,8 @@ def activate_runbook(request: AuthedRequest, code: str) -> Runbook:
 @router.get("/tickets/{public_id}/runbooks", auth=SessionAuth(), response=TicketRunbooksOut)
 @require(Permission.RUNBOOKS_EXECUTE, agent=AgentTier.READ)
 def ticket_runbooks(request: AuthedRequest, public_id: str) -> TicketRunbooks:
+    ticket = get_object_or_404(Ticket, public_id=public_id)
+    request.auth.require_covering(Permission.TICKETS_READ, ticket)
     return runbooks.ticket_panel(public_id)
 
 
