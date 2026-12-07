@@ -191,6 +191,7 @@ ADDED_SINCE_SNAPSHOT: dict[str, Permission] = {
     "POST /api/requester/infra/servers/{server_id}/reboot": Permission.INFRA_OPERATE_OWN,
     "POST /api/requester/infra/servers/{server_id}/start": Permission.INFRA_OPERATE_OWN,
     "POST /api/requester/infra/servers/{server_id}/stop": Permission.INFRA_OPERATE_OWN,
+    "POST /api/kb/search": Permission.KB_PAGES_READ,
 }
 
 

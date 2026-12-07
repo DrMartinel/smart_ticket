@@ -248,6 +248,183 @@ def drafted(body: Any, context: Context) -> dict[str, Any]:
     return {}
 
 
+def ticket_lifecycle(body: Any, context: Context) -> dict[str, Any]:
+    """A ticket's workflow status, custom fields, and current field values."""
+    public_id = body.get("public_id")
+    item = {"ref": ref(context, "ticket", public_id, public_id)} if public_id else {}
+    ws = body.get("workflow_status") or {}
+    return {
+        **item,
+        "public_id": public_id,
+        "status": body.get("status"),
+        "workflow_name": untrusted(body.get("workflow_name")),
+        "workflow_status": {
+            "id": ws.get("id"),
+            "name": untrusted(ws.get("name")),
+            "kind": ws.get("kind"),
+        }
+        if ws
+        else None,
+        "version": body.get("version"),
+        "fields": [
+            {
+                "id": f.get("id"),
+                "name": untrusted(f.get("name")),
+                "field_type": f.get("field_type"),
+                "options": [untrusted(str(opt)) for opt in (f.get("options") or [])],
+            }
+            for f in body.get("fields") or []
+        ],
+        "field_values": [
+            {
+                "field_id": fv.get("field_id"),
+                "field_name": untrusted(fv.get("field_name")),
+                "value": untrusted(fv.get("value"))
+                if isinstance(fv.get("value"), str)
+                else fv.get("value"),
+            }
+            for fv in body.get("field_values") or []
+        ],
+    }
+
+
+def move_options(body: Any, context: Context) -> list[dict[str, Any]]:
+    """Allowed workflow transitions from a ticket's current status."""
+    rows = []
+    for opt in body:
+        st = opt.get("status") or {}
+        rows.append(
+            {
+                "status_id": st.get("id"),
+                "status_name": untrusted(st.get("name")),
+                "status_kind": st.get("kind"),
+                "transition_name": untrusted(opt.get("transition_name")),
+                "direction": opt.get("direction"),
+                "rule_count": opt.get("rule_count"),
+                "is_usual": opt.get("is_usual"),
+                "waits": opt.get("waits"),
+                "needs": [
+                    {
+                        "field_id": n.get("field_id"),
+                        "rule": n.get("rule"),
+                        "is_met": n.get("is_met"),
+                    }
+                    for n in opt.get("needs") or []
+                ],
+            }
+        )
+    return rows
+
+
+def kb_catalog(body: Any, context: Context) -> list[dict[str, Any]]:
+    """Active KB pages matching a catalog search, capped at 10 without authority metadata."""
+    items = body.get("items", []) if isinstance(body, dict) else body
+    return [
+        {
+            "slug": row.get("slug"),
+            "title": untrusted(row.get("title")),
+            "category": row.get("category"),
+            "source_url": row.get("source_url"),
+        }
+        for row in items[:10]
+    ]
+
+
+def kb_hits(body: Any, context: Context) -> list[dict[str, Any]]:
+    """Authorized KB passages ranked for a staff query, their text untrusted."""
+    return [
+        {
+            "slug": hit.get("slug"),
+            "title": untrusted(hit.get("title")),
+            "source_url": hit.get("source_url"),
+            "passage": untrusted(hit.get("passage")),
+            "score": hit.get("score"),
+        }
+        for hit in body
+    ]
+
+
+def ticket_cues(body: Any, context: Context) -> dict[str, Any]:
+    """The latest diagnostic cue runs on a ticket."""
+    runs = []
+    for run in (body.get("runs") or [])[:3]:
+        runs.append(
+            {
+                "id": run.get("id"),
+                "outcome": run.get("outcome"),
+                "started_at": run.get("started_at"),
+                "finished_at": run.get("finished_at"),
+                "at_report": run.get("at_report"),
+                "resources": [
+                    {
+                        "kind": res.get("kind"),
+                        "resource_id": res.get("resource_id"),
+                        "name": untrusted(res.get("name")),
+                    }
+                    for res in run.get("resources") or []
+                ],
+                "overview": [
+                    {
+                        "template": cue.get("template"),
+                        "status": cue.get("status"),
+                        "summary": untrusted(cue.get("summary")),
+                        "concern": cue.get("concern"),
+                    }
+                    for cue in run.get("overview") or []
+                ],
+            }
+        )
+    return {"runs": runs}
+
+
+def ticket_runbooks(body: Any, context: Context) -> dict[str, Any]:
+    """Runnable catalog runbooks and recent executions on a ticket."""
+    return {
+        "catalog": [
+            {
+                "code": rb.get("code"),
+                "title": untrusted(rb.get("title")),
+                "executor": rb.get("executor"),
+                "required_fields": rb.get("required_fields"),
+                "target_rule": rb.get("target_rule"),
+                "risk": rb.get("risk"),
+            }
+            for rb in body.get("catalog") or []
+            if rb.get("is_active") and rb.get("runnable")
+        ],
+        "executions": [
+            {
+                "id": ex.get("id"),
+                "runbook_id": ex.get("runbook_id"),
+                "state": ex.get("state"),
+                "executed_at": ex.get("executed_at"),
+                "finished_at": ex.get("finished_at"),
+            }
+            for ex in (body.get("executions") or [])[:10]
+        ],
+    }
+
+
+class MoveTicketIn(PublicIdIn):
+    status_id: UUID
+    expected_version: int
+    values: dict[UUID, Any] = Field(default_factory=dict, max_length=20)
+    reply: str = Field("", max_length=10_000)
+
+
+class SetTicketFieldsIn(PublicIdIn):
+    values: dict[UUID, Any] = Field(min_length=1, max_length=20)
+
+
+class SearchKbIn(ToolInput):
+    q: str = Field(min_length=2, max_length=80)
+    category: CategorySlug | None = None
+
+
+class SearchKbKnowledgeIn(ToolInput):
+    query: str = Field(min_length=2, max_length=500)
+
+
 TOOLS = (
     Tool(
         name="list_tickets",
@@ -391,5 +568,96 @@ TOOLS = (
         Input=PriorityIn,
         description="Draft a priority change. Only the technician can apply it, on the ticket's page.",
         project=drafted,
+    ),
+    Tool(
+        name="get_ticket_lifecycle",
+        surface="console",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/lifecycle/tickets/{public_id}",
+        Input=PublicIdIn,
+        description="Read a ticket's workflow, current workflow status, custom fields, and field values.",
+        project=ticket_lifecycle,
+    ),
+    Tool(
+        name="get_transitions",
+        surface="console",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/lifecycle/tickets/{public_id}/transitions",
+        Input=PublicIdIn,
+        description="List allowed workflow transitions from a ticket's current status, including status_id, status_kind, and missing required fields.",
+        project=move_options,
+    ),
+    Tool(
+        name="move_ticket",
+        surface="console",
+        tier=Tier.CONFIRM,
+        method="POST",
+        path="/api/lifecycle/tickets/{public_id}/move",
+        Input=MoveTicketIn,
+        description="Prepare moving a ticket to a status_id from get_transitions (needs expected_version). Active moves await confirmation; moves to a completed status or touching completion-required fields become a draft on the ticket page.",
+        project=nothing,
+    ),
+    Tool(
+        name="set_ticket_fields",
+        surface="console",
+        tier=Tier.CONFIRM,
+        method="PUT",
+        path="/api/lifecycle/tickets/{public_id}/fields",
+        Input=SetTicketFieldsIn,
+        description="Prepare setting custom field values on a ticket. Routine fields await confirmation; fields required for completion become a draft on the ticket page.",
+        project=nothing,
+    ),
+    Tool(
+        name="search_kb",
+        surface="console",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/kb",
+        Input=SearchKbIn,
+        description="Search the knowledge base catalog by keyword and optional category.",
+        project=kb_catalog,
+        query=("q", "category"),
+    ),
+    Tool(
+        name="search_kb_knowledge",
+        surface="console",
+        tier=Tier.READ,
+        method="POST",
+        path="/api/kb/search",
+        Input=SearchKbKnowledgeIn,
+        description="Semantic search across approved knowledge base articles to find troubleshooting steps and resolutions.",
+        project=kb_hits,
+    ),
+    Tool(
+        name="get_ticket_cues",
+        surface="console",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/tickets/{public_id}/cues",
+        Input=PublicIdIn,
+        description="Read automated diagnostic cue runs and linked cloud resources for a ticket.",
+        project=ticket_cues,
+    ),
+    Tool(
+        name="recheck_ticket_cues",
+        surface="console",
+        tier=Tier.CONFIRM,
+        method="POST",
+        path="/api/tickets/{public_id}/cues/recheck",
+        Input=PublicIdIn,
+        description="Prepare re-running automated diagnostic cues for a ticket. The technician confirms it first.",
+        project=nothing,
+    ),
+    Tool(
+        name="list_ticket_runbooks",
+        surface="console",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/itsm/tickets/{public_id}/runbooks",
+        Input=PublicIdIn,
+        description="List runnable catalog runbooks and past runbook executions on a ticket.",
+        project=ticket_runbooks,
     ),
 )

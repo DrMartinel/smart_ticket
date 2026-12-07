@@ -29,6 +29,7 @@ from apps.kb.request_schema import (
     DraftIn,
     DraftPatchIn,
     DraftReviewIn,
+    KbSearchIn,
     RiskTierIn,
 )
 from apps.kb.response_schema import (
@@ -44,6 +45,7 @@ from apps.kb.response_schema import (
     DraftOut,
     GapClusterOut,
     GapReportOut,
+    KbSearchHitOut,
     ReingestOut,
 )
 from apps.kb.services.authority import kb_authority
@@ -51,6 +53,7 @@ from apps.kb.services.drafts import DraftDiff, kb_drafts
 from apps.kb.services.gaps import kb_gaps
 from apps.kb.services.graph import GraphEdge, PageGraph, kb_graph
 from apps.kb.services.indexing import indexer
+from apps.kb.services.search import KbSearchResult, kb_search
 
 router = Router(tags=["kb"])
 
@@ -60,9 +63,15 @@ router = Router(tags=["kb"])
 # annotations like "ArticleFilter" are undefined.
 @router.get("", auth=SessionAuth(), response=list[ArticleOut])
 @paginate(LimitOffsetPagination)
-@require(Permission.KB_PAGES_READ, agent=AgentTier.NONE)
+@require(Permission.KB_PAGES_READ, agent=AgentTier.READ)
 def list_articles(request: AuthedRequest, filters: Query[ArticleFilter]) -> QuerySet[KbArticle]:
     return filters.filter(KbArticle.objects.filter(is_active=True)).order_by("slug")
+
+
+@router.post("/search", auth=SessionAuth(), response=list[KbSearchHitOut])
+@require(Permission.KB_PAGES_READ, agent=AgentTier.READ)
+def search_articles(request: AuthedRequest, payload: KbSearchIn) -> list[KbSearchResult]:
+    return kb_search.run(payload.query)
 
 
 @router.post("", auth=SessionAuth(), response={201: DraftOut})

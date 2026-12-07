@@ -304,7 +304,7 @@ def change_category_cues(
 
 
 @ticket_router.get("/{public_id}/cues", auth=SessionAuth(), response=TicketCuesOut)
-@require(Permission.INFRA_READ, agent=AgentTier.NONE)
+@require(Permission.INFRA_READ, agent=AgentTier.READ)
 def get_cues(request: AuthedRequest, public_id: str) -> dict[str, list[CueRun]]:
     return {"runs": cues.of(_reached_ticket(request, public_id))}
 
@@ -319,7 +319,7 @@ def link_cue_resource(
 
 
 @ticket_router.post("/{public_id}/cues/recheck", auth=SessionAuth(), response={202: CueRunOut})
-@require(Permission.INFRA_READ, agent=AgentTier.NONE)
+@require(Permission.INFRA_READ, agent=AgentTier.CONFIRM, target=AgentTargetKind.TICKET)
 def recheck_cues(request: AuthedRequest, public_id: str) -> Status[CueRun]:
     ticket = _reached_ticket(request, public_id)
     return Status(202, cues.recheck(ticket, request.auth))

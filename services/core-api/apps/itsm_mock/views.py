@@ -55,7 +55,7 @@ def activate_runbook(request: AuthedRequest, code: str) -> Runbook:
 
 
 @router.get("/tickets/{public_id}/runbooks", auth=SessionAuth(), response=TicketRunbooksOut)
-@require(Permission.RUNBOOKS_EXECUTE, agent=AgentTier.NONE)
+@require(Permission.RUNBOOKS_EXECUTE, agent=AgentTier.READ)
 def ticket_runbooks(request: AuthedRequest, public_id: str) -> TicketRunbooks:
     return runbooks.ticket_panel(public_id)
 
