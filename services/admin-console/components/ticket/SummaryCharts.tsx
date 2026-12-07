@@ -1,6 +1,6 @@
 "use client";
 
-// The charts of the Work summary.
+// Shared workload and summary charts.
 
 import Link from "next/link";
 import { useState } from "react";
@@ -10,6 +10,12 @@ import { cn } from "@/lib/utils";
 
 export type Series = { label: string; color: string };
 export type Row = { key: string; name: string; values: number[]; href?: string; strong?: boolean };
+
+export const DEADLINES: Series[] = [
+  { label: "Late", color: "var(--chart-late)" },
+  { label: "Due soon", color: "var(--chart-soon)" },
+  { label: "Not due yet", color: "var(--chart-calm)" },
+];
 
 function Legend({ series }: { series: Series[] }) {
   return (

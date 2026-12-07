@@ -1,10 +1,10 @@
 "use client";
 
-// Work: the tickets of one tab (mine, a team's, security's holds, everyone's) as a board, a list
-// or figures, with the ticket open in a panel beside them.
+// Work: the tickets of one tab (mine, a team's, security's holds, everyone's) as a board or a list,
+// with the ticket open in a panel beside them.
 
 import Link from "next/link";
-import { ChartNoAxesColumn, Columns3, List } from "lucide-react";
+import { Columns3, List } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Deadline from "@/components/Deadline";
@@ -12,7 +12,6 @@ import { useVisibleTeams } from "@/components/TeamPicker";
 import { DepartmentPicker, teamNodes } from "@/components/DepartmentPicker";
 import TicketBoard from "@/components/ticket/TicketBoard";
 import TicketTable from "@/components/ticket/TicketTable";
-import TicketSummary from "@/components/ticket/TicketSummary";
 import TicketPanel from "@/components/ticket/TicketPanel";
 import { useTours } from "@/components/tour/TourProvider";
 import { Badge } from "@/components/ui/badge";
@@ -36,7 +35,6 @@ const PANEL_FITS = "(min-width: 1280px)";
 const LAYOUTS = [
   { key: "board", labelKey: "work.layout.board" as MessageKey, icon: Columns3 },
   { key: "list", labelKey: "work.layout.list" as MessageKey, icon: List },
-  { key: "summary", labelKey: "work.layout.summary" as MessageKey, icon: ChartNoAxesColumn },
 ];
 const MINE: ScopeTabOut = { key: "mine", label: "Mine", count: 0 };
 const PRIORITIES: { key: string; labelKey: MessageKey }[] = [
@@ -81,7 +79,12 @@ function Work() {
 
   const layout = LAYOUTS.find((l) => l.key === search.get("layout"))?.key ?? "board";
   const board = layout === "board";
-  const filters = new URLSearchParams(FILTERS.flatMap((key) => (search.get(key) ? [[key, search.get(key)!]] : [])));
+  const teamScoped = scope.startsWith("team:");
+  const filters = new URLSearchParams(
+    FILTERS.flatMap((key) =>
+      key === "team" && teamScoped ? [] : search.get(key) ? [[key, search.get(key)!]] : [],
+    ),
+  );
   const narrowed = filters.toString();
 
   useEffect(() => {
@@ -138,6 +141,7 @@ function Work() {
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
   const show = (next: string, ticket?: string | null, as = layout) => {
     const params = new URLSearchParams(filters);
+    if (next.startsWith("team:")) params.delete("team");
     if (next !== "mine") params.set("scope", next);
     if (as !== "board") params.set("layout", as);
     if (ticket) params.set("ticket", ticket);
@@ -290,7 +294,9 @@ function Work() {
       </header>
 
       <div className="mb-4 flex flex-wrap gap-2" data-tour="work-filters">
-        <DepartmentPicker size="sm" className="w-auto" aria-label={tr("work.teamFilter")} nodes={teamNodes(teams)} value={filters.get("team") ?? ""} blank={tr("work.allTeams")} onValueChange={(v) => setFilter("team", v)} />
+        {!teamScoped && teams.length > 1 && (
+          <DepartmentPicker size="sm" className="w-auto" aria-label={tr("work.teamFilter")} nodes={teamNodes(teams)} value={filters.get("team") ?? ""} blank={tr("work.allTeams")} onValueChange={(v) => setFilter("team", v)} />
+        )}
         <Choice label={tr("work.priorityFilter")} value={filters.get("priority") ?? ""} any={tr("work.allPriorities")} onChange={(v) => setFilter("priority", v)} options={PRIORITIES.map((p) => ({ key: p.key, label: tr(p.labelKey) }))} />
         <Choice label={tr("work.deadlineFilter")} value={filters.get("due_soon") ?? ""} any={tr("work.anyDeadline")} onChange={(v) => setFilter("due_soon", v)} options={[{ key: "true", label: tr("work.dueSoon") }]} />
         {filters.get("owner") && <Choice label={tr("work.ownerFilter")} value={filters.get("owner")!} any={tr("work.anyone")} onChange={(v) => setFilter("owner", v)} options={[]} />}
@@ -309,20 +315,6 @@ function Work() {
           onMoved={() => {
             setBoardMoves((n) => n + 1);
             refresh();
-          }}
-        />
-      ) : layout === "summary" ? (
-        <TicketSummary
-          scope={scope}
-          filters={narrowed}
-          query={submitted}
-          attempt={attempt}
-          listOf={(more) => {
-            const params = new URLSearchParams(filters);
-            if (scope !== "mine") params.set("scope", scope);
-            params.set("layout", "list");
-            for (const [filter, value] of Object.entries(more)) params.set(filter, value);
-            return `/tickets?${params}`;
           }}
         />
       ) : error ? (

@@ -7,9 +7,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Users } from "lucide-react";
-import { DEADLINES } from "@/components/ticket/TicketSummary";
 import { findingText } from "@/components/teams/findings";
-import { FlowChart } from "@/components/ticket/SummaryCharts";
+import { DEADLINES, FlowChart } from "@/components/ticket/SummaryCharts";
+import { DeadlinesPanel, TeamsRatePanel, TypesPanel, WhereWaitPanel, useTicketSummary } from "@/components/ticket/SummaryPanels";
+import { Stat } from "@/components/reports/shared";
 import { Finding } from "@/components/ui/finding";
 import { Panel } from "@/components/ui/panel";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +32,7 @@ export default function TeamsPage() {
   const user = useRequireAuth();
   const router = useRouter();
   const [data, setData] = useState<TeamsOverviewOut | null>(null);
+  const { data: summary } = useTicketSummary();
   const [failed, setFailed] = useState(false);
   const [allFindings, setAllFindings] = useState(false);
 
@@ -56,6 +58,8 @@ export default function TeamsPage() {
   const shownFindings = allFindings ? findings : findings.slice(0, FINDINGS_SHOWN);
   const tickets = (more: Record<string, string>) =>
     `/tickets?${new URLSearchParams({ scope: more.team ? `team:${more.team}` : "everyone", ...more })}`;
+  const listOf = (more: Record<string, string>) =>
+    `/tickets?${new URLSearchParams({ scope: "everyone", layout: "list", ...more })}`;
 
   return (
     <Page className="flex flex-col gap-4">
@@ -63,11 +67,7 @@ export default function TeamsPage() {
         className="mb-0"
         eyebrow="Workspace / Teams"
         title="All teams"
-        description={
-          teams && teams.length > 0
-            ? `${total("open")} open tickets across ${teams.length} teams: ${total("late")} late, ${total("due_soon")} due soon. ${total("available")} of ${total("members")} people available.`
-            : "How much work each available person has. The hardest pressed team comes first."
-        }
+        description="How much work each available person has. The hardest pressed team comes first."
       />
       {failed ? (
         <ErrorState title="Couldn't load the teams" onRetry={load} />
@@ -93,6 +93,27 @@ export default function TeamsPage() {
         </Card>
       ) : (
         <>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
+            <Stat label="Open tickets" value={String(total("open"))} note={`across ${teams.length} active teams`} />
+            <Stat
+              label="Late"
+              value={String(total("late"))}
+              tone={total("late") > 0 ? "danger" : undefined}
+              note="past SLA deadline"
+            />
+            <Stat
+              label="Due soon"
+              value={String(total("due_soon"))}
+              tone={total("due_soon") > 0 ? "warn" : undefined}
+              note="approaching SLA deadline"
+            />
+            <Stat
+              label="Staff available"
+              value={`${total("available")} / ${total("members")}`}
+              tone={total("available") === 0 && total("members") > 0 ? "danger" : undefined}
+              note="for ticket assignment"
+            />
+          </div>
           <div className="grid gap-4 lg:grid-cols-2">
             <Panel title="What stands out" data-tour="teams-findings">
               <div className="flex flex-col gap-2">
@@ -124,6 +145,14 @@ export default function TeamsPage() {
             <Panel title="Is the queue growing?">
               <FlowChart days={data.flow} />
             </Panel>
+            {summary && summary.total > 0 && (
+              <>
+                <DeadlinesPanel data={summary} listOf={listOf} />
+                <WhereWaitPanel data={summary} listOf={listOf} />
+                <TeamsRatePanel data={summary} listOf={listOf} />
+                <TypesPanel data={summary} listOf={listOf} />
+              </>
+            )}
           </div>
           <Card className="p-2 sm:p-4" data-tour="all-teams">
           <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 px-2 text-xs text-muted-foreground">

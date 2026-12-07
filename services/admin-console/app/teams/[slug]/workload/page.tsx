@@ -11,8 +11,9 @@ import TeamPicker, { useVisibleTeams } from "@/components/TeamPicker";
 import { findingText } from "@/components/teams/findings";
 import { STRATEGY_LABEL } from "@/components/teams/TeamForm";
 import { TeamAssignment } from "@/components/teams/TeamAssignment";
-import { FlowChart, StackedRows, type Series } from "@/components/ticket/SummaryCharts";
-import { DEADLINES } from "@/components/ticket/TicketSummary";
+import { FlowChart, StackedRows, DEADLINES, type Series } from "@/components/ticket/SummaryCharts";
+import { DeadlinesPanel, TypesPanel, WhereWaitPanel, useTicketSummary } from "@/components/ticket/SummaryPanels";
+import { Stat } from "@/components/reports/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Finding } from "@/components/ui/finding";
@@ -34,6 +35,7 @@ export default function WorkloadPage() {
   const slug = String(useParams().slug ?? "");
   const teams = useVisibleTeams(user);
   const [data, setData] = useState<TeamWorkloadOut | null>(null);
+  const { data: summary } = useTicketSummary(slug);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -54,7 +56,14 @@ export default function WorkloadPage() {
 
   const team = teams.find((t) => t.slug === slug);
   const canEdit = supervises(user, slug);
-  const tickets = (more: Record<string, string>) => `/tickets?${new URLSearchParams({ scope: `team:${slug}`, ...more })}`;
+  const inMyTeams = (user.teams ?? []).some((t) => t.team === slug);
+  const tickets = (more: Record<string, string>) => {
+    const rest = inMyTeams
+      ? Object.fromEntries(Object.entries(more).filter(([k]) => k !== "team"))
+      : { team: slug, ...more };
+    return `/tickets?${new URLSearchParams(inMyTeams ? { scope: `team:${slug}`, ...rest } : { scope: "everyone", ...rest })}`;
+  };
+  const listOf = (more: Record<string, string>) => tickets({ layout: "list", ...more });
 
   const setAvailable = async (member: string, available: boolean) => {
     let refused = false;
@@ -82,10 +91,7 @@ export default function WorkloadPage() {
         className="mb-0"
         eyebrow="Workspace / Teams"
         title={`${team?.name ?? slug} workload`}
-        description={
-          figures &&
-          `${figures.open} open tickets: ${figures.late} late, ${figures.due_soon} due soon. ${figures.available} of ${figures.members} people available.`
-        }
+        description="Team capacity, ticket bottlenecks, and individual load."
         actions={
           <div className="flex flex-wrap items-end gap-2">
             {teams.length > 1 && (
@@ -106,6 +112,29 @@ export default function WorkloadPage() {
         !error && <LoadingState rows={6} label="Loading the workload" />
       ) : (
         <>
+          {figures && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
+              <Stat label="Open tickets" value={String(figures.open)} note={`${figures.unowned} with no owner`} />
+              <Stat
+                label="Late"
+                value={String(figures.late)}
+                tone={figures.late > 0 ? "danger" : undefined}
+                note="past SLA deadline"
+              />
+              <Stat
+                label="Due soon"
+                value={String(figures.due_soon)}
+                tone={figures.due_soon > 0 ? "warn" : undefined}
+                note="approaching SLA deadline"
+              />
+              <Stat
+                label="Staff available"
+                value={`${figures.available} / ${figures.members}`}
+                tone={figures.available === 0 && figures.members > 0 ? "danger" : undefined}
+                note={figures.per_person === null ? "nobody available" : `${figures.per_person.toFixed(1).replace(/\.0$/, "")} open each`}
+              />
+            </div>
+          )}
           <div className="grid gap-4 lg:grid-cols-2">
             <Panel title="What stands out">
               <div className="flex flex-col gap-2">
@@ -128,27 +157,40 @@ export default function WorkloadPage() {
             <Panel title="Is the queue growing?">
               <FlowChart days={data.flow} />
             </Panel>
-          </div>
 
-          <Panel title="Who has what" data-tour="team-load">
-            {byWork.length === 0 ? (
-              <EmptyState compact icon={Users} title="No members yet">
-                Members are added on the team&apos;s settings page.
-              </EmptyState>
-            ) : (
-              <StackedRows
-                series={HELD}
-                mark={data.average > 0 ? { at: data.average, label: `Team average: ${data.average.toFixed(1).replace(/\.0$/, "")}` } : undefined}
-                rows={byWork.map((m) => ({
-                  key: m.user,
-                  name: m.user,
-                  values: [m.late, m.due_soon, m.here - m.late - m.due_soon, m.elsewhere],
-                  href: tickets({ owner: m.user }),
-                  strong: data.findings.some((f) => f.user === m.user),
-                }))}
-              />
+            {summary && summary.total > 0 && (
+              <>
+                <DeadlinesPanel data={summary} listOf={listOf} />
+                <WhereWaitPanel data={summary} listOf={listOf} />
+              </>
             )}
-          </Panel>
+
+            <Panel
+              title="Who has what"
+              data-tour="team-load"
+              className={!summary || summary.total === 0 ? "lg:col-span-2" : undefined}
+            >
+              {byWork.length === 0 ? (
+                <EmptyState compact icon={Users} title="No members yet">
+                  Members are added on the team&apos;s settings page.
+                </EmptyState>
+              ) : (
+                <StackedRows
+                  series={HELD}
+                  mark={data.average > 0 ? { at: data.average, label: `Team average: ${data.average.toFixed(1).replace(/\.0$/, "")}` } : undefined}
+                  rows={byWork.map((m) => ({
+                    key: m.user,
+                    name: m.user,
+                    values: [m.late, m.due_soon, m.here - m.late - m.due_soon, m.elsewhere],
+                    href: tickets({ owner: m.user }),
+                    strong: data.findings.some((f) => f.user === m.user),
+                  }))}
+                />
+              )}
+            </Panel>
+
+            {summary && summary.total > 0 && <TypesPanel data={summary} listOf={listOf} />}
+          </div>
 
           {stuck.length > 0 && (
             <Panel title="Held by someone away">
