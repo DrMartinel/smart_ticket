@@ -24,18 +24,19 @@ class RetrievalSignals(BaseModel):
     rerank_total: float = Field(default=0.0, ge=0, le=1)
 
 
-class ClassificationSignals(BaseModel):
-    """Jev's answer to the category question (ADR-0017). The router takes
-    `category_choice` as the ticket's category; the LLM proposes none
-    (propose.v8). No choice (None, 0.0) means Jev wasn't
-    asked: a refusal at the injection guard, or a degraded run. The router
-    sends that to a human wherever it needs a category.
+class TagScoreOut(BaseModel):
+    slug: str
+    score: float = Field(ge=0, le=1)
 
-    No defaults, here or on `EngineSignals.classification`: no signals were
-    stored before ADR-0017, so every producer must say what Jev answered."""
+
+class ClassificationSignals(BaseModel):
+    """Jev's answer to the tag scoring questions (ADR-0017 / multi-label tags).
+    `category_choice` and `category_confidence` stay populated from `tags[0]`
+    for backwards compatibility."""
 
     category_choice: str | None
     category_confidence: float = Field(ge=0, le=1)
+    tags: list[TagScoreOut] = Field(default_factory=list)
 
 
 class EngineSignals(BaseModel):

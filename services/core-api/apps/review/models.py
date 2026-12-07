@@ -162,6 +162,7 @@ class ReviewDecision(BaseModel):
     )
     category_verdict = models.CharField(max_length=20, null=True, blank=True)  # correct|wrong
     corrected_category = models.CharField(max_length=20, null=True, blank=True)
+    corrected_tags = models.JSONField(null=True, blank=True)
     corrected_kb = models.ForeignKey(
         KbArticle, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )

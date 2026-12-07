@@ -18,6 +18,7 @@ from apps.tickets.domain.router import (
     CategoryMeta,
     CategorySet,
     ReasonCode,
+    ReviewQueue,
     Router,
 )
 from config.settings.base import (
@@ -59,6 +60,7 @@ from infrastructure.dtos import (
     RetrievalSignals,
     NoRunbookProposal,
     RunbookProposal,
+    TagScoreOut,
     TrustSignals,
 )
 
@@ -393,7 +395,7 @@ def test_a_confirmed_agent_handoff_records_an_unsure_category(reason):
         }
     )
     d = Router(TH).route(signals, route_proposal(), CATEGORIES)
-    assert (d.branch, d.reason_code) == (Branch.AUTO_ROUTE, ReasonCode.CATEGORY_LOW_CONFIDENCE)
+    assert (d.branch, d.reason_code) == (Branch.AUTO_ROUTE, ReasonCode.TAG_LOW_CONFIDENCE)
 
 
 @pytest.mark.parametrize("reason", sorted(AGENT_ROUTABLE_HANDOFFS))
@@ -518,19 +520,19 @@ def test_a_runbook_proposal_never_carries_a_payload_to_run():
 
 def test_auto_route_without_a_jev_category_goes_to_the_fallback_team():
     """A run where Jev was never asked (refused at the injection guard, or
-    degraded) has no category to route on. The LLM's is not a fallback."""
+    degraded) has no tag to route on. The LLM's is not a fallback."""
     signals = good_signals()
     signals.classification = ClassificationSignals(category_choice=None, category_confidence=0.0)
     d = Router(TH).route(signals, route_proposal(), CATEGORIES)
-    assert (d.branch, d.category) == (Branch.AUTO_ROUTE, None)
-    assert d.reason_code is ReasonCode.CATEGORY_LOW_CONFIDENCE
+    assert (d.branch, d.category, d.tags) == (Branch.AUTO_ROUTE, None, [])
+    assert d.reason_code is ReasonCode.TAG_LOW_CONFIDENCE
 
 
-def test_auto_route_below_min_confidence_still_routes():
+def test_auto_route_below_min_confidence_goes_to_fallback_team():
     signals = good_signals(**{"classification.category_confidence": 0.64})
     d = Router(TH).route(signals, route_proposal(), CATEGORIES)
-    assert (d.branch, d.category) == (Branch.AUTO_ROUTE, "network")
-    assert d.reason_code is ReasonCode.CATEGORY_LOW_CONFIDENCE
+    assert (d.branch, d.category, d.tags) == (Branch.AUTO_ROUTE, None, [])
+    assert d.reason_code is ReasonCode.TAG_LOW_CONFIDENCE
 
 
 def test_auto_route_at_min_confidence_routes():
@@ -570,17 +572,17 @@ def test_a_degraded_run_keeps_a_failed_handoffs_reason_and_jevs_category():
 
 
 @pytest.mark.parametrize(
-    ("doubt", "reason"),
+    ("doubt", "reason", "expected_cat"),
     [
-        ({"classification.category_confidence": 0.0}, ReasonCode.CATEGORY_LOW_CONFIDENCE),
-        ({"retrieval.rerank_total": 0.0}, ReasonCode.RETRIEVAL_FLOOR),
-        ({"policy.agent_handoff_reason": "agent_tool_failed"}, ReasonCode.AGENT_TOOL_FAILED),
+        ({"classification.category_confidence": 0.0}, ReasonCode.TAG_LOW_CONFIDENCE, None),
+        ({"retrieval.rerank_total": 0.0}, ReasonCode.RETRIEVAL_FLOOR, "network"),
+        ({"policy.agent_handoff_reason": "agent_tool_failed"}, ReasonCode.AGENT_TOOL_FAILED, "network"),
     ],
 )
-def test_a_doubt_on_a_runbook_proposal_is_recorded_like_any_other(doubt, reason):
-    """ADR-0066, ADR-0072: the doubt is the reason, and the team is still the category's."""
+def test_a_doubt_on_a_runbook_proposal_is_recorded_like_any_other(doubt, reason, expected_cat):
+    """ADR-0066, ADR-0072: the doubt is the reason, and the team is still the primary tag's (or fallback when none)."""
     d = Router(TH).route(good_signals(**doubt), runbook_proposal(), CATEGORIES)
-    assert (d.branch, d.reason_code, d.category) == (Branch.AUTO_ROUTE, reason, "network")
+    assert (d.branch, d.reason_code, d.category) == (Branch.AUTO_ROUTE, reason, expected_cat)
 
 
 def test_auto_route_all_checks_pass():
@@ -667,13 +669,74 @@ def test_a_degraded_run_does_not_hide_a_hard_gate(policy, branch, reason):
     assert d.alert_security is (branch is Branch.BLOCK)
 
 
-def test_a_route_into_a_category_not_routable_goes_to_the_fallback_team():
+def test_a_route_into_a_category_not_routable_goes_to_hitl_review():
     categories = CategorySet(
         categories=tuple(category(s, is_routable=s != "network") for s in SEEDED)
     )
     d = Router(TH).route(good_signals(), route_proposal(), categories)
-    assert (d.branch, d.category) == (Branch.AUTO_ROUTE, None)
-    assert d.reason_code is ReasonCode.CATEGORY_NOT_ROUTABLE
+    assert (d.branch, d.reason_code, d.queue, d.category, d.tags) == (
+        Branch.HITL,
+        ReasonCode.TAG_NOT_ROUTABLE,
+        ReviewQueue.LOW_CONFIDENCE,
+        "network",
+        ["network"],
+    )
+
+
+def test_multitag_auto_route_picks_highest_confidence_as_primary():
+    signals = good_signals()
+    signals.classification = ClassificationSignals(
+        category_choice="network",
+        category_confidence=0.91,
+        tags=[
+            TagScoreOut(slug="network", score=0.91),
+            TagScoreOut(slug="platform", score=0.72),
+            TagScoreOut(slug="access", score=0.68),
+        ],
+    )
+    d = Router(TH).route(signals, route_proposal(), CATEGORIES)
+    assert d.branch is Branch.AUTO_ROUTE
+    assert d.category == "network"
+    assert d.tags == ["network", "platform", "access"]
+
+
+def test_multitag_security_takes_precedence_as_primary():
+    signals = good_signals()
+    signals.classification = ClassificationSignals(
+        category_choice="network",
+        category_confidence=0.91,
+        tags=[
+            TagScoreOut(slug="network", score=0.91),
+            TagScoreOut(slug="security", score=0.75),
+        ],
+    )
+    d = Router(TH).route(signals, route_proposal(), CATEGORIES)
+    assert d.branch is Branch.AUTO_ROUTE
+    assert d.category == "security"
+    assert d.tags == ["security", "network"]
+
+
+def test_multitag_shadow_tag_sends_all_matched_tags_to_hitl():
+    categories = CategorySet(
+        categories=tuple(category(s, is_routable=s != "platform") for s in SEEDED)
+    )
+    signals = good_signals()
+    signals.classification = ClassificationSignals(
+        category_choice="network",
+        category_confidence=0.91,
+        tags=[
+            TagScoreOut(slug="network", score=0.91),
+            TagScoreOut(slug="platform", score=0.75),
+        ],
+    )
+    d = Router(TH).route(signals, route_proposal(), categories)
+    assert (d.branch, d.reason_code, d.queue, d.category, d.tags) == (
+        Branch.HITL,
+        ReasonCode.TAG_NOT_ROUTABLE,
+        ReviewQueue.LOW_CONFIDENCE,
+        "network",
+        ["network", "platform"],
+    )
 
 
 def test_an_extra_category_routes_once_it_is_in_the_set():

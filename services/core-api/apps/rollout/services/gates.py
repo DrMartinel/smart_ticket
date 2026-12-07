@@ -69,8 +69,9 @@ class RolloutMetrics:
         ).distinct()
         approved = Q(action_taken="approve")
         if branch == "auto_route":
-            approved &= Q(corrected_category__isnull=True) | Q(
-                corrected_category=F("review_item__ticket__category")
+            approved &= (
+                Q(corrected_tags__isnull=True, corrected_category__isnull=True)
+                | Q(corrected_category=F("review_item__ticket__category"))
             )
         return Agreement(
             decided=decisions.count(),

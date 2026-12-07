@@ -55,8 +55,16 @@ ADDED_SINCE_SNAPSHOT: dict[str, Permission] = {
     "DELETE /api/lifecycle/idle-timers/{timer_id}": Permission.WORKFLOWS_MANAGE,
     "GET /api/notifications/events": Permission.NOTIFICATIONS_WEBHOOKS_MANAGE,
     "GET /api/categories": Permission.CATEGORIES_READ,
+    "POST /api/categories": Permission.CATEGORIES_DEFINE,
+    "POST /api/categories/review-drift-sweep": Permission.CATEGORIES_DEFINE,
     "POST /api/requester/kb/search": Permission.REQUESTER_CHAT,
     "PATCH /api/categories/{slug}": Permission.CATEGORIES_MANAGE,
+    "GET /api/categories/{slug}/readiness": Permission.CATEGORIES_READ,
+    "GET /api/categories/{slug}/eval-runs": Permission.CATEGORIES_READ,
+    "POST /api/categories/{slug}/eval-runs": Permission.CATEGORIES_DEFINE,
+    "POST /api/categories/{slug}/eval-runs/generate-seeds": Permission.CATEGORIES_DEFINE,
+    "GET /api/categories/{slug}/eval-runs/{run_id}": Permission.CATEGORIES_READ,
+    "POST /api/categories/{slug}/eval-runs/{run_id}/apply": Permission.CATEGORIES_DEFINE,
     "POST /api/lifecycle/workflows/{workflow_id}/triggers": Permission.WORKFLOWS_MANAGE,
     "PATCH /api/lifecycle/workflows/{workflow_id}/triggers/{trigger_id}": (
         Permission.WORKFLOWS_MANAGE

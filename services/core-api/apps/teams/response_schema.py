@@ -161,8 +161,18 @@ class AssignedTicketOut(Schema):
     team: str | None
     assigned_to: str | None
     category: str | None
+    tags: list[str] = []
+    primary_tag: str | None = None
     version: int
     last_reassignment: ReassignmentOut | None
+
+    @staticmethod
+    def resolve_tags(ticket: Ticket) -> list[str]:
+        return ticket.tag_slugs
+
+    @staticmethod
+    def resolve_primary_tag(ticket: Ticket) -> str | None:
+        return ticket.primary_tag
 
     @staticmethod
     def resolve_team(ticket: Ticket) -> str | None:

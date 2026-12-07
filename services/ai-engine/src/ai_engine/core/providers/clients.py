@@ -217,6 +217,22 @@ class JevClient(HttpClient):
             raise ValueError(f"Jev answered a yes/no question otherwise: {answer!r}")
         return answer.noul
 
+    def ask_many(
+        self, state: dict[str, Any], questions: dict[str, dict[str, Any]]
+    ) -> dict[str, float]:
+        """Batch multiple yes/no (`noul`) questions in a single `POST /systemone` request."""
+        if not questions:
+            return {}
+        answers = self._answers(state, questions)
+        out: dict[str, float] = {}
+        for qid, answer in answers.items():
+            if not isinstance(answer, JevNoulAnswer):
+                raise ValueError(
+                    f"Jev answered yes/no question {qid!r} otherwise: {answer!r}"
+                )
+            out[qid] = answer.noul
+        return out
+
     def choose(
         self, state: dict[str, Any], question_id: str, question: dict[str, Any]
     ) -> JevChoice:

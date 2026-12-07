@@ -16,7 +16,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, SecretStr, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, RootModel, SecretStr, field_serializer, model_validator
 
 from apps.tickets.domain.patterns import PIILevel
 
@@ -168,18 +168,19 @@ class PolicySignals(BaseModel):
     agent_handoff_reason: AgentHandoffReason | None = None
 
 
-class ClassificationSignals(BaseModel):
-    """Jev's answer to the category question (ADR-0017). The router takes
-    `category_choice` as the ticket's category; the LLM proposes none
-    (propose.v8). No choice (None, 0.0) means Jev wasn't
-    asked: a refusal at the injection guard, or a degraded run. The router
-    sends that to a human wherever it needs a category.
+class TagScoreOut(BaseModel):
+    slug: str
+    score: float = Field(ge=0, le=1)
 
-    No defaults, here or on `EngineSignals.classification`: no signals were
-    stored before ADR-0017, so every producer must say what Jev answered."""
+
+class ClassificationSignals(BaseModel):
+    """Jev's answer to the tag scoring questions (ADR-0017 / multi-label tags).
+    `category_choice` and `category_confidence` stay populated from `tags[0]`
+    for backwards compatibility."""
 
     category_choice: str | None
     category_confidence: float = Field(ge=0, le=1)
+    tags: list[TagScoreOut] = Field(default_factory=list)
 
 
 class EngineSignals(BaseModel):
@@ -489,3 +490,139 @@ class TicketDraftRequest(BaseModel):
 class TicketDraftResponse(BaseModel):
     subject: str
     body: str
+
+
+# --- POST /v1/optimize-category-description ----------------------------------
+
+
+class LabeledMaskedCase(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    subject_masked: str
+    body_masked: str
+    category: str = Field(default="", max_length=20)
+    tags: list[str] = Field(default_factory=list)
+    page_title: str | None = None
+
+    @model_validator(mode="after")
+    def _sync_tags_and_category(self) -> LabeledMaskedCase:
+        cleaned = [t.strip() for t in self.tags if t and t.strip()]
+        if not cleaned and self.category:
+            cleaned = [self.category.strip()]
+        if not cleaned:
+            raise ValueError("LabeledMaskedCase requires at least one tag or category")
+        self.tags = list(dict.fromkeys(cleaned))
+        if not self.category:
+            self.category = self.tags[0]
+        return self
+
+
+class CategoryOptimizeRequest(BaseModel):
+    target_slug: str = Field(min_length=1, max_length=20)
+    initial_description: str = Field(min_length=1, max_length=2000)
+    categories: list[CategoryOption] = Field(min_length=1)
+    train_cases: list[LabeledMaskedCase] = Field(default_factory=list)
+    val_cases: list[LabeledMaskedCase] = Field(min_length=1)
+    test_cases: list[LabeledMaskedCase] = Field(default_factory=list)
+    mode: Literal["eval_and_improve", "eval_only"] = "eval_and_improve"
+    rounds: int = Field(default=2, ge=1, le=5)
+    candidates_per_round: int = Field(default=2, ge=1, le=4)
+    max_description_chars: int = Field(default=1000, ge=100, le=2000)
+
+
+class CategoryMetricsOut(BaseModel):
+    precision: float
+    recall: float
+    f1: float
+    tp: int
+    fp: int
+    fn: int
+    support: int
+
+
+class SampleMisclassificationOut(BaseModel):
+    id: str
+    subject_masked: str
+    truth: str
+    predicted: str
+    confidence: float
+
+
+class EvalMetricsOut(BaseModel):
+    target_f1: float | None = None
+    min_f1: float
+    macro_f1: float
+    micro_f1: float = 0.0
+    stolen_count: int
+    missed_count: int
+    border_overlap_count: int = 0
+    border_overlap_pairs: dict[str, int] = Field(default_factory=dict)
+    mean_truth_prob: float
+    above_threshold_rate: float
+    per_category: dict[str, CategoryMetricsOut]
+    sample_misclassifications: list[SampleMisclassificationOut] = Field(default_factory=list)
+
+
+class OptimizeCandidateOut(BaseModel):
+    round_index: int
+    candidate_index: int
+    diagnosis: str
+    description: str
+    accepted: bool
+    skipped_reason: str | None = None
+    val_score: float | None = None
+    val_metrics: EvalMetricsOut | None = None
+
+
+class OptimizeRoundOut(BaseModel):
+    round_index: int
+    candidates: list[OptimizeCandidateOut]
+    best_val_score: float
+
+
+class CategoryOptimizeResponse(BaseModel):
+    target_slug: str
+    mode: Literal["eval_and_improve", "eval_only", "regression_only"]
+    initial_description: str
+    suggested_description: str
+    improved: bool
+    baseline_metrics: EvalMetricsOut
+    suggested_metrics: EvalMetricsOut
+    rounds: list[OptimizeRoundOut] = Field(default_factory=list)
+    jev_calls: int = 0
+    llm_calls: int = 0
+    cost_usd: float = 0.0
+
+
+# --- POST /v1/generate-category-seeds ----------------------------------------
+
+
+class GenerateCategorySeedsRequest(BaseModel):
+    target_slug: str = Field(min_length=1, max_length=20)
+    target_name: str = Field(min_length=1, max_length=100)
+    target_description: str = Field(min_length=1, max_length=2000)
+    other_categories: list[CategoryOption] = Field(default_factory=list)
+    count: int = Field(default=16, ge=3, le=20)
+    max_review_rounds: int = Field(default=2, ge=0, le=3)
+
+
+class SyntheticSeedOut(BaseModel):
+    subject: str
+    body: str
+    difficulty: Literal["clear", "borderline"] = "clear"
+    review_status: Literal["passed", "auto_fixed", "needs_review"] = "passed"
+    review_note: str = ""
+
+
+class SeedReviewSummaryOut(BaseModel):
+    total_generated: int
+    passed_first_try: int
+    auto_fixed: int
+    rejected_and_replaced: int
+    review_rounds: int
+
+
+class GenerateCategorySeedsResponse(BaseModel):
+    examples: list[SyntheticSeedOut]
+    review_summary: SeedReviewSummaryOut | None = None
+    llm_calls: int = 1
+    cost_usd: float = 0.0

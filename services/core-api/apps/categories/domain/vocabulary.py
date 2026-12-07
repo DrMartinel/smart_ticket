@@ -8,7 +8,11 @@ from apps.core.errors import CodedError
 
 
 class CategoryRefusal(StrEnum):
+    CATEGORY_EXISTS = "category_exists"
     CATEGORY_NOT_FOUND = "category_not_found"
+    EVAL_RUN_NOT_FOUND = "eval_run_not_found"
+    EVAL_RUN_NOT_READY = "eval_run_not_ready"
+    INSUFFICIENT_DATA = "insufficient_data"
     NOT_ALLOWED = "not_allowed"
     REASON_REQUIRED = "reason_required"
     UNKNOWN_CATEGORY = "unknown_category"

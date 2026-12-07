@@ -42,7 +42,12 @@ from ai_engine.graph.nodes.candidate_pool import shortlister as shortlister_modu
 from ai_engine.graph.nodes.candidate_pool.shortlister import Shortlister
 from ai_engine.graph.nodes.rerank import node as rerank_node
 from ai_engine.graph.nodes.classify_category import node as classify_category_node
-from ai_engine.graph.nodes.classify_category.classifier import CategoryChoice
+from ai_engine.graph.nodes.classify_category.classifier import (
+    MAX_TAGS_PER_TICKET,
+    TAG_SCORE_THRESHOLD,
+    CategoryChoice,
+    TagScore,
+)
 from ai_engine.graph.nodes.rerank.reranker import Passage, RerankChoice
 from ai_engine.graph.nodes.candidate_pool import links as links_module
 from ai_engine.graph.nodes.retrieve import bm25 as bm25_module
@@ -100,6 +105,9 @@ def serve(monkeypatch):
 
     def install(name: str, body) -> ScriptedServer:
         client = copy.copy(getattr(clients, name))
+        for attr, val in list(client.__dict__.items()):
+            if callable(val) and getattr(val, "__self__", None) is not None:
+                del client.__dict__[attr]
         server = ScriptedServer(body)
         client.__dict__["_http"] = httpx.Client(
             base_url="http://test", transport=httpx.MockTransport(server)
@@ -224,18 +232,20 @@ class FakeOptionScorer:
 
 
 class FakeClassifier:
-    """Jev's category answer: always `choice`, or raises `error`. Records
+    """Jev's category/tag answer: always `choice` / `tags`, or raises `error`. Records
     (subject, body, page_title), and the categories offered in `offered`."""
 
     def __init__(
         self,
         choice: CategoryChoice = CategoryChoice("platform", 0.9),
         error: Exception | None = None,
+        tags: list[TagScore] | None = None,
     ):
         self.calls: list[tuple[str, str, str | None]] = []
         self.offered: list[list[CategoryOption]] = []
         self._choice = choice
         self._error = error
+        self._tags = tags
 
     def classify(
         self, *, subject: str, body: str, page_title: str | None, categories: list[CategoryOption]
@@ -245,6 +255,30 @@ class FakeClassifier:
         if self._error is not None:
             raise self._error
         return self._choice
+
+    def classify_tags(
+        self,
+        *,
+        subject: str,
+        body: str,
+        page_title: str | None,
+        categories: list[CategoryOption],
+        threshold: float = TAG_SCORE_THRESHOLD,
+        max_tags: int = MAX_TAGS_PER_TICKET,
+    ) -> tuple[list[TagScore], dict[str, float]]:
+        self.calls.append((subject, body, page_title))
+        self.offered.append(list(categories))
+        if self._error is not None:
+            raise self._error
+        if self._tags is not None:
+            matched = [t for t in self._tags if t.score >= threshold][:max_tags]
+            return matched, {t.slug: t.score for t in self._tags}
+        matched = (
+            [TagScore(self._choice.category, self._choice.confidence)]
+            if self._choice.confidence >= threshold
+            else []
+        )
+        return matched, {self._choice.category: self._choice.confidence}
 
 
 class FakeLLM(ChatClient):

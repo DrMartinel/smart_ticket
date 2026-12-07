@@ -55,7 +55,7 @@ export type TargetRule = "reporter" | "any";
 
 export type RunbookRisk = "low" | "high";
 
-export type ReasonCode = "injection_detected" | "pii_critical" | "pii_mask_failed" | "schema_invalid" | "mass_incident" | "retrieval_below_floor" | "insufficient_context" | "trust_below_route_threshold" | "category_low_confidence" | "category_set_invalid" | "category_not_routable" | "ai_engine_unavailable" | "embedding_unavailable" | "budget_exceeded" | "all_llm_down" | "circuit_open" | "all_checks_passed" | "agent_step_limit" | "agent_tool_limit" | "agent_budget_exceeded" | "agent_tool_failed" | "agent_tool_outcome_unknown" | "agent_injection_detected" | "agent_injection_in_result" | "agent_model_unavailable" | "agent_schema_invalid" | "agent_token_refused" | "agent_off" | "agent_conversation_ended" | "agent_mask_failed" | "agent_pii_critical" | "agent_engine_unavailable" | "agent_needs_staff" | "agent_decision_low_confidence" | "agent_unresolved" | "agent_guard_unmet";
+export type ReasonCode = "injection_detected" | "pii_critical" | "pii_mask_failed" | "schema_invalid" | "mass_incident" | "retrieval_below_floor" | "insufficient_context" | "trust_below_route_threshold" | "category_low_confidence" | "category_set_invalid" | "category_not_routable" | "tag_low_confidence" | "tag_not_routable" | "ai_engine_unavailable" | "embedding_unavailable" | "budget_exceeded" | "all_llm_down" | "circuit_open" | "all_checks_passed" | "agent_step_limit" | "agent_tool_limit" | "agent_budget_exceeded" | "agent_tool_failed" | "agent_tool_outcome_unknown" | "agent_injection_detected" | "agent_injection_in_result" | "agent_model_unavailable" | "agent_schema_invalid" | "agent_token_refused" | "agent_off" | "agent_conversation_ended" | "agent_mask_failed" | "agent_pii_critical" | "agent_engine_unavailable" | "agent_needs_staff" | "agent_decision_low_confidence" | "agent_unresolved" | "agent_guard_unmet";
 
 export type Language = "vi" | "en";
 
@@ -171,9 +171,15 @@ export interface PolicySignals {
   agent_handoff_reason?: "agent_step_limit" | "agent_tool_limit" | "agent_budget_exceeded" | "agent_tool_failed" | "agent_tool_outcome_unknown" | "agent_injection_detected" | "agent_injection_in_result" | "agent_model_unavailable" | "agent_schema_invalid" | "agent_mask_failed" | "agent_pii_critical" | "agent_engine_unavailable" | "agent_needs_staff" | "agent_decision_low_confidence" | "agent_unresolved" | "agent_guard_unmet" | null;
 }
 
+export interface TagScoreOut {
+  slug: string;
+  score: number;
+}
+
 export interface ClassificationSignals {
   category_choice: string | null;
   category_confidence: number;
+  tags?: TagScoreOut[];
 }
 
 export interface EngineSignals {
@@ -194,6 +200,7 @@ export interface RoutingDecision {
   reason_detail?: string;
   gate_failed?: string | null;
   category?: string | null;
+  tags?: string[];
   queue?: ReviewQueue | null;
   priority?: number;
   draft_payload?: Record<string, unknown> | null;
@@ -419,6 +426,8 @@ export interface StaffTicketRow {
   subject_masked: string;
   status: StatusOut;
   category: string | null;
+  tags?: string[];
+  primary_tag?: string | null;
   assigned_team: string | null;
   assignee: string | null;
   reporter: string;
@@ -447,6 +456,8 @@ export interface BoardCard {
   subject_masked: string;
   status: StatusOut;
   category: string | null;
+  tags?: string[];
+  primary_tag?: string | null;
   assigned_team: string | null;
   assignee: string | null;
   reporter: string;
@@ -541,6 +552,7 @@ export interface AiSummaryOut {
   proposed_runbook?: ProposedRunbookOut | null;
   category: string | null;
   category_confidence: number | null;
+  tags?: TagScoreOut[];
   degraded_reason: string | null;
   injection_detected: boolean;
 }
@@ -573,6 +585,8 @@ export interface StaffTicketDetail {
   subject_masked: string;
   status: StatusOut;
   category: string | null;
+  tags?: string[];
+  primary_tag?: string | null;
   assigned_team: string | null;
   assignee: string | null;
   reporter: string;
@@ -886,12 +900,208 @@ export interface CategoryOut {
   version: number;
 }
 
+export interface CategoryCreate {
+  slug: string;
+  name: string;
+  description: string;
+  sort_order?: number;
+  reason?: string;
+}
+
 export interface CategoryPatch {
   name?: string | null;
   sort_order?: number | null;
   description?: string | null;
   is_routable?: boolean | null;
   reason?: string;
+}
+
+export interface CategoryReadinessOut {
+  slug: string;
+  stage: "day0_synthetic" | "shadow_validation" | "live_monitored";
+  recommended_dataset_source: "synthetic_only" | "hybrid";
+  high_trust_ticket_count: number;
+  reviewed_ticket_count: number;
+  total_real_tickets: number;
+  min_real_tickets_for_hybrid?: number;
+  is_routable: boolean;
+  has_real_eval_passed: boolean;
+  next_step: string;
+}
+
+export interface SeedExampleIn {
+  subject: string;
+  body: string;
+}
+
+export interface GenerateSeedsIn {
+  count?: number;
+  max_review_rounds?: number;
+}
+
+export interface SyntheticSeedOut {
+  subject: string;
+  body: string;
+  difficulty?: "clear" | "borderline";
+  review_status?: "passed" | "auto_fixed" | "needs_review";
+  review_note?: string;
+}
+
+export interface SeedReviewSummaryOut {
+  total_generated: number;
+  passed_first_try: number;
+  auto_fixed: number;
+  rejected_and_replaced: number;
+  review_rounds: number;
+}
+
+export interface GenerateCategorySeedsResponse {
+  examples: SyntheticSeedOut[];
+  review_summary?: SeedReviewSummaryOut | null;
+  llm_calls?: number;
+  cost_usd?: number;
+}
+
+export interface ReviewDriftSweepIn {
+  window_days?: number;
+  min_overrides?: number;
+}
+
+export interface ReviewDriftSweepOut {
+  triggered_slugs?: string[];
+  skipped_slugs?: string[];
+  override_counts?: Record<string, number>;
+}
+
+export interface CategoryEvalRunCreate {
+  mode?: "eval_and_improve" | "eval_only";
+  dataset_source?: "hybrid" | "synthetic_only";
+  seed_examples?: SeedExampleIn[];
+  auto_generate_seeds?: boolean;
+  synthetic_seed_count?: number;
+  rounds?: number;
+  candidates_per_round?: number;
+  max_description_chars?: number;
+}
+
+export interface CategoryEvalRunApply {
+  use_suggested?: boolean;
+  enable_routing?: boolean;
+  reason?: string;
+}
+
+export interface CategoryMetricsOut {
+  precision: number;
+  recall: number;
+  f1: number;
+  tp: number;
+  fp: number;
+  fn: number;
+  support: number;
+}
+
+export interface SampleMisclassificationOut {
+  id: string;
+  subject_masked: string;
+  truth: string;
+  predicted: string;
+  confidence: number;
+}
+
+export interface EvalMetricsOut {
+  target_f1?: number | null;
+  min_f1: number;
+  macro_f1: number;
+  micro_f1?: number;
+  stolen_count: number;
+  missed_count: number;
+  border_overlap_count?: number;
+  border_overlap_pairs?: Record<string, number>;
+  mean_truth_prob: number;
+  above_threshold_rate: number;
+  per_category: Record<string, CategoryMetricsOut>;
+  sample_misclassifications?: SampleMisclassificationOut[];
+}
+
+export interface OptimizeCandidateOut {
+  round_index: number;
+  candidate_index: number;
+  diagnosis: string;
+  description: string;
+  accepted: boolean;
+  skipped_reason?: string | null;
+  val_score?: number | null;
+  val_metrics?: EvalMetricsOut | null;
+}
+
+export interface OptimizeRoundOut {
+  round_index: number;
+  candidates: OptimizeCandidateOut[];
+  best_val_score: number;
+}
+
+export interface CategoryEvalRunOut {
+  id: string;
+  category_slug: string;
+  status: string;
+  mode: string;
+  effective_mode?: string;
+  trigger?: string;
+  auto_apply_if_safe?: boolean;
+  auto_applied?: boolean;
+  auto_apply_reason?: string;
+  initial_description: string;
+  suggested_description?: string;
+  seed_count?: number;
+  improved?: boolean;
+  baseline_metrics?: EvalMetricsOut | null;
+  suggested_metrics?: EvalMetricsOut | null;
+  rounds?: OptimizeRoundOut[];
+  dataset_counts?: Record<string, unknown>;
+  jev_calls?: number;
+  llm_calls?: number;
+  cost_usd?: number;
+  error_message?: string;
+  created_at: string;
+  completed_at?: string | null;
+  applied_at?: string | null;
+}
+
+export interface TagHealthRowOut {
+  slug: string;
+  name: string;
+  is_routable: boolean;
+  is_security: boolean;
+  total_tickets: number;
+  primary_tickets: number;
+  override_count: number;
+  override_rate: number;
+  co_firing_count: number;
+  co_firing_rate: number;
+  hitl_count: number;
+  hitl_rate: number;
+  latest_eval_f1?: number | null;
+  latest_border_overlaps?: number;
+  drift_status: "healthy" | "watch" | "drift";
+}
+
+export interface TagPairOverlapOut {
+  tag_a: string;
+  tag_b: string;
+  co_fire_count: number;
+  override_a_to_b: number;
+  override_b_to_a: number;
+  total_friction: number;
+  sample_ticket_ids?: string[];
+}
+
+export interface TagsReportOut {
+  window_days: number;
+  generated_at: string;
+  total_tickets: number;
+  multi_tag_rate: number;
+  tags?: TagHealthRowOut[];
+  overlap_pairs?: TagPairOverlapOut[];
 }
 
 export interface WorkflowTriggerOut {
@@ -1079,6 +1289,8 @@ export interface AssignedTicketOut {
   team: string | null;
   assigned_to: string | null;
   category: string | null;
+  tags?: string[];
+  primary_tag?: string | null;
   version: number;
   last_reassignment: ReassignmentOut | null;
 }
@@ -1135,6 +1347,7 @@ export interface ReassignIn {
   to_user?: string | null;
   to_team?: string | null;
   to_category?: string | null;
+  to_tags?: string[] | null;
   reason_code: ReassignReason;
   note?: string;
   expected_version: number;

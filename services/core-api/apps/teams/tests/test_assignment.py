@@ -274,7 +274,7 @@ def test_review_reroute_sets_category_and_eval_candidate(network, api_as):
     assert ticket.assigned_to == network.people["ha"]
     (label,) = EvalCandidate.objects.filter(ticket=ticket)
     assert label.source == "reroute"
-    assert label.ai_prediction == {"category": "network"}
+    assert label.ai_prediction == {"category": "network", "tags": ["network"]}
 
 
 def test_an_approval_assigns_by_the_routers_category(network, api_as):
@@ -618,7 +618,7 @@ def test_the_lead_moves_a_ticket_to_another_team_and_category(network, api_as):
     assert (row.from_user, row.to_user) == (network.people["khoa"], network.people["ha"])
     assert (row.from_category, row.to_category) == ("network", "access")
     label = EvalCandidate.objects.get(ticket=ticket, source="reroute")
-    assert label.human_truth == {"category": "access", "reason_code": "wrong_team"}
+    assert label.human_truth == {"category": "access", "tags": ["access"], "reason_code": "wrong_team"}
     assert notices(network.people["ha"], "ticket.reassigned")
     assert notices(network.people["khoa"], "ticket.reassigned")
 

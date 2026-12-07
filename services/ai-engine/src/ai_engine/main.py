@@ -32,8 +32,14 @@ from ai_engine.schemas import (
     AgentTurnResponse,
     AIRunRequest,
     AIRunResponse,
+    CategoryOptimizeRequest,
+    CategoryOptimizeResponse,
+    ClassifyBatchRequest,
+    ClassifyBatchResponse,
     EmbedRequest,
     EmbedResponse,
+    GenerateCategorySeedsRequest,
+    GenerateCategorySeedsResponse,
     KbSearchHit,
     KbSearchRequest,
     KbSearchResponse,
@@ -45,6 +51,11 @@ from ai_engine.schemas import (
 from ai_engine.agent.ticket_draft import TicketDraftError, ticket_drafter
 from ai_engine.graph.agent import agent_graph, recursion_limit
 from ai_engine.graph.agent_state import AgentState, AgentStopReason
+from ai_engine.graph.nodes.classify_category.optimizer import (
+    classify_batch as run_classify_batch,
+    generate_category_seeds as run_generate_category_seeds,
+    optimize_category_description as run_optimize_category_description,
+)
 from ai_engine.graph.search import search_graph
 from ai_engine.graph.state import TriageState
 from ai_engine.graph.ticket import PIILevel, TicketMasked
@@ -233,3 +244,38 @@ def ticket_draft(req: TicketDraftRequest) -> TicketDraftResponse:
         logger.warning("ticket draft failed: %s", e)
         raise HTTPException(status_code=502, detail="ticket draft failed") from e
     return TicketDraftResponse(subject=draft.subject, body=draft.body)
+
+
+@app.post("/v1/classify-batch", response_model=ClassifyBatchResponse)
+def classify_batch_endpoint(req: ClassifyBatchRequest) -> ClassifyBatchResponse:
+    """Stateless batch Jev category classification on masked ticket items."""
+    try:
+        results, jev_calls = run_classify_batch(req.items, req.categories)
+    except Exception as e:
+        logger.warning("classify batch failed: %s", type(e).__name__)
+        raise HTTPException(status_code=502, detail="classify batch failed") from e
+    return ClassifyBatchResponse(results=results, jev_calls=jev_calls)
+
+
+@app.post("/v1/optimize-category-description", response_model=CategoryOptimizeResponse)
+def optimize_category_description_endpoint(
+    req: CategoryOptimizeRequest,
+) -> CategoryOptimizeResponse:
+    """Stateless category-description eval and reflective improvement against Jev."""
+    try:
+        return run_optimize_category_description(req)
+    except Exception as e:
+        logger.warning("category optimize failed: %s", type(e).__name__)
+        raise HTTPException(status_code=502, detail="category optimize failed") from e
+
+
+@app.post("/v1/generate-category-seeds", response_model=GenerateCategorySeedsResponse)
+def generate_category_seeds_endpoint(
+    req: GenerateCategorySeedsRequest,
+) -> GenerateCategorySeedsResponse:
+    """Stateless synthetic seed ticket generator for testing a category."""
+    try:
+        return run_generate_category_seeds(req)
+    except Exception as e:
+        logger.warning("category seed generation failed: %s", type(e).__name__)
+        raise HTTPException(status_code=502, detail="category seed generation failed") from e

@@ -241,6 +241,29 @@ def _finalize(
     return {"ticket_public_id": ticket.public_id, "branch": decision.branch.value}
 
 
+def _tag_scores_from_run(ai_run: AiRun | None) -> dict[str, float]:
+    if ai_run is None:
+        return {}
+    cls_sig = (ai_run.trust_signals or {}).get("classification") or {}
+    out: dict[str, float] = {}
+    for entry in cls_sig.get("tags") or []:
+        if isinstance(entry, dict) and entry.get("slug"):
+            out[str(entry["slug"])] = float(entry.get("score") or 0.0)
+    if not out and cls_sig.get("category_choice"):
+        out[str(cls_sig["category_choice"])] = float(cls_sig.get("category_confidence") or 0.0)
+    return out
+
+
+def _apply_decision_tags(
+    ticket: Ticket, decision: Decision, ai_run: AiRun | None
+) -> None:
+    slugs = list(decision.tags) if decision.tags else ([decision.category] if decision.category else [])
+    if not slugs:
+        return
+    scores = _tag_scores_from_run(ai_run)
+    ticket.set_tags([(s, scores.get(s)) for s in slugs], source="ai")
+
+
 def _execute_or_enqueue(
     ticket: Ticket,
     ai_run: AiRun | None,
@@ -251,7 +274,7 @@ def _execute_or_enqueue(
 
     if branch is Branch.BLOCK:
         lifecycle.system_move(ticket, PipelineStatus.BLOCKED)
-        lifecycle.enter_handoff_workflow(ticket, ticket.category, actor=None)
+        lifecycle.enter_handoff_workflow(ticket, ticket.primary_tag, actor=None)
         queue = (
             ReviewQueue.INJECTION
             if decision.reason_code in INJECTION_REASONS
@@ -263,7 +286,7 @@ def _execute_or_enqueue(
 
     if branch is Branch.ESCALATE:
         lifecycle.system_move(ticket, PipelineStatus.ESCALATED)
-        lifecycle.enter_handoff_workflow(ticket, ticket.category, actor=None)
+        lifecycle.enter_handoff_workflow(ticket, ticket.primary_tag, actor=None)
         assignment.give_team(ticket, AssignmentTrigger.TRIAGE)
         if decision.reason_code is ReasonCode.MASS_INCIDENT and incidents.attach(ticket):
             return
@@ -273,9 +296,7 @@ def _execute_or_enqueue(
         return
 
     if branch is Branch.HITL:
-        if decision.category is not None:
-            ticket.category = decision.category
-            ticket.save(update_fields=["category"])
+        _apply_decision_tags(ticket, decision, ai_run)
         lifecycle.system_move(ticket, PipelineStatus.PENDING_REVIEW)
         ReviewItem.objects.create(
             ticket=ticket,
@@ -295,11 +316,12 @@ def _execute_or_enqueue(
         assignment.give_team(ticket, AssignmentTrigger.TRIAGE)
         return
 
-    ticket.category = decision.category or ticket.category
-    ticket.save(update_fields=["category"])
+    _apply_decision_tags(ticket, decision, ai_run)
     lifecycle.system_move(ticket, PipelineStatus.AUTO_ROUTED)
-    lifecycle.enter_handoff_workflow(ticket, ticket.category, actor=None)
-    assignment.assign_after_handoff(ticket, AssignmentTrigger.AUTO_ROUTE)
+    lifecycle.enter_handoff_workflow(ticket, ticket.primary_tag, actor=None)
+    assignment.assign_after_handoff(
+        ticket, AssignmentTrigger.AUTO_ROUTE, category=ticket.primary_tag
+    )
 
 
 def ticket_process(ticket_id: str) -> TaskResult:
@@ -345,8 +367,9 @@ def ticket_process(ticket_id: str) -> TaskResult:
         original = Ticket.objects.filter(id=verdict.of).first()
         if original:
             ticket.duplicate_of = original
-            ticket.category = ticket.category or original.category
-            ticket.save(update_fields=["duplicate_of", "category"])
+            ticket.save(update_fields=["duplicate_of"])
+            if not ticket.tag_slugs and original.tag_slugs:
+                ticket.set_tags(original.tag_slugs, source="duplicate")
 
     if verdict.kind == "mass_incident":
         # Skip the AI engine entirely: a mass incident goes to a person (spec §9).

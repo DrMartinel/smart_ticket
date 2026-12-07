@@ -5,8 +5,8 @@
 
 import { useRef, useState } from "react";
 import { useDraft } from "@/lib/drafts";
-import { useCategories } from "@/lib/categories";
-import { CategorySelect } from "@/components/CategorySelect";
+import { useTags } from "@/lib/tags";
+import { TagSelect } from "@/components/TagSelect";
 import type { ReviewDecisionPayload } from "@/components/ReviewForm";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -16,6 +16,7 @@ type Answer = "yes" | "no";
 
 export default function ReviewDecision({
   category,
+  tags: ticketTagsProp,
   fromAi,
   retired,
   draftKey,
@@ -23,10 +24,11 @@ export default function ReviewDecision({
   initial = {},
   onSubmit,
 }: {
-  // The category the ticket is shown under, if any, and whether the AI chose it.
+  // The primary tag the ticket is shown under, if any, and whether the AI chose it.
   category: string | null;
+  tags?: string[];
   fromAi: boolean;
-  // The AI's choice when it is no longer a type.
+  // The AI's choice when it is no longer a tag.
   retired: string | null;
   // Where the unsent answers are kept.
   draftKey: string;
@@ -36,29 +38,48 @@ export default function ReviewDecision({
   onSubmit: (payload: ReviewDecisionPayload) => void;
 }) {
   const startedAt = useRef(Date.now());
-  const { categories } = useCategories();
+  const { tags: allTags } = useTags();
   const [answer, setAnswer] = useDraft<Answer | null>(
     `${draftKey}answer`,
     initial.category_verdict === "correct" ? "yes" : initial.category_verdict === "wrong" ? "no" : null,
   );
-  const [corrected, setCorrected] = useDraft(`${draftKey}type`, initial.corrected_category ?? "");
+  const initialCorrectedTags =
+    initial.corrected_tags && initial.corrected_tags.length > 0
+      ? initial.corrected_tags
+      : initial.corrected_category
+        ? [initial.corrected_category]
+        : [];
+  const [correctedTags, setCorrectedTags] = useDraft<string[]>(
+    `${draftKey}tags`,
+    initialCorrectedTags,
+  );
   const [why, setWhy] = useDraft(`${draftKey}why`, initial.override_reason ?? "");
   const [error, setError] = useState<string | null>(null);
-  const name = categories.find((c) => c.slug === category)?.name ?? category;
+  const currentTags =
+    ticketTagsProp && ticketTagsProp.length > 0 ? ticketTagsProp : category ? [category] : [];
+  const labelOf = (slug: string | null) => allTags.find((c) => c.slug === slug)?.name ?? slug;
+  const currentNames = currentTags.map((s) => labelOf(s)).filter(Boolean).join(", ");
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (category && !answer) return setError("Choose yes or no.");
     const changes = !category || answer === "no";
-    if (changes && !corrected) return setError("Choose the type.");
-    if (answer === "no" && corrected === category) return setError("Choose a different type, or answer yes.");
+    if (changes && correctedTags.length === 0) return setError("Choose at least one tag.");
+    if (
+      answer === "no" &&
+      correctedTags.length === currentTags.length &&
+      correctedTags.every((t, i) => t === currentTags[i])
+    ) {
+      return setError("Choose different tags, or answer yes.");
+    }
     if (answer === "no" && !why.trim()) return setError("Say why in a few words.");
     setError(null);
     onSubmit({
       action_taken: answer === "no" ? "reroute" : "approve",
       kb_verdict: null,
       category_verdict: !fromAi ? null : answer === "no" ? "wrong" : "correct",
-      corrected_category: changes ? corrected : null,
+      corrected_category: changes ? (correctedTags[0] ?? null) : null,
+      corrected_tags: changes ? correctedTags : null,
       corrected_kb_id: null,
       override_reason: answer === "no" ? why.trim() : null,
       time_spent_sec: Math.round((Date.now() - startedAt.current) / 1000),
@@ -70,7 +91,7 @@ export default function ReviewDecision({
       {category ? (
         <fieldset>
           <legend className="mb-2 text-sm">
-            {fromAi ? "The AI thinks this is a" : "This is filed as a"} <strong>{name}</strong> problem. Is it?
+            {fromAi ? "The AI tagged this as" : "This is tagged as"} <strong>{currentNames}</strong>. Is that right?
           </legend>
           <RadioGroup
             value={answer ?? ""}
@@ -111,10 +132,10 @@ export default function ReviewDecision({
       )}
 
       {(!category || answer === "no") && (
-        <label className="flex flex-col gap-1.5 text-sm font-medium">
-          What type is it?
-          <CategorySelect value={corrected} blank="Choose one" onValueChange={(v) => setCorrected(v)} />
-        </label>
+        <div className="flex flex-col gap-1.5 text-sm font-medium">
+          <span>What tags apply? (first tag is primary owner)</span>
+          <TagSelect multiple values={correctedTags} onValuesChange={setCorrectedTags} placeholder="Choose tag…" />
+        </div>
       )}
       {answer === "no" && (
         <label className="flex flex-col gap-1.5 text-sm font-medium">

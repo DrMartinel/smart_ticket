@@ -21,11 +21,18 @@ from ai_engine.graph.ticket import CategoryOption
 
 # The key the question and its answer travel under. Not sent to the model.
 _QUESTION_ID = "category"
+TAG_SCORE_THRESHOLD = 0.65
+MAX_TAGS_PER_TICKET = 3
 
 
 class CategoryChoice(NamedTuple):
     category: str
     confidence: float
+
+
+class TagScore(NamedTuple):
+    slug: str
+    score: float
 
 
 def category_question(categories: Sequence[CategoryOption]) -> dict[str, Any]:
@@ -34,6 +41,26 @@ def category_question(categories: Sequence[CategoryOption]) -> dict[str, Any]:
         "type": CATEGORY_QUESTION["type"],
         "instructions": CATEGORY_QUESTION["instructions"],
         "criteria": {c.slug: {"what": c.description} for c in categories},
+    }
+
+
+def tag_noul_questions(tags: Sequence[CategoryOption]) -> dict[str, dict[str, Any]]:
+    """One independent yes/no (`noul`) question per active tag for multi-label scoring."""
+    return {
+        t.slug: {
+            "type": "noul",
+            "instructions": (
+                f"Does this support ticket require actionable work or handling specifically "
+                f"within the `{t.slug}` tag? Score high (>= 0.65) only when `{t.slug}` has direct "
+                f"actionable involvement; score low when `{t.slug}` is absent or mentioned only "
+                f"incidentally. `page`, if present, is the title of the knowledge-base page that answers the ticket."
+            ),
+            "criteria": {
+                "tag": t.slug,
+                "what": t.description,
+            },
+        }
+        for t in tags
     }
 
 
@@ -57,6 +84,30 @@ class JevCategoryClassifier:
             state["page"] = {"title": page_title}
         answer = clients.jev.choose(state, _QUESTION_ID, category_question(categories))
         return CategoryChoice(answer.choice, answer.confidence)
+
+    def classify_tags(
+        self,
+        *,
+        subject: str,
+        body: str,
+        page_title: str | None,
+        categories: Sequence[CategoryOption],
+        threshold: float = TAG_SCORE_THRESHOLD,
+        max_tags: int = MAX_TAGS_PER_TICKET,
+    ) -> tuple[list[TagScore], dict[str, float]]:
+        """Score every active tag independently (`noul`) in one `/systemone` request."""
+        if not categories:
+            return [], {}
+        state: dict[str, Any] = {"ticket": {"subject": subject, "body": body}}
+        if page_title is not None:
+            state["page"] = {"title": page_title}
+        scores = clients.jev.ask_many(state, tag_noul_questions(categories))
+        ranked = sorted(
+            (TagScore(slug, float(score)) for slug, score in scores.items()),
+            key=lambda item: (-item.score, item.slug),
+        )
+        matched = [item for item in ranked if item.score >= threshold][:max_tags]
+        return matched, scores
 
 
 # --- The classifier, built once when this module is imported (no I/O) --------

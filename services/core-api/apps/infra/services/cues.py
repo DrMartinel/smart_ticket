@@ -560,7 +560,7 @@ class Cues:
             Context(log, scope, cloud),
             ticket,
             HelpRequest.objects.filter(ticket=ticket).first(),
-            cue_profiles.baseline(ticket.category),
+            cue_profiles.baseline_many(ticket.tag_slugs),
         )
         stored = collector.collect(resources, lambda: (holdings, servers_read))
         if resources:

@@ -24,6 +24,9 @@ class TeamCategory(BaseModel):
         db_table = "team_categories"
 
 
+TeamTag = TeamCategory
+
+
 def open_tickets_of(user: Any) -> Subquery:
     """How many unfinished tickets the outer row's user holds, for annotations."""
     from apps.tickets.models import Ticket
@@ -83,6 +86,8 @@ class Reassignment(BaseModel):
     to_team = models.ForeignKey(Department, on_delete=models.SET_NULL, null=True, related_name="+")
     from_category = models.CharField(max_length=20, null=True)
     to_category = models.CharField(max_length=20, null=True)
+    from_tags = models.JSONField(default=list, blank=True)
+    to_tags = models.JSONField(default=list, blank=True)
     reason_code = models.CharField(max_length=30)
     note_masked = models.TextField()
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")

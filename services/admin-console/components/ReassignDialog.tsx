@@ -5,7 +5,8 @@
 import { useEffect, useState } from "react";
 import Modal from "@/components/Modal";
 import { ApiError, api } from "@/lib/api";
-import { useCategories } from "@/lib/categories";
+import { useTags } from "@/lib/tags";
+import { TagSelect } from "@/components/TagSelect";
 import type { AssignedTicketOut, ReassignIn, ReassignOptionsOut, ReassignReason } from "@/lib/types/generated";
 import { Button } from "@/components/ui/button";
 import { DepartmentPicker, teamNodes } from "@/components/DepartmentPicker";
@@ -65,12 +66,16 @@ export default function ReassignDialog({
     team: string | null;
     assignee: string | null;
     category: string | null;
+    tags?: string[];
     version: number;
   };
 }) {
+  const initialTags =
+    ticket.tags && ticket.tags.length > 0 ? ticket.tags : ticket.category ? [ticket.category] : [];
   const [toTeam, setToTeam] = useState(ticket.team ?? "");
   const [toUser, setToUser] = useState("");
   const [toCategory, setToCategory] = useState("");
+  const [toTags, setToTags] = useState<string[]>(initialTags);
   const [reason, setReason] = useState<ReassignReason>("workload");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -83,13 +88,14 @@ export default function ReassignDialog({
     setToTeam(!wrongTeam && teams.some((t) => t.slug === ticket.team) ? (ticket.team ?? "") : "");
     setReason(wrongTeam ? "wrong_team" : "workload");
     setToUser("");
+    setToTags(ticket.tags && ticket.tags.length > 0 ? ticket.tags : ticket.category ? [ticket.category] : []);
     setNote("");
     setError(null);
     // Only opening starts over; the ticket being read again does not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const { categories } = useCategories();
+  const { tags: categories } = useTags();
   const categoryName = (slug: string | null) => categories.find((c) => c.slug === slug)?.name ?? slug ?? "none";
   const target = teams.find((t) => t.slug === toTeam);
   const moving = !!target && toTeam !== ticket.team;
@@ -104,10 +110,22 @@ export default function ReassignDialog({
   const submit = async () => {
     setBusy(true);
     setError(null);
+    const chosenPrimary = !takesOver && categoryChoices.length > 1 && toCategory ? toCategory : null;
+    const effectiveTags = (() => {
+      if (takesOver) return null;
+      const base = toTags.length > 0 ? toTags : [];
+      if (chosenPrimary) return [chosenPrimary, ...base.filter((t) => t !== chosenPrimary)].slice(0, 3);
+      if (moving && newCategory) return [newCategory, ...base.filter((t) => t !== newCategory)].slice(0, 3);
+      return base.length > 0 ? base : null;
+    })();
+    const tagsDiffer =
+      effectiveTags !== null &&
+      (effectiveTags.length !== initialTags.length || effectiveTags.some((t, i) => t !== initialTags[i]));
     const body: ReassignIn = {
       to_team: !takesOver && moving ? toTeam : null,
       to_user: takesOver ?? (toUser || null),
-      to_category: !takesOver && categoryChoices.length > 1 && toCategory ? toCategory : null,
+      to_category: chosenPrimary,
+      to_tags: tagsDiffer ? effectiveTags : null,
       reason_code: reason,
       note,
       expected_version: ticket.version,
@@ -170,7 +188,7 @@ export default function ReassignDialog({
 
         {!takesOver && categoryChoices.length > 1 && (
           <label className="flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">New type</span>
+            <span className="text-xs text-muted-foreground">Primary tag</span>
             <Select value={toCategory} onValueChange={(v) => setToCategory(v)}>
               <SelectTrigger>
                 <SelectValue />
@@ -185,6 +203,13 @@ export default function ReassignDialog({
               </SelectContent>
             </Select>
           </label>
+        )}
+
+        {!takesOver && (
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Tags (optional, up to 3)</span>
+            <TagSelect multiple values={toTags} onValuesChange={setToTags} placeholder="Add tag…" />
+          </div>
         )}
 
         <fieldset>

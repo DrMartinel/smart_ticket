@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from enum import StrEnum
@@ -292,24 +293,25 @@ class TicketManager(models.Manager["Ticket"]):
 
     def in_department_of(self, user: User) -> QuerySet[Ticket]:
         """Tickets raised by people in the departments `user` heads, subtrees included; never a
-        private category's (ADR-0068)."""
+        private tag's (ADR-0068)."""
         from apps.accounts.domain.access import Access
         from apps.accounts.domain.catalog import Permission
 
-        from apps.categories.models import Category
+        from apps.categories.models import Tag
 
         departments = Access.of(user).department_ids(Permission.REQUESTER_DEPARTMENT_READ)
-        tickets = self.exclude(category__in=Category.objects.private_slugs())
+        private = list(Tag.objects.private_slugs())
+        tickets = self.exclude(category__in=private).exclude(ticket_tags__tag__is_private=True)
         if departments is None:
             return tickets
-        return tickets.filter(reporter__department_id__in=departments)
+        return tickets.filter(reporter__department_id__in=departments).distinct()
 
     def for_requester(self, user: User) -> QuerySet[Ticket]:
         """Tickets `user` reported, form and chat, with when each last changed (BR-F3-04)."""
         return (
             self.filter(reporter=user)
             .select_related("workflow_status", "team", "reopened_from")
-            .prefetch_related("sla_clocks", "ratings")
+            .prefetch_related("sla_clocks", "ratings", "ticket_tags__tag")
             .annotate(
                 last_update=Greatest(
                     "created_at",
@@ -326,7 +328,7 @@ class TicketManager(models.Manager["Ticket"]):
         newest first."""
         tickets = self.select_related(
             "reporter", "assigned_to", "workflow_status"
-        ).prefetch_related("review_items", "sla_clocks")
+        ).prefetch_related("review_items", "sla_clocks", "ticket_tags__tag")
         tickets = tickets.filter(self.reach(user))
         match view:
             case StaffView.WORK:
@@ -353,7 +355,7 @@ class TicketManager(models.Manager["Ticket"]):
         first."""
         tickets = self.select_related(
             "reporter", "assigned_to", "workflow_status"
-        ).prefetch_related("review_items", "sla_clocks")
+        ).prefetch_related("review_items", "sla_clocks", "ticket_tags__tag")
         tickets = tickets.filter(self.reach(user)).filter(self.of_scope(scope, user))
         if scope.kind in (ScopeKind.MINE, ScopeKind.TEAM):
             tickets = self.unheld(tickets, user)
@@ -576,6 +578,10 @@ class TicketManager(models.Manager["Ticket"]):
             models.Prefetch("review_items", ReviewItem.objects.order_by("-created_at")),
             models.Prefetch("ai_runs", AiRun.objects.order_by("-created_at")),
             models.Prefetch(
+                "ticket_tags",
+                TicketTag.objects.select_related("tag").order_by("-is_primary", "-confidence", "created_at"),
+            ),
+            models.Prefetch(
                 "agent_turn__steps",
                 AgentStep.objects.select_related("infra_query").order_by("seq"),
             ),
@@ -615,7 +621,7 @@ class TicketManager(models.Manager["Ticket"]):
             )
             .filter(rank__lte=per_column)
             .select_related("reporter", "assigned_to", "workflow_status")
-            .prefetch_related("review_items", "sla_clocks")
+            .prefetch_related("review_items", "sla_clocks", "ticket_tags__tag")
             .order_by("-created_at")
         )
         return TicketBoard(items=list(newest), counts=counts)
@@ -784,7 +790,9 @@ class TicketManager(models.Manager["Ticket"]):
             .order_by("distance")
         )
         if category:
-            qs = qs.filter(category=category)
+            qs = qs.filter(
+                models.Q(category=category) | models.Q(ticket_tags__tag__slug=category)
+            ).distinct()
         return list(qs)
 
     def rolling_baseline(
@@ -800,7 +808,9 @@ class TicketManager(models.Manager["Ticket"]):
         since = timezone.now() - timedelta(days=days)
         qs = self.filter(created_at__gte=since)
         if category:
-            qs = qs.filter(category=category)
+            qs = qs.filter(
+                models.Q(category=category) | models.Q(ticket_tags__tag__slug=category)
+            ).distinct()
 
         total_minutes = days * 24 * 60
         n_buckets = max(1, total_minutes // window_minutes)
@@ -1014,6 +1024,121 @@ class Ticket(BaseModel):
         return TicketEmbedding.objects.update_or_create(
             ticket=self, defaults={"model": model_name, "embedding": embedding}
         )[0]
+
+    @property
+    def tag_slugs(self) -> list[str]:
+        """Ordered tag slugs attached to this ticket (`tags[0]` is primary)."""
+        prefetched = getattr(self, "_prefetched_objects_cache", {}).get("ticket_tags")
+        if prefetched is not None:
+            rows = sorted(
+                prefetched,
+                key=lambda r: (
+                    not r.is_primary,
+                    -(r.confidence if r.confidence is not None else -1.0),
+                    r.created_at,
+                ),
+            )
+            slugs = [r.tag.slug for r in rows]
+        else:
+            slugs = list(
+                self.ticket_tags.select_related("tag")
+                .order_by("-is_primary", "-confidence", "created_at")
+                .values_list("tag__slug", flat=True)
+            )
+        if slugs:
+            return slugs
+        return [self.category] if self.category else []
+
+    @property
+    def primary_tag(self) -> str | None:
+        """The primary tag slug determining ownership and SLA."""
+        slugs = self.tag_slugs
+        return slugs[0] if slugs else self.category
+
+    def set_tags(
+        self,
+        tags: Sequence[tuple[str, float | None]] | Sequence[str],
+        *,
+        source: str = "ai",
+        max_tags: int = 3,
+    ) -> list[str]:
+        """Atomically replace attached `TicketTag` rows and sync legacy `Ticket.category`."""
+        from django.db import transaction
+        from apps.categories.models import Tag
+
+        normalized: list[tuple[str, float | None]] = []
+        seen: set[str] = set()
+        for entry in tags:
+            if isinstance(entry, str):
+                slug, conf = entry, None
+            else:
+                slug, conf = entry
+            slug = (slug or "").strip()
+            if not slug or slug in seen:
+                continue
+            seen.add(slug)
+            normalized.append((slug, conf))
+            if len(normalized) >= max_tags:
+                break
+
+        with transaction.atomic():
+            TicketTag.objects.filter(ticket=self).delete()
+            if normalized:
+                tag_map = {t.slug: t for t in Tag.objects.filter(slug__in=[s for s, _ in normalized])}
+                rows_to_create: list[TicketTag] = []
+                for idx, (slug, conf) in enumerate(normalized):
+                    tag_obj = tag_map.get(slug)
+                    if tag_obj is None:
+                        continue
+                    rows_to_create.append(
+                        TicketTag(
+                            ticket=self,
+                            tag=tag_obj,
+                            is_primary=(idx == 0),
+                            confidence=conf,
+                            source=source,
+                        )
+                    )
+                if rows_to_create:
+                    TicketTag.objects.bulk_create(rows_to_create)
+            primary = normalized[0][0] if normalized else None
+            if self.category != primary:
+                self.category = primary
+                self.save(update_fields=["category"])
+
+        # Clear prefetch cache so subsequent reads reflect the new rows.
+        cache = getattr(self, "_prefetched_objects_cache", None)
+        if isinstance(cache, dict):
+            cache.pop("ticket_tags", None)
+        return [s for s, _ in normalized]
+
+
+class TicketTag(BaseModel):
+    """Join table for multi-label tags on a ticket; index 0 (`is_primary=True`) owns routing & SLA."""
+
+    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="ticket_tags")
+    tag = models.ForeignKey(
+        "categories.Category", on_delete=models.PROTECT, related_name="ticket_tags"
+    )
+    is_primary = models.BooleanField(default=False)
+    confidence = models.FloatField(null=True, blank=True)
+    source = models.CharField(max_length=20, default="ai")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta(BaseModel.Meta):
+        db_table = "ticket_tags"
+        ordering = ["-is_primary", "-confidence", "created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["ticket", "tag"], name="uq_ticket_tags_ticket_tag"),
+            models.UniqueConstraint(
+                fields=["ticket"],
+                condition=models.Q(is_primary=True),
+                name="uq_ticket_tags_one_primary",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.ticket.public_id}:{self.tag.slug}"
 
 
 class TicketEmbedding(models.Model):

@@ -261,7 +261,12 @@ export default function TicketBoard({
                           </Badge>
                         )}
                         {c.priority && <PriorityChip priority={c.priority} />}
-                        {c.category && <span>{categories.find((k) => k.slug === c.category)?.name ?? humanize(c.category)}</span>}
+                        {(c.tags && c.tags.length > 0 ? c.tags : c.category ? [c.category] : []).map((slug, idx) => (
+                          <span key={slug} className={idx === 0 ? "font-medium" : "text-muted-foreground"}>
+                            {idx === 0 ? "" : "· "}
+                            {categories.find((k) => k.slug === slug)?.name ?? humanize(slug)}
+                          </span>
+                        ))}
                       </div>
                       <div className="mt-1.5 flex flex-col gap-1 text-xs">
                         <span className="truncate text-muted-foreground">

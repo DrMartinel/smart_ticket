@@ -38,6 +38,7 @@ class EmitSignalsNode(BaseNode[TriageState]):
             classification=ClassificationSignals(
                 category_choice=state.category_choice,
                 category_confidence=state.category_confidence,
+                tags=state.tag_scores,
             ),
             injection_detected=state.injection_detected,
         )

@@ -25,9 +25,13 @@ from infrastructure.dtos import (
     AgentTurnResponse,
     AIRunRequest,
     AIRunResponse,
+    CategoryOptimizeRequest,
+    CategoryOptimizeResponse,
     CategoryOption,
     EmbedRequest,
     EmbedResponse,
+    GenerateCategorySeedsRequest,
+    GenerateCategorySeedsResponse,
     KbSearchRequest,
     KbSearchResponse,
     PiiDetectRequest,
@@ -144,6 +148,38 @@ class AIEngineClient:
             return TicketDraftResponse.model_validate(
                 self._post(
                     "/v1/agent/ticket-draft", request, read_timeout=settings.MODEL_TIMEOUT_SEC
+                )
+            )
+        except (httpx.HTTPError, ValueError) as e:
+            raise AIEngineUnavailable(str(e)) from e
+
+    def optimize_category_description(
+        self, request: CategoryOptimizeRequest
+    ) -> CategoryOptimizeResponse:
+        """Evaluates and optionally improves a category description via Jev. Raises
+        `AIEngineUnavailable` on any failure."""
+        try:
+            return CategoryOptimizeResponse.model_validate(
+                self._post(
+                    "/v1/optimize-category-description",
+                    request,
+                    read_timeout=300.0,
+                )
+            )
+        except (httpx.HTTPError, ValueError) as e:
+            raise AIEngineUnavailable(str(e)) from e
+
+    def generate_category_seeds(
+        self, request: GenerateCategorySeedsRequest
+    ) -> GenerateCategorySeedsResponse:
+        """Generates synthetic seed tickets for a category. Raises `AIEngineUnavailable`
+        on any failure."""
+        try:
+            return GenerateCategorySeedsResponse.model_validate(
+                self._post(
+                    "/v1/generate-category-seeds",
+                    request,
+                    read_timeout=120.0,
                 )
             )
         except (httpx.HTTPError, ValueError) as e:

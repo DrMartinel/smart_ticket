@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from apps.tickets.domain.patterns import PIILevel
 from infrastructure.dtos import (
@@ -66,13 +66,16 @@ class ReasonCode(StrEnum):
     # No longer produced: the trust score was removed (ADR-0071). Kept so decisions
     # persisted before that still deserialize.
     TRUST_BELOW_ROUTE = "trust_below_route_threshold"
-    # Jev chose no category, or one it was unsure of (ADR-0017)
+    # Jev chose no category, or one it was unsure of (ADR-0017) — kept for historical deserialization
     CATEGORY_LOW_CONFIDENCE = "category_low_confidence"
-    # The category set has no category, or no security category, or Jev chose
-    # one outside it (ADR-0049)
+    # The tag set has no tag, or no security tag, or Jev chose one outside it (ADR-0049)
     CATEGORY_SET_INVALID = "category_set_invalid"
-    # Jev's category is one a manager hasn't made routable (ADR-0049)
+    # Jev's category is one a manager hasn't made routable (ADR-0049) — kept for historical deserialization
     CATEGORY_NOT_ROUTABLE = "category_not_routable"
+    # Multi-label tag scoring: no tag scored >= threshold (0.65)
+    TAG_LOW_CONFIDENCE = "tag_low_confidence"
+    # At least one matched tag is in shadow mode (is_routable=False)
+    TAG_NOT_ROUTABLE = "tag_not_routable"
     # degraded
     AI_ENGINE_UNAVAILABLE = "ai_engine_unavailable"
     EMBEDDING_UNAVAILABLE = "embedding_unavailable"
@@ -207,6 +210,7 @@ class RoutingDecision(BaseModel):
     reason_detail: str = ""
     gate_failed: str | None = None
     category: str | None = None
+    tags: list[str] = Field(default_factory=list)
     queue: ReviewQueue | None = None
     priority: int = 3
     draft_payload: dict[str, Any] | None = None
@@ -248,9 +252,11 @@ class RoutingDecision(BaseModel):
         draft_payload: dict[str, Any] | None = None,
         gate_failed: str | None = None,
         category: str | None = None,
+        tags: list[str] | None = None,
     ) -> RoutingDecision:
         """Builds a HITL decision for `queue`."""
-
+        resolved_tags = list(tags) if tags is not None else ([category] if category else [])
+        primary = resolved_tags[0] if resolved_tags else category
         return cls(
             branch=Branch.HITL,
             reason_code=reason_code,
@@ -259,7 +265,8 @@ class RoutingDecision(BaseModel):
             queue=ReviewQueue(queue),
             priority=priority,
             draft_payload=draft_payload,
-            category=category,
+            category=primary,
+            tags=resolved_tags,
         )
 
     @classmethod
@@ -270,15 +277,18 @@ class RoutingDecision(BaseModel):
         *,
         detail: str = "",
         gate_failed: str | None = None,
+        tags: list[str] | None = None,
     ) -> RoutingDecision:
-        """Builds an AUTO_ROUTE decision to the team of `category`, or the fallback team."""
-
+        """Builds an AUTO_ROUTE decision to the team of `category` (`tags[0]`), or the fallback team."""
+        resolved_tags = list(tags) if tags is not None else ([category] if category else [])
+        primary = resolved_tags[0] if resolved_tags else category
         return cls(
             branch=Branch.AUTO_ROUTE,
             reason_code=reason_code,
             reason_detail=detail or reason_code.value,
             gate_failed=gate_failed,
-            category=category,
+            category=primary,
+            tags=resolved_tags,
         )
 
 
@@ -287,6 +297,42 @@ class Router:
     """Chooses the `Branch` for a ticket's signals and proposal, under `thresholds`."""
 
     thresholds: Thresholds
+
+    def _raw_tag_slugs(self, signals: TrustSignals) -> list[str]:
+        """All tag slugs reported in `signals.classification`, in descending score order."""
+        c = signals.classification
+        if c.tags:
+            return [t.slug for t in c.tags]
+        if c.category_choice is not None:
+            return [c.category_choice]
+        return []
+
+    def matched_tags(self, signals: TrustSignals, categories: CategorySet) -> list[str]:
+        """Matched active tag slugs (`score >= min_confidence`, max 3), with any security tag
+        ordered first so security handling takes precedence."""
+        if not categories.is_usable():
+            return []
+        min_conf = self.thresholds.classification.min_confidence
+        c = signals.classification
+        if c.tags:
+            scored = sorted(
+                (t for t in c.tags if t.score >= min_conf),
+                key=lambda item: (-item.score, item.slug),
+            )
+            slugs = [t.slug for t in scored[:3]]
+        elif c.category_choice is not None and c.category_confidence >= min_conf:
+            slugs = [c.category_choice]
+        else:
+            slugs = []
+
+        metas = [categories.get(s) for s in slugs]
+        if any(m is None for m in metas):
+            return []
+        valid_metas = [m for m in metas if m is not None]
+        # Security tag takes precedence as primary tag.
+        security = [m.slug for m in valid_metas if m.is_security]
+        non_security = [m.slug for m in valid_metas if not m.is_security]
+        return [*security, *non_security][:3]
 
     def route(
         self,
@@ -301,6 +347,7 @@ class Router:
             return gated
 
         evidence = self.evidence_doubt(signals, categories)
+        matched = self.matched_tags(signals, categories)
         category = self.team_category(signals, categories)
 
         # A proposal kind the router has no branch for reaches a person.
@@ -308,20 +355,30 @@ class Router:
             proposal.root, (NoRunbookProposal, RunbookProposal, InsufficientContext)
         ):
             return RoutingDecision.hitl(
-                ReasonCode.SCHEMA_INVALID, queue=ReviewQueue.LOW_CONFIDENCE.value
+                ReasonCode.SCHEMA_INVALID,
+                queue=ReviewQueue.LOW_CONFIDENCE.value,
+                tags=matched,
             )
 
         # ── Auto-route ──
-        # The ticket's category is Jev's, never the LLM's (ADR-0017). A doubt is
+        # The ticket's tags are Jev's, never the LLM's (ADR-0017). A doubt is
         # recorded as the reason and never changes the team (ADR-0066). A runbook
         # proposal is advice for the resolver, never a gate (ADR-0072).
         doubt = evidence or self.proposal_doubt(signals, proposal, categories)
+        if doubt is ReasonCode.TAG_NOT_ROUTABLE:
+            return RoutingDecision.hitl(
+                ReasonCode.TAG_NOT_ROUTABLE,
+                queue=ReviewQueue.LOW_CONFIDENCE.value,
+                category=matched[0] if matched else None,
+                tags=matched,
+            )
         if doubt is not None:
-            return RoutingDecision.auto_route(doubt, category)
+            return RoutingDecision.auto_route(doubt, category, tags=matched)
         return RoutingDecision.auto_route(
             ReasonCode.ALL_CHECKS_PASSED,
             category,
             detail="all auto-route checks passed",
+            tags=matched,
         )
 
     def evidence_doubt(self, signals: TrustSignals, categories: CategorySet) -> ReasonCode | None:
@@ -331,10 +388,9 @@ class Router:
         if handoff is not None and ReasonCode(handoff) not in AGENT_ROUTABLE_HANDOFFS:
             return ReasonCode(handoff)
 
-        # A set with no security category or a blank description, or Jev's choice outside it
-        # (ADR-0049).
-        chosen = signals.classification.category_choice
-        if not categories.is_usable() or (chosen is not None and categories.get(chosen) is None):
+        # A set with no security tag or a blank description, or Jev's choice outside it (ADR-0049).
+        raw_slugs = self._raw_tag_slugs(signals)
+        if not categories.is_usable() or any(categories.get(s) is None for s in raw_slugs):
             return ReasonCode.CATEGORY_SET_INVALID
 
         # Before the schema check: a run refused before the LLM has no proposal, and its reason is
@@ -352,28 +408,31 @@ class Router:
         proposal: LLMProposalEnvelope | None,
         categories: CategorySet,
     ) -> ReasonCode | None:
-        """The first doubt about a ticket's proposal or category, or None."""
+        """The first doubt about a ticket's proposal or tags, or None."""
 
         # No proposal: the LLM's reply did not parse into one.
         if proposal is None:
             return ReasonCode.SCHEMA_INVALID
         if isinstance(proposal.root, InsufficientContext):
             return ReasonCode.INSUFFICIENT_CONTEXT
-        c = signals.classification
-        chosen = categories.get(c.category_choice)
-        if chosen is not None and not chosen.is_routable:
-            return ReasonCode.CATEGORY_NOT_ROUTABLE
-        if chosen is None or c.category_confidence < self.thresholds.classification.min_confidence:
-            return ReasonCode.CATEGORY_LOW_CONFIDENCE
+        matched = self.matched_tags(signals, categories)
+        if not matched:
+            return ReasonCode.TAG_LOW_CONFIDENCE
+        metas = [categories.get(slug) for slug in matched]
+        if any(m is not None and not m.is_routable for m in metas):
+            return ReasonCode.TAG_NOT_ROUTABLE
         return None
 
     def team_category(self, signals: TrustSignals, categories: CategorySet) -> str | None:
-        """Jev's category when its team may be given tickets automatically, else None for the
+        """Primary tag when all matched tags are routable and usable, else None for the
         fallback team (ADR-0066)."""
-        chosen = categories.get(signals.classification.category_choice)
-        if not categories.is_usable() or chosen is None or not chosen.is_routable:
+        matched = self.matched_tags(signals, categories)
+        if not matched:
             return None
-        return chosen.slug
+        metas = [categories.get(slug) for slug in matched]
+        if any(m is None or not m.is_routable for m in metas):
+            return None
+        return matched[0]
 
     def hard_gate(self, signals: TrustSignals) -> RoutingDecision | None:
         """The decision of the first hard gate the signals' policy fails, in order, or None."""
@@ -420,4 +479,5 @@ class Router:
             self.team_category(signals, categories),
             detail=f"degraded: {reason_code.value}",
             gate_failed=reason_code.value,
+            tags=self.matched_tags(signals, categories),
         )

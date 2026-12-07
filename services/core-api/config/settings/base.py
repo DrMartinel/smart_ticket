@@ -716,6 +716,10 @@ CELERY_BEAT_SCHEDULE["agent-sweep"] = {
     "task": "agent.sweep",
     "schedule": AGENT_SWEEP_INTERVAL_SEC,
 }
+CELERY_BEAT_SCHEDULE["categories-review-drift-sweep"] = {
+    "task": "categories.review_drift_sweep",
+    "schedule": 3600.0,
+}
 CELERY_TASK_ROUTES = {
     "agent.run_turn": {"queue": "agent"},
     "infra.ticket_cues": {"queue": "infra"},

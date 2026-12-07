@@ -145,7 +145,11 @@ def ticket_detail(request: AuthedRequest, public_id: str) -> Ticket:
 @require(Permission.REQUESTER_TICKET_STATUS, agent=AgentTier.READ)
 def get_ticket(request: AuthedRequest, public_id: str) -> Ticket:
     try:
-        return Ticket.objects.visible_to(request.auth.user).get(public_id=public_id)
+        return (
+            Ticket.objects.visible_to(request.auth.user)
+            .prefetch_related("ticket_tags__tag")
+            .get(public_id=public_id)
+        )
     except Ticket.DoesNotExist as e:
         raise HttpError(404, "ticket not found") from e
 
@@ -193,6 +197,7 @@ def reassign(request: AuthedRequest, public_id: str, payload: ReassignIn) -> Tic
             to_user=payload.to_user,
             to_team=payload.to_team,
             to_category=payload.to_category,
+            to_tags=payload.to_tags,
             reason_code=payload.reason_code,
             note=payload.note,
             expected_version=payload.expected_version,

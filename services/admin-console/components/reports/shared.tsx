@@ -26,7 +26,8 @@ export type ReportTab =
   | "rollout"
   | "security"
   | "incidents"
-  | "notifications";
+  | "notifications"
+  | "tags";
 
 const leads = (user: CurrentUser) => (user.teams ?? []).filter((t) => t.role === "lead").map((t) => t.team);
 const allTeams = (user: CurrentUser) => canEverywhere(user, P.reportsTeams);
@@ -40,6 +41,7 @@ export function reportTabs(user: CurrentUser): { key: ReportTab; label: string }
     { key: "reviewers", label: "Reviewers", show: canEverywhere(user, P.reportsOperations) },
     { key: "kb", label: "KB", show: can(user, P.reportsKb) },
     { key: "csat", label: "CSAT", show: supervisor },
+    { key: "tags", label: "Tags", show: can(user, P.categoriesRead) || canEverywhere(user, P.reportsOperations) },
     { key: "rollout", label: "Rollout", show: can(user, P.reportsRollout) },
     { key: "security", label: "Security", show: can(user, P.reportsSecurity) },
     { key: "incidents", label: "Incidents", show: can(user, P.reportsIncidents) },

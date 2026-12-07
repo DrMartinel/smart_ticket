@@ -18,7 +18,7 @@ from apps.accounts.models import Department, User
 from apps.accounts.domain.access import Access
 from apps.accounts.domain.catalog import Permission
 from apps.audit.models import AuditLog
-from apps.categories.models import Category
+from apps.categories.models import Category, Tag
 from apps.core.errors import CodedError
 from apps.notifications.services.notifier import Notice, notifier
 from apps.notifications.domain.vocabulary import NotificationEvent
@@ -80,6 +80,7 @@ class ReassignRequest:
     reason_code: ReassignReason
     note: str
     expected_version: int
+    to_tags: list[str] | None = None
 
 
 def today(team: Department | None = None) -> date:
@@ -155,11 +156,12 @@ class Assignment:
             self.record_failure(ticket, failure, {})
 
     def team_for(self, ticket: Ticket) -> Department | None:
-        """Security's team for a ticket security holds; else the team owning its confirmed category,
+        """Security's team for a ticket security holds; else the team owning its primary tag,
         else the fallback team (BR-F2-06)."""
         if ticket.is_held_by_security():
             return Department.objects.of_security()
-        owner = Department.objects.owning(ticket.category) if ticket.category else None
+        primary = ticket.primary_tag
+        owner = Department.objects.owning(primary) if primary else None
         return owner or Department.objects.fallback()
 
     def set_team(
@@ -687,7 +689,17 @@ class Assignment:
             )
             if not takes_over:
                 self.check_reassigner(actor, ticket, current, target)
-            category = self.category_for(ticket, current, target, request.to_category)
+            requested_tags = (
+                [t.strip() for t in request.to_tags if t and t.strip()][:3]
+                if request.to_tags is not None
+                else None
+            )
+            if requested_tags:
+                Tag.objects.require_many(requested_tags)
+                asked_primary: str | None = requested_tags[0]
+            else:
+                asked_primary = request.to_category
+            category = self.category_for(ticket, current, target, asked_primary)
             self.lock(target)
             if request.to_user:
                 member = target.members().filter(username=request.to_user).first()
@@ -700,7 +712,18 @@ class Assignment:
             else:
                 member = self.pick(target).member
             masked, _ = mask_regex_tier(note)
-            before_category = ticket.category
+            before_category = ticket.primary_tag
+            before_tags = ticket.tag_slugs
+            if requested_tags:
+                new_tags = [category, *[t for t in requested_tags if t != category]][:3] if category else requested_tags
+            elif category != before_category:
+                new_tags = (
+                    [category, *[t for t in before_tags if t not in (before_category, category)]][:3]
+                    if category
+                    else []
+                )
+            else:
+                new_tags = list(before_tags)
             Reassignment.objects.create(
                 ticket=ticket,
                 from_user=ticket.assigned_to,
@@ -709,23 +732,31 @@ class Assignment:
                 to_team=target,
                 from_category=before_category,
                 to_category=category,
+                from_tags=before_tags,
+                to_tags=new_tags,
                 reason_code=request.reason_code.value,
                 note_masked=masked,
                 actor=actor,
             )
-            if category != before_category:
-                ticket.category = category
-                ticket.save(update_fields=["category"])
+            tags_changed = new_tags != before_tags or category != before_category
+            if tags_changed:
+                ticket.set_tags(new_tags, source="human")
                 EvalCandidate.objects.create(
                     ticket=ticket,
                     source="reroute",
-                    ai_prediction={"category": before_category},
-                    human_truth={"category": category, "reason_code": request.reason_code.value},
+                    ai_prediction={"category": before_category, "tags": before_tags},
+                    human_truth={
+                        "category": category,
+                        "tags": new_tags,
+                        "reason_code": request.reason_code.value,
+                    },
                 )
             payload = {
                 "from_team": current.slug if current else None,
                 "from_category": before_category,
                 "to_category": category,
+                "from_tags": before_tags,
+                "to_tags": new_tags,
                 "reason_code": request.reason_code.value,
                 "note_masked": masked,
             }
@@ -810,7 +841,7 @@ class Assignment:
         """Security staff act only on security tickets (BR-F2-04)."""
         if not Access.of(actor).holds(
             Permission.TICKETS_ALL_CATEGORIES
-        ) and not Category.objects.is_security(ticket.category):
+        ) and not Tag.objects.any_security(ticket.tag_slugs):
             raise TeamError(403, TeamRefusal.NOT_ALLOWED, "security works security tickets only")
 
     def category_for(

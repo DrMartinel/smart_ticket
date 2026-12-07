@@ -299,6 +299,30 @@ export default function TicketView({
   const guess = categories.some((c) => c.slug === detail.ai?.category) ? (detail.ai?.category ?? null) : null;
   const category = detail.category ?? guess;
   const runbookItem = detail.reviews.find((r) => r.queue === "runbook_approval") ?? null;
+  const ticketTags =
+    detail.tags && detail.tags.length > 0
+      ? detail.tags
+      : detail.category
+        ? [detail.category]
+        : [];
+  const aiTags =
+    detail.ai?.tags && detail.ai.tags.length > 0
+      ? detail.ai.tags
+      : detail.ai?.category
+        ? [{ slug: detail.ai.category, score: detail.ai.category_confidence ?? 0 }]
+        : [];
+  const renderTagChips = (slugs: string[]) =>
+    slugs.length > 0 ? (
+      <div className="flex flex-wrap gap-1.5">
+        {slugs.map((slug, idx) => (
+          <Badge key={slug} variant={idx === 0 ? "info" : "neutral"}>
+            {idx === 0 ? `★ ${categoryName(slug) ?? slug}` : categoryName(slug) ?? slug}
+          </Badge>
+        ))}
+      </div>
+    ) : (
+      "Not set"
+    );
   const mayReveal = can(user, P.piiReveal);
   const canReply = can(user, P.ticketsComment);
   const canFill = can(user, P.ticketsFieldsWrite);
@@ -340,12 +364,17 @@ export default function TicketView({
             </p>
           )}
         </div>
-        {detail.ai?.category && (
-          <p>
-            The AI&apos;s choice: <strong>{categoryName(detail.ai.category)}</strong>
-            {detail.ai.category_confidence !== null && ` · ${percent(detail.ai.category_confidence, 0)} sure`}
-            {!guess && categories.length > 0 && " · no longer a type"}
-          </p>
+        {aiTags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span>The AI&apos;s tags:</span>
+            {aiTags.map((t, idx) => (
+              <Badge key={t.slug} variant={idx === 0 ? "info" : "neutral"}>
+                {idx === 0 ? "★ " : ""}
+                {categoryName(t.slug) ?? t.slug} ({percent(t.score, 0)})
+              </Badge>
+            ))}
+            {!guess && categories.length > 0 && <span className="text-muted-foreground">· no longer active</span>}
+          </div>
         )}
         {detail.ai?.degraded_reason && detail.ai.degraded_reason !== decision?.reason_code && (
           <p className="text-muted-foreground">{reasonText(detail.ai.degraded_reason)}</p>
@@ -480,6 +509,7 @@ export default function TicketView({
               key={formDraft?.action_id ?? "own"}
               draftKey={formDraftKey}
               aiCategory={guess}
+              aiTags={aiTags.map((t) => t.slug)}
               hasProposal={Boolean(detail.ai?.proposed_intent)}
               submitting={busy}
               initial={(formDraft?.arguments.payload ?? {}) as Partial<ReviewDecisionPayload>}
@@ -491,6 +521,7 @@ export default function TicketView({
               draftKey={formDraftKey}
               retired={!guess && categories.length > 0 ? (detail.ai?.category ?? null) : null}
               category={category}
+              tags={ticketTags.length > 0 ? ticketTags : aiTags.map((t) => t.slug)}
               fromAi={category !== null && category === detail.ai?.category}
               submitting={busy}
               initial={(formDraft?.arguments.payload ?? {}) as Partial<ReviewDecisionPayload>}
@@ -584,8 +615,8 @@ export default function TicketView({
             <dd>
               <StatusChip name={detail.status.name} color={detail.status.color} />
             </dd>
-            <dt className="text-muted-foreground">Type</dt>
-            <dd>{categoryName(detail.category) ?? "Not set"}</dd>
+            <dt className="text-muted-foreground">Tags</dt>
+            <dd>{renderTagChips(ticketTags)}</dd>
             <dt className="text-muted-foreground">Team</dt>
             <dd>{teamName ?? "None"}</dd>
             {(detail.incident || (can(user, P.incidentsManage) && !resolved)) && (
@@ -864,8 +895,8 @@ export default function TicketView({
                 <Facts termWidth="140px">
                   <dt className="text-muted-foreground">Finished</dt>
                   <dd>{dateTime(detail.resolved_at)}</dd>
-                  <dt className="text-muted-foreground">Type</dt>
-                  <dd>{categoryName(detail.category) ?? "Not set"}</dd>
+                  <dt className="text-muted-foreground">Tags</dt>
+                  <dd>{renderTagChips(ticketTags)}</dd>
                   <dt className="text-muted-foreground">Handled by</dt>
                   <dd>{ownerText(detail, user.username)}</dd>
                   {lifecycle?.field_values
@@ -1074,6 +1105,7 @@ export default function TicketView({
           team: detail.assigned_team,
           assignee: detail.assignee,
           category: detail.category,
+          tags: ticketTags,
           version: detail.version,
         }}
       />

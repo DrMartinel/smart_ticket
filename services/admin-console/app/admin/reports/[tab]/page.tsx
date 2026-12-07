@@ -18,6 +18,7 @@ import {
   SecurityReport,
   SlaReport,
 } from "@/components/reports/ReportViews";
+import { TagsReport } from "@/components/reports/TagsReport";
 import { ReportTabs, reportTabs, type ReportTab } from "@/components/reports/shared";
 import { useRequireAuth } from "@/lib/auth";
 
@@ -45,6 +46,7 @@ export default function ReportPage() {
     security: <SecurityReport />,
     incidents: <IncidentsReport />,
     notifications: <NotificationsReport />,
+    tags: <TagsReport />,
   };
   return (
     <Page>

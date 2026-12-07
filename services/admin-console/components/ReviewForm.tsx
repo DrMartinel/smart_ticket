@@ -8,13 +8,14 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { CategorySelect } from "@/components/CategorySelect";
+import { TagSelect } from "@/components/TagSelect";
 
 export interface ReviewDecisionPayload {
   action_taken: "approve" | "reject" | "reroute" | "escalate";
   kb_verdict: "correct" | "wrong" | "partial" | "not_applicable" | null;
   category_verdict: "correct" | "wrong" | null;
   corrected_category: string | null;
+  corrected_tags?: string[] | null;
   corrected_kb_id: string | null;
   override_reason: string | null;
   time_spent_sec: number;
@@ -51,6 +52,7 @@ const CATEGORY_VERDICTS = ["correct", "wrong"];
  */
 export default function ReviewForm({
   aiCategory,
+  aiTags,
   hasProposal = false,
   draftKey,
   submitting,
@@ -58,6 +60,7 @@ export default function ReviewForm({
   initial = {},
 }: {
   aiCategory: string | null;
+  aiTags?: string[];
   hasProposal?: boolean;
   // Where the unsent answers are kept.
   draftKey: string;
@@ -72,9 +75,15 @@ export default function ReviewForm({
     `${draftKey}verdict`,
     CATEGORY_VERDICTS.includes(initial.category_verdict ?? "") ? initial.category_verdict! : null,
   );
-  const [correctedCategory, setCorrectedCategory] = useDraft(
-    `${draftKey}type`,
-    initial.corrected_category ?? "",
+  const initialTags =
+    initial.corrected_tags && initial.corrected_tags.length > 0
+      ? initial.corrected_tags
+      : initial.corrected_category
+        ? [initial.corrected_category]
+        : [];
+  const [correctedTags, setCorrectedTags] = useDraft<string[]>(
+    `${draftKey}tags`,
+    initialTags,
   );
   const [action, setAction] = useDraft<ReviewDecisionPayload["action_taken"]>(
     `${draftKey}action`,
@@ -88,6 +97,7 @@ export default function ReviewForm({
   }, []);
 
   const requiresReason = action !== "approve";
+  const shownTags = aiTags && aiTags.length > 0 ? aiTags : aiCategory ? [aiCategory] : [];
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,15 +106,17 @@ export default function ReviewForm({
       setError("Say why: anything other than Accept/Approve needs a brief reason.");
       return;
     }
-    if (categoryVerdict === "wrong" && !correctedCategory) {
-      setError("Pick the right category.");
+    if (categoryVerdict === "wrong" && correctedTags.length === 0) {
+      setError("Pick at least one right tag.");
       return;
     }
+    const chosen = categoryVerdict === "wrong" ? correctedTags : null;
     onSubmit({
       action_taken: action,
       kb_verdict: null,
       category_verdict: categoryVerdict,
-      corrected_category: categoryVerdict === "wrong" ? correctedCategory || null : null,
+      corrected_category: chosen && chosen.length > 0 ? chosen[0] : null,
+      corrected_tags: chosen && chosen.length > 0 ? chosen : null,
       corrected_kb_id: null,
       override_reason: requiresReason ? overrideReason.trim() : null,
       time_spent_sec: Math.round((Date.now() - startedAt.current) / 1000),
@@ -113,9 +125,11 @@ export default function ReviewForm({
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="text-sm font-medium">
-          {aiCategory ? `Is "${aiCategory}" the right category?` : "Is the category right?"}
+      <div className="flex flex-wrap items-start gap-3">
+        <span className="pt-1 text-sm font-medium">
+          {shownTags.length > 0
+            ? `Are ${shownTags.map((t) => `"${t}"`).join(", ")} the right tags?`
+            : "Are the tags right?"}
         </span>
         <Segmented
           options={[
@@ -126,12 +140,13 @@ export default function ReviewForm({
           onChange={setCategoryVerdict}
         />
         {categoryVerdict === "wrong" && (
-          <CategorySelect
-            className="w-56"
-            value={correctedCategory}
-            blank="Choose the right category…"
-            onValueChange={(v) => setCorrectedCategory(v)}
-            aria-label="Correct category"
+          <TagSelect
+            multiple
+            className="w-64"
+            values={correctedTags}
+            onValuesChange={setCorrectedTags}
+            placeholder="Add right tag…"
+            aria-label="Correct tags"
           />
         )}
       </div>

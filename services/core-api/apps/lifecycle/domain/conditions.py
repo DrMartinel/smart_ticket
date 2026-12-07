@@ -36,7 +36,8 @@ class ConditionPathSpec:
 CONDITION_PATHS: tuple[ConditionPathSpec, ...] = (
     ConditionPathSpec("ticket.status", "Ticket status key", "string"),
     ConditionPathSpec("ticket.status_kind", "Ticket status kind", "string"),
-    ConditionPathSpec("ticket.category", "Ticket category", "string"),
+    ConditionPathSpec("ticket.category", "Ticket primary tag", "string"),
+    ConditionPathSpec("ticket.tags", "Ticket tags", "list"),
     ConditionPathSpec("ticket.priority", "Ticket priority", "string"),
     ConditionPathSpec("ticket.assigned_team", "Assigned team slug", "string"),
     ConditionPathSpec("ticket.assignee", "Assignee username", "string"),
@@ -180,9 +181,17 @@ def evaluate_clause(clause: Mapping[str, Any], payload: Mapping[str, Any]) -> bo
     if op is ConditionOp.NEQ:
         return bool(actual != expected)
     if op is ConditionOp.IN:
-        return isinstance(expected, list) and actual in expected
+        if not isinstance(expected, list):
+            return False
+        if isinstance(actual, list):
+            return any(item in expected for item in actual)
+        return actual in expected
     if op is ConditionOp.NOT_IN:
-        return isinstance(expected, list) and actual not in expected
+        if not isinstance(expected, list):
+            return False
+        if isinstance(actual, list):
+            return all(item not in expected for item in actual)
+        return actual not in expected
     if op is ConditionOp.CONTAINS:
         if isinstance(actual, str) and isinstance(expected, str):
             return expected.lower() in actual.lower()

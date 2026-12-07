@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import logging
 from typing import Any
 
@@ -35,14 +36,21 @@ class CueProfiles:
         """The templates `slug` carries; one the code no longer offers is skipped."""
         if slug is None:
             return frozenset()
+        return self.baseline_many([slug])
+
+    def baseline_many(self, slugs: Sequence[str]) -> frozenset[str]:
+        """Deduplicated union of cue templates carried across all matched `slugs`."""
+        cleaned = [s for s in slugs if s]
+        if not cleaned:
+            return frozenset()
         names = list(
-            CategoryCueTemplate.objects.filter(category__slug=slug).values_list(
-                "template", flat=True
-            )
+            CategoryCueTemplate.objects.filter(category__slug__in=cleaned)
+            .order_by("sort_order", "template")
+            .values_list("template", flat=True)
         )
         kept = {n for n in names if n in BASELINE_OFFERED}
         for name in set(names) - kept:
-            logger.warning("infra: category %s carries unknown cue template %r", slug, name)
+            logger.warning("infra: tags %s carry unknown cue template %r", cleaned, name)
         return frozenset(kept)
 
     def replace(self, actor: User, slug: str, templates: list[str], reason: str) -> list[str]:

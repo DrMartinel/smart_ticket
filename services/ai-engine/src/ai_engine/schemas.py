@@ -198,3 +198,23 @@ class TicketDraftRequest(BaseModel):
 class TicketDraftResponse(BaseModel):
     subject: str
     body: str
+
+
+from ai_engine.graph.nodes.classify_category.schemas import (  # noqa: E402, F401
+    CategoryMetricsOut,
+    CategoryOptimizeRequest,
+    CategoryOptimizeResponse,
+    ClassifyBatchItem,
+    ClassifyBatchRequest,
+    ClassifyBatchResponse,
+    ClassifyBatchResult,
+    EvalMetricsOut,
+    GenerateCategorySeedsRequest,
+    GenerateCategorySeedsResponse,
+    LabeledMaskedCase,
+    OptimizeCandidateOut,
+    OptimizeRoundOut,
+    SampleMisclassificationOut,
+    SeedReviewSummaryOut,
+    SyntheticSeedOut,
+)

@@ -1374,8 +1374,8 @@ export const TOURS: Tour[] = [
     audience: (u) => can(u, P.categoriesRead) || can(u, P.infraCustomersManage),
     steps: [
       {
-        title: w("Danh mục phiếu & mô tả cho AI", "Ticket categories & classifier guide"),
-        href: "/admin/settings/categories",
+        title: w("Thẻ phiếu & mô tả cho AI", "Ticket tags & classifier guide"),
+        href: "/admin/settings/tags",
         target: HEADER,
         when: has(P.categoriesRead),
         body: w(

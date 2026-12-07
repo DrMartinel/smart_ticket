@@ -92,7 +92,7 @@ export function TeamForm({
         </label>
       </div>
       <fieldset className="flex flex-wrap gap-x-4 gap-y-1.5" disabled={disabled}>
-        <legend className="pb-1.5 text-xs text-muted-foreground">Categories it owns</legend>
+        <legend className="pb-1.5 text-xs text-muted-foreground">Tags it owns</legend>
         {categoriesError && <CategoryReadError error={categoriesError} onRetry={retryCategories} />}
         {options.map((c) => (
           <label key={c.slug} className="flex items-center gap-1.5">
@@ -112,7 +112,7 @@ export function TeamForm({
       <div className="flex flex-wrap gap-x-6 gap-y-2">
         <label className="flex items-center gap-1.5">
           <Checkbox checked={d.is_fallback} disabled={disabled} onCheckedChange={(on) => onChange({ is_fallback: on === true })} />
-          Fallback (gets tickets whose category no department owns)
+          Fallback (gets tickets whose primary tag no department owns)
         </label>
       </div>
       {!disabled && (

@@ -20,7 +20,48 @@ _DEFINITION = ("description", "is_routable")
 
 
 class CategoryConfig:
-    """Edits a category's display fields, and for a manager its description and `is_routable`."""
+    """Creates and edits ticket categories, auditing every change with a reason."""
+
+    def create(self, actor: User, data: dict[str, Any]) -> Category:
+        """Creates an active category in shadow mode (`is_routable=False`) and audits it."""
+        reason = (data.get("reason") or "").strip()
+        if not reason:
+            raise CategoryError(
+                422, CategoryRefusal.REASON_REQUIRED, "say why the category is created"
+            )
+        if not Access.of(actor).holds(Permission.CATEGORIES_DEFINE):
+            raise CategoryError(
+                403,
+                CategoryRefusal.NOT_ALLOWED,
+                "only a manager creates a category",
+            )
+        slug = data["slug"]
+        with transaction.atomic():
+            if Category.objects.filter(slug=slug).exists():
+                raise CategoryError(
+                    409, CategoryRefusal.CATEGORY_EXISTS, f"category {slug!r} already exists"
+                )
+            category = Category.objects.create(
+                slug=slug,
+                name=data["name"],
+                description=data["description"],
+                sort_order=data.get("sort_order", 50),
+                is_active=True,
+                is_security=False,
+                is_routable=False,
+                version=1,
+            )
+            AuditLog.objects.record(
+                "category_created",
+                actor_type="human",
+                actor_id=actor.id,
+                payload={
+                    "category": category.slug,
+                    "reason": reason,
+                    "after": self.snapshot(category),
+                },
+            )
+        return category
 
     def edit(self, actor: User, slug: str, data: dict[str, Any]) -> Category:
         """Applies the given fields, bumps the version and audits the change."""

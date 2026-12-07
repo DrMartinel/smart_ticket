@@ -114,6 +114,11 @@ export default function TicketTable({
                     <span className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted-foreground">
                       <span>{nextStep(t, user.username)}</span>
                       <span className="num">{t.public_id}</span>
+                      {(t.tags && t.tags.length > 0 ? t.tags : t.category ? [t.category] : []).map((slug, idx) => (
+                        <span key={slug} className={idx === 0 ? "font-medium text-foreground/80" : ""}>
+                          #{slug}
+                        </span>
+                      ))}
                       <span className="contents md:hidden">
                         <StatusChip name={t.status.name} color={t.status.color} />
                         {t.priority && <PriorityChip priority={t.priority} />}
@@ -209,6 +214,7 @@ export default function TicketTable({
             team: giving.ticket.assigned_team,
             assignee: giving.ticket.assignee,
             category: giving.ticket.category,
+            tags: giving.ticket.tags,
             version: giving.ticket.version,
           }}
         />

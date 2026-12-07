@@ -65,6 +65,7 @@ class ReportFacts:
                 | Q(routing_decisions__decided_at__gt=since)
                 | Q(incident_links__linked_at__gt=since)
                 | Q(incident_links__unlinked_at__gt=since)
+                | Q(ticket_tags__created_at__gt=since)
             )
             .distinct()
             .values_list("id", flat=True)
@@ -140,11 +141,12 @@ class ReportFacts:
             .first()
         )
         corrected = decision.corrected_category if decision else None
+        corrected_tags = (decision.corrected_tags or []) if decision else []
         return {
             "created_day": ticket.created_at.astimezone(zone).date(),
             "team": ticket.team.slug if ticket.team else ticket.assigned_team,
             "department": self.department_of(ticket),
-            "category": ticket.category,
+            "category": ticket.primary_tag,
             "priority": ticket.priority,
             "source": ticket.source or "",
             "handed_off_at": handed_off_at,
@@ -167,7 +169,10 @@ class ReportFacts:
             "csat_at": rating.updated_at if rating else None,
             "shadow_branch": shadow.branch if shadow else None,
             "review_action": decision.action_taken if decision else None,
-            "category_corrected": bool(corrected) and corrected != ticket.category,
+            "category_corrected": (
+                (bool(corrected_tags) and corrected_tags != ticket.tag_slugs)
+                or (bool(corrected) and corrected != ticket.primary_tag)
+            ),
             "built_at": now,
         }
 

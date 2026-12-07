@@ -504,7 +504,9 @@ class Reports:
         if priority:
             rows = rows.filter(priority=priority)
         if category:
-            rows = rows.filter(category=category)
+            rows = rows.filter(
+                Q(category=category) | Q(ticket__ticket_tags__tag__slug=category)
+            ).distinct()
         return teams, rows
 
     def sla(
@@ -571,7 +573,9 @@ class Reports:
         if priority:
             clocks = clocks.filter(ticket__priority=priority)
         if category:
-            clocks = clocks.filter(ticket__category=category)
+            clocks = clocks.filter(
+                Q(ticket__category=category) | Q(ticket__ticket_tags__tag__slug=category)
+            ).distinct()
         return clocks.values("ticket").distinct().count()
 
     def sla_tickets(

@@ -21,6 +21,7 @@ from typing import Any
 from ai_engine.graph.build.node import BaseNode
 from ai_engine.graph.nodes.candidate_pool.links import article_titles
 from ai_engine.graph.nodes.classify_category.classifier import classifier
+from ai_engine.graph.nodes.emit_signals.signals import TagScoreOut
 from ai_engine.graph.state import TriageState
 
 
@@ -41,13 +42,17 @@ class ClassifyCategoryNode(BaseNode[TriageState]):
         if self._evidence_above_floor(state):
             top = state.reranked[0]
             title = article_titles([top.article_id]).get(top.article_id)
-        choice = classifier.classify(
+        matched, _all_scores = classifier.classify_tags(
             subject=state.ticket.subject_masked,
             body=state.ticket.body_masked,
             page_title=title,
             categories=state.categories,
         )
-        return {"category_choice": choice.category, "category_confidence": choice.confidence}
+        return {
+            "category_choice": matched[0].slug if matched else None,
+            "category_confidence": matched[0].score if matched else 0.0,
+            "tag_scores": [TagScoreOut(slug=t.slug, score=t.score) for t in matched],
+        }
 
     def decide(self, state: TriageState) -> ClassifyCategoryOutcome:
         if self._evidence_above_floor(state):

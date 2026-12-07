@@ -9,8 +9,10 @@ from datetime import date, datetime
 from typing import Any
 
 from ninja import Schema
+from pydantic import Field
 
 from apps.agent.response_schema import AgentTraceOut
+from infrastructure.dtos import TagScoreOut
 from apps.infra.models import CustomerLookup, CustomerTier
 from apps.lifecycle.domain.vocabulary import Stage
 from apps.review.models import ReviewItem
@@ -29,7 +31,17 @@ class TicketOut(Schema):
     pii_level: str
     status: str
     category: str | None
+    tags: list[str] = Field(default_factory=list)
+    primary_tag: str | None = None
     created_at: datetime
+
+    @staticmethod
+    def resolve_tags(ticket: Ticket) -> list[str]:
+        return ticket.tag_slugs
+
+    @staticmethod
+    def resolve_primary_tag(ticket: Ticket) -> str | None:
+        return ticket.primary_tag
 
 
 class PersonOut(Schema):
@@ -83,6 +95,8 @@ class StaffTicketRow(Schema):
     subject_masked: str
     status: StatusOut
     category: str | None
+    tags: list[str] = Field(default_factory=list)
+    primary_tag: str | None = None
     assigned_team: str | None
     assignee: str | None
     reporter: str
@@ -125,6 +139,14 @@ class StaffTicketRow(Schema):
     @staticmethod
     def resolve_review(ticket: Ticket) -> ReviewItem | None:
         return ticket.open_review()
+
+    @staticmethod
+    def resolve_tags(ticket: Ticket) -> list[str]:
+        return ticket.tag_slugs
+
+    @staticmethod
+    def resolve_primary_tag(ticket: Ticket) -> str | None:
+        return ticket.primary_tag
 
 
 class StaffTicketPage(Schema):
@@ -221,6 +243,7 @@ class AiSummaryOut(Schema):
     proposed_runbook: ProposedRunbookOut | None = None
     category: str | None
     category_confidence: float | None
+    tags: list[TagScoreOut] = Field(default_factory=list)
     degraded_reason: str | None
     injection_detected: bool
 
@@ -366,6 +389,19 @@ class StaffTicketDetail(StaffTicketRow):
             if proposal.get("proposed_intent") == "runbook" and proposal.get("runbook_id")
             else None
         )
+        raw_tags = classification.get("tags") or []
+        ai_tags = [
+            TagScoreOut(slug=str(t["slug"]), score=float(t["score"]))
+            for t in raw_tags
+            if isinstance(t, dict) and t.get("slug") is not None
+        ]
+        if not ai_tags and classification.get("category_choice"):
+            ai_tags = [
+                TagScoreOut(
+                    slug=str(classification["category_choice"]),
+                    score=float(classification.get("category_confidence") or 0.0),
+                )
+            ]
         return AiSummaryOut(
             proposed_intent=proposal.get("proposed_intent"),
             proposed_runbook=runbook,
@@ -373,6 +409,7 @@ class StaffTicketDetail(StaffTicketRow):
             category_confidence=classification.get("category_confidence")
             if classification
             else None,
+            tags=ai_tags,
             degraded_reason=run.degraded_reason,
             injection_detected=bool((signals.get("policy") or {}).get("injection_detected")),
         )

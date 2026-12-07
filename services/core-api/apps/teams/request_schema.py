@@ -28,6 +28,7 @@ class ReassignIn(Schema):
     to_user: str | None = Field(None, max_length=150)
     to_team: str | None = Field(None, max_length=50)
     to_category: CategorySlug | None = None
+    to_tags: list[CategorySlug] | None = None
     reason_code: ReassignReason
     note: str = Field("", max_length=1000)
     expected_version: int

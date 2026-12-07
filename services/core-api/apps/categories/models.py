@@ -1,7 +1,10 @@
-"""Ticket categories: the set a ticket's category comes from, and what each one means (ADR-0049)."""
+"""Ticket tags (formerly categories): the set a ticket's tags come from, and what each one means (ADR-0049)."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
+
+from django.conf import settings
 from django.db import models
 from django.db.models import QuerySet
 
@@ -11,37 +14,62 @@ from apps.core.models import BaseModel
 
 class CategoryQuerySet(QuerySet["Category"]):
     def active(self) -> CategoryQuerySet:
-        """The categories a ticket may be given now, in display order."""
+        """The tags a ticket may be given now, in display order."""
         return self.filter(is_active=True).order_by("sort_order", "slug")
 
     def for_triage(self) -> CategoryQuerySet:
-        """The active categories in slug order, as Jev is offered them (ADR-0049)."""
+        """The active tags in slug order, as Jev is offered them (ADR-0049)."""
         return self.active().order_by("slug")
 
     def is_security(self, slug: str | None) -> bool:
-        """Whether `slug` names a security category, active or not."""
+        """Whether `slug` names a security tag, active or not."""
         return slug is not None and self.filter(slug=slug, is_security=True).exists()
 
+    def any_security(self, slugs: Iterable[str]) -> bool:
+        """Whether any slug in `slugs` names a security tag, active or not."""
+        cleaned = [s for s in slugs if s]
+        return bool(cleaned) and self.filter(slug__in=cleaned, is_security=True).exists()
+
     def private_slugs(self) -> CategoryQuerySet:
-        """The slugs of the private categories, active or not (ADR-0068)."""
+        """The slugs of the private tags, active or not (ADR-0068)."""
         return self.filter(is_private=True).values_list("slug", flat=True)  # type: ignore[return-value]
 
     def is_private(self, slug: str | None) -> bool:
-        """Whether `slug` names a private category, active or not (ADR-0068)."""
+        """Whether `slug` names a private tag, active or not (ADR-0068)."""
         return slug is not None and self.filter(slug=slug, is_private=True).exists()
 
+    def any_private(self, slugs: Iterable[str]) -> bool:
+        """Whether any slug in `slugs` names a private tag, active or not."""
+        cleaned = [s for s in slugs if s]
+        return bool(cleaned) and self.filter(slug__in=cleaned, is_private=True).exists()
+
     def require(self, slug: str) -> Category:
-        """The active category `slug`; refuses one that is unknown or inactive."""
-        category = self.active().filter(slug=slug).first()
-        if category is None:
+        """The active tag `slug`; refuses one that is unknown or inactive."""
+        tag = self.active().filter(slug=slug).first()
+        if tag is None:
             raise CategoryError(
                 422, CategoryRefusal.UNKNOWN_CATEGORY, f"no active category {slug!r}"
             )
-        return category
+        return tag
+
+    def require_many(self, slugs: Sequence[str]) -> list[Category]:
+        """Validate and return active `Category` (`Tag`) objects preserving input order."""
+        if not slugs:
+            return []
+        by_slug = {t.slug: t for t in self.active().filter(slug__in=list(slugs))}
+        out: list[Category] = []
+        for slug in slugs:
+            tag = by_slug.get(slug)
+            if tag is None:
+                raise CategoryError(
+                    422, CategoryRefusal.UNKNOWN_CATEGORY, f"no active category {slug!r}"
+                )
+            out.append(tag)
+        return out
 
 
 class Category(BaseModel):
-    """One ticket category. The slug is what every `category` column stores."""
+    """One ticket tag (db table `ticket_categories`)."""
 
     slug = models.SlugField(max_length=20, unique=True)
     name = models.CharField(max_length=100)
@@ -69,3 +97,74 @@ class Category(BaseModel):
 
     def __str__(self) -> str:
         return self.slug
+
+
+class CategoryEvalStatus(models.TextChoices):
+    PENDING = "pending", "Pending"
+    RUNNING = "running", "Running"
+    COMPLETED = "completed", "Completed"
+    FAILED = "failed", "Failed"
+    APPLIED = "applied", "Applied"
+
+
+class CategoryEvalMode(models.TextChoices):
+    EVAL_AND_IMPROVE = "eval_and_improve", "Eval & Improve"
+    EVAL_ONLY = "eval_only", "Eval Only"
+
+
+class CategoryEvalRun(BaseModel):
+    """One offline-style evaluation & optional reflective refinement run for a tag."""
+
+    category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name="eval_runs")
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    trigger = models.CharField(max_length=20, default="manual")
+    auto_apply_if_safe = models.BooleanField(default=False)
+    auto_applied = models.BooleanField(default=False)
+    auto_apply_reason = models.TextField(blank=True, default="")
+    status = models.CharField(
+        max_length=20, choices=CategoryEvalStatus.choices, default=CategoryEvalStatus.PENDING
+    )
+    mode = models.CharField(
+        max_length=20, choices=CategoryEvalMode.choices, default=CategoryEvalMode.EVAL_AND_IMPROVE
+    )
+    effective_mode = models.CharField(max_length=20, blank=True, default="")
+    initial_description = models.TextField()
+    suggested_description = models.TextField(blank=True, default="")
+    seed_examples_masked = models.JSONField(default=list)
+    baseline_metrics = models.JSONField(null=True, blank=True)
+    suggested_metrics = models.JSONField(null=True, blank=True)
+    rounds = models.JSONField(default=list)
+    improved = models.BooleanField(default=False)
+    dataset_counts = models.JSONField(default=dict)
+    jev_calls = models.PositiveIntegerField(default=0)
+    llm_calls = models.PositiveIntegerField(default=0)
+    cost_usd = models.FloatField(default=0.0)
+    error_message = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    applied_at = models.DateTimeField(null=True, blank=True)
+    applied_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+
+    class Meta(BaseModel.Meta):
+        db_table = "category_eval_runs"
+        ordering = ["-created_at"]
+
+
+# Tag aliases for the Categories -> Tags evolution.
+TagQuerySet = CategoryQuerySet
+Tag = Category
+TagEvalStatus = CategoryEvalStatus
+TagEvalMode = CategoryEvalMode
+TagEvalRun = CategoryEvalRun

@@ -24,6 +24,7 @@ interface AuthState {
 const STAFF_ROLES: ReadonlySet<CurrentUser["role"]> = new Set(["technician", "manager", "security"]);
 
 const AuthContext = createContext<AuthState | null>(null);
+const inflightSignIns = new Map<string, Promise<string>>();
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<CurrentUser | null>(null);
@@ -55,11 +56,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await accept(await signIn(username, password));
   };
 
-  const finishSignIn = async (code: string, state: string | null) => {
-    const pending = takePending(state);
-    if (!pending) throw new AuthError(400, "state mismatch", "state_mismatch");
-    await accept(await exchangeCode(code, pending.verifier, pending.nonce, callbackUrl()));
-    return pending.next;
+  const finishSignIn = (code: string, state: string | null): Promise<string> => {
+    const key = `${code}:${state ?? ""}`;
+    const existing = inflightSignIns.get(key);
+    if (existing) return existing;
+
+    const promise = (async () => {
+      const pending = takePending(state);
+      if (!pending) throw new AuthError(400, "state mismatch", "state_mismatch");
+      await accept(await exchangeCode(code, pending.verifier, pending.nonce, callbackUrl()));
+      return pending.next;
+    })();
+
+    inflightSignIns.set(key, promise);
+    promise.finally(() => {
+      setTimeout(() => inflightSignIns.delete(key), 10_000);
+    });
+    return promise;
   };
 
   const logout = async () => {

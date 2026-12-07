@@ -17,8 +17,11 @@ from ai_engine.core.prompts import CATEGORY_QUESTION, load_question
 from ai_engine.graph.nodes.classify_category.classifier import (
     CategoryChoice,
     JevCategoryClassifier,
+    TagScore,
     category_question,
+    tag_noul_questions,
 )
+from ai_engine.graph.nodes.emit_signals.signals import TagScoreOut
 from ai_engine.graph.nodes.classify_category.node import ClassifyCategoryOutcome, classify_category
 from ai_engine.graph.state import RankedChunk
 from ai_engine.graph.ticket import CategoryOption
@@ -177,11 +180,80 @@ def test_a_page_with_no_title_row_is_sent_as_no_page(jev, make_state):
 
 
 def test_the_choice_and_its_confidence_go_on_state(jev, make_state):
-    jev(choice=CategoryChoice("security", 0.62))
+    jev(choice=CategoryChoice("security", 0.72))
 
     out = classify_category(make_state(reranked=[_chunk(0.9)], retrieval_floor=0.30))
 
-    assert out == {"category_choice": "security", "category_confidence": 0.62}
+    assert out == {
+        "category_choice": "security",
+        "category_confidence": 0.72,
+        "tag_scores": [TagScoreOut(slug="security", score=0.72)],
+    }
+
+
+def test_classify_tags_batches_noul_questions_filters_sorts_and_caps(serve):
+    sent = [
+        CategoryOption(slug="access", description="IAM and SSO."),
+        CategoryOption(slug="network", description="VPC and VPN."),
+        CategoryOption(slug="database", description="RDS and Postgres."),
+        CategoryOption(slug="security", description="Threats and GuardDuty."),
+    ]
+    from ai_engine.core.config import settings
+
+    jev = serve(
+        "jev",
+        {
+            "model": settings.jev_model,
+            "answers": {
+                "access": {"type": "noul", "noul": 0.70},
+                "network": {"type": "noul", "noul": 0.85},
+                "database": {"type": "noul", "noul": 0.75},
+                "security": {"type": "noul", "noul": 0.92},
+            },
+        },
+    )
+
+    matched, all_scores = JevCategoryClassifier().classify_tags(
+        subject="RDS compromised",
+        body="VPC and IAM",
+        page_title=None,
+        categories=sent,
+    )
+
+    assert matched == [
+        TagScore("security", 0.92),
+        TagScore("network", 0.85),
+        TagScore("database", 0.75),
+    ]
+    assert all_scores["access"] == 0.70
+    [(path, payload)] = jev.sent
+    assert path == "/systemone"
+    assert payload["questions"] == tag_noul_questions(sent)
+
+
+def test_classify_tags_below_threshold_returns_empty(serve):
+    sent = [
+        CategoryOption(slug="access", description="IAM and SSO."),
+        CategoryOption(slug="network", description="VPC and VPN."),
+    ]
+    from ai_engine.core.config import settings
+
+    jev = serve(
+        "jev",
+        {
+            "model": settings.jev_model,
+            "answers": {
+                "access": {"type": "noul", "noul": 0.64},
+                "network": {"type": "noul", "noul": 0.40},
+            },
+        },
+    )
+
+    matched, _ = JevCategoryClassifier().classify_tags(
+        subject="Unclear", body="Not sure", page_title=None, categories=sent
+    )
+    assert matched == []
+    assert len(jev.sent) == 1
 
 
 # --- the classifier, through the real Jev client --------------------------------

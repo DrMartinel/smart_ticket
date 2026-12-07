@@ -71,14 +71,28 @@ export default function AiExplanation({ detail, canSeeScores }: { detail: StaffT
                             ? INTENT_LABEL[detail.ai.proposed_intent] ?? humanize(detail.ai.proposed_intent)
                             : "Not proposed"}
                         </dd>
-                        <dt className="text-muted-foreground">Type</dt>
+                        <dt className="text-muted-foreground">Tags</dt>
                         <dd>
-                          {detail.ai.category ?? "Not chosen"}
-                          {detail.ai.category && detail.ai.category_confidence !== null && (
-                            <span className="text-muted-foreground">
-                              {" "}
-                              · {percent(detail.ai.category_confidence, 0)} sure
+                          {detail.ai.tags && detail.ai.tags.length > 0 ? (
+                            <span className="flex flex-wrap gap-1.5">
+                              {detail.ai.tags.map((tag, idx) => (
+                                <span key={tag.slug} className={idx === 0 ? "font-medium" : ""}>
+                                  {idx === 0 ? "★ " : ""}
+                                  {tag.slug}{" "}
+                                  <span className="text-muted-foreground">({percent(tag.score, 0)})</span>
+                                </span>
+                              ))}
                             </span>
+                          ) : (
+                            <>
+                              {detail.ai.category ?? "Not chosen"}
+                              {detail.ai.category && detail.ai.category_confidence !== null && (
+                                <span className="text-muted-foreground">
+                                  {" "}
+                                  · {percent(detail.ai.category_confidence, 0)} sure
+                                </span>
+                              )}
+                            </>
                           )}
                         </dd>
                         {detail.ai.degraded_reason && (

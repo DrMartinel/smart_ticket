@@ -2222,7 +2222,7 @@ export function matchTourMock(
 
   // ── GET endpoints ──────────────────────────────────────────────────────────
   if (method === "GET") {
-    if (path === "/api/categories") return ok(clone(s.categories));
+    if (path === "/api/categories" || path === "/api/tags") return ok(clone(s.categories));
 
     if (path === "/api/tickets") {
       const view = q.get("view") ?? "review";

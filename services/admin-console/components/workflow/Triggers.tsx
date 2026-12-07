@@ -114,13 +114,13 @@ function KeyPickers({
 }) {
   return (
     <>
-      <Labeled label="Category">
+      <Labeled label="Primary tag">
         <Select value={keys.category} onValueChange={(v) => onChange({ ...keys, category: v })}>
           <SelectTrigger aria-invalid={categoryError ? true : undefined}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="">Any category</SelectItem>
+            <SelectItem value="">Any tag</SelectItem>
             {categories.map((c) => (
               <SelectItem key={c.slug} value={c.slug}>
                 {c.name}

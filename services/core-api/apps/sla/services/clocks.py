@@ -20,7 +20,7 @@ from apps.accounts.models import User, UserRole
 from apps.accounts.domain.access import Access
 from apps.accounts.domain.catalog import Permission
 from apps.audit.models import AuditLog
-from apps.categories.models import Category
+from apps.categories.models import Category, Tag
 from apps.core.errors import CodedError
 from apps.notifications.services.notifier import Notice, notifier
 from apps.notifications.domain.vocabulary import NotificationEvent
@@ -132,7 +132,7 @@ def initial_priority(ticket: Ticket, sla: SlaThresholds) -> StartingPriority:
     incident = ticket.incident if ticket.incident_id is not None else None
     if incident is not None and incident.is_open:
         rule = Priority.P1
-    elif Category.objects.is_security(ticket.category):
+    elif Tag.objects.any_security(ticket.tag_slugs):
         rule = Priority.P2
     else:
         rule = Priority.P3
@@ -286,7 +286,7 @@ class SlaClocks:
             starting = initial_priority(ticket, settings.THRESHOLDS.sla)
             ticket.priority = starting.priority.value
             ticket.save(update_fields=["priority"])
-        policy = Policy.objects.matching(ticket.category, ticket.priority)
+        policy = Policy.objects.matching(ticket.primary_tag, ticket.priority)
         if policy is None:
             raise SlaError(409, SlaRefusal.NO_POLICY, "no active SLA policy matches")
         calendar = self.calendar_for(policy, ticket)
@@ -547,7 +547,7 @@ class SlaClocks:
 
     def retarget(self, ticket: Ticket, actor: User | None, at: datetime) -> None:
         """Moves open clocks to the policy now matching, keeping their business time (BR-F1-10)."""
-        policy = Policy.objects.matching(ticket.category, ticket.priority)
+        policy = Policy.objects.matching(ticket.primary_tag, ticket.priority)
         if policy is None:
             return
         snapshot = snapshot_of(policy, self.calendar_for(policy, ticket))

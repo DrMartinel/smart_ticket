@@ -90,7 +90,7 @@ function adminIconFor(link: AdminLink): LucideIcon {
   if (link.href.startsWith("/admin/kb")) return BookOpen;
   if (link.href.startsWith("/admin/settings/rollout") || link.href.startsWith("/admin/settings/thresholds"))
     return SlidersHorizontal;
-  if (link.href.startsWith("/admin/settings/categories")) return Tags;
+  if (link.href.startsWith("/admin/settings/tags") || link.href.startsWith("/admin/settings/categories")) return Tags;
   if (link.href.startsWith("/admin/settings/customers")) return Building2;
   if (link.href.startsWith("/admin/settings/workflows")) return GitBranch;
   if (link.href.startsWith("/admin/settings/sla")) return Clock;
