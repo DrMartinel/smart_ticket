@@ -397,11 +397,13 @@ export default function TicketView({
       : waitedOn.length > 0
         ? "A runbook is still running. Wait for it before you resolve."
         : null;
+  const accepted = Boolean(detail.accepted_at);
+  const deciding = stage === "work" && (!owned || !accepted);
   const manualRunbooks = (
     <ManualRunbooks
       publicId={detail.public_id}
       reporter={detail.reporter}
-      canRun={stage === "work" && owned}
+      canRun={!resolved && !deciding && runsRunbooks && (stage !== "work" || owned)}
       suggestion={resolved ? null : detail.ai?.proposed_runbook}
       onChanged={() => void reload()}
     />
@@ -552,13 +554,12 @@ export default function TicketView({
 
   const showsGraph = Boolean(lifecycle && lifecycle.map.length > 0 && !resolving);
   // Step 2: nobody has it yet, so only what helps decide to take it or reassign it.
-  const accepted = Boolean(detail.accepted_at);
-  const deciding = stage === "work" && (!owned || !accepted);
   const showsCues = !resolved && !resolving && !deciding && can(user, P.infraRead);
   const showsRunbooks = deciding
     ? unfinished.length > 0
-    : Boolean(runbookItem && can(user, P.runbooksExecute)) ||
-      Boolean(runsRunbooks && (unfinished.length > 0 || executions.length > 0 || (stage === "work" && owned)));
+    : Boolean(runbookItem && runsRunbooks) ||
+      Boolean(runsRunbooks && !resolved && !resolving) ||
+      Boolean(runsRunbooks && (unfinished.length > 0 || executions.length > 0));
   const available = ["activity", ...(showsCues ? ["cues"] : []), ...(showsRunbooks ? ["runbooks"] : []), "details", "ai"];
   const splitTab = pane.wide && pane.split && available.includes(pane.split) ? pane.split : null;
   const inStrip = available.filter((t) => t !== splitTab);

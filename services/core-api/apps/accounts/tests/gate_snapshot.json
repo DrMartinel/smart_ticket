@@ -180,6 +180,7 @@
   "capabilities": [],
   "roles": [
    "manager",
+   "security",
    "technician"
   ],
   "view": "apps.itsm_mock.views.runbook_panel"
@@ -190,6 +191,7 @@
   ],
   "roles": [
    "manager",
+   "security",
    "technician"
   ],
   "view": "apps.itsm_mock.views.list_runbooks"
@@ -1010,6 +1012,7 @@
   "capabilities": [],
   "roles": [
    "manager",
+   "security",
    "technician"
   ],
   "view": "apps.itsm_mock.views.resolve"
@@ -1018,6 +1021,7 @@
   "capabilities": [],
   "roles": [
    "manager",
+   "security",
    "technician"
   ],
   "view": "apps.itsm_mock.views.execute"

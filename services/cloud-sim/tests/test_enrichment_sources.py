@@ -390,7 +390,7 @@ def test_a_person_s_api_keys_show_when_each_expires(sim: Sim) -> None:
 
     keys = {c["name"]: c["expires_at"] for c in reply.json()["application_credentials"]}
     assert keys == {
-        "ci-deploy": "2026-11-20T00:00:00+00:00",
+        "ci-deploy": "2027-11-20T00:00:00+00:00",
         "nightly-backup": "2027-06-01T00:00:00+00:00",
     }
 

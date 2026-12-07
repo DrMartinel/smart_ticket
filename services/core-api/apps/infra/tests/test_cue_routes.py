@@ -57,6 +57,27 @@ def test_cue_routes_refuse_staff_who_do_not_reach_the_ticket(
     assert not CueRun.objects.exists()
 
 
+@pytest.mark.parametrize("role", ["technician", "manager", "security"])
+def test_the_ticket_page_reads_the_handoff_run_for_all_staff_base_roles(
+    lan, backends, queued, api_as, role
+):
+    from apps.accounts.models import UserRole
+
+    staff = User.objects.create_user(
+        username=f"staff.{role}",
+        password="x",
+        role=UserRole(role).value,
+        email=f"staff.{role}@example.test",
+    )
+    cat = "security" if role == "security" else "compute"
+    ticket = hand_off(opened(lan, "db-01 chậm", category=cat))
+
+    reply = api_as(staff).get(f"/api/tickets/{ticket.public_id}/cues")
+
+    assert reply.status_code == 200
+    assert len(reply.json()["runs"]) == 1
+
+
 def test_the_ticket_page_reads_the_handoff_run(lan, technician_user, backends, queued, api_as):
     ticket = hand_off(opened(lan, "db-01 chậm"))
 

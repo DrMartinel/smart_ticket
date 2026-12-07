@@ -84,8 +84,8 @@ class TestRefusals:
 
         refused(item, people["ha.vt"], {"target_username": "lan.nt"}, "approver_not_staff")
 
-    @pytest.mark.parametrize("role", ["employee", "security"])
-    def test_only_a_technician_or_manager_executes(self, people, django_user_model, role):
+    @pytest.mark.parametrize("role", ["employee"])
+    def test_only_staff_executes(self, people, django_user_model, role):
         approve_catalog(people["huy.pq"])
         item = approved_item(people)
         executor = django_user_model.objects.create_user(username="x", password="x", role=role)
