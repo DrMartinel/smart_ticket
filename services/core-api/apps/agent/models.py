@@ -241,6 +241,8 @@ class AgentTurn(BaseModel):
     kb_pages_found = models.PositiveIntegerField(null=True, blank=True)
     # Why the model's last written action was invalid, on a `schema_invalid` hand-off; staff only.
     rejection = models.TextField(blank=True, default="")
+    # Pending confirm actions still waiting from this turn (ADR-0047).
+    pending_actions = models.PositiveSmallIntegerField(default=0)
     handoff_ticket = models.ForeignKey(
         "tickets.Ticket", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -446,6 +448,8 @@ class AgentAction(BaseModel):
         max_length=20, choices=_choices(AgentTargetKind), blank=True, default=""
     )
     target_ref = models.CharField(max_length=64, blank=True, default="")
+    # Position in this turn's grouped confirm actions (ADR-0047).
+    group_seq = models.PositiveSmallIntegerField(default=1)
     state = models.CharField(
         max_length=16, choices=_choices(AgentActionState), default=AgentActionState.PENDING.value
     )

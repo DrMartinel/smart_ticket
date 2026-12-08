@@ -74,6 +74,16 @@ class CallToolNode(BaseNode[AgentState]):
         if reply.status == 401:
             return self.stop(state, step, reason=AgentStopReason.TOKEN_REFUSED, outcome="failed")
         if reply.status == 429:
+            if isinstance(reply.body, dict) and reply.body.get("code") == "agent_action_limit":
+                return self.record(
+                    state,
+                    step,
+                    outcome="refused",
+                    tool=tool,
+                    reply=reply,
+                    result=refusal(reply.body),
+                    action=None,
+                )
             return self.stop(state, step, reason=AgentStopReason.TOOL_LIMIT, outcome="refused")
         if tool.tier is Tier.CONFIRM and reply.status == 202:
             if (action := self.action_id(reply.body, "action_id")) is None:

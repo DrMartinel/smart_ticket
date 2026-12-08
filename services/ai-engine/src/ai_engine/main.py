@@ -206,10 +206,15 @@ def agent_turn(req: AgentTurnRequest) -> AgentTurnResponse:
     final_state = AgentState.model_validate(agent_graph.invoke(initial_state, config=config))
 
     outcome: AgentOutcome = "replied"
-    if final_state.stop_reason is not None:
-        outcome = "handed_off"
-    elif final_state.awaiting_confirmation:
+    if final_state.awaiting_confirmation and final_state.stop_reason in (
+        None,
+        AgentStopReason.STEP_LIMIT,
+        AgentStopReason.TOOL_LIMIT,
+        AgentStopReason.BUDGET,
+    ):
         outcome = "awaiting_confirmation"
+    elif final_state.stop_reason is not None:
+        outcome = "handed_off"
     needs_staff = final_state.stop_reason in (
         AgentStopReason.NEEDS_STAFF,
         AgentStopReason.UNRESOLVED,

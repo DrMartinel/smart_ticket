@@ -814,6 +814,7 @@ def test_ai_engine_gets_the_limits_language_and_no_access(
         "min_decision_confidence": th.min_decision_confidence,
         "min_choice_confidence": th.min_choice_confidence,
         "max_guard_refusals": th.max_guard_refusals,
+        "max_actions": th.max_actions_per_turn,
     }
     assert (body["surface"], body["language"], body["message_masked"]) == (
         "chat",

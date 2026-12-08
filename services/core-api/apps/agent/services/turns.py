@@ -34,7 +34,7 @@ from apps.agent.models import (
     AgentTurn,
     AgentTurnState,
 )
-from apps.agent.services.actions import AgentOrigin
+from apps.agent.services.actions import AgentOrigin, sync_pending_actions
 from apps.agent.services.steps import agent_steps
 from apps.agent.domain.vocabulary import (
     HANDOFF_TEXT,
@@ -242,6 +242,7 @@ class AgentTurns:
                 min_decision_confidence=th.min_decision_confidence,
                 min_choice_confidence=th.min_choice_confidence,
                 max_guard_refusals=th.max_guard_refusals,
+                max_actions=th.max_actions_per_turn,
             ),
             chat_conversation_id=chat_conversation.id if chat_conversation else None,
             actor_id=user.id,
@@ -325,6 +326,11 @@ class AgentTurns:
             locked.rejection = response.rejection or ""
             if response.outcome != "handed_off":
                 locked.state = response.outcome
+                locked.stop_reason = (
+                    STOP_REASONS[response.stop_reason].value
+                    if response.stop_reason is not None
+                    else None
+                )
                 locked.reply_text = response.reply
                 locked.choices = locked.card_of(response.choices)
                 locked.finished_at = timezone.now()
@@ -341,6 +347,7 @@ class AgentTurns:
                     "guard_refusals",
                     "rejection",
                     "state",
+                    "stop_reason",
                     "reply_text",
                     "choices",
                     "finished_at",
@@ -655,6 +662,7 @@ class AgentTurns:
             state=AgentActionState.DISMISSED.value, resolved_at=timezone.now(), resolved_by=user
         ):
             raise AgentError(409, AgentRefusal.NOT_PENDING, "this action is no longer pending")
+        sync_pending_actions(action.turn_id)
 
     # ── agent.sweep (FR-F15-019) ──
 

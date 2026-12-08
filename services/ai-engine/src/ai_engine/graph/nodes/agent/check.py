@@ -41,7 +41,7 @@ class CheckNode(BaseNode[AgentState]):
     limits = frozenset({CheckOutcome.UNMET})
 
     def __call__(self, state: AgentState) -> dict[str, Any]:
-        if state.awaiting_confirmation:
+        if state.awaiting_confirmation and state.pending_call is None:
             return {}
         call = state.pending_call
         if call is not None:

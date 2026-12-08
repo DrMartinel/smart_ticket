@@ -269,6 +269,7 @@ class AgentTurnOut(Schema):
     trace: AgentTraceOut | None = None
     # The language of the turn's reply, choices, hand-off text and warnings.
     language: Language
+    pending_actions: int = 0
 
     @classmethod
     def of(cls, turn: AgentTurn) -> AgentTurnOut:
@@ -295,6 +296,7 @@ class AgentTurnOut(Schema):
             warnings=missing_sources(queries, language),
             trace=AgentTraceOut.of(turn, staff=staff),
             language=language,
+            pending_actions=turn.pending_actions,
         )
 
 
@@ -356,6 +358,7 @@ class AgentActionOut(Schema):
     arguments: dict[str, object]
     target_kind: str
     target_ref: str
+    group_seq: int = 1
     created_at: datetime
     expires_at: datetime
 
@@ -372,6 +375,7 @@ class AgentActionOut(Schema):
             arguments=action.arguments,
             target_kind=action.target_kind,
             target_ref=action.target_ref,
+            group_seq=action.group_seq,
             created_at=action.created_at,
             expires_at=action.expires_at,
         )
