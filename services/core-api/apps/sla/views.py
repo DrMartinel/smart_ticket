@@ -129,8 +129,8 @@ def preview(request: AuthedRequest, payload: PreviewIn) -> Preview:
 
 @router.get("/breaches", auth=SessionAuth(), response=list[BreachOut])
 @paginate(LimitOffsetPagination)
-@require(Permission.SLA_READ, agent=AgentTier.NONE)
+@require(Permission.SLA_READ, agent=AgentTier.READ)
 def breaches(
     request: AuthedRequest, team: str | None = None, state: str | None = None
 ) -> QuerySet[Clock]:
-    return sla_clocks.breaches(team=team, state=state)
+    return sla_clocks.breaches(team=team, state=state, user=request.auth.user)

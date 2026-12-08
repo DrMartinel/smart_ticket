@@ -14,7 +14,7 @@ from uuid import UUID
 from ai_engine.agent.tools import TOOLS
 from ai_engine.agent.tools.client import OutcomeUnknown, Reply, ToolFailed
 from ai_engine.agent.tools.projection import flagged, refusal
-from ai_engine.agent.tools.tool import Context, Tier, Tool
+from ai_engine.agent.tools.tool import Context, Tier, Tool, UnknownPersonHandleError
 from ai_engine.graph.agent_state import (
     AgentState,
     AgentStep,
@@ -55,11 +55,14 @@ class CallToolNode(BaseNode[AgentState]):
             chat_conversation_id=state.chat_conversation_id,
             step=seq,
             refs=dict(state.refs),
+            handles=dict(state.handles),
         )
         step = {"seq": seq, "tool": tool.name, "arguments": arguments, "read": not tool.writes}
         step["method"], step["path"] = tool.method, tool.path_for(arguments)
         try:
             step["path"], reply = tool.run(args, context)
+        except UnknownPersonHandleError:
+            return self.stop(state, step, reason=AgentStopReason.SCHEMA_INVALID, outcome="refused")
         except ToolFailed:
             return self.stop(state, step, reason=AgentStopReason.TOOL_FAILED, outcome="failed")
         except OutcomeUnknown:
@@ -115,6 +118,7 @@ class CallToolNode(BaseNode[AgentState]):
                     state, step, outcome="ok", tool=tool, reply=reply, result=projected, action=None
                 ),
                 "refs": context.refs,
+                "handles": context.handles,
             }
         return self.record(
             state,

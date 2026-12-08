@@ -21,7 +21,14 @@ from ai_engine.agent.tools import TOOLS, for_surface, infra
 from ai_engine.agent.tools.infra import CATALOG_TOOLS
 from ai_engine.agent.tools import client as tool_client
 from ai_engine.agent.tools.chat import kb_passages
-from ai_engine.agent.tools.console import categories, comments, kb_hits, move_options, review_queue
+from ai_engine.agent.tools.console import (
+    categories,
+    comments,
+    kb_hits,
+    move_options,
+    review_queue,
+    teams_list,
+)
 from ai_engine.agent.tools.client import CoreApi, OutcomeUnknown, Reply, ToolFailed
 from ai_engine.agent.tools.projection import UNTRUSTED, WITHHELD
 from ai_engine.agent.tools.tool import Context, Tier
@@ -762,6 +769,7 @@ def test_every_tool_projection_drops_unlisted_fields():
         kb_hits,
         move_options,
         review_queue,
+        teams_list,
         kb_passages,
         infra.projects,
         infra.servers,
@@ -2930,3 +2938,198 @@ def test_console_resolution_projections_wrap_untrusted_and_drop_authority_fields
     assert runbooks["catalog"][0]["title"] == {UNTRUSTED: "Unlock user"}
     assert "approved_by" not in runbooks["catalog"][0]
     assert "payload" not in runbooks["executions"][0]
+
+
+def test_person_handles_hide_names_and_stay_stable_in_turn(model, core_api):
+    model(
+        call("team_workload", slug="access"),
+        call("list_sla_breaches", team="access"),
+        reply("person_1 has 3 open and is next."),
+    )
+    api = core_api(
+        Reply(
+            200,
+            {
+                "load": {"slug": "access", "name": "Access", "open": 5, "available": 2},
+                "members": [
+                    {
+                        "user": "ha.vt",
+                        "role": "lead",
+                        "available": True,
+                        "on_leave": False,
+                        "open": 3,
+                        "cap": 8,
+                        "oldest_due": None,
+                        "last_assigned_at": "2026-12-08T00:00:00Z",
+                        "next_pick": True,
+                        "flagged": False,
+                    },
+                    {
+                        "user": "alice",
+                        "role": "member",
+                        "available": True,
+                        "on_leave": False,
+                        "open": 2,
+                        "cap": 8,
+                        "oldest_due": None,
+                        "next_pick": False,
+                        "flagged": False,
+                    },
+                ],
+            },
+        ),
+        Reply(
+            200,
+            {
+                "items": [
+                    {
+                        "ticket": "TK-9",
+                        "subject": "Need access",
+                        "team": "access",
+                        "assignee": "ha.vt",
+                        "priority": "P2",
+                        "kind": "resolution",
+                        "state": "warned",
+                        "due_at": "2026-12-08T10:00:00Z",
+                        "breached_at": None,
+                    }
+                ]
+            },
+        ),
+    )
+
+    final = run(turn(surface="console"))
+
+    assert final.handles == {"person_1": "ha.vt"}
+    assert final.exchanges[0].result["members"][0]["user"] == "person_1"
+    assert final.exchanges[0].result["members"][1]["user"] == "you"
+    assert final.exchanges[1].result[0]["assignee"] == "person_1"
+    for prompt in llm_prompts_of(final):
+        assert "ha.vt" not in prompt
+    assert api.calls[0]["path"] == "/api/teams/access/workload"
+
+
+def llm_prompts_of(final: AgentState) -> list[str]:
+    return [json.dumps(ex.result) for ex in final.exchanges]
+
+
+def test_draft_reassign_maps_person_handle_without_leaking_username_to_step(model, core_api):
+    draft = uuid4()
+    model(
+        call("team_workload", slug="access"),
+        call(
+            "draft_reassign",
+            public_id="TK-1",
+            to_user="person_1",
+            reason_code="workload",
+            expected_version=2,
+        ),
+        reply("Drafted reassignment to person_1."),
+    )
+    api = core_api(
+        Reply(
+            200,
+            {
+                "load": {"slug": "access", "name": "Access"},
+                "members": [
+                    {
+                        "user": "minh.nguyen",
+                        "role": "member",
+                        "available": True,
+                        "on_leave": False,
+                        "open": 1,
+                        "cap": 8,
+                        "oldest_due": None,
+                        "last_assigned_at": "2026-12-08T00:00:00Z",
+                        "next_pick": True,
+                        "flagged": False,
+                    }
+                ],
+            },
+        ),
+        Reply(
+            403,
+            {
+                "code": "human_only_action",
+                "message": "human-only action",
+                "details": {"draft_id": str(draft)},
+            },
+        ),
+    )
+
+    final = run(turn(surface="console", picked=("TK-1",)))
+
+    assert final.stop_reason is None
+    assert api.calls[1]["json"]["to_user"] == "minh.nguyen"
+    assert final.steps[1].arguments["to_user"] == "person_1"
+    assert "minh.nguyen" not in json.dumps(final.steps[1].model_dump(mode="json"))
+
+
+def test_unknown_person_handle_makes_no_call_and_ends_schema_invalid(model, core_api):
+    model(
+        call(
+            "draft_reassign",
+            public_id="TK-1",
+            to_user="person_9",
+            reason_code="workload",
+            expected_version=2,
+        )
+    )
+    api = core_api()
+
+    final = run(turn(surface="console", picked=("TK-1",)))
+
+    assert final.stop_reason is AgentStopReason.SCHEMA_INVALID
+    assert final.steps[-1].outcome == "refused"
+    assert api.calls == []
+
+
+def test_triage_tool_projections_wrap_untrusted_and_drop_unlisted():
+    context = Context(SecretStr(_TOKEN), _ME, "alice", None)
+    teams = TOOLS["list_teams"].project(
+        [{"slug": "access", "name": "Access Team", "lead": "secret.lead"}], context
+    )
+    assert teams == [{"slug": "access", "name": {UNTRUSTED: "Access Team"}}]
+
+    workload = TOOLS["team_workload"].project(
+        {
+            "load": {"slug": "access", "name": "Access", "open": 4, "available": 2},
+            "members": [
+                {
+                    "user": "duc.tm",
+                    "role": "member",
+                    "available": True,
+                    "on_leave": False,
+                    "open": 2,
+                    "cap": 6,
+                    "oldest_due": None,
+                    "last_assigned_at": "2026-12-08T01:00:00Z",
+                    "next_pick": True,
+                    "flagged": False,
+                }
+            ],
+        },
+        context,
+    )
+    assert "last_assigned_at" not in workload["members"][0]
+    assert workload["members"][0]["user"] == "person_1"
+    assert "duc.tm" not in json.dumps(workload)
+
+    queue = TOOLS["team_queue"].project(
+        {
+            "items": [
+                {
+                    "public_id": "TK-42",
+                    "subject_masked": "VPN broken",
+                    "pii_level": "routine",
+                    "assignee": "duc.tm",
+                    "status": {"name": "Open"},
+                    "secret_col": "hidden",
+                }
+            ]
+        },
+        context,
+    )
+    assert queue[0]["assignee"] == "person_1"
+    assert queue[0]["subject_masked"] == {UNTRUSTED: "VPN broken"}
+    assert "secret_col" not in queue[0]

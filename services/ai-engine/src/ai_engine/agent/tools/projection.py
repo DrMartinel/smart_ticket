@@ -51,6 +51,24 @@ def person(who: object | None, me: object | None) -> str:
     return "you" if me is not None and str(who) == str(me) else "someone else"
 
 
+def handle(who: object | None, context: Context) -> str:
+    """A turn-stable handle (`you`, `none`, or `person_N`) so the model distinguishes people
+    without ever seeing a name or username (BR-F16-04)."""
+    if who is None:
+        return "none"
+    who_str = str(who)
+    if (context.actor_username and who_str == context.actor_username) or (
+        context.actor_id is not None and who_str == str(context.actor_id)
+    ):
+        return "you"
+    for name, username in context.handles.items():
+        if username == who_str:
+            return name
+    name = f"person_{len(context.handles) + 1}"
+    context.handles[name] = who_str
+    return name
+
+
 def flagged(result: Any) -> bool:
     """Whether any untrusted text in `result` is `screened`."""
     if isinstance(result, dict):

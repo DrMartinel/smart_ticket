@@ -227,6 +227,8 @@ class AgentState(BaseModel):
     result_flagged: bool = False  # an untrusted field in some result tripped the screen
     awaiting_confirmation: bool = False
     refs: dict[str, AgentChoice] = {}  # every item the turn's results offered, by its `item_N`
+    # Turn-local map of `person_N` handle -> username (BR-F16-04); never in prompts or logs.
+    handles: dict[str, str] = {}
     decisions: list[AgentDecision] = []  # Jev's choice of each step, under AGENT_DECIDER=jev
 
     # CheckNode

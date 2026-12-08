@@ -35,6 +35,10 @@ class ToolInput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class UnknownPersonHandleError(ValueError):
+    """A tool call named a person handle that this turn never issued (BR-F16-04)."""
+
+
 class PublicIdIn(ToolInput):
     """A tool's arguments naming one ticket by its public id."""
 
@@ -52,6 +56,7 @@ class Context:
     chat_conversation_id: UUID | None
     step: int | None = None
     refs: dict[str, AgentChoice] = field(default_factory=dict)
+    handles: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -68,6 +73,7 @@ class Tool:
     project: Callable[[Any, Context], Any]
     query: tuple[str, ...] = ()
     fixed: Mapping[str, Any] = field(default_factory=dict)
+    person_args: tuple[str, ...] = ()
 
     @property
     def writes(self) -> bool:
@@ -85,6 +91,16 @@ class Tool:
     def run(self, args: ToolInput, context: Context) -> tuple[str, Reply]:
         """Calls the route once; the path sent and core-api's reply."""
         values = args.model_dump(mode="json", exclude_none=True)
+        for key in self.person_args:
+            if (given := values.get(key)) is not None:
+                if given == "you":
+                    if not context.actor_username:
+                        raise UnknownPersonHandleError(str(given))
+                    values[key] = context.actor_username
+                elif isinstance(given, str) and given in context.handles:
+                    values[key] = context.handles[given]
+                else:
+                    raise UnknownPersonHandleError(str(given))
         path = self.path_for(values)
         in_path = {name for _, name, _, _ in Formatter().parse(self.path) if name}
         params = {k: v for k, v in values.items() if k in self.query}

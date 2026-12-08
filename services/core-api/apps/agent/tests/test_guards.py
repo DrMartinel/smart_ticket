@@ -307,3 +307,73 @@ def test_console_agent_cannot_read_runbooks_on_uncovered_ticket(technician_user,
 
     assert response.status_code == 403
     assert response.json()["code"] == "permission_missing"
+
+
+def test_console_agent_reads_sla_breaches_and_team_triage_with_scoping(
+    technician_user, employee_user
+):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.accounts.models import Department
+    from apps.categories.models import Category
+    from apps.sla.models import Calendar, Clock, ClockKind, ClockState, Policy
+    from apps.sla.services.clocks import snapshot_of
+    from apps.teams.testing import join
+
+    team, _ = Department.objects.get_or_create(
+        slug="access", defaults={"code": "access", "name": "Access"}
+    )
+    join(team, technician_user)
+    public_ticket = Ticket.objects.create(
+        public_id=f"TKT-PUB-{uuid.uuid4().hex[:6]}",
+        reporter=employee_user,
+        team=team,
+        assigned_team=team.code,
+        subject_masked="Access locked",
+        body_masked="Locked out",
+        pii_level=PIILevel.ROUTINE.value,
+    )
+    hr = Category.objects.create(
+        slug="hr-breach", name="HR", description="HR private", is_private=True
+    )
+    private_ticket = Ticket.objects.create(
+        public_id=f"TKT-PRV-{uuid.uuid4().hex[:6]}",
+        reporter=employee_user,
+        category=hr.slug,
+        subject_masked="HR confidential",
+        body_masked="Confidential",
+        pii_level=PIILevel.ROUTINE.value,
+    )
+    policy = Policy.objects.first()
+    calendar = policy.calendar if policy and policy.calendar else Calendar.objects.first()
+    assert policy is not None and calendar is not None
+    now = timezone.now()
+    for t in (public_ticket, private_ticket):
+        Clock.objects.create(
+            ticket=t,
+            kind=ClockKind.RESOLUTION.value,
+            policy=policy,
+            policy_snapshot=snapshot_of(policy, calendar),
+            state=ClockState.BREACHED.value,
+            started_at=now - timedelta(hours=2),
+            elapsed_as_of=now,
+            due_at=now - timedelta(hours=1),
+            breached_at=now - timedelta(minutes=30),
+        )
+
+    tech_client = as_agent(technician_user, "list_sla_breaches")
+    breach_res = tech_client.get("/api/sla/breaches")
+    assert breach_res.status_code == 200
+    breach_ids = {row["ticket"] for row in breach_res.json()["items"]}
+    assert public_ticket.public_id in breach_ids
+    assert private_ticket.public_id not in breach_ids
+
+    assert tech_client.get("/api/teams").status_code == 200
+    assert tech_client.get(f"/api/teams/{team.slug}/queue").status_code == 200
+    assert tech_client.get(f"/api/teams/{team.slug}/workload").status_code == 200
+
+    emp_client = as_agent(employee_user, "list_sla_breaches")
+    assert emp_client.get("/api/sla/breaches").status_code == 403
+    assert emp_client.get("/api/teams").status_code == 403
