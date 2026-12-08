@@ -387,6 +387,8 @@ class AgentTargetKind(StrEnum):
     TICKET = "ticket"
     REVIEW_ITEM = "review_item"
     RUNBOOK_EXECUTION = "runbook_execution"
+    INCIDENT = "incident"
+    KB_DRAFT = "kb_draft"
     SERVER = "server"
     VOLUME = "volume"
     SECURITY_GROUP = "security_group"

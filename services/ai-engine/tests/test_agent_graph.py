@@ -24,6 +24,7 @@ from ai_engine.agent.tools.chat import kb_passages
 from ai_engine.agent.tools.console import (
     categories,
     comments,
+    incidents_list,
     kb_hits,
     move_options,
     review_queue,
@@ -715,6 +716,8 @@ def test_every_tool_has_a_tier_and_a_surface():
         "draft_comment_decision",
         "draft_reassign",
         "draft_priority",
+        "draft_incident_link",
+        "draft_broadcast",
         "draft_hard_reboot",
         "draft_detach_volume",
         "draft_security_rule",
@@ -766,6 +769,7 @@ def test_every_tool_projection_drops_unlisted_fields():
     listed = {
         categories,
         comments,
+        incidents_list,
         kb_hits,
         move_options,
         review_queue,
@@ -3133,3 +3137,75 @@ def test_triage_tool_projections_wrap_untrusted_and_drop_unlisted():
     assert queue[0]["assignee"] == "person_1"
     assert queue[0]["subject_masked"] == {UNTRUSTED: "VPN broken"}
     assert "secret_col" not in queue[0]
+
+
+def test_incident_and_kb_draft_projections_and_tools(model, core_api):
+    context = Context(SecretStr(_TOKEN), _ME, "alice", None)
+    listed = TOOLS["list_incidents"].project(
+        [
+            {
+                "public_id": "INC-2026-0001",
+                "title": "VPN outage",
+                "status": "confirmed",
+                "stage": "investigating",
+                "category": "network",
+                "service": "vpn",
+                "ticket_count": 5,
+                "detected_by": "auto",
+                "eta": None,
+                "eta_unknown": True,
+                "created_at": "2026-12-08T00:00:00Z",
+            }
+        ],
+        context,
+    )
+    assert listed[0]["title"] == {UNTRUSTED: "VPN outage"}
+    assert "detected_by" not in listed[0]
+
+    detail = TOOLS["get_incident"].project(
+        {
+            "public_id": "INC-2026-0001",
+            "title": "VPN outage",
+            "status": "confirmed",
+            "stage": "investigating",
+            "service": "vpn",
+            "ticket_count": 5,
+            "detected_by": "auto",
+            "confirmed_by": "mgr.secret",
+            "broadcasts": [
+                {"stage": "investigating", "body_en": "Checking", "body_vi": "Đang kiểm tra"}
+            ],
+            "links": [{"public_id": "TKT-1"}],
+        },
+        context,
+    )
+    assert detail["title"] == {UNTRUSTED: "VPN outage"}
+    assert detail["latest_broadcast"]["body_en"] == {UNTRUSTED: "Checking"}
+    assert detail["latest_broadcast"]["body_vi"] == {UNTRUSTED: "Đang kiểm tra"}
+    assert "detected_by" not in detail
+    assert "confirmed_by" not in detail
+    assert detail["linked_tickets"] == ["TKT-1"]
+
+    draft_id = uuid4()
+    model(
+        call(
+            "draft_kb_article",
+            slug="vpn-fix",
+            title="VPN fix",
+            body="Restart VPN.",
+            category="network",
+            change_note="From ticket",
+        ),
+        call("submit_kb_draft", draft_id=str(draft_id)),
+        reply("Draft started and ready to submit."),
+    )
+    api = core_api(
+        Reply(201, {"id": str(draft_id), "slug": "vpn-fix", "state": "draft"}),
+        Reply(202, {"action_id": str(uuid4()), "state": "awaiting_confirmation"}),
+    )
+
+    final = run(turn(surface="console"))
+
+    assert api.calls[0]["json"]["kind"] == "create"
+    assert api.calls[1]["path"] == f"/api/kb/drafts/{draft_id}/submit"
+    assert final.awaiting_confirmation is True

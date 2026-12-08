@@ -518,6 +518,110 @@ def team_workload(body: Any, context: Context) -> dict[str, Any]:
     }
 
 
+def incidents_list(body: Any, context: Context) -> list[dict[str, Any]]:
+    """Active or filtered mass incidents, dropping `detected_by`."""
+    rows = []
+    for row in body:
+        public_id = row.get("public_id")
+        item = {"ref": ref(context, "incident", public_id, public_id)} if public_id else {}
+        rows.append(
+            {
+                **item,
+                "public_id": public_id,
+                "title": untrusted(row.get("title")),
+                "status": row.get("status"),
+                "stage": row.get("stage"),
+                "category": row.get("category"),
+                "service": row.get("service"),
+                "ticket_count": row.get("ticket_count"),
+                "eta": row.get("eta"),
+                "eta_unknown": row.get("eta_unknown"),
+                "created_at": row.get("created_at"),
+            }
+        )
+    return rows
+
+
+def incident_detail(body: Any, context: Context) -> dict[str, Any]:
+    """One incident with its latest broadcast and linked ticket ids, dropping detector/people."""
+    public_id = body.get("public_id")
+    item = {"ref": ref(context, "incident", public_id, public_id)} if public_id else {}
+    broadcasts = body.get("broadcasts") or []
+    latest = broadcasts[-1] if broadcasts else None
+    return {
+        **item,
+        "public_id": public_id,
+        "title": untrusted(body.get("title")),
+        "status": body.get("status"),
+        "stage": body.get("stage"),
+        "category": body.get("category"),
+        "service": body.get("service"),
+        "ticket_count": body.get("ticket_count"),
+        "eta": body.get("eta"),
+        "eta_unknown": body.get("eta_unknown"),
+        "created_at": body.get("created_at"),
+        "latest_broadcast": {
+            "stage": latest.get("stage"),
+            "body_en": untrusted(latest.get("body_en")),
+            "body_vi": untrusted(latest.get("body_vi")),
+            "eta": latest.get("eta"),
+            "eta_unknown": latest.get("eta_unknown"),
+        }
+        if latest
+        else None,
+        "linked_tickets": [
+            lnk.get("public_id") for lnk in (body.get("links") or [])[:50] if lnk.get("public_id")
+        ],
+    }
+
+
+def kb_draft_created(body: Any, context: Context) -> dict[str, Any]:
+    """A newly created KB draft, with its ref registered for subsequent submission."""
+    draft_id = body.get("id")
+    slug = body.get("slug") or ""
+    item = (
+        {"ref": ref(context, "kb_draft", str(draft_id), slug or str(draft_id))} if draft_id else {}
+    )
+    return {
+        **item,
+        "id": draft_id,
+        "slug": slug,
+        "state": body.get("state"),
+    }
+
+
+class IncidentsIn(ToolInput):
+    status: Literal["suspected", "confirmed", "resolved", "dismissed"] | None = None
+
+
+class IncidentIdIn(ToolInput):
+    public_id: str = Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9][A-Za-z0-9-]*$")
+
+
+class IncidentLinksIn(IncidentIdIn):
+    ticket_ids: list[str] = Field(min_length=1, max_length=20)
+
+
+class IncidentBroadcastIn(IncidentIdIn):
+    stage: Literal["investigating", "identified", "monitoring", "resolved"] = "investigating"
+    body_vi: str = Field(min_length=1, max_length=4000)
+    body_en: str = Field("", max_length=4000)
+    eta: str | None = None
+    eta_unknown: bool = False
+
+
+class KbDraftCreateIn(ToolInput):
+    slug: str = Field(min_length=1, max_length=128)
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=20_000)
+    category: CategorySlug
+    change_note: str = Field("", max_length=500)
+
+
+class KbDraftIdIn(ToolInput):
+    draft_id: UUID
+
+
 class SlaBreachesIn(ToolInput):
     team: str | None = Field(None, max_length=50)
     state: Literal["warned", "breached"] | None = None
@@ -817,5 +921,67 @@ TOOLS = (
         Input=TeamSlugIn,
         description="Read a team's load and each member's capacity, open count, availability, and rotation pick.",
         project=team_workload,
+    ),
+    Tool(
+        name="list_incidents",
+        surface="console",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/incidents",
+        Input=IncidentsIn,
+        description="List mass incidents, optionally filtered by status.",
+        project=incidents_list,
+        query=("status",),
+    ),
+    Tool(
+        name="get_incident",
+        surface="console",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/incidents/{public_id}",
+        Input=IncidentIdIn,
+        description="Read one incident with its latest broadcast and linked ticket ids.",
+        project=incident_detail,
+    ),
+    Tool(
+        name="draft_incident_link",
+        surface="console",
+        tier=Tier.HUMAN_ONLY,
+        method="POST",
+        path="/api/incidents/{public_id}/links",
+        Input=IncidentLinksIn,
+        description="Draft linking tickets to an incident. Only an incident manager can apply it on the incident page.",
+        project=drafted,
+    ),
+    Tool(
+        name="draft_broadcast",
+        surface="console",
+        tier=Tier.HUMAN_ONLY,
+        method="POST",
+        path="/api/incidents/{public_id}/broadcasts",
+        Input=IncidentBroadcastIn,
+        description="Draft an incident status broadcast. Only an incident manager can apply it on the incident page.",
+        project=drafted,
+    ),
+    Tool(
+        name="draft_kb_article",
+        surface="console",
+        tier=Tier.SELF,
+        method="POST",
+        path="/api/kb/drafts",
+        Input=KbDraftCreateIn,
+        description="Create a new KB article draft owned by the signed-in editor.",
+        project=kb_draft_created,
+        fixed={"kind": "create"},
+    ),
+    Tool(
+        name="submit_kb_draft",
+        surface="console",
+        tier=Tier.CONFIRM,
+        method="POST",
+        path="/api/kb/drafts/{draft_id}/submit",
+        Input=KbDraftIdIn,
+        description="Prepare submitting a KB draft for second-person review. The editor confirms it first.",
+        project=nothing,
     ),
 )
