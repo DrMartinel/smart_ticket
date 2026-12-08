@@ -38,6 +38,10 @@ export const TOOL_LABEL: Record<string, string> = {
   move_ticket: "Move the ticket",
   set_ticket_fields: "Update ticket fields",
   recheck_ticket_cues: "Re-check diagnostic cues",
+  draft_incident_link: "Link tickets to incident",
+  draft_broadcast: "Draft incident broadcast",
+  draft_kb_article: "Start KB draft",
+  submit_kb_draft: "Submit KB draft for review",
 };
 
 export const agentApi = {

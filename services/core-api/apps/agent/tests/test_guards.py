@@ -377,3 +377,119 @@ def test_console_agent_reads_sla_breaches_and_team_triage_with_scoping(
     emp_client = as_agent(employee_user, "list_sla_breaches")
     assert emp_client.get("/api/sla/breaches").status_code == 403
     assert emp_client.get("/api/teams").status_code == 403
+
+
+def test_incident_drafts_target_the_incident(manager_user, employee_user):
+    from apps.accounts.models import Capability
+    from apps.accounts.testing import grant_capability
+    from apps.tickets.models import Incident
+
+    grant_capability(manager_user, Capability.INCIDENT_MANAGER)
+
+    ticket = Ticket.objects.create(
+        public_id=f"TKT-INC-{uuid.uuid4().hex[:6]}",
+        reporter=employee_user,
+        subject_masked="VPN down",
+        body_masked="Cannot connect",
+        pii_level=PIILevel.ROUTINE.value,
+    )
+    incident = Incident.objects.create(
+        public_id=f"INC-2026-{uuid.uuid4().hex[:4]}",
+        title="VPN outage",
+        status="confirmed",
+        stage="investigating",
+        service="vpn",
+        detected_by="manual",
+    )
+
+    client = as_agent(manager_user, "draft_incident_link")
+    assert client.get("/api/incidents").status_code == 200
+    assert client.get(f"/api/incidents/{incident.public_id}").status_code == 200
+
+    link_res = client.post(
+        f"/api/incidents/{incident.public_id}/links",
+        json.dumps({"ticket_ids": [ticket.public_id]}),
+        content_type="application/json",
+    )
+    assert link_res.status_code == 403
+    assert link_res.json()["code"] == "human_only_action"
+    link_draft = AgentAction.objects.get(id=link_res.json()["details"]["draft_id"])
+    assert (link_draft.target_kind, link_draft.target_ref) == ("incident", incident.public_id)
+
+    bcast_res = as_agent(manager_user, "draft_broadcast").post(
+        f"/api/incidents/{incident.public_id}/broadcasts",
+        json.dumps({"stage": "identified", "body_vi": "Đang xử lý", "body_en": "Investigating"}),
+        content_type="application/json",
+    )
+    assert bcast_res.status_code == 403
+    bcast_draft = AgentAction.objects.get(id=bcast_res.json()["details"]["draft_id"])
+    assert (bcast_draft.target_kind, bcast_draft.target_ref) == ("incident", incident.public_id)
+
+
+def test_kb_draft_guard_and_submit_tier(manager_user):
+    client = as_agent(manager_user, "draft_kb_article")
+
+    bad_kind = client.post(
+        "/api/kb/drafts",
+        json.dumps({"kind": "edit", "slug": "vpn-guide", "title": "T", "body": "B"}),
+        content_type="application/json",
+    )
+    assert bad_kind.status_code == 403
+    assert bad_kind.json()["code"] == "agent_argument_refused"
+    assert bad_kind.json()["details"]["guard"] == "kb.drafts.kind"
+
+    bad_tier = client.post(
+        "/api/kb/drafts",
+        json.dumps(
+            {
+                "kind": "create",
+                "slug": "vpn-guide",
+                "title": "T",
+                "body": "B",
+                "proposed_risk_tier": "low",
+            }
+        ),
+        content_type="application/json",
+    )
+    assert bad_tier.status_code == 403
+    assert bad_tier.json()["code"] == "agent_argument_refused"
+    assert bad_tier.json()["details"]["guard"] == "kb.drafts.risk_tier"
+
+    bad_gap = client.post(
+        "/api/kb/drafts",
+        json.dumps(
+            {
+                "kind": "create",
+                "slug": "vpn-guide",
+                "title": "T",
+                "body": "B",
+                "gap_cluster_id": str(uuid.uuid4()),
+            }
+        ),
+        content_type="application/json",
+    )
+    assert bad_gap.status_code == 403
+    assert bad_gap.json()["code"] == "agent_argument_refused"
+    assert bad_gap.json()["details"]["guard"] == "kb.drafts.gap_cluster"
+
+    ok = client.post(
+        "/api/kb/drafts",
+        json.dumps(
+            {
+                "kind": "create",
+                "slug": f"vpn-fix-{uuid.uuid4().hex[:4]}",
+                "title": "Reset VPN client",
+                "body": "Restart the service.",
+                "category": "network",
+                "change_note": "From ticket",
+            }
+        ),
+        content_type="application/json",
+    )
+    assert ok.status_code == 201
+    draft_id = ok.json()["id"]
+
+    submit = as_agent(manager_user, "submit_kb_draft").post(f"/api/kb/drafts/{draft_id}/submit")
+    assert submit.status_code == 202
+    action = AgentAction.objects.get(id=submit.json()["action_id"])
+    assert (action.target_kind, action.target_ref) == ("kb_draft", str(draft_id))

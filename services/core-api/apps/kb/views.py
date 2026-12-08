@@ -7,6 +7,7 @@ from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import AgentTier, AuthedRequest, SessionAuth, require
+from apps.agent.models import AgentTargetKind
 from apps.kb.models import (
     DraftKind,
     GapState,
@@ -48,6 +49,7 @@ from apps.kb.response_schema import (
     KbSearchHitOut,
     ReingestOut,
 )
+from apps.kb.services.agent_guards import guard_kb_draft_create
 from apps.kb.services.authority import kb_authority
 from apps.kb.services.drafts import DraftDiff, kb_drafts
 from apps.kb.services.gaps import kb_gaps
@@ -127,7 +129,7 @@ def list_drafts(request: AuthedRequest, filters: Query[DraftFilter]) -> QuerySet
 
 
 @router.post("/drafts", auth=SessionAuth(), response={201: DraftOut})
-@require(Permission.KB_DRAFTS_MANAGE, agent=AgentTier.NONE)
+@require(Permission.KB_DRAFTS_MANAGE, agent=AgentTier.SELF, guard=guard_kb_draft_create)
 def create_draft(request: AuthedRequest, payload: DraftIn) -> Status[KbDraft]:
     return Status(201, kb_drafts.create(request.auth.user, payload.model_dump()))
 
@@ -145,7 +147,11 @@ def update_draft(request: AuthedRequest, draft_id: uuid.UUID, payload: DraftPatc
 
 
 @router.post("/drafts/{draft_id}/submit", auth=SessionAuth(), response=DraftOut)
-@require(Permission.KB_DRAFTS_MANAGE, agent=AgentTier.NONE)
+@require(
+    Permission.KB_DRAFTS_MANAGE,
+    agent=AgentTier.CONFIRM,
+    target=AgentTargetKind.KB_DRAFT,
+)
 def submit_draft(request: AuthedRequest, draft_id: uuid.UUID) -> KbDraft:
     return kb_drafts.submit(draft_id, request.auth.user)
 

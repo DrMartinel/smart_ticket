@@ -7,6 +7,7 @@ from ninja import Query, Router, Status
 
 from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import AgentTier, AuthedRequest, SessionAuth, require
+from apps.agent.models import AgentTargetKind
 from apps.incidents.request_schema import (
     BroadcastIn,
     ConfirmIn,
@@ -40,7 +41,7 @@ def _detail(public_id: str) -> IncidentDetailOut:
 
 
 @router.get("", auth=SessionAuth(), response=list[IncidentRowOut])
-@require(Permission.INCIDENTS_READ, agent=AgentTier.NONE)
+@require(Permission.INCIDENTS_READ, agent=AgentTier.READ)
 def list_incidents(request: AuthedRequest, filters: Query[IncidentFilter]) -> list[IncidentRowOut]:
     rows = Incident.objects.order_by("-created_at")
     if filters.status:
@@ -51,7 +52,7 @@ def list_incidents(request: AuthedRequest, filters: Query[IncidentFilter]) -> li
 
 
 @router.get("/{public_id}", auth=SessionAuth(), response=IncidentDetailOut)
-@require(Permission.INCIDENTS_READ, agent=AgentTier.NONE)
+@require(Permission.INCIDENTS_READ, agent=AgentTier.READ)
 def get_incident(request: AuthedRequest, public_id: str) -> IncidentDetailOut:
     return _detail(public_id)
 
@@ -85,7 +86,11 @@ def dismiss(request: AuthedRequest, public_id: str, body: ReasonIn) -> IncidentD
 
 
 @router.post("/{public_id}/broadcasts", auth=SessionAuth(), response={201: BroadcastOut})
-@require(Permission.INCIDENTS_MANAGE, agent=AgentTier.NONE)
+@require(
+    Permission.INCIDENTS_MANAGE,
+    agent=AgentTier.HUMAN_ONLY,
+    target=AgentTargetKind.INCIDENT,
+)
 def broadcast(request: AuthedRequest, public_id: str, body: BroadcastIn) -> Status[BroadcastOut]:
     sent = incidents.broadcast(public_id, request.auth.user, **body.model_dump())
     return Status(201, BroadcastOut.of(sent))
@@ -106,7 +111,11 @@ def reopen(request: AuthedRequest, public_id: str, body: ReasonIn) -> IncidentDe
 
 
 @router.post("/{public_id}/links", auth=SessionAuth(), response=IncidentDetailOut)
-@require(Permission.INCIDENTS_MANAGE, agent=AgentTier.NONE)
+@require(
+    Permission.INCIDENTS_MANAGE,
+    agent=AgentTier.HUMAN_ONLY,
+    target=AgentTargetKind.INCIDENT,
+)
 def add_links(request: AuthedRequest, public_id: str, body: LinksIn) -> IncidentDetailOut:
     incidents.add_links(public_id, request.auth.user, body.ticket_ids)
     return _detail(public_id)
