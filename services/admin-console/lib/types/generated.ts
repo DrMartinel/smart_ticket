@@ -366,6 +366,7 @@ export interface AgentTurnOut {
   warnings?: string[];
   trace?: AgentTraceOut | null;
   language: Language;
+  pending_actions?: number;
 }
 
 export interface AgentConversationOut {
@@ -396,6 +397,7 @@ export interface AgentActionOut {
   arguments: Record<string, unknown>;
   target_kind: string;
   target_ref: string;
+  group_seq?: number;
   created_at: string;
   expires_at: string;
 }

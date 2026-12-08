@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-033"
+version: "CR-2026-034"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 retrieval:
@@ -334,6 +334,8 @@ agent:
   # (agent_guard_unmet, ADR-0054). 🔧 an assumption: room for the read that
   # was missing, and one more try.
   max_guard_refusals: 2
+  # Pending confirm changes one turn may propose as a grouped card (ADR-0047, F16). 🔧
+  max_actions_per_turn: 3
 
 infra:
   # Caps on one structured query of the cloud's metrics, logs or traces

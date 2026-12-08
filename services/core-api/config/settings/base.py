@@ -581,6 +581,8 @@ class AgentThresholds(BaseModel):
     min_choice_confidence: float | None = Field(ge=0, le=1)
     # The guard refusals one turn may take before the next hands it off (ADR-0054).
     max_guard_refusals: int = Field(ge=0)
+    # Pending confirm changes one turn may propose as a group (ADR-0047, F16).
+    max_actions_per_turn: int = Field(ge=1)
 
 
 class InfraThresholds(BaseModel):

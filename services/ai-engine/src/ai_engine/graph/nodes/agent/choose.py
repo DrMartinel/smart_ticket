@@ -150,7 +150,8 @@ class ChooseActionNode(BaseNode[AgentState]):
 
     def __call__(self, state: AgentState) -> dict[str, Any]:
         caps = state.limits
-        if state.awaiting_confirmation:
+        pending_count = sum(1 for s in state.steps if s.outcome == "confirmation_required")
+        if state.awaiting_confirmation and pending_count >= caps.max_actions:
             return self.closing_note(state)
         if state.model_calls >= caps.max_steps:
             return {"pending_call": None, "stop_reason": AgentStopReason.STEP_LIMIT}

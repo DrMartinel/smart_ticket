@@ -16,7 +16,15 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, SecretStr, field_serializer, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    RootModel,
+    SecretStr,
+    field_serializer,
+    model_validator,
+)
 
 from apps.tickets.domain.patterns import PIILevel
 
@@ -311,6 +319,8 @@ class AgentLimits(BaseModel):
     min_choice_confidence: float | None = Field(default=None, ge=0, le=1)
     # The guard refusals a turn may take before the next one hands it off (ADR-0054).
     max_guard_refusals: int = Field(ge=0)
+    # Pending confirm changes one turn may propose as a group (ADR-0047).
+    max_actions: int = Field(default=1, ge=1)
 
 
 class AgentStopReason(StrEnum):

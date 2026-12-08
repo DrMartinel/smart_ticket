@@ -172,8 +172,8 @@ function Turn({
   busyAction: string | null;
   actionError: Record<string, string>;
   results: Record<string, ActionResult>;
-  onConfirm: (a: AgentActionOut) => void;
-  onDismiss: (a: AgentActionOut) => void;
+  onConfirm: (a: AgentActionOut) => Promise<void> | void;
+  onDismiss: (a: AgentActionOut) => Promise<void> | void;
   onRetry: (key: string) => void;
   busy: boolean;
   onAsk: (text: string) => void;
@@ -250,22 +250,35 @@ function Turn({
             queries={row.turn.trace ? [] : (row.turn.queries ?? [])}
             warnings={row.turn.warnings ?? []}
           />
-          {row.turn.receipts.flatMap((r) =>
-            r.outcome === "awaiting_confirmation"
-              ? pending
-                  .filter((a) => a.action_id === r.action_id)
-                  .map((a) => (
-                    <ConfirmCard
-                      key={a.action_id}
-                      action={a}
-                      busy={busyAction === a.action_id}
-                      error={actionError[a.action_id]}
-                      onConfirm={() => onConfirm(a)}
-                      onDismiss={() => onDismiss(a)}
-                    />
-                  ))
-              : [],
-          )}
+          {(() => {
+            const turnPending = row.turn.receipts
+              .filter((r) => r.outcome === "awaiting_confirmation" && r.action_id)
+              .flatMap((r) => pending.filter((a) => a.action_id === r.action_id))
+              .sort((a, b) => (a.group_seq ?? 1) - (b.group_seq ?? 1));
+            if (turnPending.length === 0) return null;
+            if (turnPending.length === 1) {
+              const a = turnPending[0];
+              return (
+                <ConfirmCard
+                  key={a.action_id}
+                  action={a}
+                  busy={busyAction === a.action_id}
+                  error={actionError[a.action_id]}
+                  onConfirm={() => void onConfirm(a)}
+                  onDismiss={() => void onDismiss(a)}
+                />
+              );
+            }
+            return (
+              <GroupedConfirmCard
+                actions={turnPending}
+                busyAction={busyAction}
+                actionError={actionError}
+                onConfirm={onConfirm}
+                onDismiss={onDismiss}
+              />
+            );
+          })()}
         </div>
       )}
     </div>
@@ -326,6 +339,103 @@ function ConfirmCard({
         </Button>
         <Button size="sm" variant="ghost" onClick={onDismiss} disabled={busy}>
           {t("agent.cancel")}
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+function GroupedConfirmCard({
+  actions,
+  busyAction,
+  actionError,
+  onConfirm,
+  onDismiss,
+}: {
+  actions: AgentActionOut[];
+  busyAction: string | null;
+  actionError: Record<string, string>;
+  onConfirm: (a: AgentActionOut) => Promise<void> | void;
+  onDismiss: (a: AgentActionOut) => Promise<void> | void;
+}) {
+  const { t } = useI18n();
+  const [selected, setSelected] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(actions.map((a) => [a.action_id, true])),
+  );
+  const [applying, setApplying] = useState(false);
+
+  const toggle = (id: string) => setSelected((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }));
+
+  const applySelected = async () => {
+    setApplying(true);
+    try {
+      for (const a of actions) {
+        if (selected[a.action_id] ?? true) {
+          await onConfirm(a);
+        } else {
+          await onDismiss(a);
+        }
+      }
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const cancelAll = async () => {
+    setApplying(true);
+    try {
+      for (const a of actions) {
+        await onDismiss(a);
+      }
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const busy = applying || busyAction !== null;
+
+  return (
+    <Card className="motion-card-pop flex flex-col gap-2.5 border-info/40 px-3 py-2.5" aria-label={t("agent.confirmAria")}>
+      <p className="text-xs font-medium text-muted-foreground">
+        {actions.length} proposed changes
+      </p>
+      <ul className="flex flex-col gap-2">
+        {actions.map((a) => {
+          const page = pageOf(a.path);
+          const checked = selected[a.action_id] ?? true;
+          const err = actionError[a.action_id];
+          return (
+            <li key={a.action_id} className="flex flex-col gap-1 border-b border-border/50 pb-1.5 last:border-b-0 last:pb-0">
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={busy}
+                  onChange={() => toggle(a.action_id)}
+                  className="size-4 accent-primary"
+                />
+                <span className="font-medium">{TOOL_LABEL[a.tool] ?? a.tool}</span>
+                {page && (
+                  <Link href={page.href} className="text-primary hover:underline">
+                    {page.label}
+                  </Link>
+                )}
+              </label>
+              {err && (
+                <p role="alert" className="pl-6 text-xs text-danger">
+                  {err}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="flex gap-2">
+        <Button size="sm" onClick={() => void applySelected()} disabled={busy}>
+          Apply selected
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => void cancelAll()} disabled={busy}>
+          Cancel all
         </Button>
       </div>
     </Card>

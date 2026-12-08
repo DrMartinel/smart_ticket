@@ -28,6 +28,7 @@ from apps.agent.models import (
     AgentActionKind,
     AgentActionState,
     AgentTargetKind,
+    AgentTurn,
 )
 from apps.audit.context import audit_context
 from apps.audit.models import AuditLog
@@ -44,6 +45,26 @@ class AgentActionRefusal(StrEnum):
     PATH_TOO_LONG = "agent_action_path_too_long"
     # A confirm on a target that already has one waiting in the conversation (ADR-0054 R3).
     PENDING = "agent_action_pending"
+    ACTION_LIMIT = "agent_action_limit"
+    CONFLICTS = "agent_action_conflicts"
+
+
+def _has_expected_version(arguments: dict[str, Any]) -> bool:
+    """Whether `arguments` carries a non-null `expected_version` at top level or in `payload`."""
+    if arguments.get("expected_version") is not None:
+        return True
+    payload = arguments.get("payload")
+    return isinstance(payload, dict) and payload.get("expected_version") is not None
+
+
+def sync_pending_actions(turn_id: uuid.UUID) -> None:
+    """Updates `AgentTurn.pending_actions` to the remaining pending confirm count."""
+    remaining = AgentAction.objects.filter(
+        turn_id=turn_id,
+        kind=AgentActionKind.CONFIRM.value,
+        state=AgentActionState.PENDING.value,
+    ).count()
+    AgentTurn.objects.filter(id=turn_id).update(pending_actions=remaining)
 
 
 class AgentActionError(CodedError):
@@ -165,6 +186,34 @@ class AgentActions:
                 "a change on this item is already waiting for the person to confirm",
             )
         with transaction.atomic():
+            group_seq = 1
+            if kind is AgentActionKind.CONFIRM:
+                existing = AgentAction.objects.filter(
+                    turn_id=origin.turn,
+                    kind=AgentActionKind.CONFIRM.value,
+                    state=AgentActionState.PENDING.value,
+                )
+                existing_count = existing.count()
+                if existing_count >= th.max_actions_per_turn:
+                    self.refuse(user, call, origin, AgentActionRefusal.ACTION_LIMIT)
+                    raise AgentActionError(
+                        429,
+                        AgentActionRefusal.ACTION_LIMIT,
+                        "this turn has proposed all the changes it can",
+                    )
+                if target is not None and _has_expected_version(call.arguments):
+                    same_target = existing.filter(
+                        target_kind=target.value,
+                        target_ref=call.path_value[:64],
+                    )
+                    if any(_has_expected_version(row.arguments) for row in same_target):
+                        self.refuse(user, call, origin, AgentActionRefusal.CONFLICTS)
+                        raise AgentActionError(
+                            409,
+                            AgentActionRefusal.CONFLICTS,
+                            "another versioned change on this item is already waiting in this turn",
+                        )
+                group_seq = existing_count + 1
             action = AgentAction.objects.create(
                 kind=kind.value,
                 user=user,
@@ -178,8 +227,11 @@ class AgentActions:
                 arguments_sha256=call.sha256(),
                 target_kind=target.value if target is not None else "",
                 target_ref=call.path_value[:64] if target is not None else "",
+                group_seq=group_seq,
                 expires_at=timezone.now() + lifetime,
             )
+            if kind is AgentActionKind.CONFIRM:
+                AgentTurn.objects.filter(id=origin.turn).update(pending_actions=group_seq)
             audit_payload: dict[str, Any] = {
                 "route": call.route,
                 "method": call.method,
@@ -265,6 +317,8 @@ class AgentActions:
             action.resolved_at = timezone.now()
             action.resolved_by = user
             action.save(update_fields=["state", "resolved_at", "resolved_by"])
+            if confirm:
+                sync_pending_actions(action.turn_id)
         origin = AgentOrigin(action.conversation_id, action.turn_id, action.tool)
         fields = (
             {
@@ -301,6 +355,8 @@ class AgentActions:
                     ).update(
                         state=AgentActionState.PENDING.value, resolved_at=None, resolved_by=None
                     )
+                    if confirm:
+                        sync_pending_actions(action.turn_id)
                     raise
                 AuditLog.objects.record(
                     "agent_action_applied",

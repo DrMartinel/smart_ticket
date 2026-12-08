@@ -147,6 +147,7 @@ def turn(
     max_choices: int = 3,
     max_handoff_summary_chars: int = 80,
     max_guard_refusals: int = 2,
+    max_actions: int = 1,
     picked: tuple[str, ...] = (),
 ) -> AgentState:
     return AgentState(
@@ -162,6 +163,7 @@ def turn(
             max_choices=max_choices,
             max_handoff_summary_chars=max_handoff_summary_chars,
             max_guard_refusals=max_guard_refusals,
+            max_actions=max_actions,
         ),
         actor_id=_ME,
         actor_username="alice",
@@ -3209,3 +3211,76 @@ def test_incident_and_kb_draft_projections_and_tools(model, core_api):
     assert api.calls[0]["json"]["kind"] == "create"
     assert api.calls[1]["path"] == f"/api/kb/drafts/{draft_id}/submit"
     assert final.awaiting_confirmation is True
+
+
+def test_a_turn_with_max_actions_gt_1_proposes_several_changes_and_handles_action_limit(
+    model, core_api
+):
+    a1, a2, a3 = uuid4(), uuid4(), uuid4()
+    model(
+        call("take_ticket", public_id="TK-1", expected_version=1),
+        call("take_ticket", public_id="TK-2", expected_version=1),
+        call("take_ticket", public_id="TK-3", expected_version=1),
+        call("take_ticket", public_id="TK-4", expected_version=1),
+        reply("Prepared 3 tickets for you to confirm."),
+    )
+    core_api(
+        Reply(202, {"action_id": str(a1), "state": "awaiting_confirmation"}),
+        Reply(202, {"action_id": str(a2), "state": "awaiting_confirmation"}),
+        Reply(202, {"action_id": str(a3), "state": "awaiting_confirmation"}),
+        Reply(429, {"code": "agent_action_limit", "message": "limit"}),
+    )
+
+    final = run(
+        turn(
+            surface="console",
+            max_steps=8,
+            max_tool_calls=6,
+            max_actions=5,
+            picked=("TK-1", "TK-2", "TK-3", "TK-4"),
+        )
+    )
+
+    assert final.stop_reason is None
+    assert final.awaiting_confirmation is True
+    assert [s.outcome for s in final.steps] == [
+        "confirmation_required",
+        "confirmation_required",
+        "confirmation_required",
+        "refused",
+    ]
+    assert [s.action_id for s in final.steps[:3]] == [a1, a2, a3]
+
+
+def test_a_limit_with_pending_actions_finishes_awaiting_confirmation_not_handed_off(
+    model, core_api
+):
+    from ai_engine.main import agent_turn
+
+    a1 = uuid4()
+    model(call("take_ticket", public_id="TK-1", expected_version=1))
+    core_api(Reply(202, {"action_id": str(a1), "state": "awaiting_confirmation"}))
+
+    req = AgentTurnRequest(
+        turn_id=uuid4(),
+        surface="console",
+        language="en",
+        message_masked="Take TK-1 and TK-2",
+        limits=AgentLimits(
+            max_steps=1,
+            max_tool_calls=4,
+            max_model_tokens=10_000,
+            max_choices=3,
+            max_handoff_summary_chars=80,
+            max_guard_refusals=2,
+            max_actions=3,
+        ),
+        actor_id=_ME,
+        actor_username="alice",
+        token=SecretStr(_TOKEN),
+        earlier_turns=_card_of(("TK-1", "TK-2")),
+    )
+    response = agent_turn(req)
+
+    assert response.outcome == "awaiting_confirmation"
+    assert response.stop_reason == AgentStopReason.STEP_LIMIT

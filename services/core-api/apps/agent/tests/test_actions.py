@@ -23,6 +23,8 @@ from apps.itsm_mock.clients.executors import RunbookError
 from apps.itsm_mock.services.runbooks import runbooks
 from apps.review.models import DecidedVia, ReviewAction, ReviewDecision
 from apps.security.models import SecurityAlert
+from apps.teams.models import Department
+from apps.teams.testing import join
 from apps.tickets.models import PiiAccessLog, PiiQuarantine, Ticket
 from apps.tickets.utils.crypto import build_quarantine_entries
 from apps.tickets.domain.patterns import PIILevel
@@ -428,3 +430,130 @@ def test_a_confirm_on_another_target_is_not_blocked(technician_user, employee_us
     other = client.post(f"/api/review/items/{runbook_item(employee_user).id}/claim")
 
     assert other.status_code == 202
+
+
+def _ticket_for(reporter, *, status=None, team=None):
+    return Ticket.objects.create(
+        public_id=f"TKT-GRP-{uuid.uuid4().hex[:6]}",
+        reporter=reporter,
+        subject_masked="Need help",
+        body_masked="Help please",
+        pii_level=PIILevel.ROUTINE.value,
+        workflow_status=status,
+        team=team,
+        assigned_team=team.code if team else "",
+    )
+
+
+def test_actions_beyond_the_turn_limit_are_refused_and_not_stored(technician_user, employee_user):
+    from apps.agent.models import AgentTurn
+
+    tickets = [_ticket_for(employee_user) for _ in range(4)]
+    client = as_agent(technician_user, "take_ticket")
+    action_ids = []
+    for seq, t in enumerate(tickets[:3], start=1):
+        res = client.post(
+            f"/api/tickets/{t.public_id}/take",
+            {"expected_version": t.version},
+            content_type="application/json",
+        )
+        assert res.status_code == 202
+        aid = res.json()["action_id"]
+        action_ids.append(aid)
+        assert AgentAction.objects.get(id=aid).group_seq == seq
+
+    turn_id = AgentAction.objects.get(id=action_ids[0]).turn_id
+    assert AgentTurn.objects.get(id=turn_id).pending_actions == 3
+
+    fourth = client.post(
+        f"/api/tickets/{tickets[3].public_id}/take",
+        {"expected_version": tickets[3].version},
+        content_type="application/json",
+    )
+    assert fourth.status_code == 429
+    assert fourth.json()["code"] == "agent_action_limit"
+    assert AgentAction.objects.filter(turn_id=turn_id).count() == 3
+
+
+def test_a_second_versioned_action_on_a_target_is_refused(technician_user, employee_user):
+    from apps.lifecycle.domain.vocabulary import StatusKind, TransitionPolicy
+    from apps.lifecycle.request_schema import StatusIn, TransitionIn, WorkflowIn
+    from apps.lifecycle.services.config import workflow_config
+
+    wf = workflow_config.create_workflow(
+        WorkflowIn(name=f"WF-{uuid.uuid4().hex[:6]}", transition_policy=TransitionPolicy.STRICT),
+        actor=technician_user,
+    )
+    active_from = wf.statuses.get(key="auto_routed")
+    waiting = workflow_config.add_status(wf, StatusIn(name="Waiting", kind=StatusKind.ACTIVE))
+    workflow_config.add_transition(
+        wf, TransitionIn(from_status_id=active_from.id, to_status_id=waiting.id, name="Wait")
+    )
+    ticket = _ticket_for(employee_user, status=active_from)
+    client = as_agent(technician_user, "take_ticket")
+
+    first = client.post(
+        f"/api/tickets/{ticket.public_id}/take",
+        {"expected_version": ticket.version},
+        content_type="application/json",
+    )
+    assert first.status_code == 202
+
+    second = client.post(
+        f"/api/lifecycle/tickets/{ticket.public_id}/move",
+        {"status_id": str(waiting.id), "expected_version": ticket.version},
+        content_type="application/json",
+    )
+    assert second.status_code == 409
+    assert second.json()["code"] == "agent_action_conflicts"
+
+
+def test_actions_in_a_group_apply_independently(technician_user, manager_user, employee_user):
+    from apps.agent.models import AgentTurn
+
+    team, _ = Department.objects.get_or_create(
+        slug="access", defaults={"code": "access", "name": "Access"}
+    )
+    join(team, technician_user)
+    tickets = [_ticket_for(employee_user, team=team) for _ in range(3)]
+    client = as_agent(technician_user, "take_ticket")
+    actions = [
+        AgentAction.objects.get(
+            id=client.post(
+                f"/api/tickets/{t.public_id}/take",
+                {"expected_version": t.version},
+                content_type="application/json",
+            ).json()["action_id"]
+        )
+        for t in tickets
+    ]
+    # Another technician takes the second ticket first so its apply conflicts.
+    Ticket.objects.filter(pk=tickets[1].pk).update(
+        version=tickets[1].version + 1,
+        assigned_to=manager_user,
+    )
+
+    tech = api_client_for(technician_user)
+    r1 = apply(
+        tech,
+        f"/api/tickets/{tickets[0].public_id}/take",
+        actions[0],
+        {"expected_version": tickets[0].version},
+    )
+    r2 = apply(
+        tech,
+        f"/api/tickets/{tickets[1].public_id}/take",
+        actions[1],
+        {"expected_version": tickets[1].version},
+    )
+    r3 = apply(
+        tech,
+        f"/api/tickets/{tickets[2].public_id}/take",
+        actions[2],
+        {"expected_version": tickets[2].version},
+    )
+
+    assert r1.status_code == 200
+    assert r2.status_code == 409
+    assert r3.status_code == 200
+    assert AgentTurn.objects.get(id=actions[0].turn_id).pending_actions == 1
