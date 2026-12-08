@@ -3,7 +3,7 @@
 // Ticket tags (ADR-0049): view, create (in shadow mode), edit, configure cues,
 // inspect the Tags Health & Overlap Report, and run Eval & Improve jobs before enabling auto-routing.
 
-import { ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Modal, { Labeled, Tabs } from "@/components/Modal";
@@ -23,6 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
+import { NAMES as CUE_NAMES } from "@/lib/cues";
 import { P, can } from "@/lib/permissions";
 import { forgetTags } from "@/lib/tags";
 import type {
@@ -105,6 +106,7 @@ function TagsPageInner() {
   const [createDraft, setCreateDraft] = useState<CreateDraft | null>(null);
   const [profiles, setProfiles] = useState<CueProfilesOut | null>(null);
   const [cuesDraft, setCuesDraft] = useState<CuesDraft | null>(null);
+  const [expandedCues, setExpandedCues] = useState<Record<string, boolean>>({});
   const [tabNotice, setTabNotice] = useState<string | null>(null);
   const [handledDeepLink, setHandledDeepLink] = useState(false);
 
@@ -203,6 +205,7 @@ function TagsPageInner() {
         reason: "",
       });
       setCuesDraft({ slug: tag.slug, templates: carried(tag.slug), reason: "" });
+      setExpandedCues({});
       setReadiness(null);
       setEvalRuns([]);
       setSelectedRunId(null);
@@ -250,10 +253,14 @@ function TagsPageInner() {
     setActiveSlug(null);
     setDraft(null);
     setCuesDraft(null);
+    setExpandedCues({});
     setSaveError(null);
     setTabNotice(null);
     setEvalError(null);
   };
+
+  const toggleCueDetail = (template: string) =>
+    setExpandedCues((prev) => ({ ...prev, [template]: !prev[template] }));
 
   const saveCues = async () => {
     if (!cuesDraft) return;
@@ -774,24 +781,85 @@ function TagsPageInner() {
 
             {activeTab === "cues" && canCues && cuesDraft && profiles && (
               <div className="flex flex-col gap-3">
-                {profiles.offered.map((o) => (
-                  <label key={o.template} className="flex items-start gap-2 text-sm">
-                    <Checkbox
-                      className="mt-0.5"
-                      checked={cuesDraft.templates.includes(o.template)}
-                      onCheckedChange={(on) =>
-                        setCuesDraft({
-                          ...cuesDraft,
-                          templates:
-                            on === true
-                              ? [...cuesDraft.templates, o.template]
-                              : cuesDraft.templates.filter((t) => t !== o.template),
-                        })
-                      }
-                    />
-                    <span>{o.label}</span>
-                  </label>
-                ))}
+                <div className="flex flex-col gap-2">
+                  {profiles.offered.map((o) => {
+                    const isChecked = cuesDraft.templates.includes(o.template);
+                    const isExpanded = !!expandedCues[o.template];
+                    const includes = o.includes ?? [];
+                    return (
+                      <div
+                        key={o.template}
+                        className={`rounded-md border bg-card transition-colors ${isChecked ? "border-primary/40" : "border-border"}`}
+                      >
+                        <div className="flex items-center gap-2.5 px-3 py-2.5">
+                          <Checkbox
+                            checked={isChecked}
+                            aria-label={`Include ${o.label}`}
+                            onCheckedChange={(on) =>
+                              setCuesDraft({
+                                ...cuesDraft,
+                                templates:
+                                  on === true
+                                    ? [...cuesDraft.templates, o.template]
+                                    : cuesDraft.templates.filter((t) => t !== o.template),
+                              })
+                            }
+                          />
+                          <button
+                            type="button"
+                            onClick={() => toggleCueDetail(o.template)}
+                            aria-expanded={isExpanded}
+                            className="flex flex-1 items-center justify-between gap-2 text-left text-sm text-foreground/90 hover:text-foreground"
+                          >
+                            <span>{o.label}</span>
+                            <span className="flex shrink-0 items-center gap-2">
+                              {includes.length > 1 ? (
+                                <Badge variant="secondary" className="text-[11px] font-normal">
+                                  {includes.length} templates
+                                </Badge>
+                              ) : (
+                                <code className="font-mono text-xs text-muted-foreground">{o.template}</code>
+                              )}
+                              {isExpanded ? (
+                                <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                              ) : (
+                                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                              )}
+                            </span>
+                          </button>
+                        </div>
+                        {isExpanded && (
+                          <div className="border-t border-border bg-muted/30 px-3 py-2.5">
+                            {o.description && (
+                              <p className="mb-2 text-xs text-muted-foreground">{o.description}</p>
+                            )}
+                            <div className="flex flex-col gap-1.5">
+                              {includes.map((item) => (
+                                <div
+                                  key={item.template}
+                                  className="rounded border border-border/60 bg-background/80 px-2.5 py-1.5"
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-xs font-medium">
+                                      {CUE_NAMES[item.template] ?? item.template}
+                                    </span>
+                                    <code className="font-mono text-[11px] text-muted-foreground">
+                                      {item.template}
+                                    </code>
+                                    <Badge variant="outline" className="ml-auto text-[11px] font-normal">
+                                      {item.source}
+                                    </Badge>
+                                  </div>
+                                  <p className="mt-0.5 text-xs text-muted-foreground">{item.summary}</p>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
                 <Labeled label="Reason" required>
                   <Textarea
                     value={cuesDraft.reason}

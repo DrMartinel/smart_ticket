@@ -61,6 +61,7 @@ import {
   needsForm,
 } from "@/lib/lifecycle";
 import { ownerText, statusText, teamText } from "@/lib/next-step";
+import { useRegisterPageContext } from "@/lib/page-context";
 import { P, can } from "@/lib/permissions";
 import type { AgentActionOut, ReassignOptionsOut, RunbookExecutionOut, RunbookPanelOut, Stage, StaffTicketDetail, StaffTicketPage, TicketRunbooksOut } from "@/lib/types/generated";
 
@@ -233,6 +234,22 @@ export default function TicketView({
     }, MOVE_POLL_MS);
     return () => clearInterval(timer);
   }, [moveRunning, id, load, onChanged]);
+
+  useRegisterPageContext(
+    detail
+      ? {
+          summary: {
+            tab,
+            status: detail.status.name,
+            ...(detail.priority ? { priority: detail.priority } : {}),
+            ...(detail.category ? { category: detail.category } : {}),
+            ...(detail.assigned_team ? { team: detail.assigned_team } : {}),
+            owner: !detail.assignee ? "unassigned" : detail.assignee === user?.username ? "you" : "assigned",
+            ...(drafts.length > 0 ? { drafts: String(drafts.length) } : {}),
+          },
+        }
+      : null,
+  );
 
   if (!user) return null;
   if (error === "missing")

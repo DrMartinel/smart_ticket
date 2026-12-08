@@ -12,7 +12,14 @@ from apps.accounts.models import User
 from apps.audit.models import AuditLog
 from apps.categories.domain.vocabulary import CategoryError, CategoryRefusal
 from apps.categories.models import Category
-from apps.infra.domain.cues import BASELINE_LABELS, BASELINE_OFFERED
+from apps.infra.domain.cues import (
+    BASELINE_DESCRIPTIONS,
+    BASELINE_LABELS,
+    BASELINE_OFFERED,
+    SOURCES,
+    TEMPLATE_SUMMARIES,
+    baseline_templates_of,
+)
 from apps.infra.models import CategoryCueTemplate
 
 logger = logging.getLogger(__name__)
@@ -28,7 +35,23 @@ class CueProfiles:
             if row.template in BASELINE_OFFERED:
                 carried[row.category.slug].append(row.template)
         return {
-            "offered": [{"template": t, "label": BASELINE_LABELS[t]} for t in BASELINE_OFFERED],
+            "offered": [
+                {
+                    "template": t,
+                    "label": BASELINE_LABELS[t],
+                    "description": BASELINE_DESCRIPTIONS[t],
+                    "includes": [
+                        {
+                            "template": sub.value,
+                            "source": SOURCES[sub][0],
+                            "topic": SOURCES[sub][1],
+                            "summary": TEMPLATE_SUMMARIES[sub],
+                        }
+                        for sub in baseline_templates_of(t)
+                    ],
+                }
+                for t in BASELINE_OFFERED
+            ],
             "categories": [{"slug": s, "templates": t} for s, t in carried.items()],
         }
 

@@ -56,7 +56,7 @@ def my_tickets(request: AuthedRequest, before: datetime | None = None) -> Reques
 
 
 @router.get("/department-tickets", auth=SessionAuth(), response=list[DepartmentTicketOut])
-@require(Permission.REQUESTER_DEPARTMENT_READ, agent=AgentTier.NONE)
+@require(Permission.REQUESTER_DEPARTMENT_READ, agent=AgentTier.READ)
 def department_tickets(
     request: AuthedRequest, open_only: bool = True, limit: int = Query(100, ge=1, le=500)
 ) -> list[DepartmentTicketOut]:

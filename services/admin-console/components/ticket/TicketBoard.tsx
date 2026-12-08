@@ -12,6 +12,7 @@ import { PriorityChip } from "@/components/SlaBadge";
 import { type OpenTicket, useQuickMove } from "@/components/ticket/useQuickMove";
 import { useCategories } from "@/lib/categories";
 import { ownerText, statusText, teamText } from "@/lib/next-step";
+import { useRegisterPageContext } from "@/lib/page-context";
 import { QUEUE_LABEL } from "@/lib/explain";
 import { humanize } from "@/lib/format";
 import { useI18n, type MessageKey } from "@/lib/i18n";
@@ -85,6 +86,21 @@ export default function TicketBoard({
   const [canRetry, setCanRetry] = useState(false);
 
   const latest = useRef(0);
+
+  useRegisterPageContext(
+    cards
+      ? {
+          summary: {
+            scope,
+            layout: "board",
+            total: String(Object.values(counts).reduce((sum, n) => sum + n, 0) || cards.length),
+            ...(query ? { search: query } : {}),
+          },
+          visible_ids: cards.slice(0, 15).map((c) => c.public_id),
+        }
+      : { summary: { scope, layout: "board" } },
+    !open,
+  );
 
   const load = useCallback(async () => {
     const request = ++latest.current;

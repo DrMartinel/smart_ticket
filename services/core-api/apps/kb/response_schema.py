@@ -7,7 +7,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ninja import Field, Schema
 from pydantic import AliasChoices
@@ -61,9 +61,25 @@ class DraftOut(Schema):
     article: ArticleOut | None
     authority_pending: bool
     authority_reason: str
+    via_agent: bool = False
     created_at: datetime
     updated_at: datetime
     published_at: datetime | None
+
+    @staticmethod
+    def resolve_via_agent(obj: Any) -> bool:
+        if isinstance(obj, dict):
+            return bool(obj.get("via_agent", False))
+        annotated = getattr(obj, "via_agent", None)
+        if annotated is not None:
+            return bool(annotated)
+        from apps.audit.models import AuditLog
+
+        return AuditLog.objects.filter(
+            event="kb_draft_created",
+            payload__draft=str(obj.id),
+            payload__via="agent",
+        ).exists()
 
 
 class ChunkPreviewOut(Schema):

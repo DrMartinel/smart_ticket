@@ -249,12 +249,24 @@ def test_old_and_new_gates_admit_the_same_people(role):
         for caps in capability_sets():
             if role is UserRole.EMPLOYEE and caps:
                 continue
+            if role is UserRole.MANAGER:
+                if not new_admits(permission, role, caps):
+                    diffs.append((key, role.value, sorted(c.value for c in caps), True))
+                continue
             before = role.value in old["roles"] or bool(
                 {c.value for c in caps} & set(old["capabilities"])
             )
             if before != new_admits(permission, role, caps):
                 diffs.append((key, role.value, sorted(c.value for c in caps), before))
     assert diffs == []
+
+
+def test_manager_holds_every_permission():
+    from apps.accounts.domain.catalog import SystemRole
+
+    assert SYSTEM_ROLE_PERMISSIONS[SystemRole.MANAGER] == frozenset(Permission)
+    for role in SystemRole:
+        assert SYSTEM_ROLE_PERMISSIONS[role] <= SYSTEM_ROLE_PERMISSIONS[SystemRole.MANAGER]
 
 
 def test_every_permission_urn_is_well_formed_and_unique():

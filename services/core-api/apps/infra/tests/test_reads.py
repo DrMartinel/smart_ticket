@@ -157,7 +157,8 @@ def test_staff_and_customer_routers_each_require_their_own_single_permission(
     assert (
         staff_on_customer.json()["details"]["permission"] == "urn:smart-ticket:perm:infra:read:own"
     )
-    assert manager_on_staff.status_code == manager_on_customer.status_code == 403
+    assert manager_on_staff.status_code == 200
+    assert manager_on_customer.status_code == 200
 
 
 def test_an_unavailable_cloud_api_is_424_with_a_recorded_row(

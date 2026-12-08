@@ -944,14 +944,14 @@ def test_put_back_ends_ownership_the_claim_and_the_right_to_reveal(network, api_
         reveal.check_access(ticket, ha, "[EMAIL_1]")
 
 
-def test_only_security_takes_a_blocked_ticket(network, api_as):
+def test_security_and_managers_take_a_blocked_ticket(network, api_as):
     ticket = blocked(network)
     assert ticket.team is not None
     join(ticket.team, network.people["khoa"])
 
     assert take(api_as(network.people["khoa"]), ticket).status_code == 403
-    assert take(api_as(network.people["huy"]), ticket).status_code == 403
     assert take(api_as(network.people["anh"]), ticket).status_code == 200
+    assert take(api_as(network.people["huy"]), blocked(network)).status_code == 200
 
 
 @pytest.mark.parametrize("taker, owner", [("duc", "duc"), ("ha", "khoa")])

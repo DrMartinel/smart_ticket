@@ -17,6 +17,7 @@ from apps.agent.models import (
     AgentActionKind,
     AgentActionState,
     AgentConversation,
+    AgentSurface,
     AgentTargetKind,
     AgentTurn,
 )
@@ -38,7 +39,11 @@ router = Router(tags=["agent"])
 @require(Permission.AGENT_USE, agent=AgentTier.NONE)
 def start_turn(request: AuthedRequest, payload: AgentTurnIn) -> Status[AgentTurnOut]:
     turn = agent_turns.start(
-        request.auth, payload.message, payload.surface, payload.conversation_id
+        request.auth,
+        payload.message,
+        payload.surface,
+        payload.conversation_id,
+        page_context=payload.page_context,
     )
     return Status(202, AgentTurnOut.of(AgentTurn.objects.with_receipts().get(id=turn.id)))
 
@@ -68,13 +73,14 @@ def draft_ticket(request: AuthedRequest, turn_id: uuid.UUID) -> AgentTurnOut:
 
 @router.get("/conversations", auth=SessionAuth(), response=list[AgentConversationSummaryOut])
 @require(Permission.AGENT_USE, agent=AgentTier.NONE)
-def conversations(request: AuthedRequest) -> list[AgentConversationSummaryOut]:
-    """The user's own conversations, newest first."""
-    rows = (
-        AgentConversation.objects.of_user(request.auth.user)
-        .summarised()
-        .order_by("-last_activity_at")[: settings.THRESHOLDS.agent.history_limit]
-    )
+def conversations(
+    request: AuthedRequest, surface: AgentSurface | None = None
+) -> list[AgentConversationSummaryOut]:
+    """The user's own conversations, newest first, optionally filtered by surface."""
+    qs = AgentConversation.objects.of_user(request.auth.user)
+    if surface is not None:
+        qs = qs.filter(surface=surface.value)
+    rows = qs.summarised().order_by("-last_activity_at")[: settings.THRESHOLDS.agent.history_limit]
     return [AgentConversationSummaryOut.of(c) for c in rows]
 
 

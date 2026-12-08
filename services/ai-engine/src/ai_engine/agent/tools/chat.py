@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 from pydantic import Field
 
-from ai_engine.agent.tools.projection import MASKED_LEVELS, WITHHELD, ref, untrusted
+from ai_engine.agent.tools.projection import MASKED_LEVELS, WITHHELD, handle, ref, untrusted
 from ai_engine.agent.tools.tool import Context, PublicIdIn, Tier, Tool, ToolInput
 
 _ROW_FIELDS = (
@@ -119,6 +120,58 @@ class ReopenIn(PublicIdIn):
     reason: str = Field(max_length=2_000)
 
 
+class NotificationsIn(ToolInput):
+    unread: bool = True
+    limit: int = Field(default=20, ge=1, le=20)
+    before: datetime | None = None
+
+
+class NotificationIdIn(ToolInput):
+    notification_id: UUID
+
+
+class EmptyIn(ToolInput):
+    pass
+
+
+class DepartmentTicketsIn(ToolInput):
+    open_only: bool = True
+    limit: int = Field(default=20, ge=1, le=50)
+
+
+def my_notifications(body: Any, context: Context) -> dict[str, Any]:
+    """The user's notifications without raw body/link, subject wrapped as untrusted."""
+    return {
+        "unread": body.get("unread"),
+        "items": [
+            {
+                "id": item.get("id"),
+                "event": item.get("event"),
+                "subject": untrusted(item.get("subject")),
+                "ticket": item.get("ticket"),
+                "created_at": item.get("created_at"),
+                "read_at": item.get("read_at"),
+            }
+            for item in body.get("items", [])
+        ],
+    }
+
+
+def department_tickets(body: Any, context: Context) -> list[dict[str, Any]]:
+    """Tickets in the department head's scope with requester replaced by a turn handle."""
+    return [
+        {
+            "public_id": row.get("public_id"),
+            "subject_masked": untrusted(row.get("subject_masked")),
+            "requester": handle(row.get("requester"), context),
+            "status_label": row.get("status_label"),
+            "team": row.get("team"),
+            "created_at": row.get("created_at"),
+        }
+        for row in body
+    ]
+
+
 TOOLS = (
     Tool(
         name="search_knowledge",
@@ -170,5 +223,47 @@ TOOLS = (
         Input=ReopenIn,
         description="Prepare reopening the employee's resolved ticket. The employee confirms it first.",
         project=nothing,
+    ),
+    Tool(
+        name="list_my_notifications",
+        surface="chat",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/notifications",
+        Input=NotificationsIn,
+        description="List the employee's notifications (unread by default).",
+        project=my_notifications,
+        query=("unread", "limit", "before"),
+    ),
+    Tool(
+        name="mark_notification_read",
+        surface="chat",
+        tier=Tier.SELF,
+        method="POST",
+        path="/api/notifications/{notification_id}/read",
+        Input=NotificationIdIn,
+        description="Mark one of the employee's notifications as read.",
+        project=nothing,
+    ),
+    Tool(
+        name="mark_all_notifications_read",
+        surface="chat",
+        tier=Tier.SELF,
+        method="POST",
+        path="/api/notifications/read-all",
+        Input=EmptyIn,
+        description="Mark all of the employee's notifications as read.",
+        project=nothing,
+    ),
+    Tool(
+        name="list_department_tickets",
+        surface="chat",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/requester/department-tickets",
+        Input=DepartmentTicketsIn,
+        description="List tickets raised in the departments the caller heads.",
+        project=department_tickets,
+        query=("open_only", "limit"),
     ),
 )

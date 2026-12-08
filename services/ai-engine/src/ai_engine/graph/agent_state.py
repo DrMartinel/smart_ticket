@@ -187,6 +187,35 @@ class PendingCall(BaseModel):
     arguments: dict[str, Any]
 
 
+class AgentPageContext(BaseModel):
+    """Structured non-PII UI context of the console page the person has open."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    path: str
+    page_label: str = ""
+    entity_kind: (
+        Literal[
+            "ticket",
+            "review_item",
+            "incident",
+            "kb_draft",
+            "kb_entity",
+            "server",
+            "volume",
+            "network",
+            "security_group",
+            "team",
+            "security_alert",
+        ]
+        | None
+    ) = None
+    entity_id: str | None = None
+    query: dict[str, str] = Field(default_factory=dict)
+    visible_ids: list[str] = Field(default_factory=list)
+    summary: dict[str, str] = Field(default_factory=dict)
+
+
 class AgentState(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -203,6 +232,7 @@ class AgentState(BaseModel):
     token: SecretStr
     # The surface's query catalog, for a person who may query it (ADR-0052 decision 10).
     catalog: AgentCatalog | None = None
+    page_context: AgentPageContext | None = None
 
     # ScreenMessageNode
     injection_detected: bool = False

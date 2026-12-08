@@ -24,6 +24,7 @@ import { ApiError, api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { nextStep } from "@/lib/next-step";
+import { useRegisterPageContext } from "@/lib/page-context";
 import { P, can } from "@/lib/permissions";
 import type { ScopeTabOut, StaffTicketPage, StaffTicketRow } from "@/lib/types/generated";
 import { cn } from "@/lib/utils";
@@ -131,6 +132,21 @@ function Work() {
   }, [user, asking, layout, attempt]);
 
   const refresh = useCallback(() => setAttempt((n) => n + 1), []);
+
+  useRegisterPageContext(
+    data
+      ? {
+          summary: {
+            scope,
+            layout,
+            total: String(data.total),
+            ...(submitted ? { search: submitted } : {}),
+          },
+          visible_ids: data.items.slice(0, 15).map((item) => item.public_id),
+        }
+      : { summary: { scope, layout } },
+    !open && layout === "list",
+  );
 
   if (!user) return null;
 

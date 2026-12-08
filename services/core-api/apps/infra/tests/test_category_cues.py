@@ -153,6 +153,22 @@ def test_the_catalog_lists_what_is_offered_and_what_each_category_carries(techni
     body = api_as(technician_user).get("/api/infra/cue-templates").json()
 
     assert [o["template"] for o in body["offered"]] == list(BASELINE_OFFERED)
+    by_template = {o["template"]: o for o in body["offered"]}
+    for offered in body["offered"]:
+        assert offered["description"]
+        assert offered["includes"]
+        for detail in offered["includes"]:
+            assert detail["source"]
+            assert detail["topic"]
+            assert detail["summary"]
+
+    assert [d["template"] for d in by_template[OVERVIEW_GROUP]["includes"]] == [
+        t.value for t in OVERVIEW
+    ]
+    for key in BASELINE_OFFERED:
+        if key != OVERVIEW_GROUP:
+            assert [d["template"] for d in by_template[key]["includes"]] == [key]
+
     carried = {c["slug"]: c["templates"] for c in body["categories"]}
     assert carried["billing"] == []
     assert "context.access" in carried["access"]

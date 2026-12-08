@@ -173,6 +173,57 @@ BASELINE_LABELS: dict[str, str] = {
     CueTemplate.CONTEXT_SECURITY.value: "Recent security events",
 }
 
+BASELINE_DESCRIPTIONS: dict[str, str] = {
+    OVERVIEW_GROUP: (
+        "Runs across the reporter's cloud projects when no specific resource is linked to the"
+        " ticket."
+    ),
+    CueTemplate.CONTEXT_ACCOUNT.value: (
+        "Reads the reporter's customer company, support tier, and cloud account status."
+    ),
+    CueTemplate.CONTEXT_HEALTH.value: (
+        "Checks control-plane service health and currently open platform incidents."
+    ),
+    CueTemplate.CONTEXT_ACCESS.value: (
+        "Inspects the reporter's cloud roles, API keys, and recent 401/403 refusals. Also runs"
+        " automatically on access-denied tickets."
+    ),
+    CueTemplate.CONTEXT_SECURITY.value: (
+        "Groups recent refused requests across the reporter's projects by source IP and flags"
+        " bursts. Also runs automatically on security/access-denied tickets."
+    ),
+}
+
+TEMPLATE_SUMMARIES: dict[CueTemplate, str] = {
+    CueTemplate.OVERVIEW_ALERTS: "Firing alerts across the reporter's projects, ordered by start time.",
+    CueTemplate.OVERVIEW_NOT_RUNNING: "Servers currently in ERROR or SHUTOFF state and when they changed.",
+    CueTemplate.OVERVIEW_ERROR_LOGS: "Servers with the highest count of ERROR log lines in the window.",
+    CueTemplate.OVERVIEW_IOPS_QUOTA: "Volumes closest to or at 100% of their IOPS quota.",
+    CueTemplate.OVERVIEW_CPU: "Servers with the highest peak CPU utilization.",
+    CueTemplate.OVERVIEW_MEMORY: "Servers with the highest peak memory utilization.",
+    CueTemplate.OVERVIEW_DISK: "Servers with the fullest root disk.",
+    CueTemplate.OVERVIEW_READ_LATENCY: "Volumes with the slowest read latency.",
+    CueTemplate.OVERVIEW_DROPPED: "Servers with the highest rate of dropped receive packets.",
+    CueTemplate.CONTEXT_ACCOUNT: (
+        "Customer company name, support tier, and whether the cloud domain is active or suspended."
+    ),
+    CueTemplate.CONTEXT_HEALTH: (
+        "Down control-plane services (binary and host) and any open platform incidents."
+    ),
+    CueTemplate.CONTEXT_ACCESS: (
+        "Cloud username, project roles, expired API keys, and recent 401/403 requests by the"
+        " reporter."
+    ),
+    CueTemplate.CONTEXT_SECURITY: (
+        "Refused requests across the reporter's projects ranked by source IP, highlighting bursts."
+    ),
+}
+
+
+def baseline_templates_of(key: str) -> tuple[CueTemplate, ...]:
+    """The concrete cue templates included under a baseline offering key."""
+    return OVERVIEW if key == OVERVIEW_GROUP else (CueTemplate(key),)
+
 
 def templates_for(
     kind: ResourceKind | None,

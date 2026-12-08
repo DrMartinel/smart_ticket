@@ -21,11 +21,12 @@ from ai_engine.graph.agent_state import (
     AgentCatalog,
     AgentChoice,
     AgentDecision,
-    GuardRefusal,
     AgentEarlierTurn,
     AgentLimits,
+    AgentPageContext,
     AgentStep,
     AgentStopReason,
+    GuardRefusal,
 )
 
 from ai_engine.graph.nodes.emit_signals.signals import EngineSignals
@@ -154,6 +155,7 @@ class AgentTurnRequest(BaseModel):
     token: SecretStr
     # The surface's query catalog, for a person who may query it (ADR-0052 decision 10).
     catalog: AgentCatalog | None = None
+    page_context: AgentPageContext | None = None
 
 
 AgentOutcome = Literal["replied", "awaiting_confirmation", "handed_off"]

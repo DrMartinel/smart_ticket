@@ -194,14 +194,16 @@ class TestConfirmAndDismiss:
             incidents.dismiss(incident.public_id, desk["duc"], "  ")
         assert refused.value.code == "reason_required"
 
-    def test_only_incident_managers_confirm(self, desk, engine, clock, api_as):
+    def test_incident_managers_and_managers_confirm_while_technicians_cannot(
+        self, desk, engine, clock, api_as
+    ):
         incident, _ = outage(desk, engine)
         body = {"title": "VPN công ty gián đoạn", "category": "network"}
 
-        refused = api_as(desk["huy"]).post(
+        refused = api_as(desk["khoa"]).post(
             f"/api/incidents/{incident.public_id}/confirm", body, content_type="application/json"
         )
-        done = api_as(desk["duc"]).post(
+        done = api_as(desk["huy"]).post(
             f"/api/incidents/{incident.public_id}/confirm", body, content_type="application/json"
         )
 
@@ -697,3 +699,17 @@ class TestSubscriberEvents:
         assert resolved_body["data"]["status"] == "resolved"
         linked = {b["ticket"]["id"] for b in self.bodies("incident.ticket_linked")}
         assert linked == {t.public_id for t in tickets}
+
+
+def test_broadcast_reports_via_agent_from_creating_audit_row(desk, engine, clock, api_as):
+    from apps.audit.context import audit_context
+
+    incident, _ = confirmed(desk, engine)
+    human_sent = incidents.broadcast(incident.public_id, desk["duc"], body_vi="Đang kiểm tra.")
+    with audit_context({"via": "agent"}):
+        agent_sent = incidents.broadcast(incident.public_id, desk["duc"], body_vi="Đã xác định.")
+
+    detail = api_as(desk["duc"]).get(f"/api/incidents/{incident.public_id}").json()
+    by_id = {b["id"]: b for b in detail["broadcasts"]}
+    assert by_id[str(human_sent.id)]["via_agent"] is False
+    assert by_id[str(agent_sent.id)]["via_agent"] is True

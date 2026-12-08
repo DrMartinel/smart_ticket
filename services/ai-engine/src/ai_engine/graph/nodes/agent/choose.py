@@ -273,7 +273,8 @@ class ChooseActionNode(BaseNode[AgentState]):
         if used >= cap:
             return {**update, "stop_reason": AgentStopReason.TOOL_LIMIT}
         call = PendingCall(
-            tool=tool.name, arguments=args.model_dump(mode="json", exclude_none=True)
+            tool=tool.name,
+            arguments=args.model_dump(mode="json", exclude_none=True, by_alias=True),
         )
         return {**update, "pending_call": call}
 
@@ -319,10 +320,16 @@ class ChooseActionNode(BaseNode[AgentState]):
         catalog as `can_query`."""
         zone = settings.agent_time_zone
         catalog = {} if state.catalog is None else {"can_query": state.catalog.model_dump()}
+        page = (
+            {}
+            if state.page_context is None
+            else {"current_page": state.page_context.model_dump(exclude_none=True)}
+        )
         return {
             "now": f"{datetime.now(zone).isoformat(timespec='minutes')} ({zone.key})",
             "language": state.language,
             "surface": state.surface,
+            **page,
             **catalog,
             "conversation": [
                 {
@@ -527,8 +534,17 @@ class ChooseActionNode(BaseNode[AgentState]):
             f"## Now\n{datetime.now(zone).isoformat(timespec='minutes')} ({zone.key})",
             f"## The person's language\n{state.language}",
             f"## Surface\n{state.surface}",
-            "## Tools\n" + json.dumps([t.describe() for t in offered], ensure_ascii=False),
         ]
+        if state.page_context is not None:
+            parts.append(
+                "## Current page\n"
+                "The person currently has this page open in the console. Use it to resolve "
+                'references such as "this ticket", "this server", "this page", or "here", and '
+                "still call the appropriate read tool to verify current state before answering or "
+                "proposing a change.\n"
+                + json.dumps(state.page_context.model_dump(exclude_none=True), ensure_ascii=False)
+            )
+        parts.append("## Tools\n" + json.dumps([t.describe() for t in offered], ensure_ascii=False))
         if state.catalog is not None:
             parts.append(
                 "## What a query may name\n"

@@ -31,6 +31,10 @@ const TOOL_LABEL: Record<string, string> = {
   request_ticket: "Asked for a ticket",
   reply_to_my_ticket: "Reply to your ticket",
   reopen_my_ticket: "Reopen your ticket",
+  list_my_notifications: "Checked your notifications",
+  mark_notification_read: "Marked a notification read",
+  mark_all_notifications_read: "Marked all notifications read",
+  list_department_tickets: "Checked department tickets",
   ...CLOUD_TOOL_LABEL,
 };
 
@@ -47,6 +51,10 @@ const TOOL_KEY: Record<string, MessageKey> = {
   request_ticket: "tool.request_ticket",
   reply_to_my_ticket: "tool.reply_to_my_ticket",
   reopen_my_ticket: "tool.reopen_my_ticket",
+  list_my_notifications: "tool.list_my_notifications",
+  mark_notification_read: "tool.mark_notification_read",
+  mark_all_notifications_read: "tool.mark_all_notifications_read",
+  list_department_tickets: "tool.list_department_tickets",
 };
 
 const TICKET_IN_PATH = /\/tickets\/([^/]+)/;
@@ -86,8 +94,8 @@ export default function AgentTurnView({
   results: Record<string, ActionResult>;
   creating: string | null;
   createError: Record<string, string>;
-  onConfirm: (action: AgentActionOut) => void;
-  onDismiss: (action: AgentActionOut) => void;
+  onConfirm: (action: AgentActionOut) => Promise<void> | void;
+  onDismiss: (action: AgentActionOut) => Promise<void> | void;
   onOpenTicket: (turnId: string, sent?: AgentTicketIn) => void;
   onRetry: (key: string) => void;
   onChoose: (choice: AgentChoiceOut) => void;
@@ -125,7 +133,9 @@ export default function AgentTurnView({
 
   const t = row.turn;
   const asked = t.receipts.filter((r) => r.outcome === "awaiting_confirmation" && r.action_id);
-  const cards = asked.flatMap((r) => pending.filter((a) => a.action_id === r.action_id));
+  const cards = asked
+    .flatMap((r) => pending.filter((a) => a.action_id === r.action_id))
+    .sort((a, b) => (a.group_seq ?? 1) - (b.group_seq ?? 1));
   const acts = t.receipts;
   const answered = asked.flatMap((r) => (r.action_id && results[r.action_id] ? [results[r.action_id]] : []));
   return (
@@ -161,16 +171,24 @@ export default function AgentTurnView({
                 ))}
               </ul>
             )}
-            {cards.map((a) => (
+            {cards.length === 1 && (
               <ConfirmCard
-                key={a.action_id}
-                action={a}
-                busy={busyAction === a.action_id}
-                error={actionError[a.action_id]}
-                onConfirm={() => onConfirm(a)}
-                onDismiss={() => onDismiss(a)}
+                action={cards[0]}
+                busy={busyAction === cards[0].action_id}
+                error={actionError[cards[0].action_id]}
+                onConfirm={() => onConfirm(cards[0])}
+                onDismiss={() => onDismiss(cards[0])}
               />
-            ))}
+            )}
+            {cards.length > 1 && (
+              <GroupedConfirmCard
+                actions={cards}
+                busyAction={busyAction}
+                actionError={actionError}
+                onConfirm={onConfirm}
+                onDismiss={onDismiss}
+              />
+            )}
             {answered.map((result, i) => (
               <p key={i} role="status" className="motion-surface-in text-sm">
                 {result.text}{" "}
@@ -281,6 +299,113 @@ function ConfirmCard({
         </Button>
         <Button size="sm" variant="ghost" onClick={onDismiss} disabled={busy}>
           {t("turn.cancel")}
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+function GroupedConfirmCard({
+  actions,
+  busyAction,
+  actionError,
+  onConfirm,
+  onDismiss,
+}: {
+  actions: AgentActionOut[];
+  busyAction: string | null;
+  actionError: Record<string, string>;
+  onConfirm: (action: AgentActionOut) => Promise<void> | void;
+  onDismiss: (action: AgentActionOut) => Promise<void> | void;
+}) {
+  const { t } = useI18n();
+  const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const [applying, setApplying] = useState(false);
+
+  const toggle = (id: string) => setSelected((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }));
+
+  const applySelected = async () => {
+    setApplying(true);
+    try {
+      for (const a of actions) {
+        if (selected[a.action_id] ?? true) {
+          await onConfirm(a);
+        } else {
+          await onDismiss(a);
+        }
+      }
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const cancelAll = async () => {
+    setApplying(true);
+    try {
+      for (const a of actions) {
+        await onDismiss(a);
+      }
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const busy = applying || busyAction !== null;
+
+  return (
+    <Card className="motion-card-pop flex flex-col gap-3 border-info/40 px-4 py-3" aria-label={t("turn.confirmAria")}>
+      <p className="text-xs font-medium text-muted-foreground">
+        {t("turn.proposedCount", { count: actions.length })}
+      </p>
+      <ul className="flex flex-col gap-2">
+        {actions.map((a) => {
+          const checked = selected[a.action_id] ?? true;
+          const err = actionError[a.action_id];
+          const ticket = ticketIn(a.path);
+          const toolLabel = TOOL_KEY[a.tool] ? t(TOOL_KEY[a.tool]) : (TOOL_LABEL[a.tool] ?? a.tool);
+          const payload = (a.arguments.payload ?? {}) as Record<string, unknown>;
+          const text =
+            typeof payload.body === "string"
+              ? payload.body
+              : typeof payload.reason === "string"
+                ? payload.reason
+                : null;
+          return (
+            <li key={a.action_id} className="flex flex-col gap-1 border-b border-border/50 pb-2 last:border-b-0 last:pb-0">
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={busy}
+                  onChange={() => toggle(a.action_id)}
+                  className="size-4 accent-primary"
+                />
+                <span className="font-medium">
+                  {toolLabel}
+                  {ticket && <span className="num"> · {ticket}</span>}
+                </span>
+              </label>
+              {a.target_kind === "server" && <div className="pl-6"><ServerChange action={a} /></div>}
+              {text && (
+                <blockquote className="ml-6 whitespace-pre-wrap rounded-md bg-muted px-3 py-1.5 text-xs">
+                  {text}
+                </blockquote>
+              )}
+              {err && (
+                <p role="alert" className="pl-6 text-xs text-danger">
+                  {err}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="flex gap-2">
+        <Button size="sm" onClick={() => void applySelected()} disabled={busy}>
+          {t("turn.applySelected")}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => void cancelAll()} disabled={busy}>
+          {t("turn.cancelAll")}
         </Button>
       </div>
     </Card>

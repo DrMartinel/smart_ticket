@@ -16,6 +16,7 @@ import { api, ApiError } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import type { DraftDiffOut, DraftOut, GapReportOut } from "@/lib/types/generated";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
@@ -111,6 +112,7 @@ export default function DraftPage() {
         meta={
           <>
             <DraftStateChip state={draft.state} />
+            {draft.via_agent && <Badge variant="info">Written with the assistant</Badge>}
             <span>by {draft.author.username}</span>
             {draft.base_version !== null && <span>based on version <span className="num">{draft.base_version}</span></span>}
             <span>proposed risk: {draft.proposed_risk_tier}</span>

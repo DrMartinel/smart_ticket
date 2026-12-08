@@ -4,6 +4,7 @@ import { IBM_Plex_Mono, IBM_Plex_Sans, IBM_Plex_Serif } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/lib/auth";
 import { I18nProvider } from "@/lib/i18n";
+import { PageContextProvider } from "@/lib/page-context";
 import { ThemeProvider } from "@/lib/theme";
 import AppShell from "@/components/AppShell";
 import { TourProvider } from "@/components/tour/TourProvider";
@@ -50,7 +51,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <Suspense>
                 <Toaster>
                   <TourProvider>
-                    <AppShell>{children}</AppShell>
+                    <PageContextProvider>
+                      <AppShell>{children}</AppShell>
+                    </PageContextProvider>
                   </TourProvider>
                 </Toaster>
               </Suspense>

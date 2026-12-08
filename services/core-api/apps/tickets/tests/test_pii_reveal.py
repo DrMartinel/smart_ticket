@@ -133,13 +133,15 @@ def test_a_resolved_claim_does_not_grant_a_reveal(api_as, people, ticket):
     assert reveal(api_as, people["duc"]).status_code == 403
 
 
-@pytest.mark.parametrize("who", ["lan", "huy"])
-def test_employees_and_managers_are_refused_at_the_route(api_as, people, ticket, who):
-    """§7.1: reveal is for a technician (claim holder or assignee) or security."""
-    response = reveal(api_as, people[who])
+def test_employees_are_refused_and_managers_may_reveal(api_as, people, ticket):
+    """Employees lack pii:reveal; managers hold all permissions including pii:reveal:any."""
+    refused = reveal(api_as, people["lan"])
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "permission_missing"
 
-    assert response.status_code == 403
-    assert response.json()["code"] == "permission_missing"
+    allowed = reveal(api_as, people["huy"])
+    assert allowed.status_code == 200
+    assert allowed.json()["value"] == CCCD
 
 
 def test_critical_label_needs_security(api_as, people, ticket):
@@ -317,10 +319,10 @@ class TestAccessLog:
         (audit,) = events("pii_access_log_exported")
         assert audit.payload == {"filters": {"ticket": "TKT-2026-000412"}, "rows": 1}
 
-    @pytest.mark.parametrize("who", ["duc", "huy"])
     @pytest.mark.parametrize("path", ["/api/pii/access-log", "/api/pii/access-log.csv"])
-    def test_only_security_reads_the_log(self, api_as, people, who, path):
-        assert api_as(people[who]).get(path).status_code == 403
+    def test_security_and_managers_read_the_log(self, api_as, people, path):
+        assert api_as(people["duc"]).get(path).status_code == 403
+        assert api_as(people["huy"]).get(path).status_code == 200
 
 
 def test_decrypt_has_one_caller():

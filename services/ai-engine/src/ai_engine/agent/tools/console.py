@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -644,6 +645,69 @@ class SearchKbKnowledgeIn(ToolInput):
     query: str = Field(min_length=2, max_length=500)
 
 
+class ReportSlaIn(ToolInput):
+    month: str | None = Field(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    team: str | None = Field(None, max_length=50, pattern=r"^[-a-zA-Z0-9_]+$")
+    priority: Literal["P1", "P2", "P3", "P4"] | None = None
+    category: CategorySlug | None = None
+
+
+class ReportTeamIn(TeamSlugIn):
+    start: date | None = Field(None, alias="from")
+    end: date | None = Field(None, alias="to")
+
+
+class ReportCsatIn(ToolInput):
+    month: str | None = Field(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    team: str | None = Field(None, max_length=50, pattern=r"^[-a-zA-Z0-9_]+$")
+
+
+def report_sla(body: Any, context: Context) -> dict[str, Any]:
+    """SLA report aggregates, omitting excluded counts and department detail."""
+    return {
+        "month": body.get("month"),
+        "response": body.get("response"),
+        "resolution": body.get("resolution"),
+        "breaches_warned_in_time": body.get("breaches_warned_in_time"),
+        "open_overdue_now": body.get("open_overdue_now"),
+        "by_team": body.get("by_team"),
+        "by_priority": body.get("by_priority"),
+        "by_category": body.get("by_category"),
+    }
+
+
+def report_team(body: Any, context: Context) -> dict[str, Any]:
+    """Team operations report aggregates, dropping per-person `members` rows (BR-F16-09)."""
+    return {
+        "team": body.get("team"),
+        "start": body.get("start"),
+        "end": body.get("end"),
+        "tickets_assigned": body.get("tickets_assigned"),
+        "tickets_reassigned_cross_team": body.get("tickets_reassigned_cross_team"),
+        "reassignment_rate": body.get("reassignment_rate"),
+        "unassigned_now": body.get("unassigned_now"),
+        "time_to_assign_median_min": body.get("time_to_assign_median_min"),
+        "time_to_assign_p90_min": body.get("time_to_assign_p90_min"),
+    }
+
+
+def report_csat(body: Any, context: Context) -> dict[str, Any]:
+    """CSAT report aggregates, keeping only ticket id, score and team on `low_rated` (no comments)."""
+    return {
+        "month": body.get("month"),
+        "csat": body.get("csat"),
+        "by_team": body.get("by_team"),
+        "low_rated": [
+            {
+                "ticket_public_id": r.get("ticket_public_id"),
+                "score": r.get("score"),
+                "team": r.get("team"),
+            }
+            for r in body.get("low_rated") or []
+        ],
+    }
+
+
 TOOLS = (
     Tool(
         name="list_tickets",
@@ -983,5 +1047,38 @@ TOOLS = (
         Input=KbDraftIdIn,
         description="Prepare submitting a KB draft for second-person review. The editor confirms it first.",
         project=nothing,
+    ),
+    Tool(
+        name="report_sla",
+        surface="console",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/reports/sla",
+        Input=ReportSlaIn,
+        description="Read SLA response and resolution compliance aggregates by team, priority, and category.",
+        project=report_sla,
+        query=("month", "team", "priority", "category"),
+    ),
+    Tool(
+        name="report_team",
+        surface="console",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/reports/teams/{slug}",
+        Input=ReportTeamIn,
+        description="Read a team's aggregate assignment and reassignment report.",
+        project=report_team,
+        query=("from", "to"),
+    ),
+    Tool(
+        name="report_csat",
+        surface="console",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/reports/csat",
+        Input=ReportCsatIn,
+        description="Read CSAT rating aggregates and low-rated ticket IDs without free-text comments.",
+        project=report_csat,
+        query=("month", "team"),
     ),
 )

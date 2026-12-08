@@ -57,6 +57,7 @@ from apps.tickets.domain.masking import mask_reply
 from apps.tickets.domain.patterns import PIILevel
 from apps.tickets.domain.router import ReasonCode
 from infrastructure.ai_engine import AIEngineUnavailable, ai_engine
+from apps.agent.request_schema import AgentPageContextIn
 from apps.tickets.request_schema import TicketIn
 from infrastructure.dtos import (
     AgentCatalog,
@@ -64,6 +65,7 @@ from infrastructure.dtos import (
     AgentEarlierTurn,
     AgentHandoffReason,
     AgentLimits,
+    AgentPageContext,
     AgentTurnRequest,
     AgentTurnResponse,
     TicketDraftRequest,
@@ -116,6 +118,7 @@ class AgentTurns:
         message: str,
         surface: AgentSurface,
         conversation_id: uuid.UUID | None,
+        page_context: AgentPageContextIn | None = None,
     ) -> AgentTurn:
         """Masks `message`, stores it as the conversation's next turn and queues the turn; a
         message whose masking failed or that holds critical PII hands off at once (BR-F15-08)."""
@@ -133,6 +136,7 @@ class AgentTurns:
         masked = async_to_sync(mask_reply)(
             message, settings.THRESHOLDS.masking.ner_max_share, taken=taken
         )
+        sanitized_context = self._sanitize_page_context(page_context, surface, taken)
         entries = build_quarantine_entries(masked.placeholder_map)
         now = timezone.now()
         with transaction.atomic():
@@ -151,6 +155,7 @@ class AgentTurns:
                 message_masked=masked.text_masked,
                 pii_level=masked.pii_level.value,
                 pii_map={ph: str(entry.ref) for ph, entry in entries.items()},
+                page_context=sanitized_context,
                 session_family=caller.session_family,
             )
             PiiQuarantine.objects.store_for_turn(turn, entries)
@@ -188,6 +193,31 @@ class AgentTurns:
                 409, AgentRefusal.CONVERSATION_ENDED, "the conversation has ended; start a new one"
             )
         return conversation
+
+    @staticmethod
+    def _sanitize_page_context(
+        page_context: AgentPageContextIn | None,
+        surface: AgentSurface,
+        taken: list[str],
+    ) -> dict[str, Any] | None:
+        """Accepts console page context only, masking any summary values as defense-in-depth."""
+        if surface is not AgentSurface.CONSOLE or page_context is None:
+            return None
+        data = page_context.model_dump(mode="json")
+        raw_summary = data.get("summary") or {}
+        if raw_summary:
+            clean_summary: dict[str, str] = {}
+            for key, value in raw_summary.items():
+                if not value:
+                    continue
+                masked = async_to_sync(mask_reply)(
+                    value, settings.THRESHOLDS.masking.ner_max_share, taken=taken
+                )
+                if masked.pii_level in _UNREAD:
+                    continue
+                clean_summary[key] = masked.text_masked
+            data["summary"] = clean_summary
+        return data
 
     # ── running a turn (agent.run_turn) ──
 
@@ -249,6 +279,11 @@ class AgentTurns:
             actor_username=user.username,
             token=SecretStr(token),
             catalog=self.catalog(user, AgentSurface(conversation.surface)),
+            page_context=(
+                AgentPageContext.model_validate(turn.page_context)
+                if console and turn.page_context
+                else None
+            ),
         )
         try:
             response = ai_engine.agent_turn(request)
@@ -671,9 +706,13 @@ class AgentTurns:
         queued or running longer than their token lives."""
         now = now or timezone.now()
         th = settings.THRESHOLDS.agent
-        expired = AgentAction.objects.filter(
+        expired_qs = AgentAction.objects.filter(
             state=AgentActionState.PENDING.value, expires_at__lte=now
-        ).update(state=AgentActionState.EXPIRED.value, resolved_at=now)
+        )
+        expired_turn_ids = list(expired_qs.values_list("turn_id", flat=True).distinct())
+        expired = expired_qs.update(state=AgentActionState.EXPIRED.value, resolved_at=now)
+        for turn_id in expired_turn_ids:
+            sync_pending_actions(turn_id)
         idle_before = now - timedelta(minutes=th.conversation_idle_minutes)
         ended = (
             AgentConversation.objects.active()

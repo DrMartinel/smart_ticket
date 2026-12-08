@@ -3,7 +3,33 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import { OUTCOME_UNKNOWN_TEXT } from "./infra";
-import type { AgentActionOut, AgentTraceOut, AgentTurnOut } from "./types/generated";
+import type { AgentPageContext } from "./page-context";
+import type {
+  AgentActionOut,
+  AgentConversationOut,
+  AgentConversationSummaryOut,
+  AgentTraceOut,
+  AgentTurnOut,
+} from "./types/generated";
+
+const STORAGE_KEY = "st_console_agent_conv";
+
+function readSavedId(): string | null {
+  try {
+    return window.sessionStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedId(id: string | null): void {
+  try {
+    if (id) window.sessionStorage.setItem(STORAGE_KEY, id);
+    else window.sessionStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore storage access errors
+  }
+}
 
 // How often an unfinished turn is checked.
 const POLL_MS = 1500;
@@ -42,16 +68,23 @@ export const TOOL_LABEL: Record<string, string> = {
   draft_broadcast: "Draft incident broadcast",
   draft_kb_article: "Start KB draft",
   submit_kb_draft: "Submit KB draft for review",
+  report_sla: "Read SLA report",
+  report_team: "Read team report",
+  report_csat: "Read CSAT report",
 };
 
 export const agentApi = {
-  send: (message: string, conversationId: string | null) =>
+  send: (message: string, conversationId: string | null, pageContext: AgentPageContext | null = null) =>
     api.post<AgentTurnOut>("/api/agent/turns", {
       message,
       surface: "console",
       ...(conversationId ? { conversation_id: conversationId } : {}),
+      ...(pageContext ? { page_context: pageContext } : {}),
     }),
   turn: (id: string) => api.get<AgentTurnOut>(`/api/agent/turns/${encodeURIComponent(id)}`),
+  conversations: () => api.get<AgentConversationSummaryOut[]>("/api/agent/conversations?surface=console"),
+  conversation: (id: string) => api.get<AgentConversationOut>(`/api/agent/conversations/${encodeURIComponent(id)}`),
+  deleteConversation: (id: string) => api.delete<void>(`/api/agent/conversations/${encodeURIComponent(id)}`),
   endConversation: (id: string) => api.post<void>(`/api/agent/conversations/${encodeURIComponent(id)}/end`),
   actions: (query: string) => api.get<AgentActionOut[]>(`/api/agent/actions?${query}`),
   dismiss: (id: string) => api.post<void>(`/api/agent/actions/${encodeURIComponent(id)}/dismiss`),
@@ -90,17 +123,25 @@ function sendError(err: unknown): string {
   return "Couldn't send that. Try again.";
 }
 
-/** The console assistant's conversation: its turns and the confirmations waiting on them. */
-export function useAgentConversation(enabled: boolean) {
+/** The console assistant's conversation: its turns, history, and the confirmations waiting on them. */
+export function useAgentConversation(enabled: boolean, pageContext: AgentPageContext | null = null) {
   const [rows, setRows] = useState<AgentRow[]>([]);
   const [pending, setPending] = useState<AgentActionOut[]>([]);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<Record<string, string>>({});
   const [results, setResults] = useState<Record<string, ActionResult>>({});
+  const [history, setHistory] = useState<AgentConversationSummaryOut[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [viewingEnded, setViewingEnded] = useState(false);
   // Counts finished polls.
   const [tick, setTick] = useState(0);
   const polling = useRef(false);
+  const initialized = useRef(false);
   const conversationRef = useRef<string | null>(null);
+  const pageContextRef = useRef<AgentPageContext | null>(pageContext);
+  pageContextRef.current = pageContext;
 
   const replace = useCallback((key: string, next: AgentRow) => {
     setRows((prev) => prev.map((r) => (r.key === key ? next : r)));
@@ -112,6 +153,59 @@ export function useAgentConversation(enabled: boolean) {
       .then(setPending)
       .catch(() => undefined);
   }, []);
+
+  const refreshHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    setHistoryError(false);
+    try {
+      const list = await agentApi.conversations();
+      setHistory(list);
+      return list;
+    } catch {
+      setHistoryError(true);
+      return null;
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  const openConversation = useCallback(
+    async (id: string) => {
+      try {
+        const conv = await agentApi.conversation(id);
+        conversationRef.current = conv.conversation_id;
+        setCurrentId(conv.conversation_id);
+        writeSavedId(conv.conversation_id);
+        setViewingEnded(conv.state !== "active");
+        setRows(conv.turns.map((turn) => ({ kind: "server", key: turn.turn_id, turn })));
+        setResults({});
+        setActionError({});
+        if (conv.turns.some((t) => t.state === "awaiting_confirmation" || (t.pending_actions ?? 0) > 0)) {
+          loadPending();
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [loadPending],
+  );
+
+  useEffect(() => {
+    if (!enabled || initialized.current) return;
+    initialized.current = true;
+    void (async () => {
+      const list = await refreshHistory();
+      if (!list || conversationRef.current !== null) return;
+      const saved = readSavedId();
+      const target =
+        (saved && list.find((c) => c.conversation_id === saved)) ||
+        list.find((c) => c.state === "active");
+      if (target) {
+        await openConversation(target.conversation_id);
+      }
+    })();
+  }, [enabled, refreshHistory, openConversation]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -127,6 +221,7 @@ export function useAgentConversation(enabled: boolean) {
           if (fresh.state !== r.turn.state || traceSignature(fresh.trace) !== traceSignature(r.turn.trace)) {
             replace(r.key, { ...r, turn: fresh });
             if (fresh.state === "awaiting_confirmation") loadPending();
+            if (!UNFINISHED.has(fresh.state)) void refreshHistory();
           }
         } catch {
           // the next tick tries again
@@ -136,17 +231,20 @@ export function useAgentConversation(enabled: boolean) {
       setTick((n) => n + 1);
     }, POLL_MS);
     return () => window.clearTimeout(timer);
-  }, [enabled, rows, replace, loadPending, tick]);
+  }, [enabled, rows, replace, loadPending, refreshHistory, tick]);
 
   const send = useCallback(
     (text: string) => {
       const key = `local-${Date.now()}`;
       setRows((prev) => [...prev, { kind: "sending", key, text }]);
-      const post = () => agentApi.send(text, conversationRef.current);
+      const post = () => agentApi.send(text, conversationRef.current, pageContextRef.current);
       void post()
         .catch((err) => {
           if (!(err instanceof ApiError && err.code === "conversation_ended")) throw err;
           conversationRef.current = null;
+          setCurrentId(null);
+          writeSavedId(null);
+          setViewingEnded(false);
           setRows((prev) => {
             const earlier = prev.filter((r) => r.key !== key);
             const mine = prev.filter((r) => r.key === key);
@@ -156,11 +254,15 @@ export function useAgentConversation(enabled: boolean) {
         })
         .then((turn) => {
           conversationRef.current = turn.conversation_id;
+          setCurrentId(turn.conversation_id);
+          writeSavedId(turn.conversation_id);
+          setViewingEnded(false);
           replace(key, { kind: "server", key, turn });
+          void refreshHistory();
         })
         .catch((err) => replace(key, { kind: "failed", key, text, error: sendError(err) }));
     },
-    [replace],
+    [replace, refreshHistory],
   );
 
   const retry = useCallback(
@@ -229,8 +331,29 @@ export function useAgentConversation(enabled: boolean) {
 
   const startNew = useCallback(() => {
     conversationRef.current = null;
+    setCurrentId(null);
+    writeSavedId(null);
+    setViewingEnded(false);
     setRows([]);
+    setResults({});
+    setActionError({});
   }, []);
+
+  const removeConversation = useCallback(
+    async (id: string): Promise<boolean> => {
+      try {
+        await agentApi.deleteConversation(id);
+        setHistory((prev) => prev.filter((c) => c.conversation_id !== id));
+        if (conversationRef.current === id) {
+          startNew();
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [startNew],
+  );
 
   return {
     rows,
@@ -238,6 +361,14 @@ export function useAgentConversation(enabled: boolean) {
     busyAction,
     actionError,
     results,
+    history,
+    historyLoading,
+    historyError,
+    currentId,
+    viewingEnded,
+    refreshHistory,
+    openConversation,
+    removeConversation,
     send,
     retry,
     confirm: (a: AgentActionOut) => resolve(a, true),

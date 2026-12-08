@@ -312,6 +312,11 @@ export default function IncidentPage() {
                   <TableCell>
                     {b.body_vi_masked}
                     {b.body_en_masked && <div className="text-xs text-muted-foreground">{b.body_en_masked}</div>}
+                    {b.via_agent && (
+                      <div className="mt-1">
+                        <Badge variant="info">Written with the assistant</Badge>
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell>{eta(b.eta, b.eta_unknown)}</TableCell>
                   <TableCell>

@@ -562,7 +562,11 @@ def test_ac_f10_10_shadow_agreement_uses_the_gate_query(api_as, staff):
 # ── security, notifications (UC-F10-07, FR-F10-012) ──
 
 
-def test_a_manager_sees_security_counts_only(api_as, staff):
+def test_security_report_detail_vs_counts_only(api_as, staff):
+    from apps.accounts.domain.catalog import Permission, ScopeKind
+    from apps.accounts.services.grants import GrantRequest, grants
+    from apps.accounts.services.roles import RoleDraft, roles
+
     start = Period.month(None, report_zone()).start
     SecurityAlert.objects.create(
         kind="pii_critical",
@@ -576,12 +580,25 @@ def test_a_manager_sees_security_counts_only(api_as, staff):
         closed_at=start + timedelta(hours=1, minutes=1),
     )
 
+    reader = roles.create(
+        staff["huy"],
+        RoleDraft("Security summary reader", "", [Permission.REPORTS_SECURITY_READ.value], "audit"),
+    )
+    grants.grant(
+        staff["huy"],
+        GrantRequest(staff["ha"].username, reader.urn, ScopeKind.GLOBAL, None, "audit"),
+    )
+
+    counts_only = api_as(staff["ha"]).get("/api/reports/security").json()
     manager = api_as(staff["huy"]).get("/api/reports/security").json()
     security = api_as(staff["anh"]).get("/api/reports/security").json()
 
-    assert manager["detail"] is False
-    assert manager["total"] == 1
-    assert manager["ack_p50_sec"] is None and manager["false_positive_rate"] is None
+    assert counts_only["detail"] is False
+    assert counts_only["total"] == 1
+    assert counts_only["ack_p50_sec"] is None and counts_only["false_positive_rate"] is None
+    assert manager["detail"] is True
+    assert manager["ack_p50_sec"] == 3600
+    assert manager["false_positive_rate"] == 1.0
     assert security["ack_p50_sec"] == 3600
     assert security["false_positive_rate"] == 1.0
     assert api_as(staff["mai"]).get("/api/reports/security").status_code == 403

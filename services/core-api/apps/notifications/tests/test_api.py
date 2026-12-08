@@ -168,7 +168,7 @@ def test_a_preference_for_an_unknown_event_is_refused(api_as, people):
 # ── the matrix ──
 
 
-def test_a_manager_reads_the_matrix_and_cannot_change_it(api_as, people):
+def test_a_manager_reads_and_changes_the_matrix_while_technicians_cannot(api_as, people):
     client = api_as(people["huy"])
 
     cells = client.get("/api/notifications/matrix").json()
@@ -176,22 +176,19 @@ def test_a_manager_reads_the_matrix_and_cannot_change_it(api_as, people):
         c for c in cells if c["event"] == "rollout.flag_changed" and c["channel"] == "in_app"
     ).items()
 
-    response = put(
-        client,
-        "/api/notifications/matrix",
-        {
-            "changes": [
-                {
-                    "event": "ticket.assigned",
-                    "recipient_kind": "assignee",
-                    "channel": "email",
-                    "default_on": False,
-                }
-            ],
-            "reason": "too much mail",
-        },
-    )
-    assert response.status_code == 403
+    payload = {
+        "changes": [
+            {
+                "event": "ticket.assigned",
+                "recipient_kind": "assignee",
+                "channel": "email",
+                "default_on": False,
+            }
+        ],
+        "reason": "too much mail",
+    }
+    assert put(client, "/api/notifications/matrix", payload).status_code == 200
+    assert put(api_as(people["duc"]), "/api/notifications/matrix", payload).status_code == 403
 
 
 def test_an_employee_cannot_read_the_matrix(api_as, people):
@@ -398,8 +395,9 @@ def test_a_webhook_for_an_unknown_event_is_refused(api_as, people):
     assert response.json()["code"] == "unknown_event"
 
 
-def test_only_a_workflow_admin_manages_webhooks(api_as, people):
-    assert api_as(people["huy"]).get("/api/notifications/webhooks").status_code == 403
+def test_manager_and_workflow_admin_manage_webhooks(api_as, people):
+    assert api_as(people["huy"]).get("/api/notifications/webhooks").status_code == 200
+    assert api_as(people["duc"]).get("/api/notifications/webhooks").status_code == 403
 
 
 # ── templates ──

@@ -7,6 +7,7 @@ from datetime import datetime
 
 from ninja import Schema
 
+from apps.audit.models import AuditLog
 from apps.sla.models import ClockKind
 from apps.incidents.models import IncidentBroadcast, IncidentLink
 from apps.incidents.services.incidents import incidents
@@ -96,10 +97,17 @@ class BroadcastOut(Schema):
     eta_unknown: bool
     sent_by: str
     sent_at: datetime
+    via_agent: bool = False
     delivery: BroadcastDeliveryOut
 
     @classmethod
-    def of(cls, sent: IncidentBroadcast) -> BroadcastOut:
+    def of(cls, sent: IncidentBroadcast, *, via_agent: bool | None = None) -> BroadcastOut:
+        if via_agent is None:
+            via_agent = AuditLog.objects.filter(
+                event="incident_broadcast",
+                payload__broadcast=str(sent.id),
+                payload__via="agent",
+            ).exists()
         return cls(
             id=sent.id,
             stage=sent.stage,
@@ -109,6 +117,7 @@ class BroadcastOut(Schema):
             eta_unknown=sent.eta_unknown,
             sent_by=sent.sent_by.username,
             sent_at=sent.sent_at,
+            via_agent=via_agent,
             delivery=BroadcastDeliveryOut(**incidents.delivery(sent)),
         )
 
@@ -132,6 +141,13 @@ class IncidentDetailOut(IncidentRowOut):
             .prefetch_related("ticket__sla_clocks")
             .order_by("linked_at")
         )
+        agent_broadcasts = set(
+            AuditLog.objects.filter(
+                event="incident_broadcast",
+                payload__incident=incident.public_id,
+                payload__via="agent",
+            ).values_list("payload__broadcast", flat=True)
+        )
         return cls(
             **IncidentRowOut.of(incident).model_dump(),
             detector=incident.detector,
@@ -141,7 +157,10 @@ class IncidentDetailOut(IncidentRowOut):
             dismiss_reason=incident.dismiss_reason,
             requesters=len({link.ticket.reporter_id for link in links}),
             links=[IncidentLinkOut.of(link) for link in links],
-            broadcasts=[BroadcastOut.of(b) for b in incident.broadcasts.select_related("sent_by")],
+            broadcasts=[
+                BroadcastOut.of(b, via_agent=str(b.id) in agent_broadcasts)
+                for b in incident.broadcasts.select_related("sent_by")
+            ],
         )
 
 

@@ -2323,3 +2323,115 @@ def test_a_no_page_reply_offers_a_drafted_ticket_from_the_conversation(
         ("Where do I set up the VPN?", "Done."),
         ("It still drops.", "I found no page on that."),
     ]
+
+
+@pytest.mark.django_db
+def test_console_page_context_is_stored_forwarded_validated_and_dropped_on_chat(
+    employee_user, technician_user, api_as, engine, queued
+):
+    tech_client = api_as(technician_user)
+    page_ctx = {
+        "path": "/tickets/ST-0042",
+        "page_label": "Ticket detail",
+        "entity_kind": "ticket",
+        "entity_id": "ST-0042",
+        "query": {"scope": "mine"},
+        "visible_ids": ["ST-0042"],
+        "summary": {"tab": "activity", "status": "Open"},
+    }
+    resp = tech_client.post(
+        "/api/agent/turns",
+        {"message": "Summarize this ticket.", "surface": "console", "page_context": page_ctx},
+        content_type="application/json",
+    )
+    assert resp.status_code == 202, resp.content
+    console_turn = AgentTurn.objects.get(id=resp.json()["turn_id"])
+    assert console_turn.page_context == page_ctx
+    agent_turns.run(console_turn.id)
+    assert engine.turn_bodies[-1]["page_context"] == page_ctx
+
+    bad_resp = tech_client.post(
+        "/api/agent/turns",
+        {
+            "message": "Check this page.",
+            "surface": "console",
+            "page_context": {"path": "tickets/ST-0042"},
+        },
+        content_type="application/json",
+    )
+    assert bad_resp.status_code == 422
+
+    emp_client = api_as(employee_user)
+    chat_resp = emp_client.post(
+        "/api/agent/turns",
+        {"message": "Hello, help me please.", "surface": "chat", "page_context": page_ctx},
+        content_type="application/json",
+    )
+    assert chat_resp.status_code == 202, chat_resp.content
+    chat_turn = AgentTurn.objects.get(id=chat_resp.json()["turn_id"])
+    assert chat_turn.page_context is None
+    agent_turns.run(chat_turn.id)
+    assert engine.turn_bodies[-1]["page_context"] is None
+
+
+@pytest.mark.django_db
+def test_conversations_list_filters_by_surface(technician_user, api_as, engine, queued):
+    client = api_as(technician_user)
+    chat_turn = _start(client, "Hello from chat surface.", surface="chat")
+    console_turn = _start(client, "Hello from console surface.", surface="console")
+
+    all_ids = [c["conversation_id"] for c in client.get("/api/agent/conversations").json()]
+    console_ids = [
+        c["conversation_id"] for c in client.get("/api/agent/conversations?surface=console").json()
+    ]
+    chat_ids = [
+        c["conversation_id"] for c in client.get("/api/agent/conversations?surface=chat").json()
+    ]
+
+    assert str(chat_turn.conversation_id) in all_ids
+    assert str(console_turn.conversation_id) in all_ids
+    assert console_ids == [str(console_turn.conversation_id)]
+    assert chat_ids == [str(chat_turn.conversation_id)]
+
+
+@pytest.mark.django_db
+def test_sweep_syncs_pending_actions_when_expiring(technician_user):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.agent.models import AgentAction, AgentActionKind, AgentActionState
+
+    conv = AgentConversation.objects.create(user=technician_user, surface="console")
+    turn = AgentTurn.objects.create(
+        conversation=conv,
+        seq=1,
+        message_masked="Take tickets",
+        pii_level="routine",
+        session_family=uuid.uuid4(),
+        state="replied",
+        pending_actions=2,
+    )
+    past = timezone.now() - timedelta(minutes=5)
+    for seq in (1, 2):
+        AgentAction.objects.create(
+            user=technician_user,
+            conversation=conv,
+            turn=turn,
+            kind=AgentActionKind.CONFIRM.value,
+            tool="take_ticket",
+            method="POST",
+            path=f"/api/tickets/TK-{seq}/take",
+            arguments={},
+            target_kind="ticket",
+            target_ref=f"TK-{seq}",
+            group_seq=seq,
+            expires_at=past,
+        )
+
+    result = agent_turns.sweep()
+
+    assert result.actions_expired == 2
+    turn.refresh_from_db()
+    assert turn.pending_actions == 0
+    assert AgentAction.objects.filter(turn=turn, state=AgentActionState.EXPIRED.value).count() == 2

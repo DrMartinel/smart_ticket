@@ -204,6 +204,7 @@ class AgentTurn(BaseModel):
     message_masked = models.TextField()
     pii_level = models.CharField(max_length=20)
     pii_map = models.JSONField(default=dict)
+    page_context = models.JSONField(null=True, blank=True)
     # The sign-in the turn's agent token is minted from (BR-F15-02).
     session_family = models.UUIDField()
     state = models.CharField(

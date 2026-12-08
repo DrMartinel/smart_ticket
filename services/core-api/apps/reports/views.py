@@ -69,7 +69,7 @@ def _sla(request: AuthedRequest, f: SlaFilter) -> SlaReport:
 
 
 @router.get("/sla", auth=SessionAuth(), response=SlaReportOut)
-@require(Permission.REPORTS_OPERATIONS_READ, agent=AgentTier.NONE)
+@require(Permission.REPORTS_OPERATIONS_READ, agent=AgentTier.READ)
 def sla(request: AuthedRequest, filters: Query[SlaFilter]) -> SlaReport:
     return _sla(request, filters)
 
@@ -128,7 +128,7 @@ def team_csv(request: AuthedRequest, slug: str, filters: Query[TeamFilter]) -> H
 
 
 @router.get("/teams/{slug}", auth=SessionAuth(), response=TeamReportOut)
-@require(Permission.REPORTS_OPERATIONS_READ, agent=AgentTier.NONE)
+@require(Permission.REPORTS_OPERATIONS_READ, agent=AgentTier.READ)
 def team(request: AuthedRequest, slug: str, filters: Query[TeamFilter]) -> TeamReport:
     return reports.team(request.auth.user, slug, filters.start, filters.end)
 
@@ -187,7 +187,7 @@ def _csat(request: AuthedRequest, f: CsatFilter) -> CsatReport:
 
 
 @router.get("/csat", auth=SessionAuth(), response=CsatReportOut)
-@require(Permission.REPORTS_OPERATIONS_READ, agent=AgentTier.NONE)
+@require(Permission.REPORTS_OPERATIONS_READ, agent=AgentTier.READ)
 def csat(request: AuthedRequest, filters: Query[CsatFilter]) -> CsatReport:
     return _csat(request, filters)
 

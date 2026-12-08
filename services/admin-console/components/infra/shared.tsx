@@ -98,7 +98,17 @@ export function SeverityBadge({ severity }: { severity: string }) {
 
 /** The alerts whose id labels name one resource, each linking its own resource when that is
  * something else, such as the server's volume. */
-export function ResourceAlerts({ projectId, kind, id }: { projectId: string; kind: AlertResource; id: string }) {
+export function ResourceAlerts({
+  projectId,
+  kind,
+  id,
+  onCount,
+}: {
+  projectId: string;
+  kind: AlertResource;
+  id: string;
+  onCount?: (count: number) => void;
+}) {
   const [alerts, setAlerts] = useState<AlertOut[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -107,7 +117,10 @@ export function ResourceAlerts({ projectId, kind, id }: { projectId: string; kin
     if (projectId) query.set("project_id", projectId);
     api
       .get<AlertOut[]>(`/api/infra/alerts?${query}`)
-      .then(setAlerts)
+      .then((found) => {
+        setAlerts(found);
+        onCount?.(found.length);
+      })
       .catch((err) =>
         setError(
           err instanceof ApiError && err.code === "infra_backend_unavailable"
@@ -115,7 +128,7 @@ export function ResourceAlerts({ projectId, kind, id }: { projectId: string; kin
             : "Couldn't load the alerts.",
         ),
       );
-  }, [projectId, kind, id]);
+  }, [projectId, kind, id, onCount]);
 
   return (
     <Panel title="Alerts">

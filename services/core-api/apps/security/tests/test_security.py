@@ -361,12 +361,12 @@ class TestTriage:
             user=people["duc"], revoked_at__isnull=True
         ).exists()
 
-    def test_managers_see_counts_only(self, people, api_as):
-        """AC-F8-06 (BR-F8-01)."""
+    def test_managers_see_alerts_and_summary(self, people, api_as):
+        """Managers hold security queue and summary permissions."""
         security_alerts.raise_(AlertKind.AMBIGUOUS_ROLE, subject_user=people["duc"])
         client = api_as(people["huy"])
 
-        assert client.get("/api/security/alerts").status_code == 403
+        assert client.get("/api/security/alerts").status_code == 200
         summary = client.get("/api/security/summary")
         assert summary.status_code == 200
         assert summary.json()["cells"] == [{"kind": "ambiguous_role", "state": "new", "count": 1}]

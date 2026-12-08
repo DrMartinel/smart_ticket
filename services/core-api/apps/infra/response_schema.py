@@ -412,9 +412,18 @@ class HelpBoxOut(Schema):
     verified: bool
 
 
+class CueTemplateDetailOut(Schema):
+    template: str
+    source: str
+    topic: str
+    summary: str
+
+
 class OfferedCueOut(Schema):
     template: str
     label: str
+    description: str
+    includes: list[CueTemplateDetailOut]
 
 
 class CategoryCuesOut(Schema):

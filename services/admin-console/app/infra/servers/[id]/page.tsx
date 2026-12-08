@@ -14,6 +14,7 @@ import { api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import { dateTime } from "@/lib/format";
 import { resourceHref } from "@/lib/infra";
+import { useRegisterPageContext } from "@/lib/page-context";
 import { P, can } from "@/lib/permissions";
 import type { ServerDetailOut } from "@/lib/types/generated";
 
@@ -23,7 +24,22 @@ export default function ServerPage() {
   const reads = can(user, P.infraRead);
   const projects = useProjects(reads);
   const [server, setServer] = useState<ServerDetailOut | null>(null);
+  const [alertsCount, setAlertsCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useRegisterPageContext(
+    server
+      ? {
+          summary: {
+            name: server.name,
+            status: server.status,
+            project: projects[server.project_id] ?? server.project_id,
+            ...(server.task_state ? { task_state: server.task_state } : {}),
+            ...(alertsCount !== null ? { alerts: String(alertsCount) } : {}),
+          },
+        }
+      : null,
+  );
 
   const load = useCallback(() => {
     api
@@ -115,7 +131,7 @@ export default function ServerPage() {
                   </ul>
                 )}
               </Panel>
-              <ResourceAlerts projectId={server.project_id} kind="server" id={server.id} />
+              <ResourceAlerts projectId={server.project_id} kind="server" id={server.id} onCount={setAlertsCount} />
             </div>
           </div>
           <MetricsPanel

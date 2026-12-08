@@ -16,12 +16,24 @@ class ScreenOutcome(StrEnum):
 
 
 class ScreenMessageNode(BaseNode[AgentState]):
-    """Stops the turn when the person's message trips an injection pattern."""
+    """Stops the turn when the person's message or page context trips an injection pattern."""
 
     Outcome = ScreenOutcome
 
     def __call__(self, state: AgentState) -> dict[str, Any]:
-        if matches(state.message_masked):
+        texts = [state.message_masked]
+        if state.page_context is not None:
+            ctx = state.page_context
+            texts.extend(
+                [
+                    ctx.page_label,
+                    ctx.entity_id or "",
+                    *ctx.query.values(),
+                    *ctx.visible_ids,
+                    *ctx.summary.values(),
+                ]
+            )
+        if any(t and matches(t) for t in texts):
             return {"injection_detected": True, "stop_reason": AgentStopReason.INJECTION}
         return {}
 

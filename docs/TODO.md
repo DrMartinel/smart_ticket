@@ -651,22 +651,13 @@ each file is clean.
 
 **Priority:** After item 23 is done · **Spec:** [06-F16-agent-capabilities.md](requirements/phase-2/06-F16-agent-capabilities.md) · [ADR-0047](adr/0047-agent-arguments-and-grouped-actions.md) (Proposed)
 
-- **Spec drafted 2026-11-18, not decided.** The owner answers OQ-F16-01..08
-  and accepts or rejects ADR-0047 before any build.
-- **The build waits for F15's entry condition** (F16 §a.1): the trace suite
-  in the gate, a reviewed live agent eval baseline, `superseded` actions,
-  `decide` refusing a resolved item, and a reachable `agent_step_limit`.
-- **Action targets come from the route** (F16 BR-F16-05), brought forward
-  by F17 PR 5: each `confirm` and `human_only` route declares its target kind
-  in `require(..., target=...)`, and the value is its one path parameter.
-  F16 PR 1 no longer needs to change this; a new agent-reachable route only
-  declares its kind (`test_tiers.py` fails until it does).
+- **Built 2026-12-08:** argument guards (`lifecycle.move`, `lifecycle.fields`, `kb.drafts.create`), route-declared `target` kinds (`BR-F16-05`), turn-stable `person_N` handles (`BR-F16-04`), grouped confirmation actions (`group_seq`, `pending_actions`, conflict/limit checks, grouped confirmation cards in `admin-console` and `chat`), console `page_context`, console tools (lifecycle, KB search/drafting, diagnostic cues/runbooks, SLA breaches, teams/workload, incidents, aggregate reports), chat tools (notifications, department tickets), "Written with the assistant" (`via_agent`) labels, `agent.sweep` `pending_actions` sync, `agent.v12`, and scripted traces `AC-F16-01..08` in `evals/suites/test_agent_traces.py`.
+- **Left:** accept or reject ADR-0047 after reviewing the build, browser checks on both UIs, and run the live agent eval on `agent.v12` alongside item 23.
+- **Note on entry condition:** F15's live agent eval and `superseded` sweep marking from item 23 are still pending.
 
 ### Done when
 
-- F16's nine PRs are merged, AC-F16-01..08 pass in the trace suite, and the
-  live agent eval on F16's prompt (`agent.v5`, against `agent.v4`) is
-  recorded in `evals/HISTORY.md`.
+- F16 is merged, AC-F16-01..08 pass in the trace suite (done), browser checks are recorded, and the live agent eval on `agent.v12` is recorded in `evals/HISTORY.md`.
 
 ## 25. Infrastructure for the agent (F17)
 

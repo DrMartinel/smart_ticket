@@ -624,3 +624,29 @@ class TestGaps:
         assert {t["public_id"] for t in drafted["tickets"]} == {
             t.public_id for t in refused_six[:3]
         }
+
+
+def test_draft_reports_via_agent_from_creating_audit_row(clients):
+    from apps.audit.context import audit_context
+
+    human = draft(
+        clients["mai"],
+        kind="create",
+        slug="human-kb-draft",
+        title="Human guide",
+        body="Step 1: check cable.",
+        category="network",
+    ).json()
+    assert human["via_agent"] is False
+
+    with audit_context({"via": "agent"}):
+        agent_made = draft(
+            clients["mai"],
+            kind="create",
+            slug="agent-kb-draft",
+            title="Agent guide",
+            body="Step 1: check VPN.",
+            category="network",
+        ).json()
+    assert agent_made["via_agent"] is True
+    assert clients["mai"].get(f"/api/kb/drafts/{agent_made['id']}").json()["via_agent"] is True

@@ -191,15 +191,28 @@ def test_retiring_a_role_ends_its_grants(boss):
 # ── grants ──
 
 
-def test_cannot_grant_a_permission_you_lack(boss, deputy):
-    role = roles.create(boss, RoleDraft("Desk", "", [Permission.TICKETS_READ.value], "x"))
-    grant_capability(boss, "kb_editor")
-    graph = roles.create(boss, RoleDraft("Graph", "", [Permission.KB_GRAPH_EDIT.value], "x"))
-    person("tu.dv")
+def test_cannot_grant_a_permission_you_lack(boss, finance):
+    desk = roles.create(
+        boss, RoleDraft("Desk", "", [Permission.TICKETS_READ.value], "x", delegable=True)
+    )
+    mover = roles.create(
+        boss, RoleDraft("Mover", "", [Permission.TICKETS_MOVE.value], "x", delegable=True)
+    )
+    head = person("tu.dv", "security", department=finance)
+    departments.set_head(boss, finance, "tu.dv")
+    person("vy.nt", "security", department=finance)
 
-    give(deputy, "tu.dv", role.urn)
+    grants.grant(
+        head,
+        GrantRequest("vy.nt", desk.urn, ScopeKind.DEPARTMENT, "FIN", "cover"),
+        delegated=True,
+    )
     with refused(OrgRefusal.CANNOT_GRANT_UNHELD):
-        give(deputy, "tu.dv", graph.urn)
+        grants.grant(
+            head,
+            GrantRequest("vy.nt", mover.urn, ScopeKind.DEPARTMENT, "FIN", "cover"),
+            delegated=True,
+        )
 
 
 def test_only_an_access_admin_grants_a_system_role(db):

@@ -1,5 +1,6 @@
 // The chat a requester had with the assistant before the ticket was opened.
 
+import AnswerText from "@/components/AnswerText";
 import { Badge } from "@/components/ui/badge";
 import { dateTime, humanize } from "@/lib/format";
 import type { AgentConversationTurnOut } from "@/lib/types/generated";
@@ -44,7 +45,9 @@ export default function AgentChat({ turns }: { turns: AgentConversationTurnOut[]
                     </Badge>
                   )}
                 </div>
-                <p className="mt-1 whitespace-pre-wrap break-words leading-6">{t.reply}</p>
+                <div className="mt-1.5 leading-6">
+                  <AnswerText text={t.reply} />
+                </div>
               </article>
             )}
           </li>

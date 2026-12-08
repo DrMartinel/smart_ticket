@@ -32,7 +32,7 @@ class Tier(StrEnum):
 class ToolInput(BaseModel):
     """A tool's arguments. Unknown keys are refused."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
 
 
 class UnknownPersonHandleError(ValueError):
@@ -90,7 +90,7 @@ class Tool:
 
     def run(self, args: ToolInput, context: Context) -> tuple[str, Reply]:
         """Calls the route once; the path sent and core-api's reply."""
-        values = args.model_dump(mode="json", exclude_none=True)
+        values = args.model_dump(mode="json", exclude_none=True, by_alias=True)
         for key in self.person_args:
             if (given := values.get(key)) is not None:
                 if given == "you":

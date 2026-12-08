@@ -20,7 +20,7 @@ from ai_engine.core.config import settings
 from ai_engine.agent.tools import TOOLS, for_surface, infra
 from ai_engine.agent.tools.infra import CATALOG_TOOLS
 from ai_engine.agent.tools import client as tool_client
-from ai_engine.agent.tools.chat import kb_passages
+from ai_engine.agent.tools.chat import department_tickets, kb_passages
 from ai_engine.agent.tools.console import (
     categories,
     comments,
@@ -776,6 +776,7 @@ def test_every_tool_projection_drops_unlisted_fields():
         move_options,
         review_queue,
         teams_list,
+        department_tickets,
         kb_passages,
         infra.projects,
         infra.servers,
@@ -792,6 +793,8 @@ def test_every_tool_projection_drops_unlisted_fields():
             "open": [row],
             "recent": [row],
             "thread": [row],
+            "members": [row],
+            "low_rated": [row],
             **nested,
         }
         if tool.project in listed:
@@ -1847,7 +1850,10 @@ def test_the_chat_reaches_no_staff_route_and_no_raw_promql():
 
     chat = for_surface("chat")
 
-    assert all(t.path.startswith(("/api/chat/", "/api/requester/")) for t in chat.values())
+    assert all(
+        t.path.startswith(("/api/chat/", "/api/requester/", "/api/notifications"))
+        for t in chat.values()
+    )
     assert "run_promql" not in chat and not any("promql" in t.path for t in chat.values())
     cloud_changes = {n for n, t in chat.items() if t.writes and "/infra/" in t.path}
     assert cloud_changes == {"reboot_my_server", "start_my_server", "stop_my_server"}
@@ -3284,3 +3290,204 @@ def test_a_limit_with_pending_actions_finishes_awaiting_confirmation_not_handed_
 
     assert response.outcome == "awaiting_confirmation"
     assert response.stop_reason == AgentStopReason.STEP_LIMIT
+
+
+def test_page_context_appears_in_prompt_and_situation_and_screens_injection():
+    from ai_engine.graph.agent_state import AgentPageContext
+    from ai_engine.graph.nodes.agent.choose import choose_action
+    from ai_engine.graph.nodes.agent.screen import screen_message
+
+    ctx = AgentPageContext(
+        path="/tickets/ST-0042",
+        page_label="Ticket detail",
+        entity_kind="ticket",
+        entity_id="ST-0042",
+        summary={"tab": "activity", "status": "Open"},
+    )
+    state_with = turn(surface="console").model_copy(update={"page_context": ctx})
+    state_without = turn(surface="console")
+
+    prompt_with = choose_action.prompt(state_with, {})
+    prompt_without = choose_action.prompt(state_without, {})
+    assert "## Current page" in prompt_with
+    assert '"entity_id": "ST-0042"' in prompt_with
+    assert "## Current page" not in prompt_without
+
+    sit_with = choose_action._situation(state_with)
+    sit_without = choose_action._situation(state_without)
+    assert sit_with["current_page"]["entity_id"] == "ST-0042"
+    assert "current_page" not in sit_without
+
+    assert screen_message(state_with) == {}
+    injected_ctx = AgentPageContext(
+        path="/tickets/ST-0042",
+        page_label="Ticket detail",
+        summary={"tab": _INJECTED},
+    )
+    flagged_state = turn(surface="console").model_copy(update={"page_context": injected_ctx})
+    assert screen_message(flagged_state) == {
+        "injection_detected": True,
+        "stop_reason": AgentStopReason.INJECTION,
+    }
+
+
+def test_chat_surface_has_no_kb_tool():
+    chat_kb_tools = [
+        t.name
+        for t in TOOLS.values()
+        if t.surface == "chat" and ("kb" in t.path or "knowledge" in t.name)
+    ]
+
+    assert chat_kb_tools == ["search_knowledge"]
+
+
+def test_chat_notification_and_department_ticket_projections():
+    ctx = Context(SecretStr(_TOKEN), _ME, "linh.nt", None)
+    notif_out = TOOLS["list_my_notifications"].project(
+        {
+            "unread": 2,
+            "items": [
+                {
+                    "id": "11111111-1111-1111-1111-111111111111",
+                    "event": "ticket.assigned",
+                    "subject": "VPN issue",
+                    "body": "secret body text",
+                    "link": "/tickets/TK-1",
+                    "ticket": "TK-1",
+                    "created_at": "2026-12-08T01:00:00Z",
+                    "read_at": None,
+                }
+            ],
+        },
+        ctx,
+    )
+    assert notif_out["unread"] == 2
+    assert notif_out["items"] == [
+        {
+            "id": "11111111-1111-1111-1111-111111111111",
+            "event": "ticket.assigned",
+            "subject": {"untrusted_text": "VPN issue"},
+            "ticket": "TK-1",
+            "created_at": "2026-12-08T01:00:00Z",
+            "read_at": None,
+        }
+    ]
+
+    dept_out = TOOLS["list_department_tickets"].project(
+        [
+            {
+                "public_id": "TK-10",
+                "subject_masked": "Cannot access portal",
+                "requester": "linh.nt",
+                "requester_name": "Linh Nguyen",
+                "status_label": "Open",
+                "team": "Access",
+                "created_at": "2026-12-08T01:00:00Z",
+            },
+            {
+                "public_id": "TK-11",
+                "subject_masked": "Laptop slow",
+                "requester": "minh.nv",
+                "requester_name": "Minh Nguyen",
+                "status_label": "In progress",
+                "team": "Platform",
+                "created_at": "2026-12-08T02:00:00Z",
+            },
+        ],
+        ctx,
+    )
+    assert dept_out[0]["requester"] == "you"
+    assert dept_out[1]["requester"] == "person_1"
+    assert dept_out[0]["subject_masked"] == {"untrusted_text": "Cannot access portal"}
+    assert "requester_name" not in dept_out[0]
+    assert "Linh Nguyen" not in json.dumps(dept_out)
+    assert "Minh Nguyen" not in json.dumps(dept_out)
+
+
+def test_report_projections_carry_no_person_and_no_free_text():
+    ctx = Context(SecretStr(_TOKEN), _ME, "alice", None)
+    team_out = TOOLS["report_team"].project(
+        {
+            "team": "network",
+            "start": "2026-12-01",
+            "end": "2026-12-08",
+            "members": [{"username": "bob.tran", "display_name": "Bob Tran", "open_now": 4}],
+            "tickets_assigned": 12,
+            "tickets_reassigned_cross_team": 1,
+            "reassignment_rate": 0.08,
+            "unassigned_now": 2,
+            "time_to_assign_median_min": 14.5,
+            "time_to_assign_p90_min": 42.0,
+        },
+        ctx,
+    )
+    assert "members" not in team_out
+    assert "bob.tran" not in json.dumps(team_out)
+    assert "Bob Tran" not in json.dumps(team_out)
+    assert team_out["tickets_assigned"] == 12
+
+    csat_out = TOOLS["report_csat"].project(
+        {
+            "month": "2026-12",
+            "csat": {"ratings": 10, "mean": 4.2},
+            "by_team": [{"team": "network", "csat": {"ratings": 5, "mean": 4.6}}],
+            "low_rated": [
+                {
+                    "ticket_public_id": "TK-99",
+                    "score": 1,
+                    "team": "network",
+                    "comment": "Terrible support from Bob",
+                    "rated_at": "2026-12-07T10:00:00Z",
+                }
+            ],
+        },
+        ctx,
+    )
+    assert csat_out["low_rated"] == [{"ticket_public_id": "TK-99", "score": 1, "team": "network"}]
+    assert "Terrible support" not in json.dumps(csat_out)
+
+    sla_out = TOOLS["report_sla"].project(
+        {
+            "month": "2026-12",
+            "response": {"met": 9, "breached": 1, "compliance": 0.9},
+            "resolution": {"met": 8, "breached": 2, "compliance": 0.8},
+            "breaches_warned_in_time": {"warned": 2, "breached": 2, "rate": 1.0},
+            "open_overdue_now": 1,
+            "by_team": [],
+            "by_priority": [],
+            "by_category": [],
+            "excluded": {"linked_incident": 0, "no_sla_data": 0},
+        },
+        ctx,
+    )
+    assert "excluded" not in sla_out
+    assert sla_out["open_overdue_now"] == 1
+
+
+def test_report_team_sends_from_and_to_query_aliases(model, core_api):
+    model(
+        call("report_team", slug="network", **{"from": "2026-12-01", "to": "2026-12-08"}),
+        reply("Network had 12 assigned tickets."),
+    )
+    api = core_api(
+        Reply(
+            200,
+            {
+                "team": "network",
+                "start": "2026-12-01",
+                "end": "2026-12-08",
+                "members": [{"username": "secret.person"}],
+                "tickets_assigned": 12,
+                "tickets_reassigned_cross_team": 0,
+                "reassignment_rate": 0.0,
+                "unassigned_now": 0,
+                "time_to_assign_median_min": 10.0,
+                "time_to_assign_p90_min": 20.0,
+            },
+        )
+    )
+
+    final = run(turn(surface="console"))
+
+    assert final.reply == "Network had 12 assigned tickets."
+    assert api.calls[0]["params"] == {"from": "2026-12-01", "to": "2026-12-08"}

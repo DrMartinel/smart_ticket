@@ -55,7 +55,7 @@ router = Router(tags=["notifications"])
 
 
 @router.get("", auth=SessionAuth(), response=InboxOut)
-@require(Permission.SELF_NOTIFICATIONS, agent=AgentTier.NONE)
+@require(Permission.SELF_NOTIFICATIONS, agent=AgentTier.READ)
 def notifications(
     request: AuthedRequest,
     unread: bool = False,
@@ -72,7 +72,7 @@ def notifications(
 
 
 @router.post("/read-all", auth=SessionAuth(), response={204: None})
-@require(Permission.SELF_NOTIFICATIONS, agent=AgentTier.NONE)
+@require(Permission.SELF_NOTIFICATIONS, agent=AgentTier.SELF)
 def read_all(request: AuthedRequest) -> Status:
     inbox.read_all(request.auth.user)
     return Status(204, None)
@@ -197,7 +197,7 @@ def save_template(
 
 
 @router.post("/{notification_id}/read", auth=SessionAuth(), response={204: None})
-@require(Permission.SELF_NOTIFICATIONS, agent=AgentTier.NONE)
+@require(Permission.SELF_NOTIFICATIONS, agent=AgentTier.SELF)
 def read(request: AuthedRequest, notification_id: uuid.UUID) -> Status:
     inbox.read(request.auth.user, notification_id)
     return Status(204, None)

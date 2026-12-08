@@ -256,10 +256,21 @@ export interface ChatTurnOut {
   incident?: IncidentBannerOut | null;
 }
 
+export interface AgentPageContextIn {
+  path: string;
+  page_label?: string;
+  entity_kind?: "ticket" | "review_item" | "incident" | "kb_draft" | "kb_entity" | "server" | "volume" | "network" | "security_group" | "team" | "security_alert" | null;
+  entity_id?: string | null;
+  query?: Record<string, string>;
+  visible_ids?: string[];
+  summary?: Record<string, string>;
+}
+
 export interface AgentTurnIn {
   message: string;
   surface: AgentSurface;
   conversation_id?: string | null;
+  page_context?: AgentPageContextIn | null;
 }
 
 export interface AgentReceiptOut {
@@ -1842,6 +1853,7 @@ export interface BroadcastOut {
   eta_unknown: boolean;
   sent_by: string;
   sent_at: string;
+  via_agent?: boolean;
   delivery: BroadcastDeliveryOut;
 }
 
@@ -1954,6 +1966,7 @@ export interface DraftOut {
   article: ArticleOut | null;
   authority_pending: boolean;
   authority_reason: string;
+  via_agent?: boolean;
   created_at: string;
   updated_at: string;
   published_at: string | null;
@@ -2831,9 +2844,18 @@ export interface CategoryCuesOut {
   templates: string[];
 }
 
+export interface CueTemplateDetailOut {
+  template: string;
+  source: string;
+  topic: string;
+  summary: string;
+}
+
 export interface OfferedCueOut {
   template: string;
   label: string;
+  description: string;
+  includes: CueTemplateDetailOut[];
 }
 
 export interface TicketCuesOut {
