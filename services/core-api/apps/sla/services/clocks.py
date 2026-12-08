@@ -798,13 +798,17 @@ class SlaClocks:
             clocks=lines,
         )
 
-    def breaches(self, *, team: str | None, state: str | None) -> Any:
+    def breaches(self, *, team: str | None, state: str | None, user: User | None = None) -> Any:
         """Open clocks that warned or breached, the latest due first (UC-F1-04)."""
         rows = (
             Clock.objects.open()
             .filter(Q(breached_at__isnull=False) | Q(warned_at__isnull=False))
             .select_related("ticket", "ticket__assigned_to")
         )
+        if user is not None:
+            rows = rows.filter(
+                Access.of(user).ticket_filter(Permission.SLA_READ, prefix="ticket__")
+            )
         if state == "breached":
             rows = rows.filter(breached_at__isnull=False)
         elif state == "warned":

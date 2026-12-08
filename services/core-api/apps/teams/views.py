@@ -65,7 +65,7 @@ def _user(username: str) -> User:
 
 
 @router.get("", auth=SessionAuth(), response=list[TeamOut])
-@require(Permission.TEAMS_READ, agent=AgentTier.NONE)
+@require(Permission.TEAMS_READ, agent=AgentTier.READ)
 def teams(request: AuthedRequest) -> QuerySet[Department]:
     return _teams()
 
@@ -113,7 +113,7 @@ def set_member_availability(
 
 @router.get("/{slug}/queue", auth=SessionAuth(), response=list[StaffTicketRow])
 @paginate(LimitOffsetPagination)
-@require(Permission.TEAMS_READ, agent=AgentTier.NONE)
+@require(Permission.TEAMS_READ, agent=AgentTier.READ)
 def queue(request: AuthedRequest, slug: str, unassigned: bool = False) -> QuerySet[Ticket]:
     return people.queue(
         assignment.team(slug), request.auth.user, unassigned=unassigned
@@ -121,7 +121,7 @@ def queue(request: AuthedRequest, slug: str, unassigned: bool = False) -> QueryS
 
 
 @router.get("/{slug}/workload", auth=SessionAuth(), response=TeamWorkloadOut)
-@require(Permission.TEAMS_READ, agent=AgentTier.NONE)
+@require(Permission.TEAMS_READ, agent=AgentTier.READ)
 def workload(request: AuthedRequest, slug: str) -> TeamWorkload:
     return workloads.of_team(assignment.team(slug), request.auth.user)
 

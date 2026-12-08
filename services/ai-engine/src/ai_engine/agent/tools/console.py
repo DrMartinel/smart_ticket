@@ -8,7 +8,7 @@ from uuid import UUID
 from pydantic import Field
 
 from ai_engine.agent.tools.chat import nothing
-from ai_engine.agent.tools.projection import MASKED_LEVELS, WITHHELD, person, ref, untrusted
+from ai_engine.agent.tools.projection import MASKED_LEVELS, WITHHELD, handle, person, ref, untrusted
 from ai_engine.agent.tools.tool import Context, PublicIdIn, Tier, Tool, ToolInput
 
 StaffView = Literal["review", "mine", "open", "resolved", "all"]
@@ -42,7 +42,7 @@ def ticket_row(row: Any, context: Context) -> dict[str, Any]:
         "status": (row.get("status") or {}).get("name"),
         "category": row.get("category"),
         "assigned_team": row.get("assigned_team"),
-        "assignee": person(row.get("assignee"), context.actor_username),
+        "assignee": handle(row.get("assignee"), context),
         "source": row.get("source"),
         "pii_level": row.get("pii_level"),
         "created_at": row.get("created_at"),
@@ -229,7 +229,11 @@ class CommentDecisionIn(ItemIn):
 
 
 class ReassignIn(PublicIdIn):
-    to_user: str | None = Field(None, max_length=150)
+    to_user: str | None = Field(
+        None,
+        max_length=150,
+        description="A person handle (such as 'person_1' or 'you') returned earlier in this turn.",
+    )
     to_team: str | None = Field(None, max_length=50)
     to_category: CategorySlug | None = None
     reason_code: ReassignReason
@@ -441,6 +445,97 @@ class SearchKbIn(ToolInput):
     category: CategorySlug | None = None
 
 
+def sla_breaches(body: Any, context: Context) -> list[dict[str, Any]]:
+    """Open SLA clocks that have warned or breached, with assignee as a handle."""
+    items = body.get("items", []) if isinstance(body, dict) else body
+    rows = []
+    for row in items:
+        ticket = row.get("ticket")
+        item = {"ref": ref(context, "ticket", ticket, ticket)} if ticket else {}
+        rows.append(
+            {
+                **item,
+                "ticket": ticket,
+                "subject": untrusted(row.get("subject")),
+                "team": row.get("team"),
+                "assignee": handle(row.get("assignee"), context),
+                "priority": row.get("priority"),
+                "kind": row.get("kind"),
+                "state": row.get("state"),
+                "due_at": row.get("due_at"),
+                "breached_at": row.get("breached_at"),
+            }
+        )
+    return rows
+
+
+def teams_list(body: Any, context: Context) -> list[dict[str, Any]]:
+    """Teams a ticket can belong to."""
+    return [
+        {
+            "slug": t.get("slug"),
+            "name": untrusted(t.get("name")),
+        }
+        for t in body
+    ]
+
+
+def team_queue(body: Any, context: Context) -> list[dict[str, Any]]:
+    """A team's open tickets."""
+    items = body.get("items", []) if isinstance(body, dict) else body
+    return [ticket_row(r, context) for r in items]
+
+
+def team_workload(body: Any, context: Context) -> dict[str, Any]:
+    """A team's load summary and member workload with turn-stable person handles."""
+    load = body.get("load") or {}
+    return {
+        "load": {
+            "slug": load.get("slug"),
+            "name": untrusted(load.get("name")),
+            "open": load.get("open"),
+            "late": load.get("late"),
+            "due_soon": load.get("due_soon"),
+            "unowned": load.get("unowned"),
+            "members": load.get("members"),
+            "available": load.get("available"),
+            "per_person": load.get("per_person"),
+        },
+        "members": [
+            {
+                "user": handle(m.get("user"), context),
+                "role": m.get("role"),
+                "available": m.get("available"),
+                "on_leave": m.get("on_leave"),
+                "open": m.get("open"),
+                "cap": m.get("cap"),
+                "oldest_due": m.get("oldest_due"),
+                "next_pick": m.get("next_pick"),
+                "flagged": m.get("flagged"),
+            }
+            for m in body.get("members") or []
+        ],
+    }
+
+
+class SlaBreachesIn(ToolInput):
+    team: str | None = Field(None, max_length=50)
+    state: Literal["warned", "breached"] | None = None
+
+
+class TeamSlugIn(ToolInput):
+    slug: str = Field(
+        min_length=1,
+        max_length=50,
+        pattern=r"^[-a-zA-Z0-9_]+$",
+        description="A team slug from list_teams.",
+    )
+
+
+class TeamQueueIn(TeamSlugIn):
+    unassigned: bool = False
+
+
 class SearchKbKnowledgeIn(ToolInput):
     query: str = Field(min_length=2, max_length=500)
 
@@ -578,6 +673,7 @@ TOOLS = (
         Input=ReassignIn,
         description="Draft a reassignment. Only the technician can apply it, on the ticket's page.",
         project=drafted,
+        person_args=("to_user",),
     ),
     Tool(
         name="draft_priority",
@@ -679,5 +775,47 @@ TOOLS = (
         Input=PublicIdIn,
         description="List runnable catalog runbooks and past runbook executions on a ticket.",
         project=ticket_runbooks,
+    ),
+    Tool(
+        name="list_sla_breaches",
+        surface="console",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/sla/breaches",
+        Input=SlaBreachesIn,
+        description="List open SLA clocks that have warned or breached, optionally filtered by team or state.",
+        project=sla_breaches,
+        query=("team", "state"),
+    ),
+    Tool(
+        name="list_teams",
+        surface="console",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/teams",
+        Input=ToolInput,
+        description="List teams with their slug and name.",
+        project=teams_list,
+    ),
+    Tool(
+        name="team_queue",
+        surface="console",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/teams/{slug}/queue",
+        Input=TeamQueueIn,
+        description="List a team's open tickets, optionally only unassigned ones.",
+        project=team_queue,
+        query=("unassigned",),
+    ),
+    Tool(
+        name="team_workload",
+        surface="console",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/teams/{slug}/workload",
+        Input=TeamSlugIn,
+        description="Read a team's load and each member's capacity, open count, availability, and rotation pick.",
+        project=team_workload,
     ),
 )
