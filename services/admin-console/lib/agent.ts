@@ -35,6 +35,9 @@ export const TOOL_LABEL: Record<string, string> = {
   attach_volume: "Attach a volume",
   draft_detach_volume: "Detach a volume",
   draft_security_rule: "Change a security rule",
+  move_ticket: "Move the ticket",
+  set_ticket_fields: "Update ticket fields",
+  recheck_ticket_cues: "Re-check diagnostic cues",
 };
 
 export const agentApi = {

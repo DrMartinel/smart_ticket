@@ -13,7 +13,7 @@ from functools import wraps
 import inspect
 import re
 import uuid
-from typing import Any, Concatenate, NoReturn, assert_never, cast
+from typing import Any, Concatenate, Literal, NoReturn, assert_never, cast
 from weakref import WeakKeyDictionary
 
 from django.conf import settings
@@ -66,6 +66,40 @@ class AgentTier(StrEnum):
     CONFIRM = "confirm"
     HUMAN_ONLY = "human_only"
     NONE = "none"
+
+
+_TIER_RANK = {
+    AgentTier.READ: 0,
+    AgentTier.SELF: 1,
+    AgentTier.CONFIRM: 2,
+    AgentTier.HUMAN_ONLY: 3,
+    AgentTier.NONE: 4,
+}
+
+
+@dataclass(frozen=True)
+class GuardDecision:
+    """Result of an ADR-0047 argument guard: keep the tier, raise it, or refuse the call."""
+
+    kind: Literal["keep", "raise", "refuse"]
+    tier: AgentTier | None = None
+    guard: str = ""
+    reason: str = ""
+
+    @classmethod
+    def keep(cls) -> "GuardDecision":
+        return cls(kind="keep")
+
+    @classmethod
+    def raise_to(cls, tier: AgentTier, *, guard: str, reason: str = "") -> "GuardDecision":
+        return cls(kind="raise", tier=tier, guard=guard, reason=reason)
+
+    @classmethod
+    def refuse(cls, *, guard: str, reason: str) -> "GuardDecision":
+        return cls(kind="refuse", guard=guard, reason=reason)
+
+
+AgentGuard = Callable[["AuthedRequest", dict[str, Any]], GuardDecision]
 
 
 class SessionAuth(JWTAuth):
@@ -124,6 +158,7 @@ class SessionAuth(JWTAuth):
 class AccessRefusal(StrEnum):
     PERMISSION_MISSING = "permission_missing"
     AGENT_NOT_ALLOWED = "agent_not_allowed"
+    AGENT_ARGUMENT_REFUSED = "agent_argument_refused"
     HUMAN_ONLY_ACTION = "human_only_action"
 
 
@@ -139,12 +174,13 @@ class AccessError(CodedError):
 @dataclass(frozen=True)
 class Gate:
     """The permission a route needs, held at any scope (ADR-0045), its agent tier (ADR-0046),
-    and what an agent action on it is about (F16 BR-F16-05); a route with no tier refuses
-    agents."""
+    what an agent action on it is about (F16 BR-F16-05), and an optional argument guard
+    (ADR-0047); a route with no tier refuses agents."""
 
     permission: Permission
     agent_tier: AgentTier | None = None
     target: AgentTargetKind | None = None
+    guard: AgentGuard | None = None
 
 
 @dataclass(frozen=True)
@@ -252,13 +288,15 @@ def require(
     *,
     agent: AgentTier | None = None,
     target: AgentTargetKind | None = None,
+    guard: AgentGuard | None = None,
 ):
     """Decorator for Django Ninja handlers: lets in a user who holds `permission`, and an agent
     acting for them as the route's `agent` tier allows. A `confirm` or `human_only` route names
-    its `target`, the kind of thing its one path parameter names. `request` must be the first arg
-    and `request.auth` its `Caller`."""
+    its `target`, the kind of thing its one path parameter names. An optional `guard` (ADR-0047)
+    may refuse an agent call or raise its tier. `request` must be the first arg and
+    `request.auth` its `Caller`."""
 
-    gate = Gate(permission, agent, target)
+    gate = Gate(permission, agent, target, guard)
 
     def decorator[**P, R](
         fn: Callable[Concatenate[AuthedRequest, P], R],
@@ -299,8 +337,50 @@ def require(
                         AgentRefusal.TOOL_LIMIT,
                         f"this turn has made all its {'read' if read else 'write'} calls",
                     )
+                effective_tier = gate.agent_tier
+                raised_from: AgentTier | None = None
+                raised_by: str | None = None
+                if gate.guard is not None:
+                    decision = gate.guard(request, kwargs)
+                    if decision.kind == "refuse":
+                        AuditLog.objects.record(
+                            "agent_argument_refused",
+                            actor_type="human",
+                            actor_id=caller.user.id,
+                            payload={
+                                "route": caller.route,
+                                "method": caller.method,
+                                "guard": decision.guard,
+                                "reason": decision.reason,
+                                **caller.agent.audit_fields(),
+                            },
+                            trace_id=caller.trace_id,
+                        )
+                        agent_steps.record_refused(caller.agent, request, 403)
+                        raise AccessError(
+                            AccessRefusal.AGENT_ARGUMENT_REFUSED,
+                            decision.reason or "agent argument refused",
+                            {"guard": decision.guard, "reason": decision.reason},
+                        )
+                    if decision.kind == "raise":
+                        assert gate.agent_tier is not AgentTier.READ, (
+                            "a guard cannot raise a read route"
+                        )
+                        assert (
+                            decision.tier is not None
+                            and effective_tier is not None
+                            and _TIER_RANK[decision.tier] > _TIER_RANK[effective_tier]
+                        ), "a guard can only raise an agent tier, never lower or keep it"
+                        assert decision.tier in (
+                            AgentTier.SELF,
+                            AgentTier.CONFIRM,
+                            AgentTier.HUMAN_ONLY,
+                        ), "a guard may only raise to self, confirm, or human_only"
+                        raised_from = effective_tier
+                        raised_by = decision.guard
+                        effective_tier = decision.tier
                 live = agent_steps.begin(caller.agent, request)
-                match gate.agent_tier:
+                match effective_tier:
                     case AgentTier.READ | AgentTier.SELF:
                         try:
                             with audit_context(caller.agent.audit_fields()):
@@ -337,6 +417,8 @@ def require(
                                 AgentCall.of(request, kwargs),
                                 caller.agent,
                                 gate.target,
+                                raised_from=raised_from.value if raised_from is not None else None,
+                                guard_name=raised_by,
                             )
                         except Exception as exc:
                             agent_steps.fail_for_error(live, exc)
@@ -347,15 +429,18 @@ def require(
                             outcome=AgentStepOutcome.DRAFTED,
                             status_code=403,
                         )
+                        details: dict[str, Any] = {"draft_id": str(draft.id)}
+                        if raised_by:
+                            details["raised_by"] = raised_by
                         raise AccessError(
                             AccessRefusal.HUMAN_ONLY_ACTION,
                             "human-only action",
-                            {"draft_id": str(draft.id)},
+                            details,
                         )
                     case AgentTier.NONE | None:
                         raise AssertionError("Caller.admit refuses an agent on this route")
                     case _:
-                        assert_never(gate.agent_tier)
+                        assert_never(effective_tier)
             action_id = request.headers.get(AGENT_ACTION_HEADER)
             if action_id:
                 with agent_actions.applying(action_id, caller.user, AgentCall.of(request, kwargs)):

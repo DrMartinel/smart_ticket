@@ -140,6 +140,9 @@ class AgentActions:
         call: AgentCall,
         origin: AgentOrigin,
         target: AgentTargetKind | None,
+        *,
+        raised_from: str | None = None,
+        guard_name: str | None = None,
     ) -> AgentAction:
         """Stores `call` as a pending confirm or draft on the route's `target`, named by the
         route's path parameter, and audits it."""
@@ -177,18 +180,24 @@ class AgentActions:
                 target_ref=call.path_value[:64] if target is not None else "",
                 expires_at=timezone.now() + lifetime,
             )
+            audit_payload: dict[str, Any] = {
+                "route": call.route,
+                "method": call.method,
+                "agent_action_id": str(action.id),
+                **origin.audit_fields(),
+            }
+            if kind is AgentActionKind.DRAFT:
+                if raised_from is not None:
+                    audit_payload["raised_from"] = raised_from
+                if guard_name:
+                    audit_payload["guard"] = guard_name
             AuditLog.objects.record(
                 "agent_action_proposed"
                 if kind is AgentActionKind.CONFIRM
                 else "agent_draft_created",
                 actor_type="human",
                 actor_id=user.id,
-                payload={
-                    "route": call.route,
-                    "method": call.method,
-                    "agent_action_id": str(action.id),
-                    **origin.audit_fields(),
-                },
+                payload=audit_payload,
             )
         return action
 

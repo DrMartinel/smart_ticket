@@ -88,17 +88,25 @@ class CallToolNode(BaseNode[AgentState]):
                 ),
                 "awaiting_confirmation": True,
             }
-        if tool.tier is Tier.HUMAN_ONLY and self.is_draft(reply):
+        if tool.tier in (Tier.CONFIRM, Tier.HUMAN_ONLY) and self.is_draft(reply):
             details = reply.body.get("details") or {}
             if (draft := self.action_id(details, "draft_id")) is None:
                 return self.stop(state, step, reason=AgentStopReason.TOOL_FAILED, outcome="failed")
-            result = {
+            draft_result: dict[str, Any] = {
                 "draft_id": str(draft),
                 "state": "draft_waiting",
                 "meaning": "Nothing changed. A draft waits for the person to apply on the item's page.",
             }
+            if raised_by := details.get("raised_by"):
+                draft_result["raised_by"] = raised_by
             return self.record(
-                state, step, outcome="drafted", tool=tool, reply=reply, result=result, action=draft
+                state,
+                step,
+                outcome="drafted",
+                tool=tool,
+                reply=reply,
+                result=draft_result,
+                action=draft,
             )
         if 200 <= reply.status < 300:
             projected = tool.project(reply.body, context)

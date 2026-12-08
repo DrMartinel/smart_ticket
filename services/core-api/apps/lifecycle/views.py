@@ -16,6 +16,7 @@ from apps.accounts.permissions import (
     SessionAuth,
     require,
 )
+from apps.agent.models import AgentTargetKind
 from apps.lifecycle.models import (
     CustomField,
     IdleTimer,
@@ -76,6 +77,7 @@ from apps.lifecycle.response_schema import (
     WorkflowTriggerOut,
 )
 from apps.lifecycle.services.actions import redact_webhook_headers
+from apps.lifecycle.services.agent_guards import guard_move_ticket, guard_write_fields
 from apps.lifecycle.services.config import Catalog, workflow_config
 from apps.lifecycle.services.engine import Adoption, lifecycle
 from apps.lifecycle.services.event_rules import event_rules
@@ -432,20 +434,25 @@ def _lifecycle_of(public_id: str) -> Ticket:
 
 
 @router.get("/tickets/{public_id}", auth=SessionAuth(), response=TicketLifecycleOut)
-@require(Permission.TICKETS_LIFECYCLE_READ, agent=AgentTier.NONE)
+@require(Permission.TICKETS_LIFECYCLE_READ, agent=AgentTier.READ)
 def get_ticket_lifecycle(request: AuthedRequest, public_id: str) -> Ticket:
     _ticket(request, public_id, Permission.TICKETS_LIFECYCLE_READ)
     return _lifecycle_of(public_id)
 
 
 @router.get("/tickets/{public_id}/transitions", auth=SessionAuth(), response=list[MoveOptionOut])
-@require(Permission.TICKETS_LIFECYCLE_READ, agent=AgentTier.NONE)
+@require(Permission.TICKETS_LIFECYCLE_READ, agent=AgentTier.READ)
 def list_moves(request: AuthedRequest, public_id: str) -> list[MoveOption]:
     return lifecycle.options(_ticket(request, public_id, Permission.TICKETS_LIFECYCLE_READ))
 
 
 @router.post("/tickets/{public_id}/move", auth=SessionAuth(), response=TicketLifecycleOut)
-@require(Permission.TICKETS_MOVE, agent=AgentTier.NONE)
+@require(
+    Permission.TICKETS_MOVE,
+    agent=AgentTier.CONFIRM,
+    target=AgentTargetKind.TICKET,
+    guard=guard_move_ticket,
+)
 def move_ticket(request: AuthedRequest, public_id: str, payload: MoveIn) -> Ticket:
     if payload.force:
         request.auth.require(Permission.TICKETS_MOVE_FORCE)
@@ -482,7 +489,12 @@ def change_ticket_workflow(
 
 
 @router.put("/tickets/{public_id}/fields", auth=SessionAuth(), response=TicketLifecycleOut)
-@require(Permission.TICKETS_FIELDS_WRITE, agent=AgentTier.NONE)
+@require(
+    Permission.TICKETS_FIELDS_WRITE,
+    agent=AgentTier.CONFIRM,
+    target=AgentTargetKind.TICKET,
+    guard=guard_write_fields,
+)
 def write_fields(request: AuthedRequest, public_id: str, payload: FieldValuesIn) -> Ticket:
     field_values.write(
         _ticket(request, public_id, Permission.TICKETS_FIELDS_WRITE).id,

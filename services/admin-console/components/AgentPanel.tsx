@@ -39,7 +39,7 @@ function decoded(segment: string): string {
 
 /** The page a call's path is about: a ticket, a review item (which opens its ticket), or a cloud resource. */
 function pageOf(path: string): { href: string; label: string } | null {
-  const ticket = /\/api\/tickets\/([^/]+)/.exec(path)?.[1];
+  const ticket = /\/api\/(?:lifecycle\/)?tickets\/([^/]+)/.exec(path)?.[1];
   if (ticket) return { href: `/tickets/${encodeURIComponent(decoded(ticket))}`, label: decoded(ticket) };
   const item = /\/api\/review\/items\/([^/]+)/.exec(path)?.[1];
   if (item) return { href: `/review/${encodeURIComponent(decoded(item))}`, label: "the review item" };

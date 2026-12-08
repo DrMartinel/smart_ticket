@@ -21,7 +21,7 @@ from ai_engine.agent.tools import TOOLS, for_surface, infra
 from ai_engine.agent.tools.infra import CATALOG_TOOLS
 from ai_engine.agent.tools import client as tool_client
 from ai_engine.agent.tools.chat import kb_passages
-from ai_engine.agent.tools.console import categories, comments, review_queue
+from ai_engine.agent.tools.console import categories, comments, kb_hits, move_options, review_queue
 from ai_engine.agent.tools.client import CoreApi, OutcomeUnknown, Reply, ToolFailed
 from ai_engine.agent.tools.projection import UNTRUSTED, WITHHELD
 from ai_engine.agent.tools.tool import Context, Tier
@@ -759,6 +759,8 @@ def test_every_tool_projection_drops_unlisted_fields():
     listed = {
         categories,
         comments,
+        kb_hits,
+        move_options,
         review_queue,
         kb_passages,
         infra.projects,
@@ -2710,3 +2712,221 @@ def test_an_alert_naming_the_server_in_its_labels_does_not_count_as_reading_it(m
     final = run(turn("Is db-01 ok?"))
 
     assert [r.rule for r in final.refusals] == ["R1"] and final.reply == "db-01's disk is full."
+
+
+def test_a_confirm_tool_raised_to_draft_records_drafted_with_raised_by(model, core_api):
+    draft = uuid4()
+    status_id = str(uuid4())
+    model(
+        call("move_ticket", public_id="TK-1", status_id=status_id, expected_version=3),
+        reply("Moving to resolved requires you to apply the draft on the ticket page."),
+    )
+    core_api(
+        Reply(
+            403,
+            {
+                "code": "human_only_action",
+                "message": "human-only action",
+                "details": {"draft_id": str(draft), "raised_by": "lifecycle.move.completed_kind"},
+            },
+        )
+    )
+
+    final = run(turn(surface="console", picked=("TK-1",)))
+
+    assert final.stop_reason is None
+    assert final.steps[-1].outcome == "drafted"
+    assert final.steps[-1].action_id == draft
+    assert final.exchanges[-1].result["state"] == "draft_waiting"
+    assert final.exchanges[-1].result["raised_by"] == "lifecycle.move.completed_kind"
+
+
+def test_new_console_tools_stay_off_chat_and_reject_force():
+    chat = for_surface("chat")
+    console = for_surface("console")
+    new_console = {
+        "get_ticket_lifecycle",
+        "get_transitions",
+        "move_ticket",
+        "set_ticket_fields",
+        "search_kb",
+        "search_kb_knowledge",
+        "get_ticket_cues",
+        "recheck_ticket_cues",
+        "list_ticket_runbooks",
+    }
+    assert new_console <= set(console)
+    assert not (new_console & set(chat))
+    with pytest.raises(ValueError):
+        TOOLS["move_ticket"].Input.model_validate(
+            {
+                "public_id": "TK-1",
+                "status_id": str(uuid4()),
+                "expected_version": 1,
+                "force": True,
+            }
+        )
+
+
+def test_console_resolution_projections_wrap_untrusted_and_drop_authority_fields():
+    context = Context(SecretStr(_TOKEN), _ME, "alice", None)
+    kb_list = TOOLS["search_kb"].project(
+        {
+            "items": [
+                {
+                    "slug": "vpn-fix",
+                    "title": "Fix VPN",
+                    "category": "network",
+                    "source_url": "https://kb.local/vpn-fix",
+                    "auto_reply_allowed": True,
+                    "risk_tier": "low",
+                    "approved_by": str(uuid4()),
+                }
+            ]
+        },
+        context,
+    )
+    assert kb_list == [
+        {
+            "slug": "vpn-fix",
+            "title": {UNTRUSTED: "Fix VPN"},
+            "category": "network",
+            "source_url": "https://kb.local/vpn-fix",
+        }
+    ]
+
+    hits = TOOLS["search_kb_knowledge"].project(
+        [
+            {
+                "slug": "vpn-fix",
+                "title": "Fix VPN",
+                "source_url": "https://kb.local/vpn-fix",
+                "passage": "Restart the VPN service.",
+                "score": 0.91,
+            }
+        ],
+        context,
+    )
+    assert hits[0]["title"] == {UNTRUSTED: "Fix VPN"}
+    assert hits[0]["passage"] == {UNTRUSTED: "Restart the VPN service."}
+
+    cues = TOOLS["get_ticket_cues"].project(
+        {
+            "runs": [
+                {
+                    "id": str(uuid4()),
+                    "outcome": "ok",
+                    "started_at": "2026-12-08T00:00:00Z",
+                    "finished_at": "2026-12-08T00:00:05Z",
+                    "at_report": True,
+                    "resources": [
+                        {
+                            "kind": "server",
+                            "resource_id": "srv-1",
+                            "name": "web-01",
+                            "token": "secret-token",
+                            "cues": [
+                                {
+                                    "template": "server_cpu",
+                                    "status": "warn",
+                                    "summary": "CPU at 95%",
+                                    "concern": "high_cpu",
+                                    "change": "up",
+                                    "before": "40%",
+                                    "evidence": {"cpu": 95},
+                                }
+                            ],
+                        }
+                    ],
+                    "overview": [
+                        {
+                            "template": "server_health",
+                            "status": "warn",
+                            "summary": "High CPU",
+                            "concern": "high_cpu",
+                            "evidence": {"cpu": 99},
+                        }
+                    ],
+                }
+            ]
+        },
+        context,
+    )
+    assert cues["runs"][0]["resources"][0]["resource_id"] == "srv-1"
+    assert cues["runs"][0]["resources"][0]["name"] == {UNTRUSTED: "web-01"}
+    assert "token" not in cues["runs"][0]["resources"][0]
+    assert cues["runs"][0]["resources"][0]["cues"] == [
+        {
+            "template": "server_cpu",
+            "status": "warn",
+            "summary": {UNTRUSTED: "CPU at 95%"},
+            "concern": "high_cpu",
+            "change": "up",
+            "before": "40%",
+        }
+    ]
+    assert cues["runs"][0]["overview"][0]["summary"] == {UNTRUSTED: "High CPU"}
+
+    user_field_id = str(uuid4())
+    text_field_id = str(uuid4())
+    lifecycle = TOOLS["get_ticket_lifecycle"].project(
+        {
+            "public_id": "TK-1",
+            "status": "auto_routed",
+            "workflow_name": "Default",
+            "workflow_status": {"id": str(uuid4()), "name": "Open", "kind": "active"},
+            "version": 2,
+            "fields": [
+                {"id": user_field_id, "name": "Approver", "field_type": "user", "options": []},
+                {"id": text_field_id, "name": "Summary", "field_type": "text", "options": []},
+            ],
+            "field_values": [
+                {"field_id": user_field_id, "field_name": "Approver", "value": "bob.secret"},
+                {"field_id": text_field_id, "field_name": "Summary", "value": "Check logs"},
+            ],
+        },
+        context,
+    )
+    assert lifecycle["field_values"][0]["value"] == "someone else"
+    assert "bob.secret" not in json.dumps(lifecycle)
+    assert lifecycle["field_values"][1]["value"] == {UNTRUSTED: "Check logs"}
+
+    runbooks = TOOLS["list_ticket_runbooks"].project(
+        {
+            "catalog": [
+                {
+                    "code": "unlock",
+                    "title": "Unlock user",
+                    "executor": "keycloak",
+                    "required_fields": ["username"],
+                    "target_rule": "reporter_only",
+                    "risk": "low",
+                    "is_active": True,
+                    "runnable": True,
+                    "approved_by": "mgr",
+                },
+                {
+                    "code": "draft_rb",
+                    "title": "Unapproved",
+                    "executor": "mock",
+                    "is_active": True,
+                    "runnable": False,
+                },
+            ],
+            "executions": [
+                {
+                    "id": str(uuid4()),
+                    "runbook_id": "unlock",
+                    "state": "succeeded",
+                    "executed_at": "2026-12-08T00:00:00Z",
+                    "finished_at": "2026-12-08T00:00:02Z",
+                    "payload": {"secret": "x"},
+                }
+            ],
+        },
+        context,
+    )
+    assert [rb["code"] for rb in runbooks["catalog"]] == ["unlock"]
+    assert runbooks["catalog"][0]["title"] == {UNTRUSTED: "Unlock user"}
+    assert "approved_by" not in runbooks["catalog"][0]
+    assert "payload" not in runbooks["executions"][0]
