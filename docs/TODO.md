@@ -986,3 +986,17 @@ The Help Box and its report-time cues are unit-tested against cloud-sim in-proce
 
 A failure hand-off has opened a ticket drafted on request, and an eval covers `ticket_draft.v1`.
 
+
+## 45. F20 Solved before: similar resolved tickets after handoff
+
+**Priority:** Medium · **ADR:** [0076](adr/0076-solved-tickets-are-shown-after-handoff-never-used-before-it.md) (Accepted 2026-12-10) · **Spec:** [F20](requirements/phase-2/06-F20-solved-before.md)
+
+### Work
+
+1. ~~Answer F20 §k and write ADR-0076.~~ Done 2026-12-10.
+2. Build in F20 §n's order: the query and route, the panel, "This helped", the console tool.
+3. After two weeks of presses, set `solved_before.min_similarity` from pressed vs unpressed similarity (OQ-F20-04).
+
+### Done when
+
+AC-F20-01..08 pass and the panel has been checked in a browser on a ticket with, and one without, an embedding.
