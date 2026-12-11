@@ -169,7 +169,11 @@ export default function Activity({
       ) : (
         <ol className="flex flex-col gap-2.5">
           {groups(shown, filter === "all").map((group) => (
-            <li key={entryKey(group[0])}>
+            <li
+              key={entryKey(group[0])}
+              id={group.length === 1 && group[0].comment ? `comment-${group[0].comment.id}` : undefined}
+              className="scroll-mt-24"
+            >
               {group.length > 1 ? (
                 <Disclosure
                   showChevron

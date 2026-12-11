@@ -59,6 +59,8 @@ export type ReasonCode = "injection_detected" | "pii_critical" | "pii_mask_faile
 
 export type SolvedBeforeState = "ok" | "none_found" | "no_embedding" | "search_failed" | "off";
 
+export type BriefCardState = "ok" | "none" | "failed" | "too_few_items" | "off";
+
 export type SolvedBeforeBand = "very_close" | "related";
 
 export type Language = "vi" | "en";
@@ -2903,6 +2905,41 @@ export interface SolvedBeforeOut {
 export interface HelpedOut {
   source: string;
   helped: boolean;
+}
+
+export interface BriefRefOut {
+  kind: string;
+  id: string;
+}
+
+export interface BriefLineOut {
+  text: string;
+  refs: BriefRefOut[];
+}
+
+export interface BriefOut {
+  id: string;
+  created_at: string;
+  requested_by: string;
+  truncated: boolean;
+  withheld_count: number;
+  happened: BriefLineOut[];
+  tried: BriefLineOut[];
+  waiting: BriefLineOut[];
+}
+
+export interface BriefCardOut {
+  state: BriefCardState;
+  brief: BriefOut | null;
+  failure_code: string;
+  stale: boolean;
+  highlighted: boolean;
+  items_available: number;
+  my_feedback: boolean | null;
+}
+
+export interface BriefFeedbackIn {
+  accurate: boolean;
 }
 
 export interface ResourcePickIn {

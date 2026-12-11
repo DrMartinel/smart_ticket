@@ -30,6 +30,7 @@ import LinkIncidentDialog from "@/components/ticket/LinkIncidentDialog";
 import MoveDialog from "@/components/ticket/MoveDialog";
 import Reopened from "@/components/ticket/Reopened";
 import ResolvePanel from "@/components/ticket/ResolvePanel";
+import CatchUpCard from "@/components/ticket/CatchUpCard";
 import SolvedBeforePanel from "@/components/ticket/SolvedBeforePanel";
 import ReviewDecision from "@/components/ticket/ReviewDecision";
 import NextStepBar from "@/components/ticket/NextStepBar";
@@ -45,6 +46,7 @@ import { useToast } from "@/components/ui/toast";
 import { agentApi } from "@/lib/agent";
 import { ApiError, api } from "@/lib/api";
 import { useCues } from "@/lib/useCues";
+import { useCatchUpBrief } from "@/lib/useCatchUpBrief";
 import { useSolvedBefore } from "@/lib/useSolvedBefore";
 import { useSplitTab } from "@/lib/useSplitTab";
 import { cn } from "@/lib/utils";
@@ -142,6 +144,7 @@ export default function TicketView({
   const reassigns = can(user, P.ticketsReassign);
   const cues = useCues(id, can(user, P.infraRead));
   const solved = useSolvedBefore(id, can(user, P.ticketsRead));
+  const brief = useCatchUpBrief(id, can(user, P.ticketsRead));
   const pane = useSplitTab();
 
   const load = useCallback(async () => {
@@ -597,6 +600,10 @@ export default function TicketView({
   const showTab = (name: string) => {
     if (name !== splitTab) setTab(name);
   };
+  const showComment = (commentId: string) => {
+    showTab("activity");
+    requestAnimationFrame(() => document.getElementById(`comment-${commentId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+  };
   const runbookCount =
     unfinished.length + (runbookItem && can(user, P.runbooksExecute) ? 1 : 0) + (detail.ai?.proposed_runbook && !resolved ? 1 : 0);
 
@@ -613,6 +620,7 @@ export default function TicketView({
   const bodies = {
     activity: (
       <>
+          {stage !== "review" && can(user, P.ticketsRead) && <CatchUpCard brief={brief} onShowComment={showComment} />}
           <Activity
             publicId={detail.public_id}
             version={detail.version}
