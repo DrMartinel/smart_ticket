@@ -205,3 +205,17 @@ golden set spec §12.1 calls for. Per spec §12.4, real cases should be
 promoted into this set over time from human overrides, reroutes, and
 reopens; until then, treat pass/fail against this set as "the pipeline's
 wiring didn't regress," not as "the model is good."
+
+## Brief threads (`brief_threads.jsonl`, F21)
+
+One ticket record per line, read by `suites/test_ticket_brief.py`:
+
+- `id`, `note`: the case and what it checks.
+- `items`: the record as core-api would send it, oldest first; each has `kind`
+  (`ticket`, `comment`, `event`), `at` (`YYYY-MM-DD HH:MM`), `author` and `text`
+  (masked text and code-projected event lines only).
+- `expect`: per section (`happened`, `tried`, `waiting`), groups of lowercase
+  words; a group counts as covered when any of its words appears in a kept line
+  of that section.
+- `must_not`: lowercase words no kept line may contain (an invented fact).
+- `withheld` (optional): refs the injection screen must withhold.

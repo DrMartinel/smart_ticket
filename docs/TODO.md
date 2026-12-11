@@ -1001,3 +1001,19 @@ A failure hand-off has opened a ticket drafted on request, and an eval covers `t
 ### Done when
 
 AC-F20-01..08 pass and the panel has been checked in a browser on a ticket with, and one without, an embedding.
+
+## 46. F21 Catch-up brief: what is left after the build
+
+**Priority:** Medium · **ADR:** [0077](adr/0077-a-catch-up-brief-is-written-on-request-and-cites-every-line.md) (Accepted 2026-12-11) · **Spec:** [F21](requirements/phase-2/06-F21-catch-up-brief.md)
+
+### Work
+
+1. ~~Answer F21 §k, write ADR-0077, build in F21 §n's order.~~ Built 2026-12-11 on `main`; unit tests pass.
+2. Rebuild core-api and ai-engine (`migrate` runs at start; copy the `BRIEF_*` lines from `.env.example` into `.env`), then check the card in a browser: a reassigned ticket (highlighted), a press, a ref that scrolls to its message, Accurate / Wrong, a second press with nothing new (no model call), and ai-engine stopped (`brief_engine_unavailable`).
+3. Run `evals/suites/test_ticket_brief.py` once against a live ai-engine, record it in `evals/HISTORY.md`, and decide which of its numbers join the gate (hard rule 9 applies from then on). Grow `evals/golden/brief_threads.jsonl` beyond four threads, with reviewed per-line support labels.
+4. After two weeks of presses, read Accurate / Wrong against `dropped_line_count` and `withheld_count`, and revisit `brief.long_thread_items` (🔧).
+5. Cue re-checks publish no domain event, so the brief cannot read them; add one if resolvers ask for it.
+
+### Done when
+
+AC-F21-01..09 pass, the card has been checked in a browser, and the eval suite has run once with its numbers recorded.
