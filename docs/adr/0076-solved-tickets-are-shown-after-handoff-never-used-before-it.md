@@ -1,6 +1,7 @@
 # ADR-0076: Solved tickets are shown after handoff, never used before it
 
 **Status:** Accepted (2026-12-10, the owner accepted F20 §k's recommended answers); not built.
+**Amended by:** [ADR-0078](0078-a-reply-draft-is-written-on-request-and-a-person-sends-it.md) decision 2: a reply draft reads similar tickets when the resolver ticks them.
 **Date:** 2026-12-10
 **Builds on:** ADR-0001 (the LLM proposes, code decides), ADR-0068 (tickets are read by the department that handles
 them), ADR-0051 (a flag alone makes a branch live), BR-X-05, BR-X-07

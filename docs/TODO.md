@@ -1017,3 +1017,20 @@ AC-F20-01..08 pass and the panel has been checked in a browser on a ticket with,
 ### Done when
 
 AC-F21-01..09 pass, the card has been checked in a browser, and the eval suite has run once with its numbers recorded.
+
+## 47. F22 Reply drafting: what is left after the build
+
+**Priority:** Medium · **ADR:** [0078](adr/0078-a-reply-draft-is-written-on-request-and-a-person-sends-it.md) (Accepted 2026-12-11) · **Spec:** [F22](requirements/phase-2/06-F22-reply-drafting.md)
+
+### Work
+
+1. ~~Answer F22 §k, write ADR-0078, build in F22 §n's order.~~ Built 2026-12-11 on `main`; unit tests pass.
+2. Rebuild core-api, ai-engine and the console (`migrate` runs at start; copy the `REPLY_DRAFT_*` lines from `.env.example` into `.env`), then check in a browser: Draft on the reply box with each source ticked, a source that reads nothing (a ticket with no embedding for Similar), Draft on the ResolvePanel message, the overwrite prompt after an edit, sending a draft (the row gets `sent_comment` and `edit_distance`), and ai-engine stopped (`reply_draft_unavailable`).
+3. Run `evals/suites/test_reply_draft.py` once against a live ai-engine, record it in `evals/HISTORY.md`, and decide which of its numbers join the gate (hard rule 9 applies from then on). Grow `evals/golden/reply_threads.jsonl` beyond four threads.
+4. A report of edit distance, then reopens and low ratings of resolutions whose reply came from a draft (F22 §k, still open); revisit `reply_draft.max_per_person_per_hour` and `link_window_minutes` (🔧).
+5. A reply held for a mask check links to no draft, even once released; link on release if the numbers need it.
+6. The move route's `reply_draft_id` link has no route-level test (the comment route's has); add one with a workflow fixture.
+
+### Done when
+
+AC-F22-01..07 pass, the draft has been checked in a browser, and the eval suite has run once with its numbers recorded.
