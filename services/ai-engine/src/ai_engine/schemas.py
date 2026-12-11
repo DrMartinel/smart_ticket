@@ -202,6 +202,46 @@ class TicketDraftResponse(BaseModel):
     body: str
 
 
+# --- POST /v1/tickets/brief (F21, ADR-0077) --------------------------------
+
+
+class BriefItem(BaseModel):
+    """One item of a ticket's masked record, as core-api projected it."""
+
+    ref: str = Field(min_length=1, max_length=12)
+    kind: Literal["ticket", "comment", "event"]
+    at: str
+    author: str
+    text: str
+
+
+class BriefRequest(BaseModel):
+    """A ticket's record, oldest first, and how many lines each section may hold."""
+
+    items: list[BriefItem] = Field(min_length=1)
+    max_lines_per_section: int = Field(ge=1)
+    truncated: bool = False
+
+
+class BriefLine(BaseModel):
+    text: str
+    refs: list[str] = Field(default_factory=list)
+
+
+class BriefResponse(BaseModel):
+    """The model's three sections as written, and the refs the injection screen withheld."""
+
+    happened: list[BriefLine] = Field(default_factory=list)
+    tried: list[BriefLine] = Field(default_factory=list)
+    waiting: list[BriefLine] = Field(default_factory=list)
+    withheld_refs: list[str] = Field(default_factory=list)
+    prompt_version: str
+    model: str
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd: float = 0.0
+
+
 from ai_engine.graph.nodes.classify_category.schemas import (  # noqa: E402, F401
     CategoryMetricsOut,
     CategoryOptimizeRequest,

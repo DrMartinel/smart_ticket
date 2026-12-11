@@ -94,6 +94,8 @@ AGENT_DECIDE_QUESTION = load_question(settings.agent_decide_question_version)
 AGENT_WRITE_PROMPTS = by_action(load_system_prompt(settings.agent_write_prompt_version))
 # The prompt that drafts an offered ticket the turn did not draft (ADR-0073).
 TICKET_DRAFT_PROMPT = load_system_prompt(settings.ticket_draft_prompt_version)
+
+TICKET_BRIEF_PROMPT = load_system_prompt(settings.brief_prompt_version)
 # Reflective tag-description refiner for POST /v1/optimize-category-description.
 TAG_REFINE_PROMPT = load_system_prompt("tag_refine.v1")
 # Synthetic seed ticket generator for POST /v1/generate-category-seeds.

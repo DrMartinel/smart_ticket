@@ -32,6 +32,8 @@ from ai_engine.schemas import (
     AgentTurnResponse,
     AIRunRequest,
     AIRunResponse,
+    BriefRequest,
+    BriefResponse,
     CategoryOptimizeRequest,
     CategoryOptimizeResponse,
     ClassifyBatchRequest,
@@ -49,6 +51,7 @@ from ai_engine.schemas import (
     TicketDraftResponse,
 )
 from ai_engine.agent.ticket_draft import TicketDraftError, ticket_drafter
+from ai_engine.ticket_brief import TicketBriefError, ticket_briefer
 from ai_engine.graph.agent import agent_graph, recursion_limit
 from ai_engine.graph.agent_state import AgentState, AgentStopReason
 from ai_engine.graph.nodes.classify_category.optimizer import (
@@ -249,6 +252,17 @@ def ticket_draft(req: TicketDraftRequest) -> TicketDraftResponse:
         logger.warning("ticket draft failed: %s", e)
         raise HTTPException(status_code=502, detail="ticket draft failed") from e
     return TicketDraftResponse(subject=draft.subject, body=draft.body)
+
+
+@app.post("/v1/tickets/brief", response_model=BriefResponse)
+def ticket_brief(req: BriefRequest) -> BriefResponse:
+    """The catch-up brief for a ticket's masked record (F21, ADR-0077); a 502 when the model
+    writes no valid brief. Logs carry the error class only."""
+    try:
+        return ticket_briefer.brief(req)
+    except TicketBriefError as e:
+        logger.warning("ticket brief failed: %s", e)
+        raise HTTPException(status_code=502, detail="ticket brief failed") from e
 
 
 @app.post("/v1/classify-batch", response_model=ClassifyBatchResponse)

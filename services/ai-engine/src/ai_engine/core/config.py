@@ -120,6 +120,10 @@ class Settings(BaseSettings):
     agent_write_prompt_version: str
     # The prompt that drafts an offered ticket that has no draft (ADR-0073).
     ticket_draft_prompt_version: str
+    # The catch-up brief a staff member asks for on a ticket (F21, ADR-0077).
+    brief_client_provider: Literal["vllm", "openai", "deepseek"]
+    brief_prompt_version: str
+    brief_temperature: float = Field(ge=0)
     agent_tool_connect_timeout_sec: float = Field(gt=0)
     agent_tool_read_timeout_sec: float = Field(gt=0)
     agent_ask_poll_interval_sec: float = Field(gt=0)
