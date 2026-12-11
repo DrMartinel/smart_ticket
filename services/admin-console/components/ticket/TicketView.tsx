@@ -30,6 +30,7 @@ import LinkIncidentDialog from "@/components/ticket/LinkIncidentDialog";
 import MoveDialog from "@/components/ticket/MoveDialog";
 import Reopened from "@/components/ticket/Reopened";
 import ResolvePanel from "@/components/ticket/ResolvePanel";
+import SolvedBeforePanel from "@/components/ticket/SolvedBeforePanel";
 import ReviewDecision from "@/components/ticket/ReviewDecision";
 import NextStepBar from "@/components/ticket/NextStepBar";
 import { ticketEvents } from "@/components/ticket/Timeline";
@@ -44,6 +45,7 @@ import { useToast } from "@/components/ui/toast";
 import { agentApi } from "@/lib/agent";
 import { ApiError, api } from "@/lib/api";
 import { useCues } from "@/lib/useCues";
+import { useSolvedBefore } from "@/lib/useSolvedBefore";
 import { useSplitTab } from "@/lib/useSplitTab";
 import { cn } from "@/lib/utils";
 import { useRequireAuth } from "@/lib/auth";
@@ -78,6 +80,7 @@ const TAB_LABEL: Record<string, string> = {
   activity: "Activity",
   cues: "Cues",
   runbooks: "Runbooks",
+  solved: "Solved before",
   details: "Details",
   ai: "How the AI got here",
 };
@@ -138,6 +141,7 @@ export default function TicketView({
   const runsRunbooks = can(user, P.runbooksExecute);
   const reassigns = can(user, P.ticketsReassign);
   const cues = useCues(id, can(user, P.infraRead));
+  const solved = useSolvedBefore(id, can(user, P.ticketsRead));
   const pane = useSplitTab();
 
   const load = useCallback(async () => {
@@ -577,7 +581,16 @@ export default function TicketView({
     : Boolean(runbookItem && runsRunbooks) ||
       Boolean(runsRunbooks && !resolved && !resolving) ||
       Boolean(runsRunbooks && (unfinished.length > 0 || executions.length > 0));
-  const available = ["activity", ...(showsCues ? ["cues"] : []), ...(showsRunbooks ? ["runbooks"] : []), "details", "ai"];
+  const showsSolved = stage !== "review" && can(user, P.ticketsRead);
+  const solvedCount = solved.result?.state === "ok" ? solved.result.items.length : 0;
+  const available = [
+    "activity",
+    ...(showsCues ? ["cues"] : []),
+    ...(showsRunbooks ? ["runbooks"] : []),
+    ...(showsSolved ? ["solved"] : []),
+    "details",
+    "ai",
+  ];
   const splitTab = pane.wide && pane.split && available.includes(pane.split) ? pane.split : null;
   const inStrip = available.filter((t) => t !== splitTab);
   const shownTab = inStrip.includes(tab) ? tab : inStrip[0];
@@ -616,6 +629,7 @@ export default function TicketView({
             <CuesPanel cues={cues} customer={detail.customer?.name ?? null} />
       </>
     ),
+    solved: <SolvedBeforePanel solved={solved} />,
     runbooks: (
       <>
             {runbookItem && can(user, P.runbooksExecute) && (
@@ -952,6 +966,12 @@ export default function TicketView({
               {runbookCount > 0 && <span className="num rounded-sm bg-warn/25 px-1 text-[11px] leading-4 text-warn">{runbookCount}</span>}
             </TabsTrigger>
           )}
+          {inStrip.includes("solved") && (
+            <TabsTrigger value="solved">
+              Solved before
+              {solvedCount > 0 && <span className="num rounded-sm bg-primary-soft px-1 text-[11px] leading-4 text-primary">{solvedCount}</span>}
+            </TabsTrigger>
+          )}
           {inStrip.includes("details") && <TabsTrigger value="details">Details</TabsTrigger>}
           {inStrip.includes("ai") && <TabsTrigger value="ai">How the AI got here</TabsTrigger>}
           {pane.wide && (
@@ -979,6 +999,11 @@ export default function TicketView({
           <TabsContent value="runbooks" className="flex flex-col gap-5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 duration-200">
           {bodies.runbooks}
         </TabsContent>
+        )}
+        {showsSolved && (
+          <TabsContent value="solved" data-tour="ticket-solved-before" className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 duration-200">
+            {bodies.solved}
+          </TabsContent>
         )}
         <TabsContent value="details" className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 duration-200">
           {bodies.details}

@@ -57,6 +57,10 @@ export type RunbookRisk = "low" | "high";
 
 export type ReasonCode = "injection_detected" | "pii_critical" | "pii_mask_failed" | "schema_invalid" | "mass_incident" | "retrieval_below_floor" | "insufficient_context" | "trust_below_route_threshold" | "category_low_confidence" | "category_set_invalid" | "category_not_routable" | "tag_low_confidence" | "tag_not_routable" | "ai_engine_unavailable" | "embedding_unavailable" | "budget_exceeded" | "all_llm_down" | "circuit_open" | "all_checks_passed" | "agent_step_limit" | "agent_tool_limit" | "agent_budget_exceeded" | "agent_tool_failed" | "agent_tool_outcome_unknown" | "agent_injection_detected" | "agent_injection_in_result" | "agent_model_unavailable" | "agent_schema_invalid" | "agent_token_refused" | "agent_off" | "agent_conversation_ended" | "agent_mask_failed" | "agent_pii_critical" | "agent_engine_unavailable" | "agent_needs_staff" | "agent_decision_low_confidence" | "agent_unresolved" | "agent_guard_unmet";
 
+export type SolvedBeforeState = "ok" | "none_found" | "no_embedding" | "search_failed" | "off";
+
+export type SolvedBeforeBand = "very_close" | "related";
+
 export type Language = "vi" | "en";
 
 export type ActionCode = "set_field" | "clear_field" | "assign_user" | "assign_team" | "set_sla" | "set_priority" | "add_comment" | "move_status" | "change_workflow" | "send_email" | "call_webhook" | "trigger_n8n";
@@ -2860,6 +2864,45 @@ export interface OfferedCueOut {
 
 export interface TicketCuesOut {
   runs: CueRunOut[];
+}
+
+export interface SolvedResolutionOut {
+  reply: string;
+  note: string;
+  fields: Record<string, string>;
+  runbooks: string[];
+  cloud_changes: string[];
+  incident: string | null;
+}
+
+export interface SolvedOutcomeOut {
+  reopened: boolean;
+  rating: number | null;
+  rated_low: boolean;
+}
+
+export interface SolvedTicketOut {
+  public_id: string;
+  subject_masked: string;
+  pii_level: PIILevel;
+  category: string | null;
+  team: string | null;
+  resolved_at: string;
+  similarity: number;
+  band: SolvedBeforeBand;
+  resolution: SolvedResolutionOut;
+  outcome: SolvedOutcomeOut;
+  helped_by_me: boolean;
+}
+
+export interface SolvedBeforeOut {
+  state: SolvedBeforeState;
+  items: SolvedTicketOut[];
+}
+
+export interface HelpedOut {
+  source: string;
+  helped: boolean;
 }
 
 export interface ResourcePickIn {
