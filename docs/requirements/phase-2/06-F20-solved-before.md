@@ -9,6 +9,7 @@ search, `TicketQuerySet.similar_to`), [F3](06-F3-requester-chat.md) (reopens and
 (console tools and page context).
 
 **Status:** Accepted, 2026-12-10. All questions in §k are decided (the owner took the recommended answers).
+Built 2026-12-11 on `f20/solved-before`: AC-F20-01..08 pass as unit tests and the AC-F20-07 trace.
 
 ## a. Problem & goal
 
@@ -124,8 +125,8 @@ No ticket state changes. One new row kind:
 | BR-F20-05 | The panel shows similarity as a band, not a number: `very close` at or above `solved_before.close_similarity`, else `related`. The route returns the number too, for reports and the agent |
 | BR-F20-06 | Only masked text is shown: `subject_masked`, comment `body_masked`, free-text field values as stored (already masked). A comment hidden for review or discarded is never shown. Nothing here calls `PiiReveal` |
 | BR-F20-07 | In the agent's tool result, all source-ticket text is untrusted: it goes through the projection's injection screen like `list_comments`, and is cut to `solved_before.excerpt_chars` per field |
-| BR-F20-08 | A failure never blocks the page or changes anything else (BR-X-07). It is shown with its code (`no_embedding`, `search_failed`, `solved_before_off`); "nothing similar" is shown only when the search ran and found none |
-| BR-F20-09 | The panel is behind the `solved_before` rollout flag, on by default (ADR-0051). Off: the route answers `solved_before_off` and the tool is not offered |
+| BR-F20-08 | A failure never blocks the page or changes anything else (BR-X-07). It is shown with its code (`no_embedding`, `search_failed`, `off`); "nothing similar" is shown only when the search ran and found none. A source ticket whose masking failed, and a comment whose masking failed, are never listed |
+| BR-F20-09 | The panel is behind the `solved_before` rollout flag, on by default (ADR-0051). Off: the route answers state `off`, the panel says so, and the tool reports it |
 
 ## f. Functional requirements
 
@@ -133,11 +134,11 @@ No ticket state changes. One new row kind:
 |---|---|
 | FR-F20-001 | `TicketQuerySet.resolved_near(embedding, model, since, floor)`: resolved tickets by cosine, same model, at or above the floor, `distance` annotated; the HNSW index on `ticket_embeddings` serves it |
 | FR-F20-002 | `SolvedBefore` service (`apps/tickets/services/solved_before.py`): `for_ticket(ticket, access) -> SolvedBeforeResult` applies BR-F20-02..04 and attaches each source's resolution (FR-F20-003) and outcome (FR-F20-004) without N+1 queries |
-| FR-F20-003 | A source's resolution: the last public staff comment created at or before `resolved_at`; the last internal note before it; free-text field values set by the resolving transfer; succeeded runbook runs (name only); confirmed cloud changes (kind and target); the incident it closed with. Each text cut to `solved_before.excerpt_chars` |
+| FR-F20-003 | A source's resolution: the last public staff comment created at or before `resolved_at`; the last internal note before it; its free-text field values as they stand; succeeded runbook runs (title); cloud changes audited as done (`infra_change`, kind and target); its incident. Each text cut to `solved_before.excerpt_chars` |
 | FR-F20-004 | A source's outcome: `reopened` (a reopen of it exists or `resolution_seq > 1`), the latest rating's score for its latest resolution, `rated_low` at or below `requester.low_rating_at_most` |
-| FR-F20-005 | `GET /api/tickets/{public_id}/solved-before` (`tickets:read` on the ticket, `agent=READ`) returns `{state, items[]}`; `state` is `ok`, `none_found`, `no_embedding`, `search_failed` or `solved_before_off` |
+| FR-F20-005 | `GET /api/tickets/{public_id}/solved-before` (`tickets:read` on the ticket, `agent=READ`) returns `{state, items[]}`; `state` is `ok`, `none_found`, `no_embedding`, `search_failed` or `off` |
 | FR-F20-006 | `POST` / `DELETE /api/tickets/{public_id}/solved-before/{source_id}/helped` (`tickets:read` on both, `agent=NONE`) writes or deletes the `ticket_similar_uses` row |
-| FR-F20-007 | Admin-console: a `SolvedBeforePanel` beside `CuesStrip` in the work and resolve stages (not in review, where the AI explanation already sits), collapsed to the top 3 with "Show all"; each row links the source ticket in a new tab |
+| FR-F20-007 | Admin-console: a **Solved before** tab on the ticket page (with the count of tickets found) in the work and resolve stages, not in review, where the AI explanation already sits. `SolvedBeforePanel` shows the top 3 with "Show all"; each row links the source ticket in a new tab |
 | FR-F20-008 | ai-engine: console tool `find_similar_tickets` in `agent/tools/console.py`, its projection in `projection.py`; its tier is its route's (`test_every_tool_s_tier_is_its_route_s`) |
 | FR-F20-009 | `FlagBranch.SOLVED_BEFORE` and its seed row (on) |
 | FR-F20-010 | Report (Could, F10): helped presses per week and the share of viewed tickets with at least one press; it counts `ticket_similar_uses` and needs a page-view count it doesn't have yet (OQ-F20-05) |
@@ -209,9 +210,9 @@ Both new routes go in `ADDED_SINCE_SNAPSHOT` (`test_access_equivalence.py`); `ma
 
 ### h.2 Refusal codes
 
-`solved_before_off` (409), `solved_before_not_offered` (422), plus the existing `not_found` /
-403 shapes (BR-X-08). `no_embedding` and `search_failed` are states of a 200, not refusals: the
-page shows them in place.
+`solved_before_not_offered` (422), plus the existing `not_found` / 403 shapes (BR-X-08).
+`off`, `no_embedding` and `search_failed` are states of a 200, not refusals: the page shows them
+in place.
 
 ### h.3 Celery, events, notifications
 
@@ -286,8 +287,8 @@ Scenario: AC-F20-07 the assistant sees screened, masked text
 @BR-F20-09
 Scenario: AC-F20-08 the flag turns it off
   Given a manager turns solved_before off
-  Then the route answers solved_before_off and the panel is hidden
-  And the console tool is not offered
+  Then the route answers state off and the panel says it is turned off
+  And the console tool reports state off
 ```
 
 ## k. Open questions (decided)

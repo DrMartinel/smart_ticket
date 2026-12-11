@@ -994,8 +994,9 @@ A failure hand-off has opened a ticket drafted on request, and an eval covers `t
 ### Work
 
 1. ~~Answer F20 §k and write ADR-0076.~~ Done 2026-12-10.
-2. Build in F20 §n's order: the query and route, the panel, "This helped", the console tool.
-3. After two weeks of presses, set `solved_before.min_similarity` from pressed vs unpressed similarity (OQ-F20-04).
+2. ~~Build in F20 §n's order: the query and route, the panel, "This helped", the console tool.~~ Built 2026-12-11 on `f20/solved-before`; unit tests, the tool projections and the AC-F20-07 trace pass.
+3. Check the tab in a browser on a ticket with, and one without, an embedding.
+4. After two weeks of presses, set `solved_before.min_similarity` from pressed vs unpressed similarity (OQ-F20-04).
 
 ### Done when
 
