@@ -457,3 +457,5 @@ draft = ChatClient.for_provider(settings.draft_client_provider)
 agent = ChatClient.for_provider(settings.agent_client_provider)
 # The catch-up brief's model (F21).
 brief = ChatClient.for_provider(settings.brief_client_provider)
+# The reply draft's model (F22).
+reply_draft = ChatClient.for_provider(settings.reply_draft_client_provider)

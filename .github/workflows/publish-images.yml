@@ -57,6 +57,7 @@ jobs:
       NER_CLIENT_PROVIDER: vllm
       AGENT_CLIENT_PROVIDER: vllm
       BRIEF_CLIENT_PROVIDER: vllm
+      REPLY_DRAFT_CLIENT_PROVIDER: vllm
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3

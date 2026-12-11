@@ -132,11 +132,12 @@ def cloud_key(monkeypatch):
 
 def _chat_on(monkeypatch, provider, cloud_base_url=None):
     monkeypatch.setattr(settings, "chat_client_provider", provider)
-    # The draft, the agent and the brief build at the same reload: pinned local, so these
+    # The draft, the agent, the brief and the reply draft build at the same reload: pinned local, so these
     # tests read the proposal's provider and not a developer's .env settings.
     monkeypatch.setattr(settings, "draft_client_provider", "vllm")
     monkeypatch.setattr(settings, "agent_client_provider", "vllm")
     monkeypatch.setattr(settings, "brief_client_provider", "vllm")
+    monkeypatch.setattr(settings, "reply_draft_client_provider", "vllm")
     monkeypatch.setattr(settings, "cloud_api_key", "key")
     monkeypatch.setattr(settings, "cloud_model", "test-model")
     monkeypatch.setattr(settings, "cloud_base_url", cloud_base_url)

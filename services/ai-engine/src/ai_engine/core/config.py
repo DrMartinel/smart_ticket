@@ -124,6 +124,10 @@ class Settings(BaseSettings):
     brief_client_provider: Literal["vllm", "openai", "deepseek"]
     brief_prompt_version: str
     brief_temperature: float = Field(ge=0)
+    # The reply draft a staff member asks for on a ticket (F22, ADR-0078).
+    reply_draft_client_provider: Literal["vllm", "openai", "deepseek"]
+    reply_draft_prompt_version: str
+    reply_draft_temperature: float = Field(ge=0)
     agent_tool_connect_timeout_sec: float = Field(gt=0)
     agent_tool_read_timeout_sec: float = Field(gt=0)
     agent_ask_poll_interval_sec: float = Field(gt=0)

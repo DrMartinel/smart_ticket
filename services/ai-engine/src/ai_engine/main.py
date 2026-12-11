@@ -47,10 +47,13 @@ from ai_engine.schemas import (
     KbSearchResponse,
     PiiDetectRequest,
     PiiDetectResponse,
+    ReplyDraftRequest,
+    ReplyDraftResponse,
     TicketDraftRequest,
     TicketDraftResponse,
 )
 from ai_engine.agent.ticket_draft import TicketDraftError, ticket_drafter
+from ai_engine.reply_draft import ReplyDraftError, reply_drafter
 from ai_engine.ticket_brief import TicketBriefError, ticket_briefer
 from ai_engine.graph.agent import agent_graph, recursion_limit
 from ai_engine.graph.agent_state import AgentState, AgentStopReason
@@ -263,6 +266,17 @@ def ticket_brief(req: BriefRequest) -> BriefResponse:
     except TicketBriefError as e:
         logger.warning("ticket brief failed: %s", e)
         raise HTTPException(status_code=502, detail="ticket brief failed") from e
+
+
+@app.post("/v1/tickets/reply-draft", response_model=ReplyDraftResponse)
+def reply_draft(req: ReplyDraftRequest) -> ReplyDraftResponse:
+    """The reply draft for a ticket's masked items (F22, ADR-0078); a 502 when the model
+    writes no valid draft. Logs carry the error class only."""
+    try:
+        return reply_drafter.draft(req)
+    except ReplyDraftError as e:
+        logger.warning("reply draft failed: %s", e)
+        raise HTTPException(status_code=502, detail="reply draft failed") from e
 
 
 @app.post("/v1/classify-batch", response_model=ClassifyBatchResponse)
