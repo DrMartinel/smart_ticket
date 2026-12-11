@@ -211,6 +211,7 @@ class Comments:
         visibility: CommentVisibility,
         move_to_waiting: bool,
         expected_version: int | None,
+        reply_draft_id: uuid.UUID | None = None,
     ) -> TicketComment:
         """A public comment or internal note from staff, optionally moving the ticket to
         `waiting_on_requester` in the same action (UC-F3-06); a held comment moves nothing."""
@@ -237,7 +238,9 @@ class Comments:
                     force=False,
                     expected_version=expected_version,
                 )
-            return self.store_by_staff(ticket.pk, masked, actor, visibility=visibility)
+            return self.store_by_staff(
+                ticket.pk, masked, actor, visibility=visibility, reply_draft_id=reply_draft_id
+            )
 
     def check_by_staff(
         self,
@@ -273,9 +276,12 @@ class Comments:
         actor: User,
         *,
         visibility: CommentVisibility,
+        reply_draft_id: uuid.UUID | None = None,
     ) -> TicketComment:
-        """Stores a masked staff comment and tells the people it is for."""
+        """Stores a masked staff comment and tells the people it is for; a shown public reply
+        links to the reply draft it was written from, when it still may (F22)."""
         from apps.sla.services.clocks import sla_clocks
+        from apps.tickets.services.reply_drafts import reply_drafts
 
         with transaction.atomic():
             locked = Ticket.objects.select_for_update().get(pk=ticket_id)
@@ -284,6 +290,8 @@ class Comments:
             )
             if visibility is CommentVisibility.PUBLIC and not comment.hidden_for_review:
                 sla_clocks.responded(locked, actor)
+                if reply_draft_id is not None:
+                    reply_drafts.link(reply_draft_id, comment, actor)
             self.announce(locked, comment, actor)
         return comment
 

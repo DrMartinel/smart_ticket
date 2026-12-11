@@ -46,6 +46,7 @@ from config.settings.base import (
     EventsThresholds,
     SolvedBeforeThresholds,
     BriefThresholds,
+    ReplyDraftThresholds,
     InfraThresholds,
     SecurityThresholds,
     SlaThresholds,
@@ -234,6 +235,19 @@ def make_thresholds(**overrides) -> Thresholds:
             max_item_chars=1500,
             max_lines_per_section=5,
             max_line_chars=300,
+        ),
+        reply_draft=ReplyDraftThresholds(
+            max_input_items=40,
+            head_items=3,
+            max_item_chars=1500,
+            max_kb_passages=4,
+            max_cues=6,
+            max_similar=3,
+            max_statements=5,
+            max_questions=4,
+            max_line_chars=400,
+            max_per_person_per_hour=10,
+            link_window_minutes=240,
         ),
     )
     base.update(overrides)

@@ -14,6 +14,7 @@ from ninja.pagination import LimitOffsetPagination, paginate
 from apps.tickets.domain.insights import TicketSummary
 from apps.tickets.models import (
     CommentVisibility,
+    ReplyDraftTarget,
     PiiAccessLog,
     ScopeKind,
     ScopeTab,
@@ -25,9 +26,16 @@ from apps.tickets.models import (
     TicketPage,
     WorkStep,
 )
-from apps.tickets.request_schema import AccessLogFilter, BriefFeedbackIn, CommentIn, RevealIn
+from apps.tickets.request_schema import (
+    AccessLogFilter,
+    BriefFeedbackIn,
+    CommentIn,
+    ReplyDraftIn,
+    RevealIn,
+)
 from apps.tickets.response_schema import (
     BriefCardOut,
+    ReplyDraftOut,
     CommentOut,
     AccessLogRowOut,
     RevealOut,
@@ -56,6 +64,7 @@ from apps.teams.response_schema import AssignedTicketOut, ReassignOptionsOut
 from apps.teams.services.assignment import ReassignOptions, ReassignRequest, assignment
 from apps.tickets.services.catch_up import catch_up
 from apps.tickets.services.comments import comments
+from apps.tickets.services.reply_drafts import reply_drafts
 from apps.tickets.services.pii_reveal import PiiReveal, Revealed
 from apps.tickets.services.solved_before import Helped, SolvedBeforeResult, solved_before
 
@@ -235,6 +244,7 @@ def add_comment(request: AuthedRequest, public_id: str, payload: CommentIn) -> C
         visibility=CommentVisibility(payload.visibility),
         move_to_waiting=payload.move_to_waiting,
         expected_version=payload.expected_version,
+        reply_draft_id=payload.reply_draft_id,
     )
     return CommentOut.of(comment)
 
@@ -244,6 +254,25 @@ def add_comment(request: AuthedRequest, public_id: str, payload: CommentIn) -> C
 def ticket_solved_before(request: AuthedRequest, public_id: str) -> SolvedBeforeResult:
     ticket = _staff_ticket(request, public_id, Permission.TICKETS_READ)
     return solved_before.for_ticket(ticket, request.auth.user)
+
+
+@router.post("/{public_id}/reply-drafts", auth=SessionAuth(), response=ReplyDraftOut)
+@require(Permission.TICKETS_COMMENT, agent=AgentTier.NONE)
+def write_reply_draft(
+    request: AuthedRequest, public_id: str, payload: ReplyDraftIn
+) -> ReplyDraftOut:
+    ticket = _staff_ticket(request, public_id, Permission.TICKETS_COMMENT)
+    draft = reply_drafts.write(
+        ticket, request.auth.user, ReplyDraftTarget(payload.target), payload.sources
+    )
+    return ReplyDraftOut.of(draft)
+
+
+@router.get("/{public_id}/reply-drafts/{draft_id}", auth=SessionAuth(), response=ReplyDraftOut)
+@require(Permission.TICKETS_COMMENT, agent=AgentTier.NONE)
+def reply_draft(request: AuthedRequest, public_id: str, draft_id: uuid.UUID) -> ReplyDraftOut:
+    ticket = _staff_ticket(request, public_id, Permission.TICKETS_COMMENT)
+    return ReplyDraftOut.of(reply_drafts.get(ticket, draft_id, request.auth.user))
 
 
 @router.get("/{public_id}/brief", auth=SessionAuth(), response=BriefCardOut)

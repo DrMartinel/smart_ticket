@@ -572,6 +572,46 @@ class BriefResponse(BaseModel):
     cost_usd: float = 0.0
 
 
+# --- POST /v1/tickets/reply-draft (F22, ADR-0078) ---------------------------
+
+
+class ReplyDraftItem(BaseModel):
+    """One item a reply draft may read: the ticket's own record, or a source the resolver ticked."""
+
+    ref: str = Field(min_length=1, max_length=12)
+    kind: Literal["ticket", "comment", "kb", "cue", "similar"]
+    label: str
+    text: str
+
+
+class ReplyDraftRequest(BaseModel):
+    """What to draft (a reply or the resolve message), the items, and how much the draft may hold."""
+
+    target: Literal["reply", "resolve"]
+    items: list[ReplyDraftItem] = Field(min_length=1)
+    max_statements: int = Field(ge=1)
+    max_questions: int = Field(ge=0)
+    truncated: bool = False
+
+
+class ReplyDraftLine(BaseModel):
+    text: str
+    refs: list[str] = Field(default_factory=list)
+
+
+class ReplyDraftResponse(BaseModel):
+    """The model's statements and questions as written, and the refs the injection screen withheld."""
+
+    statements: list[ReplyDraftLine] = Field(default_factory=list)
+    questions: list[ReplyDraftLine] = Field(default_factory=list)
+    withheld_refs: list[str] = Field(default_factory=list)
+    prompt_version: str
+    model: str
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd: float = 0.0
+
+
 # --- POST /v1/optimize-category-description ----------------------------------
 
 

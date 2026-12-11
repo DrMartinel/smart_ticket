@@ -469,6 +469,7 @@ def move_ticket(request: AuthedRequest, public_id: str, payload: MoveIn) -> Tick
         expected_version=payload.expected_version,
         values=payload.values,
         reply=payload.reply,
+        reply_draft_id=payload.reply_draft_id,
     )
     return _lifecycle_of(public_id)
 

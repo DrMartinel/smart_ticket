@@ -4,6 +4,7 @@ Request bodies for the tickets endpoints.
 
 from __future__ import annotations
 
+import uuid
 from typing import Annotated, Literal
 
 from datetime import UTC, datetime
@@ -77,6 +78,8 @@ class CommentIn(Schema):
     # Also move the ticket to `waiting_on_requester` in the same action.
     move_to_waiting: bool = False
     expected_version: int | None = None
+    # The reply draft this comment was written from (F22), linked when it still may be.
+    reply_draft_id: uuid.UUID | None = None
 
 
 class BriefFeedbackIn(Schema):
@@ -85,3 +88,12 @@ class BriefFeedbackIn(Schema):
     model_config = ConfigDict(extra="forbid")
 
     accurate: bool
+
+
+class ReplyDraftIn(Schema):
+    """What a reply draft is for and which sources it may read beyond the thread (F22)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    target: Literal["reply", "resolve"]
+    sources: list[Literal["kb", "cues", "similar"]] = Field(default_factory=list, max_length=3)

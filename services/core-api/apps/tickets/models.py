@@ -1572,3 +1572,81 @@ class TicketBriefFeedback(BaseModel):
         constraints = [
             models.UniqueConstraint(fields=["brief", "person"], name="ticket_brief_feedback_one"),
         ]
+
+
+class ReplyDraftState(StrEnum):
+    READY = "ready"
+    FAILED = "failed"
+
+
+class ReplyDraftTarget(StrEnum):
+    """Which box a draft fills: the public reply, or the message that goes with resolving."""
+
+    REPLY = "reply"
+    RESOLVE = "resolve"
+
+
+class TicketReplyDraftQuerySet(models.QuerySet["TicketReplyDraft"]):
+    def written_since(self, ticket: Ticket, person: User, since: datetime) -> int:
+        """How many drafts `person` asked for on `ticket` since `since`."""
+        return self.filter(ticket=ticket, requested_by=person, created_at__gte=since).count()
+
+    def linkable(
+        self, draft_id: uuid.UUID, ticket: Ticket, person: User, since: datetime
+    ) -> TicketReplyDraft | None:
+        """The draft a comment by `person` on `ticket` may link to: ready, unsent, written by
+        them on this ticket since `since`; else None."""
+        return (
+            self.select_for_update()
+            .filter(
+                id=draft_id,
+                ticket=ticket,
+                requested_by=person,
+                state=ReplyDraftState.READY.value,
+                sent_comment__isnull=True,
+                created_at__gte=since,
+            )
+            .first()
+        )
+
+
+class TicketReplyDraft(BaseModel):
+    """A reply draft a person asked for on a ticket, or the failure to write one (F22, ADR-0078)."""
+
+    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="reply_drafts")
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    target = models.CharField(max_length=10, choices=[(t.value, t.value) for t in ReplyDraftTarget])
+    sources = models.JSONField(default=list)
+    state = models.CharField(max_length=10, choices=[(s.value, s.value) for s in ReplyDraftState])
+    failure_code = models.CharField(max_length=40, blank=True, default="")
+    item_count = models.PositiveIntegerField(default=0)
+    truncated = models.BooleanField(default=False)
+    withheld_count = models.PositiveIntegerField(default=0)
+    proposed_statements = models.JSONField(default=list)
+    proposed_questions = models.JSONField(default=list)
+    dropped_count = models.PositiveIntegerField(default=0)
+    offered_text = models.TextField(blank=True, default="")
+    prompt_version = models.CharField(max_length=60, blank=True, default="")
+    model = models.CharField(max_length=120, blank=True, default="")
+    tokens_in = models.PositiveIntegerField(default=0)
+    tokens_out = models.PositiveIntegerField(default=0)
+    cost_usd = models.DecimalField(max_digits=10, decimal_places=6, default=0)
+    sent_comment = models.OneToOneField(
+        TicketComment,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reply_draft",
+    )
+    edit_distance = models.FloatField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = TicketReplyDraftQuerySet.as_manager()
+
+    class Meta(BaseModel.Meta):
+        db_table = "ticket_reply_drafts"
+        indexes = [
+            models.Index(fields=["ticket", "requested_by", "-created_at"], name="reply_drafts_mine")
+        ]

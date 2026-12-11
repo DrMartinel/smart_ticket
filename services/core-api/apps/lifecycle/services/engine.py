@@ -262,6 +262,7 @@ class Lifecycle:
         expected_version: int | None,
         values: Mapping[Any, Any] | None = None,
         reply: str = "",
+        reply_draft_id: uuid.UUID | None = None,
     ) -> Ticket:
         """A person's move: committed now, or queued behind its `before` actions. The field
         `values` and the public `reply` sent with it are saved only if the move is accepted. A
@@ -304,7 +305,11 @@ class Lifecycle:
                         "this move has steps to finish first; send the message after it",
                     )
                 comments.store_by_staff(
-                    ticket_id, masked, actor, visibility=CommentVisibility.PUBLIC
+                    ticket_id,
+                    masked,
+                    actor,
+                    visibility=CommentVisibility.PUBLIC,
+                    reply_draft_id=reply_draft_id,
                 )
         return Ticket.objects.select_related("workflow_status").get(pk=ticket_id)
 

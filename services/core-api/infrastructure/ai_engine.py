@@ -36,6 +36,8 @@ from infrastructure.dtos import (
     KbSearchResponse,
     PiiDetectRequest,
     PiiDetectResponse,
+    ReplyDraftRequest,
+    ReplyDraftResponse,
     RunbookOption,
     BriefRequest,
     BriefResponse,
@@ -165,6 +167,22 @@ class AIEngineClient:
         try:
             return BriefResponse.model_validate(
                 self._post("/v1/tickets/brief", request, read_timeout=settings.MODEL_TIMEOUT_SEC)
+            )
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == httpx.codes.BAD_GATEWAY:
+                raise AIEngineModelFailed(str(e)) from e
+            raise AIEngineUnavailable(str(e)) from e
+        except (httpx.HTTPError, ValueError) as e:
+            raise AIEngineUnavailable(str(e)) from e
+
+    def reply_draft(self, request: ReplyDraftRequest) -> ReplyDraftResponse:
+        """The reply draft for a ticket's masked items (F22). Raises `AIEngineUnavailable` on any
+        failure; `AIEngineModelFailed` when the model wrote no valid draft."""
+        try:
+            return ReplyDraftResponse.model_validate(
+                self._post(
+                    "/v1/tickets/reply-draft", request, read_timeout=settings.MODEL_TIMEOUT_SEC
+                )
             )
         except httpx.HTTPStatusError as e:
             if e.response.status_code == httpx.codes.BAD_GATEWAY:

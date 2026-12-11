@@ -37,10 +37,14 @@ class KbSearch:
         masked = async_to_sync(mask_reply)(query, settings.THRESHOLDS.masking.ner_max_share, [])
         if masked.pii_level is PIILevel.MASK_FAILED:
             raise KbError(422, KbRefusal.SEARCH_MASK_FAILED, "the query could not be masked")
+        return self.run_masked(masked.text_masked, masked.pii_level)
+
+    def run_masked(self, query_masked: str, pii_level: PIILevel) -> list[KbSearchResult]:
+        """`run` for text that is already masked, such as a ticket's stored masked text."""
         request = KbSearchRequest(
             request_id=f"kb-search-{uuid.uuid4()}",
-            query_masked=masked.text_masked,
-            pii_level=masked.pii_level,
+            query_masked=query_masked,
+            pii_level=pii_level,
             retrieval_floor=settings.THRESHOLDS.retrieval_floor,
         )
         try:

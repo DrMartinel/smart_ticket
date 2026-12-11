@@ -661,6 +661,27 @@ class BriefThresholds(BaseModel):
         return self
 
 
+class ReplyDraftThresholds(BaseModel):
+    # The reply draft: what it reads, how much it keeps, how often (F22, ADR-0078).
+    max_input_items: int = Field(ge=2)
+    head_items: int = Field(ge=1)
+    max_item_chars: int = Field(ge=1)
+    max_kb_passages: int = Field(ge=1)
+    max_cues: int = Field(ge=1)
+    max_similar: int = Field(ge=1)
+    max_statements: int = Field(ge=1)
+    max_questions: int = Field(ge=0)
+    max_line_chars: int = Field(ge=1)
+    max_per_person_per_hour: int = Field(ge=1)
+    link_window_minutes: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _head_fits(self) -> "ReplyDraftThresholds":
+        if self.head_items >= self.max_input_items:
+            raise ValueError("reply_draft.head_items must be below reply_draft.max_input_items")
+        return self
+
+
 class Thresholds(BaseModel):
     """Loaded from config/thresholds.yaml. Passed as a parameter everywhere
     it's used — never imported as a global — so it can be varied in tests
@@ -695,6 +716,7 @@ class Thresholds(BaseModel):
     events: EventsThresholds
     solved_before: SolvedBeforeThresholds
     brief: BriefThresholds
+    reply_draft: ReplyDraftThresholds
 
     @property
     def retrieval_floor(self) -> float:

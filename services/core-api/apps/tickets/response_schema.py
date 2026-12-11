@@ -19,7 +19,14 @@ from apps.review.models import ReviewItem
 from apps.sla.response_schema import SlaBadgeOut
 from apps.sla.services.clocks import Badge, sla_clocks
 from apps.teams.services.assignment import assignment
-from apps.tickets.models import BoardColumn, PiiAccessLog, RoutingDecision, Ticket, TicketComment
+from apps.tickets.models import (
+    BoardColumn,
+    PiiAccessLog,
+    RoutingDecision,
+    Ticket,
+    TicketComment,
+    TicketReplyDraft,
+)
 from apps.tickets.domain.insights import FindingCode, FindingTone
 from apps.tickets.services.catch_up import BriefCardState, BriefView
 from apps.tickets.services.solved_before import SolvedBeforeBand, SolvedBeforeState
@@ -577,4 +584,44 @@ class BriefCardOut(Schema):
             highlighted=view.highlighted,
             items_available=view.items_available,
             my_feedback=view.my_feedback,
+        )
+
+
+class ReplyDraftSourceOut(Schema):
+    source: str
+    read: int
+    code: str
+
+
+class ReplyDraftOut(Schema):
+    """A reply draft: the text that fills the box, its lines with their refs, and what it read."""
+
+    id: uuid.UUID
+    created_at: datetime
+    target: str
+    state: str
+    failure_code: str
+    text: str
+    statements: list[BriefLineOut]
+    questions: list[BriefLineOut]
+    sources: list[ReplyDraftSourceOut]
+    truncated: bool
+    withheld_count: int
+    dropped_count: int
+
+    @classmethod
+    def of(cls, d: TicketReplyDraft) -> ReplyDraftOut:
+        return cls(
+            id=d.id,
+            created_at=d.created_at,
+            target=d.target,
+            state=d.state,
+            failure_code=d.failure_code,
+            text=d.offered_text,
+            statements=d.proposed_statements,
+            questions=d.proposed_questions,
+            sources=d.sources,
+            truncated=d.truncated,
+            withheld_count=d.withheld_count,
+            dropped_count=d.dropped_count,
         )

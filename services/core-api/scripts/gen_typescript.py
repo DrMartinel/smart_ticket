@@ -340,6 +340,9 @@ MODELS = [
     "BriefOut",
     "BriefCardOut",
     "BriefFeedbackIn",
+    "ReplyDraftIn",
+    "ReplyDraftSourceOut",
+    "ReplyDraftOut",
     "ResourcePickIn",
     "ResourcePickOut",
     "HelpBoxIn",
@@ -578,7 +581,8 @@ def _ts_type(prop: JsonSchema, defs: JsonSchema) -> str:
             out += " | null"
         return out
     if prop.get("type") == "array":
-        return f"{_ts_type(prop.get('items', {}), defs)}[]"
+        item = _ts_type(prop.get("items", {}), defs)
+        return f"({item})[]" if " | " in item else f"{item}[]"
     if "enum" in prop:
         return " | ".join(f'"{v}"' for v in prop["enum"])
     if "const" in prop:

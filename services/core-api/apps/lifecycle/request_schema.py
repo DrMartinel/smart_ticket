@@ -178,6 +178,8 @@ class MoveIn(In):
     values: dict[uuid.UUID, Any] = Field(default_factory=dict, max_length=100)
     # A public reply sent with the move.
     reply: str = Field(default="", max_length=10_000)
+    # The reply draft the reply was written from (F22).
+    reply_draft_id: uuid.UUID | None = None
 
 
 class FieldValuesIn(In):

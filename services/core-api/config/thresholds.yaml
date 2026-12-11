@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-036"
+version: "CR-2026-037"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 retrieval:
@@ -441,3 +441,25 @@ brief:
   max_item_chars: 1500
   max_lines_per_section: 5
   max_line_chars: 300
+
+reply_draft:
+  # The reply draft a staff member asks for with Draft on the public reply box
+  # or the resolve message (F22, ADR-0078). The thread is cut like the brief's:
+  # at most max_input_items, the first head_items and then the newest, each cut
+  # to max_item_chars. Ticked sources add at most max_kb_passages KB passages,
+  # max_cues cues and max_similar similar tickets. Code keeps at most
+  # max_statements statements and max_questions questions of at most
+  # max_line_chars each. A person writes at most max_per_person_per_hour drafts
+  # on one ticket; a sent comment links to a draft at most link_window_minutes
+  # after it was written.
+  max_input_items: 40
+  head_items: 3
+  max_item_chars: 1500
+  max_kb_passages: 4
+  max_cues: 6
+  max_similar: 3
+  max_statements: 5
+  max_questions: 4
+  max_line_chars: 400
+  max_per_person_per_hour: 10   # 🔧 assumption
+  link_window_minutes: 240      # 🔧 assumption

@@ -1547,6 +1547,7 @@ export interface CommentIn {
   visibility: "public" | "internal";
   move_to_waiting?: boolean;
   expected_version?: number | null;
+  reply_draft_id?: string | null;
 }
 
 export interface CommentOut {
@@ -2940,6 +2941,32 @@ export interface BriefCardOut {
 
 export interface BriefFeedbackIn {
   accurate: boolean;
+}
+
+export interface ReplyDraftIn {
+  target: "reply" | "resolve";
+  sources?: ("kb" | "cues" | "similar")[];
+}
+
+export interface ReplyDraftSourceOut {
+  source: string;
+  read: number;
+  code: string;
+}
+
+export interface ReplyDraftOut {
+  id: string;
+  created_at: string;
+  target: string;
+  state: string;
+  failure_code: string;
+  text: string;
+  statements: BriefLineOut[];
+  questions: BriefLineOut[];
+  sources: ReplyDraftSourceOut[];
+  truncated: boolean;
+  withheld_count: number;
+  dropped_count: number;
 }
 
 export interface ResourcePickIn {

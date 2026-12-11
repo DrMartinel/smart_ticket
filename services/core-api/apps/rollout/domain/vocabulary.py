@@ -18,6 +18,7 @@ class FlagBranch(StrEnum):
     TICKET_CUES = "ticket_cues"
     SOLVED_BEFORE = "solved_before"
     CATCH_UP_BRIEF = "catch_up_brief"
+    REPLY_DRAFTING = "reply_drafting"
 
 
 class FlagState(StrEnum):
