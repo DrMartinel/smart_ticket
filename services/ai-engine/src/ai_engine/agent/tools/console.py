@@ -356,6 +356,45 @@ def kb_hits(body: Any, context: Context) -> list[dict[str, Any]]:
     ]
 
 
+def solved_before(body: Any, context: Context) -> dict[str, Any]:
+    """The resolved tickets nearest a ticket, their resolutions as untrusted text (F20)."""
+    items = []
+    for row in body.get("items") or []:
+        public_id = row.get("public_id")
+        resolution = row.get("resolution") or {}
+        outcome = row.get("outcome") or {}
+        item = {"ref": ref(context, "ticket", public_id, public_id)} if public_id else {}
+        items.append(
+            {
+                **item,
+                "public_id": public_id,
+                "subject_masked": masked(row.get("subject_masked"), row.get("pii_level")),
+                "category": row.get("category"),
+                "team": row.get("team"),
+                "resolved_at": row.get("resolved_at"),
+                "similarity": row.get("similarity"),
+                "band": row.get("band"),
+                "resolution": {
+                    "reply": untrusted(resolution.get("reply")),
+                    "note": untrusted(resolution.get("note")),
+                    "fields": [
+                        {"name": name, "value": untrusted(value)}
+                        for name, value in (resolution.get("fields") or {}).items()
+                    ],
+                    "runbooks": resolution.get("runbooks") or [],
+                    "cloud_changes": [untrusted(c) for c in resolution.get("cloud_changes") or []],
+                    "incident": resolution.get("incident"),
+                },
+                "outcome": {
+                    "reopened": outcome.get("reopened"),
+                    "rating": outcome.get("rating"),
+                    "rated_low": outcome.get("rated_low"),
+                },
+            }
+        )
+    return {"state": body.get("state"), "items": items}
+
+
 def ticket_cues(body: Any, context: Context) -> dict[str, Any]:
     """The latest diagnostic cue runs on a ticket."""
     from ai_engine.agent.tools.infra import cloud_name
@@ -923,6 +962,20 @@ TOOLS = (
         Input=PublicIdIn,
         description="Read automated diagnostic cue runs and linked cloud resources for a ticket.",
         project=ticket_cues,
+    ),
+    Tool(
+        name="find_similar_tickets",
+        surface="console",
+        tier=Tier.READ,
+        method="GET",
+        path="/api/tickets/{public_id}/solved-before",
+        Input=PublicIdIn,
+        description=(
+            "Find resolved tickets similar to this one and how each was resolved, closest first. "
+            "state says whether the search ran: none_found, no_embedding, search_failed or off "
+            "mean you have no similar tickets to report, never that none exist."
+        ),
+        project=solved_before,
     ),
     Tool(
         name="recheck_ticket_cues",
