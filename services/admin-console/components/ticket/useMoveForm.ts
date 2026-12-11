@@ -32,7 +32,7 @@ export interface MoveForm {
   error: string | null;
   saving: boolean;
   /** Sends the move: whether it is done, waits for an action to finish, or its message is held; null when refused. */
-  send: (reply: string) => Promise<"moved" | "waiting" | "held" | null>;
+  send: (reply: string, replyDraftId?: string | null) => Promise<"moved" | "waiting" | "held" | null>;
 }
 
 export function useMoveForm(
@@ -50,7 +50,7 @@ export function useMoveForm(
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const send = async (reply: string) => {
+  const send = async (reply: string, replyDraftId: string | null = null) => {
     if (saving) return null;
     const missing: Record<string, string> = {};
     for (const f of fields) {
@@ -75,6 +75,7 @@ export function useMoveForm(
         expected_version: lifecycle.version,
         values,
         reply: reply.trim(),
+        reply_draft_id: reply.trim() ? replyDraftId : null,
       });
       clearDrafts(moveDraft(publicId, move));
       return res.waiting_transform ? "waiting" : "moved";

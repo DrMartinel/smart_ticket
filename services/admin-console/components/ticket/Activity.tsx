@@ -9,6 +9,7 @@ import { ApiError, api } from "@/lib/api";
 import { useDraft } from "@/lib/drafts";
 import { dateTime, relativeTime } from "@/lib/format";
 import type { CommentIn, CommentOut } from "@/lib/types/generated";
+import ReplyDraftControls from "@/components/ticket/ReplyDraftControls";
 import { EventLine, type TicketEvent } from "@/components/ticket/Timeline";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -79,6 +80,8 @@ export default function Activity({
   const [filter, setFilter] = useState<Filter>("all");
   const [staffOnly, setStaffOnly] = useDraft(`${publicId}:reply:staff`, false);
   const [body, setBody] = useDraft(`${publicId}:reply:body`, "");
+  // The reply draft the box was last filled from (F22), sent with the reply.
+  const [drafted, setDrafted] = useDraft<{ id: string; text: string } | null>(`${publicId}:reply:drafted`, null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -105,10 +108,12 @@ export default function Activity({
       visibility: staffOnly ? "internal" : "public",
       move_to_waiting: false,
       expected_version: version,
+      reply_draft_id: staffOnly ? null : (drafted?.id ?? null),
     };
     try {
       await api.post<CommentOut>(`/api/tickets/${encodeURIComponent(publicId)}/comments`, payload);
       setBody("");
+      setDrafted(null);
       setStaffOnly(false);
       await load();
       onChanged();
@@ -202,6 +207,19 @@ export default function Activity({
             {staffOnly ? "Note for staff" : "Reply to the requester"}
           </label>
           <Textarea id="reply" rows={3} value={body} maxLength={10_000} onChange={(e) => setBody(e.target.value)} />
+          {!staffOnly && (
+            <ReplyDraftControls
+              publicId={publicId}
+              target="reply"
+              text={body}
+              offered={drafted?.text ?? ""}
+              disabled={busy}
+              onDraft={(text, id) => {
+                setBody(text);
+                setDrafted({ id, text });
+              }}
+            />
+          )}
           <div className="flex flex-wrap items-center gap-3">
             <Button variant={staffOnly ? "outline" : "default"} disabled={busy || !body.trim()} onClick={() => void send()}>
               {busy ? "Saving…" : staffOnly ? "Save note" : "Send reply"}

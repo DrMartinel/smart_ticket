@@ -7,6 +7,7 @@ import { useDraft } from "@/lib/drafts";
 import { type TicketLifecycle, type TicketMove, fieldsOf } from "@/lib/lifecycle";
 import MoveEffects from "@/components/ticket/MoveEffects";
 import MoveFields from "@/components/ticket/MoveFields";
+import ReplyDraftControls from "@/components/ticket/ReplyDraftControls";
 import { moveDraft, useMoveForm } from "@/components/ticket/useMoveForm";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
@@ -39,6 +40,7 @@ export default function ResolvePanel({
   const [fields] = useState(() => fieldsOf(move, lifecycle.fields, "all"));
   const form = useMoveForm(publicId, lifecycle, move, fields, onOutdated);
   const [message, setMessage] = useDraft(`${moveDraft(publicId, move)}message`, "");
+  const [drafted, setDrafted] = useDraft<{ id: string; text: string } | null>(`${moveDraft(publicId, move)}drafted`, null);
   const unmet = move.needs.some((n) => !n.is_met);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -54,7 +56,7 @@ export default function ResolvePanel({
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
-          void form.send(message).then((sent) => {
+          void form.send(message, drafted?.id ?? null).then((sent) => {
             if (sent === "held") onHeld();
             else if (sent) onResolved(sent === "waiting");
           });
@@ -74,6 +76,19 @@ export default function ResolvePanel({
             <Textarea rows={3} maxLength={10_000} value={message} disabled={form.saving} onChange={(e) => setMessage(e.target.value)} />
             <span className="text-xs font-normal text-muted-foreground">Optional. Leave it empty to add no message of your own.</span>
           </label>
+        )}
+        {canReply && !move.waits && (
+          <ReplyDraftControls
+            publicId={publicId}
+            target="resolve"
+            text={message}
+            offered={drafted?.text ?? ""}
+            disabled={form.saving}
+            onDraft={(text, id) => {
+              setMessage(text);
+              setDrafted({ id, text });
+            }}
+          />
         )}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={form.saving || (unmet && !canFill)}>
