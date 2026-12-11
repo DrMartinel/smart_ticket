@@ -77,3 +77,11 @@ class CommentIn(Schema):
     # Also move the ticket to `waiting_on_requester` in the same action.
     move_to_waiting: bool = False
     expected_version: int | None = None
+
+
+class BriefFeedbackIn(Schema):
+    """Whether a catch-up brief was accurate (F21)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    accurate: bool

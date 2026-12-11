@@ -1,6 +1,7 @@
 """Staff ticket endpoints: lists, the board, one ticket's detail, its comments, priority,
 assignment and PII reveals."""
 
+import uuid
 from typing import Any
 
 from django.conf import settings
@@ -24,8 +25,9 @@ from apps.tickets.models import (
     TicketPage,
     WorkStep,
 )
-from apps.tickets.request_schema import AccessLogFilter, CommentIn, RevealIn
+from apps.tickets.request_schema import AccessLogFilter, BriefFeedbackIn, CommentIn, RevealIn
 from apps.tickets.response_schema import (
+    BriefCardOut,
     CommentOut,
     AccessLogRowOut,
     RevealOut,
@@ -52,6 +54,7 @@ from apps.sla.services.clocks import sla_clocks
 from apps.teams.request_schema import ReassignIn, TakeIn
 from apps.teams.response_schema import AssignedTicketOut, ReassignOptionsOut
 from apps.teams.services.assignment import ReassignOptions, ReassignRequest, assignment
+from apps.tickets.services.catch_up import catch_up
 from apps.tickets.services.comments import comments
 from apps.tickets.services.pii_reveal import PiiReveal, Revealed
 from apps.tickets.services.solved_before import Helped, SolvedBeforeResult, solved_before
@@ -241,6 +244,36 @@ def add_comment(request: AuthedRequest, public_id: str, payload: CommentIn) -> C
 def ticket_solved_before(request: AuthedRequest, public_id: str) -> SolvedBeforeResult:
     ticket = _staff_ticket(request, public_id, Permission.TICKETS_READ)
     return solved_before.for_ticket(ticket, request.auth.user)
+
+
+@router.get("/{public_id}/brief", auth=SessionAuth(), response=BriefCardOut)
+@require(Permission.TICKETS_READ, agent=AgentTier.NONE)
+def ticket_brief(request: AuthedRequest, public_id: str) -> BriefCardOut:
+    ticket = _staff_ticket(request, public_id, Permission.TICKETS_READ)
+    return BriefCardOut.of(catch_up.latest(ticket, request.auth.user))
+
+
+@router.post("/{public_id}/brief", auth=SessionAuth(), response=BriefCardOut)
+@require(Permission.TICKETS_READ, agent=AgentTier.NONE)
+def press_brief(request: AuthedRequest, public_id: str) -> BriefCardOut:
+    ticket = _staff_ticket(request, public_id, Permission.TICKETS_READ)
+    return BriefCardOut.of(catch_up.press(ticket, request.auth.user))
+
+
+@router.put("/{public_id}/brief/{brief_id}/feedback", auth=SessionAuth(), response=BriefCardOut)
+@require(Permission.TICKETS_READ, agent=AgentTier.NONE)
+def mark_brief(
+    request: AuthedRequest, public_id: str, brief_id: uuid.UUID, payload: BriefFeedbackIn
+) -> BriefCardOut:
+    ticket = _staff_ticket(request, public_id, Permission.TICKETS_READ)
+    return BriefCardOut.of(catch_up.feedback(ticket, brief_id, request.auth.user, payload.accurate))
+
+
+@router.delete("/{public_id}/brief/{brief_id}/feedback", auth=SessionAuth(), response=BriefCardOut)
+@require(Permission.TICKETS_READ, agent=AgentTier.NONE)
+def unmark_brief(request: AuthedRequest, public_id: str, brief_id: uuid.UUID) -> BriefCardOut:
+    ticket = _staff_ticket(request, public_id, Permission.TICKETS_READ)
+    return BriefCardOut.of(catch_up.feedback(ticket, brief_id, request.auth.user, None))
 
 
 @router.post(

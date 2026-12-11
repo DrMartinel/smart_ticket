@@ -45,6 +45,7 @@ from config.settings.base import (
     CuesThresholds,
     EventsThresholds,
     SolvedBeforeThresholds,
+    BriefThresholds,
     InfraThresholds,
     SecurityThresholds,
     SlaThresholds,
@@ -224,6 +225,15 @@ def make_thresholds(**overrides) -> Thresholds:
             window_days=365,
             max_shown=5,
             excerpt_chars=600,
+        ),
+        brief=BriefThresholds(
+            min_items=3,
+            long_thread_items=10,
+            max_input_items=60,
+            head_items=5,
+            max_item_chars=1500,
+            max_lines_per_section=5,
+            max_line_chars=300,
         ),
     )
     base.update(overrides)

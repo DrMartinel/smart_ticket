@@ -9,14 +9,15 @@ from apps.core.errors import CodedError
 
 class FlagBranch(StrEnum):
     """The automated branch families a flag turns live, the agent on each surface (F15), a
-    ticket's cues (F17 §o) and its similar resolved tickets (F20). None exists for runbooks
-    (ADR-0006)."""
+    ticket's cues (F17 §o), its similar resolved tickets (F20) and its catch-up brief (F21).
+    None exists for runbooks (ADR-0006)."""
 
     AUTO_ROUTE = "auto_route"
     AGENT_CHAT = "agent_chat"
     AGENT_CONSOLE = "agent_console"
     TICKET_CUES = "ticket_cues"
     SOLVED_BEFORE = "solved_before"
+    CATCH_UP_BRIEF = "catch_up_brief"
 
 
 class FlagState(StrEnum):

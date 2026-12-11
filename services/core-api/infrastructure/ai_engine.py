@@ -37,6 +37,8 @@ from infrastructure.dtos import (
     PiiDetectRequest,
     PiiDetectResponse,
     RunbookOption,
+    BriefRequest,
+    BriefResponse,
     TicketDraftRequest,
     TicketDraftResponse,
     TicketMasked,
@@ -47,6 +49,10 @@ class AIEngineUnavailable(Exception):
     """Raised by `analyze` on any transport failure. Callers MUST treat this
     as fail-open-to-human (spec §10.3: "ai-engine down → tất cả vào HITL"),
     never as "skip the AI step and auto-approve"."""
+
+
+class AIEngineModelFailed(AIEngineUnavailable):
+    """ai-engine answered, but its model wrote nothing it could return (a 502)."""
 
 
 class AIEngineClient:
@@ -150,6 +156,20 @@ class AIEngineClient:
                     "/v1/agent/ticket-draft", request, read_timeout=settings.MODEL_TIMEOUT_SEC
                 )
             )
+        except (httpx.HTTPError, ValueError) as e:
+            raise AIEngineUnavailable(str(e)) from e
+
+    def brief(self, request: BriefRequest) -> BriefResponse:
+        """The catch-up brief for a ticket's masked record (F21). Raises `AIEngineUnavailable` on
+        any failure; `AIEngineModelFailed` when the model wrote no valid brief."""
+        try:
+            return BriefResponse.model_validate(
+                self._post("/v1/tickets/brief", request, read_timeout=settings.MODEL_TIMEOUT_SEC)
+            )
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == httpx.codes.BAD_GATEWAY:
+                raise AIEngineModelFailed(str(e)) from e
+            raise AIEngineUnavailable(str(e)) from e
         except (httpx.HTTPError, ValueError) as e:
             raise AIEngineUnavailable(str(e)) from e
 

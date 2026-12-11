@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-035"
+version: "CR-2026-036"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 retrieval:
@@ -426,3 +426,18 @@ solved_before:
   window_days: 365
   max_shown: 5
   excerpt_chars: 600
+
+brief:
+  # The catch-up brief a staff member asks for with Brief me (F21, ADR-0077).
+  # The button needs min_items items of the ticket's record (the ticket, its
+  # visible comments, its allowlisted events) and is highlighted with no brief
+  # yet from long_thread_items. At most max_input_items are sent, the first
+  # head_items and then the newest, each cut to max_item_chars. Each section
+  # keeps at most max_lines_per_section lines of at most max_line_chars.
+  min_items: 3
+  long_thread_items: 10   # 🔧 assumption
+  max_input_items: 60
+  head_items: 5
+  max_item_chars: 1500
+  max_lines_per_section: 5
+  max_line_chars: 300

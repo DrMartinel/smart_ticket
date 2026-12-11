@@ -1506,3 +1506,69 @@ class TicketSimilarUse(BaseModel):
                 fields=["ticket", "source", "person"], name="ticket_similar_uses_one_per_person"
             ),
         ]
+
+
+class BriefState(StrEnum):
+    OK = "ok"
+    FAILED = "failed"
+
+
+class TicketBriefQuerySet(models.QuerySet["TicketBrief"]):
+    def current_for(self, ticket: Ticket) -> TicketBrief | None:
+        """The ticket's latest brief that was written."""
+        return self.filter(ticket=ticket, state=BriefState.OK.value).order_by("-created_at").first()
+
+    def latest_for(self, ticket: Ticket) -> TicketBrief | None:
+        """The ticket's latest brief, written or failed."""
+        return self.filter(ticket=ticket).order_by("-created_at").first()
+
+
+class TicketBrief(BaseModel):
+    """A catch-up brief a person asked for on a ticket, or the failure to write one (F21,
+    ADR-0077)."""
+
+    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="briefs")
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    state = models.CharField(max_length=10, choices=[(s.value, s.value) for s in BriefState])
+    failure_code = models.CharField(max_length=40, blank=True, default="")
+    through_ref = models.CharField(max_length=60)
+    item_count = models.PositiveIntegerField(default=0)
+    truncated = models.BooleanField(default=False)
+    withheld_count = models.PositiveIntegerField(default=0)
+    proposed_happened = models.JSONField(default=list)
+    proposed_tried = models.JSONField(default=list)
+    proposed_waiting = models.JSONField(default=list)
+    dropped_line_count = models.PositiveIntegerField(default=0)
+    prompt_version = models.CharField(max_length=60, blank=True, default="")
+    model = models.CharField(max_length=120, blank=True, default="")
+    tokens_in = models.PositiveIntegerField(default=0)
+    tokens_out = models.PositiveIntegerField(default=0)
+    cost_usd = models.DecimalField(max_digits=10, decimal_places=6, default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = TicketBriefQuerySet.as_manager()
+
+    class Meta(BaseModel.Meta):
+        db_table = "ticket_briefs"
+        indexes = [models.Index(fields=["ticket", "-created_at"], name="ticket_briefs_latest")]
+
+    def covers(self, through_ref: str) -> bool:
+        """Whether this brief was written and saw the record through `through_ref`."""
+        return self.state == BriefState.OK.value and self.through_ref == through_ref
+
+
+class TicketBriefFeedback(BaseModel):
+    """A person's mark that a catch-up brief was accurate or wrong (F21)."""
+
+    brief = models.ForeignKey(TicketBrief, on_delete=models.CASCADE, related_name="feedback")
+    person = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    accurate = models.BooleanField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta(BaseModel.Meta):
+        db_table = "ticket_brief_feedback"
+        constraints = [
+            models.UniqueConstraint(fields=["brief", "person"], name="ticket_brief_feedback_one"),
+        ]

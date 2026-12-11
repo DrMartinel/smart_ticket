@@ -1,7 +1,7 @@
 """
 The wire schema core-api speaks to ai-engine (spec §6, ADR-0012): request
 and response bodies of `/v1/analyze`, `/v1/embed`, `/v1/pii/detect`,
-`/v1/agent/turn` (F15) and `/v1/agent/ticket-draft` (ADR-0073).
+`/v1/agent/turn` (F15), `/v1/agent/ticket-draft` (ADR-0073) and `/v1/tickets/brief` (F21).
 `AIEngineClient` in `infrastructure/ai_engine.py` sends and parses these;
 the router, trust scorer and pipeline read them.
 
@@ -530,6 +530,46 @@ class TicketDraftRequest(BaseModel):
 class TicketDraftResponse(BaseModel):
     subject: str
     body: str
+
+
+# --- POST /v1/tickets/brief (F21, ADR-0077) --------------------------------
+
+
+class BriefItem(BaseModel):
+    """One item of a ticket's masked record, as core-api projected it."""
+
+    ref: str = Field(min_length=1, max_length=12)
+    kind: Literal["ticket", "comment", "event"]
+    at: str
+    author: str
+    text: str
+
+
+class BriefRequest(BaseModel):
+    """A ticket's record, oldest first, and how many lines each section may hold."""
+
+    items: list[BriefItem] = Field(min_length=1)
+    max_lines_per_section: int = Field(ge=1)
+    truncated: bool = False
+
+
+class BriefLine(BaseModel):
+    text: str
+    refs: list[str] = Field(default_factory=list)
+
+
+class BriefResponse(BaseModel):
+    """The model's three sections as written, and the refs the injection screen withheld."""
+
+    happened: list[BriefLine] = Field(default_factory=list)
+    tried: list[BriefLine] = Field(default_factory=list)
+    waiting: list[BriefLine] = Field(default_factory=list)
+    withheld_refs: list[str] = Field(default_factory=list)
+    prompt_version: str
+    model: str
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd: float = 0.0
 
 
 # --- POST /v1/optimize-category-description ----------------------------------

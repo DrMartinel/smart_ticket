@@ -20,7 +20,7 @@ from corsheaders.defaults import default_headers as default_cors_headers
 from django.core.exceptions import ImproperlyConfigured
 from celery.schedules import crontab
 from dotenv import dotenv_values
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
@@ -644,6 +644,23 @@ class SolvedBeforeThresholds(BaseModel):
     excerpt_chars: int = Field(ge=1)
 
 
+class BriefThresholds(BaseModel):
+    # The catch-up brief: what it reads and how much of the model's answer it keeps (F21, ADR-0077).
+    min_items: int = Field(ge=1)
+    long_thread_items: int = Field(ge=1)
+    max_input_items: int = Field(ge=2)
+    head_items: int = Field(ge=1)
+    max_item_chars: int = Field(ge=1)
+    max_lines_per_section: int = Field(ge=1)
+    max_line_chars: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _head_fits(self) -> "BriefThresholds":
+        if self.head_items >= self.max_input_items:
+            raise ValueError("brief.head_items must be below brief.max_input_items")
+        return self
+
+
 class Thresholds(BaseModel):
     """Loaded from config/thresholds.yaml. Passed as a parameter everywhere
     it's used — never imported as a global — so it can be varied in tests
@@ -677,6 +694,7 @@ class Thresholds(BaseModel):
     enrichment: EnrichmentThresholds
     events: EventsThresholds
     solved_before: SolvedBeforeThresholds
+    brief: BriefThresholds
 
     @property
     def retrieval_floor(self) -> float:

@@ -335,6 +335,11 @@ MODELS = [
     "SolvedTicketOut",
     "SolvedBeforeOut",
     "HelpedOut",
+    "BriefRefOut",
+    "BriefLineOut",
+    "BriefOut",
+    "BriefCardOut",
+    "BriefFeedbackIn",
     "ResourcePickIn",
     "ResourcePickOut",
     "HelpBoxIn",
@@ -617,10 +622,12 @@ def main() -> None:
     from apps.teams.domain.workload import TeamFindingCode
     from apps.tickets.domain.insights import FindingCode, FindingTone
     from apps.tickets.models import BoardColumn
+    from apps.tickets.services.catch_up import BriefCardState
     from apps.tickets.services.solved_before import SolvedBeforeBand, SolvedBeforeState
 
     for enum in (
         SolvedBeforeState,
+        BriefCardState,
         SolvedBeforeBand,
         Language,
         ActionCode,

@@ -21,6 +21,7 @@ from apps.sla.services.clocks import Badge, sla_clocks
 from apps.teams.services.assignment import assignment
 from apps.tickets.models import BoardColumn, PiiAccessLog, RoutingDecision, Ticket, TicketComment
 from apps.tickets.domain.insights import FindingCode, FindingTone
+from apps.tickets.services.catch_up import BriefCardState, BriefView
 from apps.tickets.services.solved_before import SolvedBeforeBand, SolvedBeforeState
 from apps.tickets.domain.patterns import PIILevel, placeholder_level
 
@@ -520,3 +521,60 @@ class SolvedBeforeOut(Schema):
 class HelpedOut(Schema):
     source: str
     helped: bool
+
+
+class BriefRefOut(Schema):
+    kind: str
+    id: str
+
+
+class BriefLineOut(Schema):
+    text: str
+    refs: list[BriefRefOut]
+
+
+class BriefOut(Schema):
+    id: uuid.UUID
+    created_at: datetime
+    requested_by: str
+    truncated: bool
+    withheld_count: int
+    happened: list[BriefLineOut]
+    tried: list[BriefLineOut]
+    waiting: list[BriefLineOut]
+
+
+class BriefCardOut(Schema):
+    """The catch-up card: its state, the current brief, and what the viewer and the record add."""
+
+    state: BriefCardState
+    brief: BriefOut | None
+    failure_code: str
+    stale: bool
+    highlighted: bool
+    items_available: int
+    my_feedback: bool | None
+
+    @classmethod
+    def of(cls, view: BriefView) -> BriefCardOut:
+        b = view.brief
+        return cls(
+            state=view.state,
+            brief=None
+            if b is None
+            else BriefOut(
+                id=b.id,
+                created_at=b.created_at,
+                requested_by=b.requested_by.username,
+                truncated=b.truncated,
+                withheld_count=b.withheld_count,
+                happened=b.proposed_happened,
+                tried=b.proposed_tried,
+                waiting=b.proposed_waiting,
+            ),
+            failure_code=view.failure_code,
+            stale=view.stale,
+            highlighted=view.highlighted,
+            items_available=view.items_available,
+            my_feedback=view.my_feedback,
+        )
