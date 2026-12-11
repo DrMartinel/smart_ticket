@@ -635,6 +635,15 @@ class EnrichmentThresholds(BaseModel):
     quota_near_ratio: float = Field(gt=0, le=1)
 
 
+class SolvedBeforeThresholds(BaseModel):
+    # Which resolved tickets are shown beside a ticket, and how much of each (F20, ADR-0076).
+    min_similarity: float = Field(ge=0, le=1)
+    close_similarity: float = Field(ge=0, le=1)
+    window_days: int = Field(ge=1)
+    max_shown: int = Field(ge=1)
+    excerpt_chars: int = Field(ge=1)
+
+
 class Thresholds(BaseModel):
     """Loaded from config/thresholds.yaml. Passed as a parameter everywhere
     it's used — never imported as a global — so it can be varied in tests
@@ -667,6 +676,7 @@ class Thresholds(BaseModel):
     help_box: HelpBoxThresholds
     enrichment: EnrichmentThresholds
     events: EventsThresholds
+    solved_before: SolvedBeforeThresholds
 
     @property
     def retrieval_floor(self) -> float:

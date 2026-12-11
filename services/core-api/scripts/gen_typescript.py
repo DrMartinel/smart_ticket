@@ -330,6 +330,11 @@ MODELS = [
     "CueTemplateDetailOut",
     "OfferedCueOut",
     "TicketCuesOut",
+    "SolvedResolutionOut",
+    "SolvedOutcomeOut",
+    "SolvedTicketOut",
+    "SolvedBeforeOut",
+    "HelpedOut",
     "ResourcePickIn",
     "ResourcePickOut",
     "HelpBoxIn",
@@ -612,8 +617,11 @@ def main() -> None:
     from apps.teams.domain.workload import TeamFindingCode
     from apps.tickets.domain.insights import FindingCode, FindingTone
     from apps.tickets.models import BoardColumn
+    from apps.tickets.services.solved_before import SolvedBeforeBand, SolvedBeforeState
 
     for enum in (
+        SolvedBeforeState,
+        SolvedBeforeBand,
         Language,
         ActionCode,
         Position,

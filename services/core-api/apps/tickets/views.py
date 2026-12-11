@@ -35,6 +35,8 @@ from apps.tickets.response_schema import (
     ScopeTabOut,
     TicketSummaryOut,
     TicketOut,
+    SolvedBeforeOut,
+    HelpedOut,
 )
 from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import (
@@ -52,6 +54,7 @@ from apps.teams.response_schema import AssignedTicketOut, ReassignOptionsOut
 from apps.teams.services.assignment import ReassignOptions, ReassignRequest, assignment
 from apps.tickets.services.comments import comments
 from apps.tickets.services.pii_reveal import PiiReveal, Revealed
+from apps.tickets.services.solved_before import Helped, SolvedBeforeResult, solved_before
 
 router = Router(tags=["tickets"])
 pii_router = Router(tags=["pii"])
@@ -231,6 +234,31 @@ def add_comment(request: AuthedRequest, public_id: str, payload: CommentIn) -> C
         expected_version=payload.expected_version,
     )
     return CommentOut.of(comment)
+
+
+@router.get("/{public_id}/solved-before", auth=SessionAuth(), response=SolvedBeforeOut)
+@require(Permission.TICKETS_READ, agent=AgentTier.READ)
+def ticket_solved_before(request: AuthedRequest, public_id: str) -> SolvedBeforeResult:
+    ticket = _staff_ticket(request, public_id, Permission.TICKETS_READ)
+    return solved_before.for_ticket(ticket, request.auth.user)
+
+
+@router.post(
+    "/{public_id}/solved-before/{source_id}/helped", auth=SessionAuth(), response=HelpedOut
+)
+@require(Permission.TICKETS_READ, agent=AgentTier.NONE)
+def mark_helped(request: AuthedRequest, public_id: str, source_id: str) -> Helped:
+    ticket = _staff_ticket(request, public_id, Permission.TICKETS_READ)
+    return solved_before.mark_helped(ticket, source_id, request.auth.user)
+
+
+@router.delete(
+    "/{public_id}/solved-before/{source_id}/helped", auth=SessionAuth(), response=HelpedOut
+)
+@require(Permission.TICKETS_READ, agent=AgentTier.NONE)
+def unmark_helped(request: AuthedRequest, public_id: str, source_id: str) -> Helped:
+    ticket = _staff_ticket(request, public_id, Permission.TICKETS_READ)
+    return solved_before.unmark_helped(ticket, source_id, request.auth.user)
 
 
 @router.get("/{public_id}/sla", auth=SessionAuth(), response=TicketSlaOut)

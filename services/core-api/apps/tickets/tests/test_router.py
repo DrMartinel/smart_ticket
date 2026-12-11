@@ -44,6 +44,7 @@ from config.settings.base import (
     AgentThresholds,
     CuesThresholds,
     EventsThresholds,
+    SolvedBeforeThresholds,
     InfraThresholds,
     SecurityThresholds,
     SlaThresholds,
@@ -178,6 +179,7 @@ def make_thresholds(**overrides) -> Thresholds:
             min_decision_confidence=None,
             min_choice_confidence=0.5,
             max_guard_refusals=2,
+            max_actions_per_turn=3,
         ),
         infra=InfraThresholds(
             max_range_hours=168,
@@ -215,6 +217,13 @@ def make_thresholds(**overrides) -> Thresholds:
         events=EventsThresholds(
             retention_days=90,
             dispatch_attempts=5,
+        ),
+        solved_before=SolvedBeforeThresholds(
+            min_similarity=0.75,
+            close_similarity=0.85,
+            window_days=365,
+            max_shown=5,
+            excerpt_chars=600,
         ),
     )
     base.update(overrides)

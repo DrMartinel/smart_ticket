@@ -21,6 +21,7 @@ from apps.sla.services.clocks import Badge, sla_clocks
 from apps.teams.services.assignment import assignment
 from apps.tickets.models import BoardColumn, PiiAccessLog, RoutingDecision, Ticket, TicketComment
 from apps.tickets.domain.insights import FindingCode, FindingTone
+from apps.tickets.services.solved_before import SolvedBeforeBand, SolvedBeforeState
 from apps.tickets.domain.patterns import PIILevel, placeholder_level
 
 
@@ -480,3 +481,42 @@ class CommentOut(Schema):
             created_at=comment.created_at,
             review_item=next((r.id for r in comment.review_items.all() if r.is_open), None),
         )
+
+
+class SolvedResolutionOut(Schema):
+    reply: str
+    note: str
+    fields: dict[str, str]
+    runbooks: list[str]
+    cloud_changes: list[str]
+    incident: str | None
+
+
+class SolvedOutcomeOut(Schema):
+    reopened: bool
+    rating: int | None
+    rated_low: bool
+
+
+class SolvedTicketOut(Schema):
+    public_id: str
+    subject_masked: str
+    pii_level: PIILevel
+    category: str | None
+    team: str | None
+    resolved_at: datetime
+    similarity: float
+    band: SolvedBeforeBand
+    resolution: SolvedResolutionOut
+    outcome: SolvedOutcomeOut
+    helped_by_me: bool
+
+
+class SolvedBeforeOut(Schema):
+    state: SolvedBeforeState
+    items: list[SolvedTicketOut]
+
+
+class HelpedOut(Schema):
+    source: str
+    helped: bool

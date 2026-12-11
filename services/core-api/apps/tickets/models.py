@@ -795,6 +795,20 @@ class TicketManager(models.Manager["Ticket"]):
             ).distinct()
         return list(qs)
 
+    def resolved_near(
+        self, near: TicketEmbedding, since: datetime, floor: float
+    ) -> QuerySet[Ticket]:
+        """Tickets resolved since `since` whose embedding, from `near`'s model, is at least `floor`
+        similar to `near`, nearest first, with `similarity` annotated."""
+        distance = CosineDistance("embedding_row__embedding", near.embedding)
+        return (
+            self.filter(resolved_at__gte=since, embedding_row__model=near.model)
+            .exclude(pk=near.ticket_id)
+            .annotate(similarity=1 - distance)
+            .filter(similarity__gte=floor)
+            .order_by("-similarity", "-resolved_at")
+        )
+
     def rolling_baseline(
         self, category: str | None, days: int = 30, window_minutes: int = 15
     ) -> tuple[float, float]:
@@ -1464,5 +1478,31 @@ class TicketRating(BaseModel):
             ),
             models.CheckConstraint(
                 condition=models.Q(score__gte=1, score__lte=5), name="ticket_ratings_score_1_5"
+            ),
+        ]
+
+
+class TicketSimilarUseQuerySet(models.QuerySet["TicketSimilarUse"]):
+    def pressed_by(self, ticket: Ticket, person: User) -> set[uuid.UUID]:
+        """The source tickets `person` marked as helping with `ticket`."""
+        return set(self.filter(ticket=ticket, person=person).values_list("source_id", flat=True))
+
+
+class TicketSimilarUse(BaseModel):
+    """A person's mark that a similar resolved ticket helped with a ticket (F20, ADR-0076)."""
+
+    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="similar_uses")
+    source = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="+")
+    person = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    similarity = models.FloatField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = TicketSimilarUseQuerySet.as_manager()
+
+    class Meta(BaseModel.Meta):
+        db_table = "ticket_similar_uses"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["ticket", "source", "person"], name="ticket_similar_uses_one_per_person"
             ),
         ]

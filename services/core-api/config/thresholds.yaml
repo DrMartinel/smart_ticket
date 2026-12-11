@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-034"
+version: "CR-2026-035"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 retrieval:
@@ -414,3 +414,15 @@ enrichment:
   max_events: 100
   failure_burst: 10
   quota_near_ratio: 0.9
+
+solved_before:
+  # The resolved tickets shown beside a ticket after handoff (F20, ADR-0076):
+  # at least min_similarity by cosine on bge-m3, very close from
+  # close_similarity, resolved within window_days, at most max_shown, each
+  # text cut to excerpt_chars. 🔧 the two similarities are assumptions until
+  # "This helped" presses exist (OQ-F20-04).
+  min_similarity: 0.75    # 🔧 assumption
+  close_similarity: 0.85  # 🔧 assumption
+  window_days: 365
+  max_shown: 5
+  excerpt_chars: 600

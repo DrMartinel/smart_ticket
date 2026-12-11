@@ -38,6 +38,7 @@ TIERS = {
         "GET /api/tickets/{public_id}/sla",
         "GET /api/tickets/{public_id}",
         "GET /api/tickets/{public_id}/cues",
+        "GET /api/tickets/{public_id}/solved-before",
         "GET /api/lifecycle/tickets/{public_id}",
         "GET /api/lifecycle/tickets/{public_id}/transitions",
         "GET /api/itsm/tickets/{public_id}/runbooks",
