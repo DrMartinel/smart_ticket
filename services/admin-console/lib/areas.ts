@@ -87,7 +87,10 @@ export function adminGroups(user: CurrentUser): AdminGroup[] {
           ...show(can(user, P.notificationsDeliveries), { href: "/admin/settings/deliveries", label: "Delivery log" }),
           ...show(can(user, P.notificationsWebhooksManage), { href: "/admin/settings/webhooks", label: "Webhooks" }),
         ]),
-        ...show(can(user, P.runbooksManage) || can(user, P.runbooksActivate), { href: "/admin/settings/runbooks", label: "Runbooks" }),
+        ...section("Runbooks", [
+          ...show(can(user, P.runbooksManage) || can(user, P.runbooksActivate), { href: "/admin/settings/runbooks", label: "Catalog" }),
+          ...show(can(user, P.runbooksRead), { href: "/admin/settings/plans", label: "Plans" }),
+        ]),
       ],
     },
   ];
