@@ -179,10 +179,12 @@ class TestLiveOrShadow:
         assert decision.was_held_back() is False
         assert decision.rollout_snapshot["thresholds"] == django_settings.THRESHOLDS.version
 
-    def test_no_runbook_flag_exists(self, people, api_as):
-        """AC-F9-07 (BR-F9-10, ADR-0006)."""
+    def test_the_only_runbook_flag_is_runbook_auto(self, people, api_as):
+        """AC-F9-07 as amended by ADR-0079: no flag runs a runbook proposal; `runbook_auto`
+        lets live plans act, and every plan starts in draft."""
         assert "runbook" not in {b.value for b in FlagBranch}
-        assert not RolloutFlag.objects.filter(branch__icontains="runbook").exists()
+        flags = RolloutFlag.objects.filter(branch__icontains="runbook")
+        assert list(flags.values_list("branch", flat=True)) == ["runbook_auto"]
         response = post(api_as(people["huy"]), "/api/rollout/runbook/on", {"reason": "thử"})
         assert (response.status_code, response.json()["code"]) == (404, "no_such_branch")
 

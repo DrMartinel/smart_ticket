@@ -86,3 +86,18 @@ def test_shift_never_moves_a_time_before_the_row_s_older_ones(sim_rows):
 
 def test_shift_skips_append_only_tables():
     assert {"audit_log", "pii_access_log"} <= append_only_tables()
+
+
+def test_shift_marks_the_day_s_tickets_simulated_and_no_older_one(employee_user):
+    from apps.infra.tests.test_cues import opened
+    from apps.tickets.models import Ticket
+
+    old, new = opened(employee_user, "before"), opened(employee_user, "during")
+    Ticket.objects.filter(pk=old.pk).update(created_at=SINCE - timedelta(days=2))
+    Ticket.objects.filter(pk=new.pk).update(created_at=SINCE + timedelta(hours=1))
+
+    call_command("shift_sim_time", since=SINCE.isoformat(), days=3, yes=True)
+
+    old.refresh_from_db()
+    new.refresh_from_db()
+    assert new.is_simulated and not old.is_simulated

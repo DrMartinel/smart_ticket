@@ -102,6 +102,11 @@ class Command(BaseCommand):
         since = datetime.fromisoformat(options["since"])
         if since.tzinfo is None:
             raise CommandError("refused: --since needs a timezone")
+        with connection.cursor() as cursor:
+            cursor.execute(
+                'UPDATE "tickets" SET is_simulated = true WHERE created_at >= %s', [since]
+            )
+            self.stdout.write(f"tickets marked simulated: {cursor.rowcount}")
         moved = shift_since(since, options["days"])
         for table, rows in sorted(moved.items()):
             self.stdout.write(f"{table}: {rows}")

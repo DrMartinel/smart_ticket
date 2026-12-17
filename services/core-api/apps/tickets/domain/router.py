@@ -110,6 +110,11 @@ class ReasonCode(StrEnum):
     AGENT_UNRESOLVED = "agent_unresolved"
     # The guard refused the agent's reply or change past its cap (ADR-0054)
     AGENT_GUARD_UNMET = "agent_guard_unmet"
+    # A live runbook plan acted and a person must look (ADR-0079); never chosen by the router
+    RUNBOOK_GOAL_NOT_REACHED = "runbook_goal_not_reached"
+    RUNBOOK_SEND_FAILED = "runbook_send_failed"
+    RUNBOOK_OUTCOME_UNKNOWN = "runbook_outcome_unknown"
+    PLAN_AMBIGUOUS = "plan_ambiguous"
 
 
 AGENT_HANDOFF_REASONS = frozenset(

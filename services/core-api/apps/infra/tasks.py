@@ -36,3 +36,12 @@ def report_cues(ticket_id: str) -> None:
 )
 def recheck_cues(run_id: str) -> None:
     cues.collect_recheck(uuid.UUID(run_id))
+
+
+@shared_task(
+    name="infra.plan_recheck_cues",
+    max_retries=0,
+    soft_time_limit=settings.INFRA_CUE_SOFT_TIME_LIMIT_SEC,
+)
+def plan_recheck_cues(run_id: str) -> None:
+    cues.collect_plan_recheck(uuid.UUID(run_id))

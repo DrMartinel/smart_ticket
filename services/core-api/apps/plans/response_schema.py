@@ -1,0 +1,136 @@
+"""Response shapes for the runbook plan endpoints (F23)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from ninja import Schema
+
+
+class PlanEvaluationOut(Schema):
+    split: str
+    score: dict[str, Any]
+    impacts: list[int]
+    passed: bool
+    problems: list[str]
+    created_at: datetime
+
+
+class PlanOut(Schema):
+    code: str
+    version: int
+    goal: str
+    runbook: str
+    context: list[dict[str, Any]]
+    state: str
+    reason: str
+    drafted_by: str | None
+    loop_run: uuid.UUID | None
+    approved_by: str | None
+    approved_at: datetime | None
+    shadow_started_at: datetime | None
+    shadow_ends_at: datetime | None
+    made_live_by: str | None
+    made_live_at: datetime | None
+    retired_at: datetime | None
+    created_at: datetime
+    evaluations: list[PlanEvaluationOut]
+
+    @staticmethod
+    def resolve_runbook(obj: Any) -> str:
+        return str(obj.runbook.code)
+
+    @staticmethod
+    def resolve_drafted_by(obj: Any) -> str | None:
+        return obj.drafted_by.username if obj.drafted_by else None
+
+    @staticmethod
+    def resolve_loop_run(obj: Any) -> uuid.UUID | None:
+        return obj.loop_run_id
+
+    @staticmethod
+    def resolve_approved_by(obj: Any) -> str | None:
+        return obj.approved_by.username if obj.approved_by else None
+
+    @staticmethod
+    def resolve_made_live_by(obj: Any) -> str | None:
+        return obj.made_live_by.username if obj.made_live_by else None
+
+    @staticmethod
+    def resolve_shadow_ends_at(obj: Any) -> datetime | None:
+        return obj.shadow_ends_at()
+
+    @staticmethod
+    def resolve_evaluations(obj: Any) -> list[Any]:
+        return list(obj.evaluations.all())
+
+
+class PlanIntentionOut(Schema):
+    id: uuid.UUID
+    ticket: str
+    plan: str
+    version: int
+    resource_id: str
+    project_id: str
+    mode: str
+    state: str
+    beliefs: dict[str, Any]
+    reason_code: str
+    detail: str
+    created_at: datetime
+    sent_at: datetime | None
+    checked_at: datetime | None
+
+    @staticmethod
+    def resolve_ticket(obj: Any) -> str:
+        return str(obj.ticket.public_id)
+
+    @staticmethod
+    def resolve_plan(obj: Any) -> str:
+        return str(obj.plan.code)
+
+    @staticmethod
+    def resolve_version(obj: Any) -> int:
+        return int(obj.plan.version)
+
+
+class PlanLoopRunOut(Schema):
+    id: uuid.UUID
+    code: str
+    goal: str
+    state: str
+    stop: str
+    dataset_counts: dict[str, int]
+    rounds: list[dict[str, Any]]
+    best_context: list[dict[str, Any]] | None
+    result_version: int | None
+    error: str
+    requested_by: str
+    created_at: datetime
+    finished_at: datetime | None
+
+    @staticmethod
+    def resolve_result_version(obj: Any) -> int | None:
+        return obj.result_plan.version if obj.result_plan else None
+
+    @staticmethod
+    def resolve_requested_by(obj: Any) -> str:
+        return str(obj.requested_by.username)
+
+
+class BeliefOut(Schema):
+    name: str
+    kind: str
+    values: list[str]
+    ops: list[str]
+    meaning: str
+
+
+class PlanCatalogOut(Schema):
+    goals: list[str]
+    beliefs: list[BeliefOut]
+    bounds: dict[str, float]
+    max_predicates: int
+    runbooks: list[str]

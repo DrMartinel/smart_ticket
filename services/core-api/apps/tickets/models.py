@@ -912,6 +912,8 @@ class Ticket(BaseModel):
     )
     resolved_at = models.DateTimeField(null=True, blank=True)
     reopened_count = models.SmallIntegerField(default=0)  # the most important metric
+    # Written by a simulated day and moved back by `shift_sim_time` (ADR-0070, F23 BR-F23-12).
+    is_simulated = models.BooleanField(default=False)
     # How many times the ticket has entered a completed status; ratings are per value (BR-F3-10).
     resolution_seq = models.SmallIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)

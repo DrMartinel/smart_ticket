@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-037"
+version: "CR-2026-038"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 retrieval:
@@ -463,3 +463,36 @@ reply_draft:
   max_line_chars: 400
   max_per_person_per_hour: 10   # 🔧 assumption
   link_window_minutes: 240      # 🔧 assumption
+
+plans:
+  # Runbook plans (F23, ADR-0079). A live plan acts on a resource at most once
+  # every recent_run_minutes; recheck_delay_seconds after its change it reads
+  # the cue again. A plan stays in shadow at least shadow_days before a person
+  # may turn it live. Approval needs false-fire precision >= min_precision on
+  # validation and holdout, at least min_true_fires true fires on the holdout,
+  # and every predicate changing at least min_predicate_impact cases. The
+  # owner chose 1.0 / 3 rounds / 5 tickets / 14 days (2026-12-18).
+  recent_run_minutes: 60
+  recheck_delay_seconds: 120     # 🔧 assumption
+  shadow_days: 14
+  # A sent change whose goal check has not finished this long after it was sent
+  # is handed to a person as goal not reached.
+  goal_check_timeout_minutes: 30
+  min_precision: 1.0
+  min_true_fires: 5
+  min_predicate_impact: 5
+  max_predicates: 8
+  # The offline loop: at most max_rounds revisions; the newest holdout_fraction
+  # of real cases is the holdout, the next validation_fraction validation; it
+  # reads resolved tickets of the last history_days, at most max_cases, and
+  # shows the drafter at most max_failures_shown train failures per round.
+  max_rounds: 3
+  holdout_fraction: 0.2
+  validation_fraction: 0.2
+  history_days: 180              # 🔧 assumption
+  max_cases: 2000
+  max_failures_shown: 20
+  # The only numbers a context may compare a number belief with.
+  bounds:
+    no_error_lines: 0
+    one_server: 1

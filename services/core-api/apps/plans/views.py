@@ -1,0 +1,129 @@
+"""Runbook plan routes: the library, approval, turning live, intentions and the offline loop
+(F23, ADR-0079)."""
+
+from __future__ import annotations
+
+import uuid
+
+from django.conf import settings
+from ninja import Router, Status
+
+from apps.accounts.domain.catalog import Permission
+from apps.accounts.permissions import AgentTier, AuthedRequest, SessionAuth, require
+from apps.itsm_mock.models import ExecutorKind, Runbook
+from apps.plans.domain.beliefs import BELIEFS
+from apps.plans.domain.predicates import OPS
+from apps.plans.domain.vocabulary import Goal
+from apps.plans.models import Plan, PlanIntention, PlanLoopRun
+from apps.plans.request_schema import PlanIn, PlanLoopIn, PlanReasonIn, PlanVersionIn
+from apps.plans.response_schema import (
+    BeliefOut,
+    PlanCatalogOut,
+    PlanIntentionOut,
+    PlanLoopRunOut,
+    PlanOut,
+)
+from apps.plans.services.loop import plan_loops
+from apps.plans.services.plans import plans
+
+router = Router(tags=["plans"])
+
+INTENTIONS_SHOWN = 200
+
+
+@router.get("", auth=SessionAuth(), response=list[PlanOut])
+@require(Permission.RUNBOOKS_CATALOG_READ, agent=AgentTier.NONE)
+def list_plans(request: AuthedRequest) -> list[Plan]:
+    return plans.all()
+
+
+@router.get("/catalog", auth=SessionAuth(), response=PlanCatalogOut)
+@require(Permission.RUNBOOKS_CATALOG_READ, agent=AgentTier.NONE)
+def plan_catalog(request: AuthedRequest) -> PlanCatalogOut:
+    caps = settings.THRESHOLDS.plans
+    return PlanCatalogOut(
+        goals=[g.value for g in Goal],
+        beliefs=[
+            BeliefOut(
+                name=name,
+                kind=spec.kind.value,
+                values=[v for v in spec.values if v != "unknown"],
+                ops=sorted(o.value for o in OPS[spec.kind]),
+                meaning=spec.meaning,
+            )
+            for name, spec in BELIEFS.items()
+        ],
+        bounds=caps.bounds,
+        max_predicates=caps.max_predicates,
+        runbooks=list(
+            Runbook.objects.filter(executor=ExecutorKind.INFRA.value).values_list("code", flat=True)
+        ),
+    )
+
+
+@router.post("", auth=SessionAuth(), response={201: PlanOut})
+@require(Permission.RUNBOOKS_CATALOG_MANAGE, agent=AgentTier.NONE)
+def create_plan(request: AuthedRequest, payload: PlanIn) -> Status[Plan]:
+    plan = plans.create(
+        payload.code,
+        payload.goal,
+        payload.runbook,
+        payload.context,
+        request.auth.user,
+        payload.reason,
+    )
+    return Status(201, plan)
+
+
+@router.post("/{code}/versions", auth=SessionAuth(), response={201: PlanOut})
+@require(Permission.RUNBOOKS_CATALOG_MANAGE, agent=AgentTier.NONE)
+def new_plan_version(request: AuthedRequest, code: str, payload: PlanVersionIn) -> Status[Plan]:
+    plan = plans.new_version(
+        code, payload.context, request.auth.user, payload.reason, payload.runbook
+    )
+    return Status(201, plan)
+
+
+@router.post("/{code}/versions/{version}/approve", auth=SessionAuth(), response=PlanOut)
+@require(Permission.RUNBOOKS_EXECUTE, agent=AgentTier.NONE)
+def approve_plan(request: AuthedRequest, code: str, version: int, payload: PlanReasonIn) -> Plan:
+    return plans.approve(code, version, request.auth.user, payload.reason)
+
+
+@router.post("/{code}/versions/{version}/live", auth=SessionAuth(), response=PlanOut)
+@require(Permission.RUNBOOKS_EXECUTE, agent=AgentTier.NONE)
+def make_plan_live(request: AuthedRequest, code: str, version: int, payload: PlanReasonIn) -> Plan:
+    return plans.make_live(code, version, request.auth.user, payload.reason)
+
+
+@router.post("/{code}/versions/{version}/retire", auth=SessionAuth(), response=PlanOut)
+@require(Permission.RUNBOOKS_EXECUTE, agent=AgentTier.NONE)
+def retire_plan(request: AuthedRequest, code: str, version: int, payload: PlanReasonIn) -> Plan:
+    return plans.retire(code, version, request.auth.user, payload.reason)
+
+
+@router.get("/intentions", auth=SessionAuth(), response=list[PlanIntentionOut])
+@require(Permission.RUNBOOKS_CATALOG_READ, agent=AgentTier.NONE)
+def list_intentions(request: AuthedRequest) -> list[PlanIntention]:
+    return plans.intentions(INTENTIONS_SHOWN)
+
+
+@router.post("/loops", auth=SessionAuth(), response={201: PlanLoopRunOut})
+@require(Permission.RUNBOOKS_CATALOG_MANAGE, agent=AgentTier.NONE)
+def start_plan_loop(request: AuthedRequest, payload: PlanLoopIn) -> Status[PlanLoopRun]:
+    run = plan_loops.start(
+        payload.code, payload.goal, payload.runbook, payload.base_context, request.auth.user
+    )
+    return Status(201, run)
+
+
+@router.get("/loops", auth=SessionAuth(), response=list[PlanLoopRunOut])
+@require(Permission.RUNBOOKS_CATALOG_READ, agent=AgentTier.NONE)
+def list_plan_loops(request: AuthedRequest) -> list[PlanLoopRun]:
+    return list(PlanLoopRun.objects.select_related("result_plan", "requested_by")[:50])
+
+
+@router.get("/loops/{run_id}", auth=SessionAuth(), response=PlanLoopRunOut)
+@require(Permission.RUNBOOKS_CATALOG_READ, agent=AgentTier.NONE)
+def get_plan_loop(request: AuthedRequest, run_id: uuid.UUID) -> PlanLoopRun:
+    return plans.loop_run(run_id)
