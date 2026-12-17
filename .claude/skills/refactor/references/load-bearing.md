@@ -1232,3 +1232,25 @@ guard and that comment is later trimmed, the entry is the record.
 - **`by_urgency` sorting on the open clock, not `sla_due_at`.** That column mirrors the resolution
   clock only, so a late first reply would sort below tickets that look less late.
   *`test_open_work_is_ordered_by_deadline_then_priority_then_age`.*
+
+## Runbook plans (ADR-0079)
+
+- **An unknown belief satisfies no predicate** (`Predicate.holds`). Without it `ne danger` or `not_in`
+  would hold on a cue that could not be read, and a plan would act on what nobody saw.
+  *`test_an_unknown_belief_satisfies_no_predicate`, `test_an_unread_health_cue_starts_nothing`.*
+- **The safety guards live in `selection.guard`, not in plan rows.** The loop prunes predicates that
+  change few historical tickets; a guard against a rare case (a mass incident, a recent run) would
+  be pruned for having no effect. *`test_a_failed_guard_selects_nothing_even_in_shadow`.*
+- **Two applicable picks select none** (`select`). Choosing one would tie-break on order, which no
+  person approved. *`test_two_applicable_plans_select_none`, `test_two_stopped_servers_start_neither`.*
+- **The intention row is written before the change is sent**, unique per run, plan and resource. Sending
+  first would let a retried task send twice. *`test_the_same_run_considered_twice_sends_once`.*
+- **Only `cleared` reaches the goal** (`Intentions.judge`). `unknown` means the re-read failed, not
+  that the server runs. *`test_an_unknown_recheck_is_not_success`.*
+- **The holdout is replayed once per version** (`uq_plan_holdout_once`). Re-reading it after each edit
+  turns it into a validation set the author tunes against. *`test_the_holdout_is_replayed_once_per_version`.*
+- **The drafter sees training failures as beliefs only.** Validation or holdout cases in its prompt would
+  make the gates measure memory; ticket text would send masked customer words to a model for no use.
+  *`test_the_drafter_sees_only_training_failures_and_no_ticket`.*
+- **History counts only `human` starts as what staff did.** Counting a plan's own `system` start would
+  let a plan's fires label themselves correct. *`test_a_plan_s_own_start_is_not_what_staff_did`.*

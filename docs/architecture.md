@@ -345,6 +345,30 @@ approval) must succeed before the status changes. Status `enter` actions and
 `after` actions run on Celery once the move is committed. A failed transfer
 is listed at `GET /api/lifecycle/transfers/failed` for a person to retry.
 
+### Stage 7 — Runbook plans after the handoff cues (ADR-0079)
+
+When a ticket's handoff cue run finishes, `Intentions.on_handoff_cues` queues
+`plans.consider` on the `infra` queue while `runbook_auto` is live. It reads the
+run's stored cue evidence as **verified beliefs** (`plans/domain/beliefs.py`),
+never anything a model wrote, and calls the pure `select`: the fixed guards
+first (open handed-off ticket, no security hold, no mass incident, no run on the
+resource within `plans.recent_run_minutes`), then the one live plan whose goal
+and whole context hold on one resource. Two picks are none. Shadow plans only
+record an intention. A live one records its intention, then sends one change
+through `InfraChanges.for_plan` (the reporter's projects, in the name of the
+person who turned the plan live). `plans.recheck_delay_seconds` later a system
+re-check (`Cues.plan_recheck`) reads the cues again; only `cleared` on the
+goal's cue succeeds. Anything else is a `runbook_*` reason, an internal comment
+and the assignee's notice. A plan never resolves or moves the ticket.
+
+```
+handoff cues done ─► guards ─► select(plans, beliefs) ─► intention ─► one change
+                        │ fail        │ none / two                        │
+                        ▼             ▼                                   ▼
+                    nothing      nothing (audited if two)     re-check ─► cleared? ─► succeeded
+                                                                          └─ else ─► person told
+```
+
 ---
 
 ## 5. Data model

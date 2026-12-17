@@ -1034,3 +1034,21 @@ AC-F21-01..09 pass, the card has been checked in a browser, and the eval suite h
 ### Done when
 
 AC-F22-01..07 pass, the draft has been checked in a browser, and the eval suite has run once with its numbers recorded.
+
+## 48. F23 Runbook plans: what is left after the build
+
+**Priority:** High · **ADR:** [0079](adr/0079-a-runbook-runs-only-when-a-plan-s-context-holds-on-verified-beliefs.md) (Proposed 2026-12-18) · **Spec:** [F23](requirements/phase-2/06-F23-runbook-plans.md)
+
+### Work
+
+1. ~~Answer F23 §k, write ADR-0079, build in F23 §n's order.~~ Built 2026-12-18 on `claude/belief-edge-system-arch-1c98c0`; unit tests pass.
+2. Accept ADR-0079 (the owner), since it changes hard rule 7.
+3. Rebuild core-api, the workers, ai-engine and the console (`migrate` runs at start; copy the `PLAN_DRAFT_*` lines from `.env.example` into `.env`). In a browser: Admin → Settings → Runbooks › Plans lists `start_stopped_server` v1 in draft; Approve is refused while history is thin (`plan_replay_failed`, the evaluations kept); a loop run from the page ends with a drafted version.
+4. A live check on the cloud simulator: approve `RB-START-SERVER` in the catalog, put a plan in shadow, stop a server, hand off a ticket naming it, and see a shadow intention; then a live one sends one `start`, the system re-check reads `cleared`, and the ticket gets the comment and the assignee the notice. Repeat with the server faulted (no intention) and with cloud-sim refusing the start (`runbook_send_failed`).
+5. History: the loop needs resolved tickets with stored handoff cues and staff `start` changes. Run simulated weeks (`tools/simulate`) so train and validation fill; the holdout needs real tickets (`is_simulated` is false). The last simulated day is not shifted, so `shift_sim_time` never marks it; mark it or exclude it before relying on the holdout.
+6. Run `plan_draft.v1` through an eval (none exists) and record it in `evals/HISTORY.md`.
+7. The console's Plans page edits a context as JSON; a predicate builder from `/api/plans/catalog` would avoid typos the lint refuses.
+
+### Done when
+
+ADR-0079 is accepted, a plan has gone draft → shadow → live on the simulator with a checked goal, and the drafter's eval has run once.

@@ -68,10 +68,14 @@ simplifying:** they record what breaks without it. Code comments don't (see
 6. **The LLM's self-confidence never enters routing** (ADR-0003, ADR-0071): no
    router input carries it.
    A test exists whose only job is to fail if someone adds it back.
-7. **A runbook never runs by itself** (ADR-0072, superseding ADR-0006). A
-   `RunbookProposal` is advice: it routes like any ticket and only a person
-   with `runbooks:execute` pressing Run executes it. No flag, threshold or
-   worker path runs a runbook on the AI's word.
+7. **A runbook runs by itself only through a live plan whose context holds on
+   verified beliefs** (ADR-0079, superseding ADR-0072's "never by itself"). A
+   `RunbookProposal` is still advice a person runs. A plan (`apps/plans`) is
+   selected by pure code over the handoff cues' stored evidence, never over a
+   `proposed_*` field, a category or a description; it must be approved by
+   core-api's own replay, watched in shadow and turned live by a person, and
+   its goal is checked after (`compare == cleared`), else a person is told
+   under a `runbook_*` `ReasonCode`. No other path runs a runbook on the AI's word.
 8. **Retrieval thresholds compare against the reranker's score (Jev's,
    ADR-0015), never the cross-encoder's or the RRF fusion score** (ADR-0005).
    RRF is rank-derived; its magnitude means nothing. The cross-encoder only
@@ -196,6 +200,7 @@ Ports: web 3000, core-api 8000, ai-engine 8001, **Postgres 5434**, **Redis 6380*
 | People, departments and access: URN permissions, roles, scoped grants, reviews (F14, ADR-0045) | system data in [data.py](services/core-api/apps/accounts/domain/data.py), helpers in [catalog.py](services/core-api/apps/accounts/domain/catalog.py), the evaluator in [access.py](services/core-api/apps/accounts/domain/access.py), grants in [grants.py](services/core-api/apps/accounts/services/grants.py); `roles.py`, `departments.py`, `people.py`, `reviews.py`, `org_import.py` beside it in `services/` |
 | What happens to an agent turn: masking, queueing, the run task, the sweep, hand-off, ending (F15, ADR-0046) | [apps/agent/](services/core-api/apps/agent/), the service in [turns.py](services/core-api/apps/agent/services/turns.py); the reasons and their texts in [vocabulary.py](services/core-api/apps/agent/domain/vocabulary.py) |
 | Opening a ticket: masking, storing, quarantine entries, queueing the pipeline (also for the agent) | [intake.py](services/core-api/apps/tickets/services/intake.py) (`ticket_intake`), never `Ticket.objects.create` with raw text |
+| Runbook plans (BDI): verified beliefs, the context grammar and lint, pure selection, intentions, the goal check, the replay that gates approval, the offline loop (F23, ADR-0079) | [apps/plans/](services/core-api/apps/plans/): the domain in [domain/](services/core-api/apps/plans/domain/) (`selection.py`, `predicates.py`, `replay.py`), intentions in [intentions.py](services/core-api/apps/plans/services/intentions.py), approval in [plans.py](services/core-api/apps/plans/services/plans.py), the loop in [loop.py](services/core-api/apps/plans/services/loop.py); ai-engine's drafter [plan_draft.py](services/ai-engine/src/ai_engine/plan_draft.py) |
 | Runbooks: the catalog, execution, Keycloak and n8n executors (F12, ADR-0038) | [apps/itsm_mock/](services/core-api/apps/itsm_mock/), the service in [runbooks.py](services/core-api/apps/itsm_mock/services/runbooks.py), the executors in [executors.py](services/core-api/apps/itsm_mock/clients/executors.py) |
 | A simulated OpenStack with metrics, logs, traces and faults (F17, ADR-0048; dev and test only), and the `infra` compose profile around it | [services/cloud-sim/](services/cloud-sim/) ([README](services/cloud-sim/README.md)); Prometheus, Alertmanager and APM config in [infra/observability/](infra/observability/) |
 | The cloud as one caller sees it: scope, resource reads, metric, log and trace queries, raw PromQL, query receipts (F17, ADR-0048) | [apps/infra/](services/core-api/apps/infra/): scope in [scope.py](services/core-api/apps/infra/services/scope.py), queries in [observability.py](services/core-api/apps/infra/services/observability.py) (built in [queries.py](services/core-api/apps/infra/domain/queries.py), raw PromQL in [promql.py](services/core-api/apps/infra/domain/promql.py)), receipts and warnings in [recording.py](services/core-api/apps/infra/services/recording.py) |
@@ -262,6 +267,7 @@ read it before adding a module, class or helper in core-api.
 | What a report counts or who may read it | `apps/reports/services/reports.py` (`Reports`, scope in `team_scope`); a new fact goes on `TicketFacts` and `ReportFacts.facts_of`; shadow agreement only through `rollout_metrics.shadow_agreement` |
 | What an agent turn hands off with, or what it may do while its flag is off | `apps/agent/services/turns.py`, with the reason in `ReasonCode` and its text in `domain/vocabulary.py`; the flag is checked at `start` and again at `run`, never only at `start` |
 | Who is told about an event | `notifier.emit(event, ticket, Notice(...))` from the service that owns the event, never `router.py` or the routing step; new events go in the catalog (`apps/notifications/domain/vocabulary.py`) and its seed migration |
+| When a runbook runs by itself | A plan version (Admin → Settings → Runbooks › Plans): its context is predicates over `BELIEFS` only (`apps/plans/domain/beliefs.py`), linted by `predicates.lint`; the fixed guards are code in `selection.guard`, never plan rows. Approve runs core-api's replay against the `plans:` floors in `thresholds.yaml`; never a path around `Plans.approve`, the shadow period or `Intentions.judge` |
 | What a runbook does, or who may run it | Data: Admin → Settings → Runbooks (a workflow admin's change is live at once, ADR-0043); grantable groups in `ITSM_GRANTABLE_GROUP_PREFIXES`; executor code in `apps/itsm_mock/clients/executors.py`. Never a path around `runbooks.execute` and the worker's `runbooks.run`, which both refuse a run no person started (ADR-0072) |
 | What the agent may do in the cloud | A cloud route's tier in `apps/infra/views.py` (staff `/api/infra/*` over every project, customer `/api/requester/infra/*` over only the caller's own); a change only through `InfraChanges` (`changes.py`), which sends it once and records a lost answer as `outcome_unknown`. A new tool goes in ai-engine `agent/tools/infra.py` with its route's tier (`test_every_tool_s_tier_is_its_route_s`, in the trace suite, which runs locally until TODO 23 puts it in the gate) |
 | How a turn's calls are counted | `AgentTurn.objects.count_step`, called by the gate in `apps/accounts/permissions.py`: each call names its step (`X-Agent-Step`) and counts against its tier's cap; only a write opens free reads in its step (capped by `agent.max_free_reads_per_step`), and a step above the surface's step cap is refused |
@@ -453,6 +459,6 @@ that it is a visible decision, not a quiet one.
 this early, the codebase is dense with it) · [development.md](docs/development.md) ·
 [testing.md](docs/testing.md) · [status.md](docs/status.md) (what is *verified
 working* vs. merely has code) · [TODO.md](docs/TODO.md) ·
-[runbooks/on-call.md](docs/runbooks/on-call.md) · [adr/](docs/adr/) (seventy-three
+[runbooks/on-call.md](docs/runbooks/on-call.md) · [adr/](docs/adr/) (seventy-nine
 decisions, each written to survive being re-litigated — 0001 and 0003 at minimum;
 0030–0038 come from the phase 2 pack, all accepted).
