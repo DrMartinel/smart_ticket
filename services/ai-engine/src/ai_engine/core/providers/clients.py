@@ -459,3 +459,5 @@ agent = ChatClient.for_provider(settings.agent_client_provider)
 brief = ChatClient.for_provider(settings.brief_client_provider)
 # The reply draft's model (F22).
 reply_draft = ChatClient.for_provider(settings.reply_draft_client_provider)
+# The offline loop's plan drafter (F23).
+plan_draft = ChatClient.for_provider(settings.plan_draft_client_provider)
