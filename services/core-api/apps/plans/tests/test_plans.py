@@ -441,3 +441,15 @@ def test_the_seeded_cloud_runbook_can_be_made_live_in_the_catalog(manager_user):
     runbook = runbooks.activate("RB-START-SERVER", manager_user)
 
     assert runbook.is_runnable()
+
+
+def test_the_loop_prunes_a_predicate_that_changes_too_few_cases(manager_user, runbook, drafter):
+    useful = {"belief": "server.fault.present", "op": "is_false"}
+    idle = {"belief": "resource.source", "op": "eq", "value": "named"}
+    drafter([useful, idle])
+    run = loop_run(manager_user, base=[useful, idle])
+
+    plan_loops.rounds(run, good_history())
+
+    assert run.best_context == [useful]
+    assert run.result_plan is not None and run.result_plan.context == [useful]

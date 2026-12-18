@@ -16,7 +16,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.plans.domain.beliefs import BELIEFS
 from apps.plans.domain.predicates import OPS, lint, parse
-from apps.plans.domain.replay import Case, Score, fire, score, split
+from apps.plans.domain.replay import Case, Score, fire, impacts, score, split
 from apps.plans.domain.selection import PlanSpec
 from apps.plans.domain.vocabulary import (
     Goal,
@@ -103,6 +103,7 @@ class PlanLoops:
         parts = split(cases, caps.holdout_fraction, caps.validation_fraction)
         train, validation = parts[Split.TRAIN], parts[Split.VALIDATION]
         run.dataset_counts = {s.value: len(c) for s, c in parts.items()}
+        developed = train + validation
         best = list(run.base_context)
         spec = self.spec(run, best)
         best_train, best_val = score(spec, train, bounds), score(spec, validation, bounds)
@@ -110,6 +111,14 @@ class PlanLoops:
         if not train or not any(c.is_positive(spec) for c in train):
             self.finish(run, LoopStop.TOO_FEW_CASES, best)
             return
+        pruned = self.prune(run, best, developed)
+        if pruned != best:
+            spec = self.spec(run, pruned)
+            s_train, s_val = score(spec, train, bounds), score(spec, validation, bounds)
+            run.rounds.append({**self.round_row(0, pruned, s_train, s_val), "pruned": True})
+            if s_val.key() >= best_val.key():
+                best, best_train, best_val = pruned, s_train, s_val
+            spec = self.spec(run, best)
         problems: list[str] = []
         current, current_train = best, best_train
         stop = LoopStop.ROUND_CAP
@@ -127,6 +136,7 @@ class PlanLoops:
             if problems:
                 run.rounds.append({"round": n, "context": proposed, "lint": problems})
                 continue
+            proposed = self.prune(run, proposed, developed)
             spec = self.spec(run, proposed)
             s_train, s_val = score(spec, train, bounds), score(spec, validation, bounds)
             run.rounds.append(
@@ -170,6 +180,15 @@ class PlanLoops:
                 )
                 Plan.objects.filter(pk=run.result_plan.pk).update(loop_run=run)
             run.save()
+
+    def prune(
+        self, run: PlanLoopRun, context: list[dict[str, Any]], cases: list[Case]
+    ) -> list[dict[str, Any]]:
+        """`context` without the predicates that change fewer than `plans.min_predicate_impact`
+        of `cases`, the floor approval holds every predicate to."""
+        caps = settings.THRESHOLDS.plans
+        changed = impacts(self.spec(run, context), cases, caps.bounds)
+        return [p for p, n in zip(context, changed, strict=True) if n >= caps.min_predicate_impact]
 
     @staticmethod
     def spec(run: PlanLoopRun, context: list[dict[str, Any]]) -> PlanSpec:
