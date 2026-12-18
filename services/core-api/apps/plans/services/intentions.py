@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from apps.accounts.domain.catalog import Permission
 from apps.accounts.domain.access import Access
+from apps.accounts.models import User
 from apps.accounts.permissions import Caller
 from apps.audit.models import AuditLog
 from apps.infra.clients.backends import BackendUnavailable
@@ -24,7 +25,7 @@ from apps.notifications.domain.vocabulary import NotificationEvent
 from apps.notifications.services.notifier import Notice, notifier
 from apps.plans.domain.goals import GOALS
 from apps.plans.domain.selection import Guards, Pick, select
-from apps.plans.domain.vocabulary import IntentionMode, IntentionState, Skip
+from apps.plans.domain.vocabulary import IntentionMode, IntentionState, PlanState, Skip
 from apps.plans.models import Plan, PlanIntention
 from apps.plans.services.history import beliefs_of
 from apps.rollout.domain.vocabulary import FlagBranch
@@ -113,12 +114,15 @@ class Intentions:
             ticket_id=run.ticket_id,
             payload={"cue_run": str(run.id), "skip": skip.value},
         )
+        live = Plan.objects.filter(state=PlanState.LIVE.value).select_related("made_live_by")
         self.notify(
             run.ticket,
             f"No runbook plan acted ({ReasonCode.PLAN_AMBIGUOUS.value}): more than one live plan "
             "applied",
             ReasonCode.PLAN_AMBIGUOUS.value,
             {"cue_run": str(run.id), "skip": skip.value},
+            NotificationEvent.PLAN_NEEDS_PERSON,
+            tuple(p.made_live_by for p in live if p.made_live_by is not None),
         )
 
     def record(
@@ -290,27 +294,53 @@ class Intentions:
             checked_at=intention.checked_at or timezone.now(),
         )
         if moved:
-            self.tell(intention, f"needs a person ({intention.reason_code}): {detail}")
+            self.tell(
+                intention,
+                f"needs a person ({intention.reason_code}): {detail}",
+                NotificationEvent.PLAN_NEEDS_PERSON,
+            )
         return moved
 
-    def tell(self, intention: PlanIntention, what: str) -> None:
-        """The internal comment and the assignee's notice for an intention's outcome."""
+    def tell(
+        self,
+        intention: PlanIntention,
+        what: str,
+        event: NotificationEvent = NotificationEvent.RUNBOOK_FINISHED,
+    ) -> None:
+        """The internal comment and the notice for an intention's outcome; one that needs a person
+        also reaches the team lead and the person who turned the plan live."""
+        plan = intention.plan
         self.notify(
             intention.ticket,
-            f"Plan {intention.plan.code} v{intention.plan.version} on {intention.resource_id} {what}",
+            f"Plan {plan.code} v{plan.version} on {intention.resource_id} {what}",
             intention.reason_code,
             {"intention": str(intention.id), "state": intention.state},
+            event,
+            (plan.made_live_by,) if plan.made_live_by is not None else (),
         )
 
     @staticmethod
-    def notify(ticket: Ticket, text: str, reason: str, data: dict[str, str]) -> None:
-        """An internal comment on the ticket and a notice to its assignee."""
+    def notify(
+        ticket: Ticket,
+        text: str,
+        reason: str,
+        data: dict[str, str],
+        event: NotificationEvent,
+        subjects: tuple[User, ...],
+    ) -> None:
+        """An internal comment on the ticket and `event`'s notice."""
         try:
             comments.system(ticket, text, visibility=CommentVisibility.INTERNAL)
             notifier.emit(
-                NotificationEvent.RUNBOOK_FINISHED,
+                event,
                 ticket,
-                Notice(message=text, reason=reason, link=f"/tickets/{ticket.public_id}", data=data),
+                Notice(
+                    message=text,
+                    reason=reason,
+                    link=f"/tickets/{ticket.public_id}",
+                    data=data,
+                    subjects=subjects,
+                ),
             )
         except Exception:  # noqa: BLE001 — the outcome is recorded; the notice is best effort
             logger.exception("plans: telling %s failed", ticket.public_id)

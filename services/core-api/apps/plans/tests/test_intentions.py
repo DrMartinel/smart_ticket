@@ -342,3 +342,20 @@ def test_a_judged_intention_is_not_judged_again_by_the_sweep(employee_user, make
 
     assert moved is False
     assert PlanIntention.objects.get(pk=intention.pk).state == IntentionState.SUCCEEDED
+
+
+def test_a_failed_plan_on_an_unassigned_ticket_reaches_the_person_who_turned_it_live(
+    employee_user, manager_user, make_plan, cloud
+):
+    from apps.notifications.models import Message
+
+    make_plan()
+    cloud.answer = InfraError(InfraRefusal.STATE_CHANGED, "state changed")
+    ticket = handed_off(employee_user)
+    assert ticket.assigned_to is None
+
+    consider(handoff_run(ticket))
+
+    assert Message.objects.filter(
+        ticket=ticket, event="plan.needs_person", user=manager_user
+    ).exists()
