@@ -16,11 +16,9 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { ContextBuilder, type Predicate } from "@/components/plans/ContextBuilder";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { P, can } from "@/lib/permissions";
-
-type Predicate = { belief: string; op: string; value?: unknown };
 
 const STATE_BADGE: Record<string, "neutral" | "info" | "warn" | "ok"> = {
   draft: "neutral",
@@ -49,7 +47,6 @@ function phrase(p: Predicate): string {
 }
 
 function refusal(err: unknown): string {
-  if (err instanceof SyntaxError) return "The context isn't valid JSON.";
   if (!(err instanceof ApiError)) return "Couldn't save. Try again.";
   return `${err.code ?? err.status}: ${err.message}`;
 }
@@ -161,7 +158,7 @@ export default function PlansPage() {
   const [intentions, setIntentions] = useState<PlanIntentionOut[]>([]);
   const [loops, setLoops] = useState<PlanLoopRunOut[]>([]);
   const [catalog, setCatalog] = useState<PlanCatalogOut | null>(null);
-  const [editing, setEditing] = useState<{ plan: PlanOut; context: string; reason: string } | null>(null);
+  const [editing, setEditing] = useState<{ plan: PlanOut; context: Predicate[]; reason: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -243,21 +240,17 @@ export default function PlansPage() {
               e.preventDefault();
               void run(() =>
                 api.post(`/api/plans/${editing.plan.code}/versions`, {
-                  context: JSON.parse(editing.context),
+                  context: editing.context,
                   reason: editing.reason,
                 }),
               );
             }}
           >
             <p className="font-medium">New version of {editing.plan.code}</p>
-            <p className="text-xs text-muted-foreground">
-              Beliefs: {catalog.beliefs.map((b) => b.name).join(", ")}. Bounds: {Object.keys(catalog.bounds).join(", ")}.
-              At most {catalog.max_predicates} conditions.
-            </p>
-            <Textarea
-              className="min-h-[160px] font-mono text-xs"
+            <ContextBuilder
               value={editing.context}
-              onChange={(e) => setEditing({ ...editing, context: e.target.value })}
+              catalog={catalog}
+              onChange={(context) => setEditing({ ...editing, context })}
             />
             <Input
               placeholder="Why this change"
@@ -300,7 +293,7 @@ export default function PlansPage() {
                     manager={manager}
                     onAct={act}
                     onEdit={(plan) =>
-                      setEditing({ plan, context: JSON.stringify(plan.context, null, 2), reason: "" })
+                      setEditing({ plan, context: plan.context as Predicate[], reason: "" })
                     }
                   />
                 ))}
