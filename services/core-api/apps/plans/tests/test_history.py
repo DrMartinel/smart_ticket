@@ -118,7 +118,8 @@ def test_a_live_plan_s_unverified_start_is_not_the_fix(employee_user, make_plan,
     assert case.started == frozenset()
 
 
-def test_a_plan_s_start_a_person_undid_is_a_false_fire(employee_user, make_plan):
+@pytest.mark.parametrize("outcome", ["done", "unknown"])
+def test_a_plan_s_start_a_person_undid_is_a_false_fire(employee_user, make_plan, outcome):
     from datetime import timedelta
 
     ticket = handed_off(employee_user)
@@ -128,7 +129,7 @@ def test_a_plan_s_start_a_person_undid_is_a_false_fire(employee_user, make_plan)
         "infra_change",
         actor_type="human",
         ticket_id=ticket.id,
-        payload={"change": "stop", "target_id": "srv-1", "outcome": "done"},
+        payload={"change": "stop", "target_id": "srv-1", "outcome": outcome},
     )
     resolved(ticket)
 

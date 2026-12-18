@@ -963,3 +963,6 @@
 {"run":"2026-10-14-full-category-v2","metric":"pool_size","value":108.0,"n":500,"labels":{"stat":"max"}}
 {"run":"2026-10-14-full-category-v2","metric":"branch_accuracy","value":0.4391371340523883,"n":649}
 {"run":"2026-10-14-full-category-v2","metric":"auto_reply_precision","value":0.9916666666666667,"n":120,"gate":{"op":">=","value":0.95,"basis":"spec §12.3, absolute"}}
+{"run":"2026-12-18-plan-draft","metric":"plan_draft_lint_ok","value":1.0,"n":8}
+{"run":"2026-12-18-plan-draft","metric":"plan_draft_fixed_on_held_out","value":1.0,"n":8}
+{"run":"2026-12-18-plan-draft","metric":"plan_draft_improved_on_held_out","value":1.0,"n":8}

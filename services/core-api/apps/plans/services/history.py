@@ -66,11 +66,11 @@ class History:
         found: dict[uuid.UUID, set[str]] = defaultdict(set)
         changed: dict[tuple[uuid.UUID, str], list[datetime]] = defaultdict(list)
         for ticket_id, p, at in rows:
-            if not ticket_id or p.get("outcome") != "done":
+            if not ticket_id:
                 continue
             target = str(p.get("target_id"))
             changed[(ticket_id, target)].append(at)
-            if p.get("change") == "start":
+            if p.get("change") == "start" and p.get("outcome") == "done":
                 found[ticket_id].add(target)
         verified = PlanIntention.objects.filter(
             ticket_id__in=ticket_ids,

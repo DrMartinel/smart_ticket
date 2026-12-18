@@ -95,6 +95,43 @@ tail -1 evals/history/runs.jsonl | python3 -m json.tool
 
 ---
 
+## 2026-12-18: first run of the plan drafter (plan_draft.v1, F23)
+
+**Verdict:** on 8 single-cause and two-cause scenarios the drafter recovers the
+staff rule every time: every proposal passes the lint and replays with no false
+fire and no miss on held-out cases, in 3 runs of 3. The scenarios are synthetic
+and were written by the author of the drafter, so this says the wiring and the
+prompt work on clear signals, not that the drafter is good on real history.
+
+| Configuration | |
+|---|---|
+| Code | `claude/belief-edge-system-arch-1c98c0` at `02ad14f7` (+ the suite, uncommitted at the time) |
+| Prompt | `plan_draft.v1`, `PLAN_DRAFT_TEMPERATURE` 0 |
+| Models | drafter DeepSeek (`PLAN_DRAFT_CLIENT_PROVIDER=deepseek`) |
+| Golden set | `evals/golden/plan_draft_cases.jsonl`, 8 scenarios, 2 in 3 cases train, 1 in 3 held out |
+| Thresholds | `plans.bounds` `no_error_lines` 0 · `one_server` 1 · `max_predicates` 8 |
+
+| Metric | Value | Gate | Previous |
+|---|---|---|---|
+| `plan_draft_lint_ok` | **1.0** (8/8) | reported only | none |
+| `plan_draft_improved_on_held_out` | **1.0** (8/8) | reported only | none |
+| `plan_draft_fixed_on_held_out` | **1.0** (8/8) | reported only | none |
+
+### Findings
+
+- It picks the narrowest fix the failures support: `context.health.concern ne danger`
+  where `warn` tickets were started (pd02), `in [none, warn]` rather than dropping
+  the predicate when the current context was too strict (pd07), and
+  `resource.source ne every_server` with `picked` tickets started (pd06).
+- It keeps the predicates of the current context that still hold (pd02, pd04).
+
+### Follow-ups
+
+- Scenarios with noise (a staff start that contradicts the rule), two causes
+  sharing tickets, and failures the grammar cannot express, where the right
+  answer is to change nothing.
+- A run on the loop's real history once resolved tickets with handoff cues exist.
+
 
 ## 2026-10-14 (2): first full run on Jev's choice reranker; category.v2 and reviewed drafted categories
 
