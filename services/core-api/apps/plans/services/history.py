@@ -16,7 +16,8 @@ from apps.infra.domain.vocabulary import CueRunOutcome, ResourceKind
 from apps.infra.models import CueRun
 from apps.plans.domain.beliefs import CueRow, ResourceBeliefs, resource_beliefs
 from apps.plans.domain.replay import Case
-from apps.plans.domain.vocabulary import IntentionMode
+from apps.plans.domain.vocabulary import IntentionMode, IntentionState
+from apps.plans.models import PlanIntention
 from apps.tickets.models import Ticket
 
 
@@ -56,7 +57,8 @@ class History:
         )
 
     def started(self, ticket_ids: list[uuid.UUID]) -> dict[uuid.UUID, frozenset[str]]:
-        """The servers a person started for each ticket, by the audit trail."""
+        """The servers started for each ticket that count as the right fix: a person's start by
+        the audit trail, or a live plan's start whose goal check read `cleared`."""
         rows = AuditLog.objects.filter(
             ticket_id__in=ticket_ids, event="infra_change", actor_type="human"
         ).values_list("ticket_id", "payload")
@@ -64,12 +66,18 @@ class History:
         for ticket_id, p in rows:
             if ticket_id and p.get("change") == "start" and p.get("outcome") == "done":
                 found[ticket_id].add(str(p.get("target_id")))
+        verified = PlanIntention.objects.filter(
+            ticket_id__in=ticket_ids,
+            mode=IntentionMode.LIVE.value,
+            state=IntentionState.SUCCEEDED.value,
+        ).values_list("ticket_id", "resource_id")
+        for ticket_id, resource_id in verified:
+            found[ticket_id].add(resource_id)
         return {t: frozenset(found.get(t, ())) for t in ticket_ids}
 
     def cases(self) -> list[Case]:
         """Resolved tickets of the last `plans.history_days`, newest first, at most
-        `plans.max_cases`, each with its handoff beliefs and what staff did; a ticket a live plan
-        acted on is not one."""
+        `plans.max_cases`, each with its handoff beliefs and the starts that count as the fix."""
         caps = settings.THRESHOLDS.plans
         since = timezone.now() - timedelta(days=caps.history_days)
         latest_run = (
@@ -81,7 +89,6 @@ class History:
         )
         tickets = list(
             Ticket.objects.filter(resolved_at__isnull=False, created_at__gte=since)
-            .exclude(plan_intentions__mode=IntentionMode.LIVE.value)
             .annotate(handoff_run=Subquery(latest_run))
             .filter(handoff_run__isnull=False)
             .order_by("-created_at")[: caps.max_cases]

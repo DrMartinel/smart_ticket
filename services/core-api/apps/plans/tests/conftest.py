@@ -90,6 +90,7 @@ def handoff_run(
     fault: bool = False,
     health: str = "ok",
     outcome: CueRunOutcome = CueRunOutcome.DONE,
+    source: str = "named",
 ) -> CueRun:
     """A finished handoff run linking `servers` (id → Nova status) with their state cues."""
     transfer = Transfer.objects.filter(ticket=ticket).order_by("-created_at").first()
@@ -105,7 +106,7 @@ def handoff_run(
             kind="server",
             resource_id=sid,
             name=sid,
-            source="named",
+            source=source,
         )
         TicketCue.objects.create(
             run=run,

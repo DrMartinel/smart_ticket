@@ -81,21 +81,50 @@ def test_a_simulated_ticket_is_marked_simulated(employee_user):
     assert history.cases()[0].simulated
 
 
-def test_a_ticket_a_live_plan_acted_on_is_no_case(employee_user, make_plan):
-    ticket = handed_off(employee_user)
-    run = handoff_run(ticket)
+def live_intention(ticket, run, plan, state: IntentionState) -> None:
     PlanIntention.objects.create(
         ticket=ticket,
-        plan=make_plan(),
+        plan=plan,
         cue_run=run,
         resource_id="srv-1",
         project_id="proj-1",
         mode=IntentionMode.LIVE.value,
-        state=IntentionState.SUCCEEDED.value,
+        state=state.value,
     )
+
+
+def test_a_live_plan_s_verified_success_counts_as_the_fix(employee_user, make_plan):
+    ticket = handed_off(employee_user)
+    live_intention(ticket, handoff_run(ticket), make_plan(), IntentionState.SUCCEEDED)
     resolved(ticket)
 
-    assert history.cases() == []
+    [case] = history.cases()
+
+    assert case.started == frozenset({"srv-1"}) and case.solved
+
+
+@pytest.mark.parametrize(
+    "state",
+    [IntentionState.GOAL_NOT_REACHED, IntentionState.SEND_FAILED, IntentionState.OUTCOME_UNKNOWN],
+)
+def test_a_live_plan_s_unverified_start_is_not_the_fix(employee_user, make_plan, state):
+    ticket = handed_off(employee_user)
+    live_intention(ticket, handoff_run(ticket), make_plan(), state)
+    resolved(ticket)
+
+    [case] = history.cases()
+
+    assert case.started == frozenset()
+
+
+def test_a_reopened_ticket_a_plan_fixed_is_not_solved(employee_user, make_plan):
+    ticket = handed_off(employee_user)
+    live_intention(ticket, handoff_run(ticket), make_plan(), IntentionState.SUCCEEDED)
+    resolved(ticket, reopened=1)
+
+    [case] = history.cases()
+
+    assert not case.solved
 
 
 def test_a_server_with_no_fault_cue_has_an_unknown_fault(employee_user):
@@ -123,3 +152,33 @@ def test_the_changes_cue_stored_on_the_resource_is_read(employee_user):
     [server] = beliefs_of(run)
 
     assert server.get("context.changes.concern") == "none"
+
+
+def test_a_stricter_version_is_approved_on_the_live_version_s_verified_fixes(
+    django_user_model, manager_user, make_plan
+):
+    from apps.plans.domain.vocabulary import PlanState
+    from apps.plans.services.plans import plans
+
+    v1 = make_plan()
+    for n in range(50):
+        reporter = django_user_model.objects.create_user(username=f"req{n}", password="x")
+        ticket = handed_off(reporter)
+        wrong = n % 5 == 0
+        run = handoff_run(ticket, source="every_server" if wrong else "named")
+        live_intention(
+            ticket,
+            run,
+            v1,
+            IntentionState.GOAL_NOT_REACHED if wrong else IntentionState.SUCCEEDED,
+        )
+        resolved(ticket)
+    v2 = make_plan(
+        PlanState.DRAFT,
+        context=[{"belief": "resource.source", "op": "eq", "value": "named"}],
+        version=3,
+    )
+
+    approved = plans.approve(v2.code, v2.version, manager_user, "only named servers")
+
+    assert approved.state == PlanState.SHADOW
