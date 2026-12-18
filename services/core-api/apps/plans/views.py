@@ -4,20 +4,15 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
-from django.conf import settings
 from ninja import Router, Status
 
 from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import AgentTier, AuthedRequest, SessionAuth, require
-from apps.itsm_mock.models import ExecutorKind, Runbook
-from apps.plans.domain.beliefs import BELIEFS
-from apps.plans.domain.predicates import OPS
-from apps.plans.domain.vocabulary import Goal
 from apps.plans.models import Plan, PlanIntention, PlanLoopRun
 from apps.plans.request_schema import PlanIn, PlanLoopIn, PlanReasonIn, PlanVersionIn
 from apps.plans.response_schema import (
-    BeliefOut,
     PlanCatalogOut,
     PlanIntentionOut,
     PlanLoopRunOut,
@@ -29,6 +24,7 @@ from apps.plans.services.plans import plans
 router = Router(tags=["plans"])
 
 INTENTIONS_SHOWN = 200
+LOOP_RUNS_SHOWN = 50
 
 
 @router.get("", auth=SessionAuth(), response=list[PlanOut])
@@ -39,26 +35,8 @@ def list_plans(request: AuthedRequest) -> list[Plan]:
 
 @router.get("/catalog", auth=SessionAuth(), response=PlanCatalogOut)
 @require(Permission.RUNBOOKS_CATALOG_READ, agent=AgentTier.NONE)
-def plan_catalog(request: AuthedRequest) -> PlanCatalogOut:
-    caps = settings.THRESHOLDS.plans
-    return PlanCatalogOut(
-        goals=[g.value for g in Goal],
-        beliefs=[
-            BeliefOut(
-                name=name,
-                kind=spec.kind.value,
-                values=[v for v in spec.values if v != "unknown"],
-                ops=sorted(o.value for o in OPS[spec.kind]),
-                meaning=spec.meaning,
-            )
-            for name, spec in BELIEFS.items()
-        ],
-        bounds=caps.bounds,
-        max_predicates=caps.max_predicates,
-        runbooks=list(
-            Runbook.objects.filter(executor=ExecutorKind.INFRA.value).values_list("code", flat=True)
-        ),
-    )
+def plan_catalog(request: AuthedRequest) -> dict[str, Any]:
+    return plans.catalog()
 
 
 @router.post("", auth=SessionAuth(), response={201: PlanOut})
@@ -120,7 +98,7 @@ def start_plan_loop(request: AuthedRequest, payload: PlanLoopIn) -> Status[PlanL
 @router.get("/loops", auth=SessionAuth(), response=list[PlanLoopRunOut])
 @require(Permission.RUNBOOKS_CATALOG_READ, agent=AgentTier.NONE)
 def list_plan_loops(request: AuthedRequest) -> list[PlanLoopRun]:
-    return list(PlanLoopRun.objects.select_related("result_plan", "requested_by")[:50])
+    return plans.loop_runs(LOOP_RUNS_SHOWN)
 
 
 @router.get("/loops/{run_id}", auth=SessionAuth(), response=PlanLoopRunOut)

@@ -116,7 +116,7 @@ def _status(row: CueRow | None) -> str:
 
 def _fault(rows: list[CueRow]) -> bool | None:
     found = [r for r in rows if r[0] == "server.fault"]
-    if any(unread(r[1]) for r in found):
+    if not found or any(unread(r[1]) for r in found):
         return None
     return any(r[1] == "ok" for r in found)
 
@@ -157,7 +157,9 @@ def resource_beliefs(
         "server.host_up": _host_up(_first(own, "server.placement")),
         "server.error_logs.total": _total(_first(own, "server.error_logs")),
         "context.health.concern": _verdict(_first(ticket_wide, "context.health")),
-        "context.changes.concern": _verdict(_first(ticket_wide, "context.changes")),
+        "context.changes.concern": _verdict(
+            _first(own, "context.changes") or _first(ticket_wide, "context.changes")
+        ),
         "resource.source": source,
         "run.servers_linked": float(servers_linked),
     }

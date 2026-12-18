@@ -128,7 +128,7 @@ flowchart LR
 | `POST /api/plans` | `runbooks:catalog:manage` | NONE |
 | `POST /api/plans/{code}/versions` | `runbooks:catalog:manage` | NONE |
 | `POST /api/plans/{code}/versions/{v}/approve` | `runbooks:execute` | NONE |
-| `POST /api/plans/{code}/versions/{v}/live` | `runbooks:execute` | NONE |
+| `POST /api/plans/{code}/versions/{v}/live` | `runbooks:execute` (and `infra:operate`, checked by the service) | NONE |
 | `POST /api/plans/{code}/versions/{v}/retire` | `runbooks:execute` | NONE |
 | `GET /api/plans/intentions` | `runbooks:catalog:read` | NONE |
 | `GET /api/plans/catalog` | `runbooks:catalog:read` | NONE |

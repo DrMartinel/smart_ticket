@@ -492,6 +492,9 @@ plans:
   history_days: 180              # 🔧 assumption
   max_cases: 2000
   max_failures_shown: 20
+  # A loop run still queued or running this long after it was requested is
+  # failed, so it never blocks the next run of its plan.
+  loop_timeout_minutes: 120      # 🔧 assumption
   # The only numbers a context may compare a number belief with.
   bounds:
     no_error_lines: 0

@@ -3,7 +3,7 @@ ADR-0079)."""
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -99,8 +99,6 @@ class Plan(BaseModel):
 
     def shadow_ends_at(self) -> datetime | None:
         """When a person may first turn this version live."""
-        from datetime import timedelta
-
         if self.shadow_started_at is None:
             return None
         return self.shadow_started_at + timedelta(days=settings.THRESHOLDS.plans.shadow_days)

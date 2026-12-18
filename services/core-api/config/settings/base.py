@@ -700,6 +700,7 @@ class PlansThresholds(BaseModel):
     history_days: int = Field(ge=1)
     max_cases: int = Field(ge=1)
     max_failures_shown: int = Field(ge=1)
+    loop_timeout_minutes: int = Field(ge=1)
     # The only numbers a context may compare a number belief with (BR-F23-03).
     bounds: dict[str, float]
 

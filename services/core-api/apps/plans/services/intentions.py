@@ -11,6 +11,8 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.accounts.domain.catalog import Permission
+from apps.accounts.domain.access import Access
 from apps.accounts.permissions import Caller
 from apps.audit.models import AuditLog
 from apps.infra.clients.backends import BackendUnavailable
@@ -33,6 +35,9 @@ from apps.tickets.services.comments import comments
 
 logger = logging.getLogger(__name__)
 
+# What the person who turned a plan live must still hold whenever it acts in their name.
+_ACTS_AS = (Permission.RUNBOOKS_EXECUTE, Permission.INFRA_OPERATE)
+
 _FAILED = {
     IntentionState.SEND_FAILED: ReasonCode.RUNBOOK_SEND_FAILED,
     IntentionState.OUTCOME_UNKNOWN: ReasonCode.RUNBOOK_OUTCOME_UNKNOWN,
@@ -46,18 +51,15 @@ class Intentions:
     # ── after the handoff cues ──
 
     def on_handoff_cues(self, run: CueRun) -> None:
-        """Queues the plan check of a finished handoff run on commit while `runbook_auto` is
-        live; never undoes the run it follows."""
+        """Queues the plan check of a finished handoff run on commit; never undoes the run it
+        follows."""
         try:
-            if not rollout.is_live(FlagBranch.RUNBOOK_AUTO):
-                return
-        except Exception:  # noqa: BLE001 — plans never undo the cue run they follow
-            logger.exception("plans: reading the runbook_auto flag failed for run %s", run.id)
-            return
-        from apps.plans import tasks
+            from apps.plans import tasks
 
-        run_id = str(run.id)
-        transaction.on_commit(lambda: tasks.consider.delay(run_id), robust=True)
+            run_id = str(run.id)
+            transaction.on_commit(lambda: tasks.consider.delay(run_id), robust=True)
+        except Exception:  # noqa: BLE001 — plans never undo the cue run they follow
+            logger.exception("plans: queueing the plan check failed for run %s", run.id)
 
     def guards(self, run: CueRun, resource_ids: list[str]) -> Guards:
         """The facts the fixed safety guards read for `run`'s ticket, read now."""
@@ -99,12 +101,20 @@ class Intentions:
             self.act(intention)
 
     def skipped(self, run: CueRun, skip: Skip) -> None:
-        """Audits a selection that found two live picks, so none acted."""
+        """Audits a selection that found two live picks, so none acted, and tells the ticket's
+        people."""
         AuditLog.objects.record(
             "plan_skipped",
             actor_type="system",
             ticket_id=run.ticket_id,
             payload={"cue_run": str(run.id), "skip": skip.value},
+        )
+        self.notify(
+            run.ticket,
+            f"No runbook plan acted ({ReasonCode.PLAN_AMBIGUOUS.value}): more than one live plan "
+            "applied",
+            ReasonCode.PLAN_AMBIGUOUS.value,
+            {"cue_run": str(run.id), "skip": skip.value},
         )
 
     def record(
@@ -136,10 +146,13 @@ class Intentions:
         """Sends the plan's change once, in the name of the person who turned it live; a refusal
         or a lost answer is handed to the ticket's people, a sent change is checked later."""
         plan, ticket = intention.plan, intention.ticket
+        name = f"{plan.code} v{plan.version}"
+        refused = self.refusal(plan)
+        if refused is not None:
+            self.fail(intention, IntentionState.SEND_FAILED, refused)
+            return
         assert plan.made_live_by is not None
         caller = Caller(user=plan.made_live_by, route="plans.act", method="TASK")
-        assert GOALS[plan.goal_enum()].change == "start"
-        name = f"{plan.code} v{plan.version}"
         try:
             changes = InfraChanges.for_plan(caller, ticket, name)
             changes.start(intention.resource_id, ticket.public_id)
@@ -153,8 +166,8 @@ class Intentions:
             logger.exception("plans: %s on %s failed", name, ticket.public_id)
             self.fail(intention, IntentionState.SEND_FAILED, type(e).__name__)
             return
-        intention.state, intention.sent_at = IntentionState.SENT.value, timezone.now()
-        intention.save(update_fields=["state", "sent_at"])
+        if not self.move(intention, IntentionState.SENT, sent_at=timezone.now()):
+            return
         from apps.plans import tasks
 
         intention_id = str(intention.id)
@@ -162,6 +175,21 @@ class Intentions:
         transaction.on_commit(
             lambda: tasks.check_goal.apply_async((intention_id,), countdown=delay), robust=True
         )
+
+    @staticmethod
+    def refusal(plan: Plan) -> str | None:
+        """Why the plan may not act now, or None: its goal sends a change it doesn't know, or the
+        person who turned it live is no longer active or no longer holds what acting needs."""
+        if GOALS[plan.goal_enum()].change != "start":
+            return f"the goal's change {GOALS[plan.goal_enum()].change} is not one a plan sends"
+        person = plan.made_live_by
+        if person is None or not person.is_active:
+            return "the person who turned the plan live is no longer active"
+        access = Access.of(person)
+        missing = [p.value for p in _ACTS_AS if not access.holds(p)]
+        if missing:
+            return f"the person who turned the plan live no longer holds {', '.join(missing)}"
+        return None
 
     # ── the goal check ──
 
@@ -203,59 +231,85 @@ class Intentions:
             else None
         )
         change = cue.change if cue is not None else None
-        intention.checked_at = timezone.now()
         if change == goal.success_change.value:
-            intention.state = IntentionState.SUCCEEDED.value
-            intention.save(update_fields=["state", "checked_at"])
-            self.tell(intention, f"reached its goal: {cue.summary if cue else ''}".strip())
+            if self.move(intention, IntentionState.SUCCEEDED, checked_at=timezone.now()):
+                self.tell(intention, f"reached its goal: {cue.summary if cue else ''}".strip())
             return
         seen = change or CueChange.UNKNOWN.value
         self.fail(intention, IntentionState.GOAL_NOT_REACHED, f"the re-check read {seen}")
 
     def sweep(self) -> int:
-        """Hands to a person every sent intention whose goal check has not finished within
-        `plans.goal_check_timeout_minutes`."""
-        timeout = timedelta(minutes=settings.THRESHOLDS.plans.goal_check_timeout_minutes)
-        stale = PlanIntention.objects.select_related("plan", "ticket").filter(
-            state=IntentionState.SENT.value, sent_at__lt=timezone.now() - timeout
+        """Hands to a person every live intention stuck past `plans.goal_check_timeout_minutes`:
+        a sent one whose goal check never finished, and a pending one whose send never answered."""
+        cutoff = timezone.now() - timedelta(
+            minutes=settings.THRESHOLDS.plans.goal_check_timeout_minutes
         )
+        stale = PlanIntention.objects.select_related("plan", "ticket")
         count = 0
-        for intention in stale:
-            self.fail(intention, IntentionState.GOAL_NOT_REACHED, "the goal check never finished")
-            count += 1
+        for intention in stale.filter(state=IntentionState.SENT.value, sent_at__lt=cutoff):
+            count += self.fail(
+                intention, IntentionState.GOAL_NOT_REACHED, "the goal check never finished"
+            )
+        for intention in stale.filter(
+            mode=IntentionMode.LIVE.value,
+            state=IntentionState.PENDING.value,
+            created_at__lt=cutoff,
+        ):
+            count += self.fail(
+                intention, IntentionState.OUTCOME_UNKNOWN, "the send never recorded an answer"
+            )
         return count
 
     # ── telling people ──
 
-    def fail(self, intention: PlanIntention, state: IntentionState, detail: str) -> None:
-        """Records a failed intention under its reason and tells the ticket's people."""
-        intention.state = state.value
-        intention.reason_code = _FAILED[state].value
-        intention.detail = detail[:1000]
-        intention.checked_at = intention.checked_at or timezone.now()
-        intention.save(update_fields=["state", "reason_code", "detail", "checked_at"])
-        self.tell(intention, f"needs a person ({intention.reason_code}): {detail}")
+    @staticmethod
+    def move(intention: PlanIntention, state: IntentionState, **fields: object) -> bool:
+        """Moves the intention on from the state it was read in; False when something else moved
+        it first."""
+        moved = PlanIntention.objects.filter(pk=intention.pk, state=intention.state).update(
+            state=state.value, **fields
+        )
+        if moved:
+            intention.state = state.value
+            for name, value in fields.items():
+                setattr(intention, name, value)
+        return bool(moved)
+
+    def fail(self, intention: PlanIntention, state: IntentionState, detail: str) -> bool:
+        """Records a failed intention under its reason and tells the ticket's people; False when
+        something else moved it first."""
+        moved = self.move(
+            intention,
+            state,
+            reason_code=_FAILED[state].value,
+            detail=detail[:1000],
+            checked_at=intention.checked_at or timezone.now(),
+        )
+        if moved:
+            self.tell(intention, f"needs a person ({intention.reason_code}): {detail}")
+        return moved
 
     def tell(self, intention: PlanIntention, what: str) -> None:
         """The internal comment and the assignee's notice for an intention's outcome."""
-        ticket: Ticket = intention.ticket
-        text = f"Plan {intention.plan.code} v{intention.plan.version} on {intention.resource_id} {what}"
+        self.notify(
+            intention.ticket,
+            f"Plan {intention.plan.code} v{intention.plan.version} on {intention.resource_id} {what}",
+            intention.reason_code,
+            {"intention": str(intention.id), "state": intention.state},
+        )
+
+    @staticmethod
+    def notify(ticket: Ticket, text: str, reason: str, data: dict[str, str]) -> None:
+        """An internal comment on the ticket and a notice to its assignee."""
         try:
             comments.system(ticket, text, visibility=CommentVisibility.INTERNAL)
             notifier.emit(
                 NotificationEvent.RUNBOOK_FINISHED,
                 ticket,
-                Notice(
-                    message=text,
-                    reason=intention.reason_code,
-                    link=f"/tickets/{ticket.public_id}",
-                    data={"intention": str(intention.id), "state": intention.state},
-                ),
+                Notice(message=text, reason=reason, link=f"/tickets/{ticket.public_id}", data=data),
             )
         except Exception:  # noqa: BLE001 — the outcome is recorded; the notice is best effort
-            logger.exception(
-                "plans: telling %s of intention %s failed", ticket.public_id, intention.id
-            )
+            logger.exception("plans: telling %s failed", ticket.public_id)
 
 
 intentions = Intentions()

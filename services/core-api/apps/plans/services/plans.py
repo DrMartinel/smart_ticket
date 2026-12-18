@@ -11,12 +11,15 @@ from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone
 
+from apps.accounts.domain.access import Access
+from apps.accounts.domain.catalog import Permission
 from apps.accounts.models import User
 from apps.audit.models import AuditLog
 from apps.itsm_mock.models import ExecutorKind, Runbook
 from apps.plans.domain.goals import GOALS
-from apps.plans.domain.predicates import lint
-from apps.plans.domain.replay import Case, impacts, score, split
+from apps.plans.domain.beliefs import BELIEFS, UNKNOWN
+from apps.plans.domain.predicates import OPS, lint
+from apps.plans.domain.replay import Case, Score, impacts, score, split
 from apps.plans.domain.vocabulary import Goal, PlanError, PlanRefusal, PlanState, Split
 from apps.plans.models import Plan, PlanEvaluation, PlanIntention, PlanLoopRun
 from apps.plans.services.history import history
@@ -42,6 +45,34 @@ class Plans:
 
     def intentions(self, limit: int) -> list[PlanIntention]:
         return list(PlanIntention.objects.select_related("plan", "ticket")[:limit])
+
+    def loop_runs(self, limit: int) -> list[PlanLoopRun]:
+        return list(PlanLoopRun.objects.select_related("result_plan", "requested_by")[:limit])
+
+    def catalog(self) -> dict[str, Any]:
+        """What a context may say: the goals, the beliefs with their ops, the bounds, the cloud
+        runbooks."""
+        caps = settings.THRESHOLDS.plans
+        return {
+            "goals": [g.value for g in Goal],
+            "beliefs": [
+                {
+                    "name": name,
+                    "kind": spec.kind.value,
+                    "values": [v for v in spec.values if v != UNKNOWN],
+                    "ops": sorted(o.value for o in OPS[spec.kind]),
+                    "meaning": spec.meaning,
+                }
+                for name, spec in BELIEFS.items()
+            ],
+            "bounds": caps.bounds,
+            "max_predicates": caps.max_predicates,
+            "runbooks": list(
+                Runbook.objects.filter(executor=ExecutorKind.INFRA.value).values_list(
+                    "code", flat=True
+                )
+            ),
+        }
 
     def version(self, code: str, version: int) -> Plan:
         plan = Plan.objects.select_related("runbook").filter(code=code, version=version).first()
@@ -162,7 +193,7 @@ class Plans:
         return out
 
     @staticmethod
-    def floor_problems(result: Any, weak: list[int], *, needs_true_fires: bool) -> list[str]:
+    def floor_problems(result: Score, weak: list[int], *, needs_true_fires: bool) -> list[str]:
         caps = settings.THRESHOLDS.plans
         problems = []
         if result.precision is None:
@@ -203,8 +234,13 @@ class Plans:
         return plan
 
     def make_live(self, code: str, version: int, actor: User, reason: str) -> Plan:
-        """Turns a shadow version live once its shadow period is over, retiring the live one."""
+        """Turns a shadow version live once its shadow period is over, retiring the live one;
+        only a person who may change the cloud and run runbooks turns one live."""
         why = _reason(reason)
+        if not Access.of(actor).holds(Permission.INFRA_OPERATE):
+            raise PlanError(
+                403, PlanRefusal.CANNOT_OPERATE, "turning a plan live needs infra:operate too"
+            )
         with transaction.atomic():
             plan = (
                 Plan.objects.select_for_update()

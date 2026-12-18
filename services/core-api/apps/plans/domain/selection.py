@@ -62,9 +62,7 @@ class Selection:
 
 
 def guard(guards: Guards) -> Skip | None:
-    """The first fixed safety guard that fails, or None."""
-    if not guards.flag_live:
-        return Skip.FLAG_OFF
+    """The first fixed safety guard that fails, or None; the flag is not one of them."""
     if not guards.ticket_open:
         return Skip.TICKET_NOT_OPEN
     if guards.held_by_security:
@@ -100,11 +98,14 @@ def select(
     bounds: Mapping[str, float],
 ) -> Selection:
     """The one live plan and resource to act on, or the reason there is none; two or more live
-    picks are none. Shadow picks are listed whatever the live outcome, once the guards pass."""
+    picks are none. Shadow picks are listed whatever the live outcome or the flag, once the
+    guards pass."""
     failed = guard(guards)
     if failed is not None:
         return Selection(None, failed)
     shadow = tuple(picks(plans, candidates, bounds, PlanState.SHADOW, guards.recently_run))
+    if not guards.flag_live:
+        return Selection(None, Skip.FLAG_OFF, shadow)
     live = picks(plans, candidates, bounds, PlanState.LIVE, guards.recently_run)
     if not live:
         return Selection(None, Skip.NO_PLAN_APPLIES, shadow)

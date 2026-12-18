@@ -216,6 +216,24 @@ def test_a_plan_on_an_unapproved_runbook_cannot_turn_live(manager_user, make_pla
     assert refused.value.code is PlanRefusal.RUNBOOK_INVALID
 
 
+def test_a_person_who_cannot_change_the_cloud_cannot_turn_a_plan_live(security_user, make_plan):
+    shadow = make_plan(PlanState.SHADOW)
+
+    with pytest.raises(plans_module.PlanError) as refused:
+        plans.make_live(shadow.code, shadow.version, security_user, "go")
+
+    assert refused.value.code is PlanRefusal.CANNOT_OPERATE
+    shadow.refresh_from_db()
+    assert shadow.state == PlanState.SHADOW
+
+
+def test_an_approved_cloud_runbook_is_never_offered_to_triage(runbook):
+    from apps.tickets.services.pipeline import runnable_runbooks
+
+    assert runbook.approved_at is not None
+    assert runbook.code not in [r.code for r in runnable_runbooks()]
+
+
 def test_a_cloud_runbook_cannot_be_run_by_a_person():
     with pytest.raises(RunbookError) as refused:
         EXECUTORS[ExecutorKind.INFRA].check_payload({"change": "start"}, {})
@@ -323,9 +341,27 @@ def test_too_few_cases_drafts_nothing_new(manager_user, runbook, drafter):
     seen = drafter()
     run = loop_run(manager_user)
 
+    before = Plan.objects.count()
+
     plan_loops.rounds(run, [])
 
     assert run.stop == LoopStop.TOO_FEW_CASES and seen == []
+    assert Plan.objects.count() == before and run.result_plan is None
+
+
+def test_a_stale_loop_run_does_not_block_the_next(manager_user, runbook, settings):
+    stale = loop_run(manager_user)
+    minutes = settings.THRESHOLDS.plans.loop_timeout_minutes + 1
+    PlanLoopRun.objects.filter(pk=stale.pk).update(
+        created_at=datetime.now(UTC) - timedelta(minutes=minutes)
+    )
+
+    plan_loops.start(
+        "start_stopped_server", Goal.SERVER_RUNNING, "RB-START-SERVER", [], manager_user
+    )
+
+    stale.refresh_from_db()
+    assert stale.state == LoopState.FAILED and stale.error == "timed out"
 
 
 def test_a_second_loop_while_one_runs_is_refused(manager_user, runbook):

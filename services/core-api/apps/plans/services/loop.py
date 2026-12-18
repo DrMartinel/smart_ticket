@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
@@ -55,9 +56,16 @@ class PlanLoops:
         if latest is not None and latest.goal != goal.value:
             raise PlanError(409, PlanRefusal.EXISTS, "the plan has another goal")
         with transaction.atomic():
-            if PlanLoopRun.objects.filter(
+            unfinished = PlanLoopRun.objects.select_for_update().filter(
                 code=code, state__in=[LoopState.QUEUED.value, LoopState.RUNNING.value]
-            ).exists():
+            )
+            cutoff = timezone.now() - timedelta(
+                minutes=settings.THRESHOLDS.plans.loop_timeout_minutes
+            )
+            unfinished.filter(created_at__lt=cutoff).update(
+                state=LoopState.FAILED.value, error="timed out", finished_at=timezone.now()
+            )
+            if unfinished.exists():
                 raise PlanError(409, PlanRefusal.LOOP_RUNNING, "a loop is already running")
             run = PlanLoopRun.objects.create(
                 code=code,
@@ -138,10 +146,14 @@ class PlanLoops:
         self.finish(run, stop, best)
 
     def finish(self, run: PlanLoopRun, stop: LoopStop, best: list[dict[str, Any]]) -> None:
-        """Records the stop and writes the best context as the plan's next draft version."""
+        """Records the stop and writes the best context as the plan's next draft version, unless
+        the plan exists and the loop changed nothing."""
         run.stop, run.best_context, run.state = stop.value, best, LoopState.DONE.value
         reason = f"offline loop {run.id}: {stop.value}"
-        if Plan.objects.filter(code=run.code).exists():
+        exists = Plan.objects.filter(code=run.code).exists()
+        if exists and best == list(run.base_context):
+            return
+        if exists:
             run.result_plan = plans.new_version(
                 run.code, best, None, reason, run.runbook.code, loop_run=run
             )

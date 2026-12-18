@@ -56,7 +56,7 @@ from apps.categories.models import Category
 from apps.chat.services.conversations import conversations
 from apps.incidents.services.incidents import incidents
 from apps.infra.services.customers import customers
-from apps.itsm_mock.models import Runbook
+from apps.itsm_mock.models import ExecutorKind, Runbook
 from apps.lifecycle.services.engine import lifecycle
 from apps.lifecycle.domain.vocabulary import PipelineStatus
 from apps.review.models import ReviewItem
@@ -118,8 +118,13 @@ def category_set() -> CategorySet:
 
 
 def runnable_runbooks() -> list[RunbookOption]:
-    """The active, approved catalog runbooks the triage LLM may propose (F12)."""
-    rows = Runbook.objects.filter(is_active=True, approved_at__isnull=False).order_by("code")
+    """The active, approved catalog runbooks the triage LLM may propose (F12); a cloud runbook
+    only a plan runs is never one."""
+    rows = (
+        Runbook.objects.filter(is_active=True, approved_at__isnull=False)
+        .exclude(executor=ExecutorKind.INFRA.value)
+        .order_by("code")
+    )
     out: list[RunbookOption] = []
     for r in rows:
         cfg = r.config if isinstance(r.config, dict) else {}

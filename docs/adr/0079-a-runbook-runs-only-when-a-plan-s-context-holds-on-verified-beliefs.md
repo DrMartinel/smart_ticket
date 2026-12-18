@@ -43,24 +43,30 @@ ADR-0075), intentions (`runbook_executions`) and a hand-off to people.
    (`belief` from a fixed list, `op` from a fixed list, `value` an enum member or a `thresholds.yaml` key, never a
    literal number, id, name, address or date). Plans live as Admin rows (the owner's choice, like runbooks under
    ADR-0043); a change to a plan's context or runbook makes a new version, which starts in `draft`.
-4. **Fixed safety guards sit outside the plan.** Before any plan's context is read, code requires: `runbook_auto`
-   live; the ticket handed off, not resolved, not in security's hold, with no mass incident; the cue run `done`; the
+4. **Fixed safety guards sit outside the plan.** Before any plan's context is read, code requires: the ticket
+   handed off, not resolved, not in security's hold, with no mass incident; the cue run `done`; the
    resource linked from the reporter's projects; the runbook active and catalog-approved; no intention on the same
    resource within `plans.recent_run_minutes`. A loop or an editor cannot remove these, and the pruning of
-   predicates that change too few tickets never sees them.
+   predicates that change too few tickets never sees them. `runbook_auto` gates only the live act: with it off,
+   shadow plans still record what they would have done.
 5. **Selection is pure.** `select(plans, beliefs, thresholds)` returns the one applicable plan, or a reason none is.
-   Two applicable plans for one goal are none (`plan_ambiguous`): code never tie-breaks on anything a model said.
-6. **States: `draft → approved → shadow → live → retired`.** A draft is approved only when core-api's own replay
+   Two applicable plans for one goal are none (`plan_ambiguous`, an internal comment and the assignee's notice):
+   code never tie-breaks on anything a model said.
+6. **States: `draft → approved → shadow → live → retired`** (`approved` is a passing replay recorded on the version;
+   the stored state goes straight from `draft` to `shadow`). A draft is approved only when core-api's own replay
    on stored history clears the floors in `plans:` (false-fire precision 1.0 on validation and on the real-ticket
    holdout, every context predicate changing at least `min_predicate_impact` tickets); the holdout is replayed once
    per version and the result stored. Approving needs `runbooks:execute`; the person who started the offline run
    may approve (the floors gate it). Approval puts the plan in `shadow`: it records what it would have done for
-   `plans.shadow_days`, then a person with `runbooks:execute` turns it live. Any change to a live plan makes a new
+   `plans.shadow_days`, then a person with `runbooks:execute` and `infra:operate` turns it live. Each time a live plan acts, code checks
+   that this person is still active and still holds both; otherwise it sends nothing and tells a person
+   (`runbook_send_failed`). Any change to a live plan makes a new
    draft version and retires nothing until that version is itself live.
 7. **An intention is recorded before it acts.** A live plan's selection writes a `plan_intentions` row (the plan
    version, the beliefs it read, the resource) and only then sends the change once through `InfraChanges` over the
    reporter's projects, attributed to the person who turned the plan live. A shadow plan writes the same row with
-   `mode=shadow` and sends nothing.
+   `mode=shadow` and sends nothing. A live intention still `pending` after `plans.goal_check_timeout_minutes` is
+   handed to a person as `runbook_outcome_unknown`.
 8. **The goal is checked, not assumed.** `plans.recheck_delay_seconds` after a sent change, code re-reads the cue
    (a system re-check over the reporter's projects) and compares. `cleared` → the intention succeeds and an internal
    comment says what was done and seen. Anything else (`still`, `worse`, `unknown`, a failed send, a lost answer)

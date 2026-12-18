@@ -86,6 +86,7 @@ class PlanRefusal(StrEnum):
     REASON_REQUIRED = "plan_reason_required"
     RUNBOOK_INVALID = "plan_runbook_invalid"
     LOOP_RUNNING = "plan_loop_running"
+    CANNOT_OPERATE = "plan_cannot_operate"
 
 
 class PlanError(CodedError):

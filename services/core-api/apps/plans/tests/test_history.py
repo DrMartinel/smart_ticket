@@ -6,6 +6,10 @@ import pytest
 from django.utils import timezone
 
 from apps.audit.models import AuditLog
+from apps.infra.models import TicketCue
+from apps.plans.domain.vocabulary import IntentionMode, IntentionState
+from apps.plans.models import PlanIntention
+from apps.plans.services.history import beliefs_of
 from apps.plans.services.history import history
 from apps.plans.tests.conftest import handed_off, handoff_run
 from apps.tickets.models import Ticket
@@ -75,3 +79,47 @@ def test_a_simulated_ticket_is_marked_simulated(employee_user):
     resolved(ticket)
 
     assert history.cases()[0].simulated
+
+
+def test_a_ticket_a_live_plan_acted_on_is_no_case(employee_user, make_plan):
+    ticket = handed_off(employee_user)
+    run = handoff_run(ticket)
+    PlanIntention.objects.create(
+        ticket=ticket,
+        plan=make_plan(),
+        cue_run=run,
+        resource_id="srv-1",
+        project_id="proj-1",
+        mode=IntentionMode.LIVE.value,
+        state=IntentionState.SUCCEEDED.value,
+    )
+    resolved(ticket)
+
+    assert history.cases() == []
+
+
+def test_a_server_with_no_fault_cue_has_an_unknown_fault(employee_user):
+    run = handoff_run(handed_off(employee_user))
+    TicketCue.objects.filter(run=run, template="server.fault").delete()
+
+    [server] = beliefs_of(run)
+
+    assert server.get("server.fault.present") is None
+
+
+def test_the_changes_cue_stored_on_the_resource_is_read(employee_user):
+    run = handoff_run(handed_off(employee_user))
+    resource = run.resources.get()
+    TicketCue.objects.create(
+        run=run,
+        resource=resource,
+        seq=99,
+        template="context.changes",
+        status="empty",
+        summary="no failed changes",
+        evidence={},
+    )
+
+    [server] = beliefs_of(run)
+
+    assert server.get("context.changes.concern") == "none"

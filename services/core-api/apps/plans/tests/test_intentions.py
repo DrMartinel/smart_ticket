@@ -52,6 +52,16 @@ def test_the_flag_off_starts_nothing(employee_user, make_plan, cloud):
     assert cloud.started == [] and not PlanIntention.objects.exists()
 
 
+def test_the_flag_off_still_watches_shadow_plans(employee_user, make_plan, cloud):
+    make_plan(PlanState.SHADOW)
+    flags_off(FlagBranch.RUNBOOK_AUTO)
+
+    consider(handoff_run(handed_off(employee_user)))
+
+    assert cloud.started == []
+    assert PlanIntention.objects.get().mode == IntentionMode.SHADOW
+
+
 def test_a_mass_incident_ticket_gets_no_intention(employee_user, make_plan, cloud):
     make_plan()
     ticket = handed_off(employee_user)
@@ -83,6 +93,9 @@ def test_two_stopped_servers_start_neither(employee_user, make_plan, cloud):
 
     assert cloud.started == []
     assert AuditLog.objects.filter(event="plan_skipped").exists()
+    assert TicketComment.objects.filter(
+        body_masked__contains=ReasonCode.PLAN_AMBIGUOUS.value
+    ).exists()
 
 
 def test_a_faulted_server_is_not_started(employee_user, make_plan, cloud):
@@ -249,3 +262,70 @@ def test_a_plan_never_resolves_the_ticket(employee_user, make_plan, cloud):
 
     intention.ticket.refresh_from_db()
     assert intention.ticket.resolved_at is None
+
+
+def test_a_plan_whose_person_was_deactivated_sends_nothing(
+    employee_user, manager_user, make_plan, cloud
+):
+    make_plan()
+    manager_user.is_active = False
+    manager_user.save(update_fields=["is_active"])
+
+    consider(handoff_run(handed_off(employee_user)))
+
+    assert cloud.started == []
+    intention = PlanIntention.objects.get()
+    assert intention.state == IntentionState.SEND_FAILED
+    assert intention.reason_code == ReasonCode.RUNBOOK_SEND_FAILED
+
+
+def test_a_plan_whose_person_cannot_change_the_cloud_sends_nothing(
+    employee_user, security_user, make_plan, cloud
+):
+    plan = make_plan()
+    plan.made_live_by = security_user
+    plan.save(update_fields=["made_live_by"])
+
+    consider(handoff_run(handed_off(employee_user)))
+
+    assert cloud.started == []
+    assert PlanIntention.objects.get().state == IntentionState.SEND_FAILED
+
+
+def test_a_live_intention_stuck_pending_is_handed_to_a_person(employee_user, make_plan, settings):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    plan = make_plan()
+    run = handoff_run(handed_off(employee_user))
+    intention = PlanIntention.objects.create(
+        ticket=run.ticket,
+        plan=plan,
+        cue_run=run,
+        resource_id="srv-1",
+        project_id="proj-1",
+        mode=IntentionMode.LIVE.value,
+        state=IntentionState.PENDING.value,
+    )
+    minutes = settings.THRESHOLDS.plans.goal_check_timeout_minutes + 1
+    PlanIntention.objects.filter(pk=intention.pk).update(
+        created_at=timezone.now() - timedelta(minutes=minutes)
+    )
+
+    assert intentions.sweep() == 1
+
+    intention.refresh_from_db()
+    assert intention.state == IntentionState.OUTCOME_UNKNOWN
+    assert intention.reason_code == ReasonCode.RUNBOOK_OUTCOME_UNKNOWN
+
+
+def test_a_judged_intention_is_not_judged_again_by_the_sweep(employee_user, make_plan, cloud):
+    intention = sent(employee_user, make_plan, cloud)
+    stale = PlanIntention.objects.get(pk=intention.pk)
+
+    intentions.judge(intention, recheck_run(intention.cue_run, "ACTIVE", "cleared"))
+    moved = intentions.fail(stale, IntentionState.GOAL_NOT_REACHED, "late")
+
+    assert moved is False
+    assert PlanIntention.objects.get(pk=intention.pk).state == IntentionState.SUCCEEDED

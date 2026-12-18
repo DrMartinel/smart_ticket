@@ -1254,3 +1254,15 @@ guard and that comment is later trimmed, the entry is the record.
   *`test_the_drafter_sees_only_training_failures_and_no_ticket`.*
 - **History counts only `human` starts as what staff did.** Counting a plan's own `system` start would
   let a plan's fires label themselves correct. *`test_a_plan_s_own_start_is_not_what_staff_did`.*
+- **A ticket a live plan acted on is no history case** (`History.cases`). Its staff did nothing, so it
+  would score as a false fire and, at precision 1.0, refuse every later version.
+  *`test_a_ticket_a_live_plan_acted_on_is_no_case`.*
+- **A plan re-checks the person who turned it live before each act** (`Intentions.refusal`). A plan
+  outlives its approver; acting as someone deactivated or without `infra:operate` would change a
+  cloud they could not. *`test_a_plan_whose_person_was_deactivated_sends_nothing`.*
+- **Intentions move only from the state they were read in** (`Intentions.move`). The sweep and the
+  re-check can judge one intention at once; an unconditional save would tell a person twice, or undo
+  a success. *`test_a_judged_intention_is_not_judged_again_by_the_sweep`.*
+- **`runbook_auto` gates only the live act.** Gating shadow with it would let a plan turn live
+  after a shadow period in which nothing was watched.
+  *`test_the_flag_off_still_watches_shadow_plans`.*

@@ -100,7 +100,6 @@ def test_an_unknown_belief_satisfies_no_predicate() -> None:
 @pytest.mark.parametrize(
     ("guards", "skip"),
     [
-        (Guards(False, True, False, False, True), Skip.FLAG_OFF),
         (Guards(True, False, False, False, True), Skip.TICKET_NOT_OPEN),
         (Guards(True, True, True, False, True), Skip.SECURITY_HOLD),
         (Guards(True, True, False, True, True), Skip.MASS_INCIDENT),
@@ -122,6 +121,12 @@ def test_a_shadow_plan_is_never_the_live_pick() -> None:
     chosen = select([plan(state=PlanState.SHADOW)], [server()], OPEN, BOUNDS)
     assert chosen.live is None and chosen.skip is Skip.NO_PLAN_APPLIES
     assert len(chosen.shadow) == 1
+
+
+def test_the_flag_off_still_records_shadow_picks_but_no_live_one() -> None:
+    off = Guards(False, True, False, False, True)
+    chosen = select([plan(), plan(state=PlanState.SHADOW, code="b")], [server()], off, BOUNDS)
+    assert chosen.live is None and chosen.skip is Skip.FLAG_OFF and len(chosen.shadow) == 1
 
 
 def test_two_applicable_plans_select_none() -> None:

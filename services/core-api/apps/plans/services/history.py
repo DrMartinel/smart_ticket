@@ -3,6 +3,8 @@ and what staff did (F23 BR-F23-01, BR-F23-12)."""
 
 from __future__ import annotations
 
+import uuid
+from collections import defaultdict
 from datetime import timedelta
 
 from django.conf import settings
@@ -12,15 +14,18 @@ from django.utils import timezone
 from apps.audit.models import AuditLog
 from apps.infra.domain.vocabulary import CueRunOutcome, ResourceKind
 from apps.infra.models import CueRun
+from apps.lifecycle.domain.vocabulary import PipelineStatus
 from apps.plans.domain.beliefs import CueRow, ResourceBeliefs, resource_beliefs
 from apps.plans.domain.replay import Case
+from apps.plans.domain.vocabulary import IntentionMode
+from apps.review.models import ReviewItem
 from apps.tickets.models import Ticket
 
 
 def beliefs_of(run: CueRun) -> list[ResourceBeliefs]:
     """The verified beliefs about each resource `run` linked, in link order."""
-    resources = list(run.resources.order_by("seq"))
-    cues = list(run.cues.order_by("seq"))
+    resources = sorted(run.resources.all(), key=lambda r: r.seq)
+    cues = sorted(run.cues.all(), key=lambda c: c.seq)
     ticket_wide: list[CueRow] = [
         (c.template, c.status, c.evidence) for c in cues if c.resource_id is None
     ]
@@ -52,20 +57,21 @@ class History:
             .first()
         )
 
-    def started(self, ticket: Ticket) -> frozenset[str]:
-        """The servers a person started for the ticket, by the audit trail."""
+    def started(self, ticket_ids: list[uuid.UUID]) -> dict[uuid.UUID, frozenset[str]]:
+        """The servers a person started for each ticket, by the audit trail."""
         rows = AuditLog.objects.filter(
-            ticket_id=ticket.id, event="infra_change", actor_type="human"
-        ).values_list("payload", flat=True)
-        return frozenset(
-            str(p.get("target_id"))
-            for p in rows
-            if p.get("change") == "start" and p.get("outcome") == "done"
-        )
+            ticket_id__in=ticket_ids, event="infra_change", actor_type="human"
+        ).values_list("ticket_id", "payload")
+        found: dict[uuid.UUID, set[str]] = defaultdict(set)
+        for ticket_id, p in rows:
+            if ticket_id and p.get("change") == "start" and p.get("outcome") == "done":
+                found[ticket_id].add(str(p.get("target_id")))
+        return {t: frozenset(found.get(t, ())) for t in ticket_ids}
 
     def cases(self) -> list[Case]:
         """Resolved tickets of the last `plans.history_days`, newest first, at most
-        `plans.max_cases`, each with its handoff beliefs and what staff did."""
+        `plans.max_cases`, each with its handoff beliefs and what staff did; a ticket a live plan
+        acted on is not one."""
         caps = settings.THRESHOLDS.plans
         since = timezone.now() - timedelta(days=caps.history_days)
         latest_run = (
@@ -75,28 +81,37 @@ class History:
             .order_by("-started_at")
             .values("pk")[:1]
         )
-        tickets = (
+        tickets = list(
             Ticket.objects.filter(resolved_at__isnull=False, created_at__gte=since)
+            .exclude(plan_intentions__mode=IntentionMode.LIVE.value)
             .annotate(handoff_run=Subquery(latest_run))
             .filter(handoff_run__isnull=False)
-            .select_related("reporter")
             .order_by("-created_at")[: caps.max_cases]
         )
-        runs = CueRun.objects.in_bulk([t.handoff_run for t in tickets])
-        return [self.case(ticket, runs[ticket.handoff_run]) for ticket in tickets]
-
-    def case(self, ticket: Ticket, run: CueRun) -> Case:
-        return Case(
-            ticket=ticket.public_id,
-            created_at=ticket.created_at,
-            requester=str(ticket.reporter_id),
-            incident=str(ticket.incident_id) if ticket.incident_id else None,
-            simulated=ticket.is_simulated,
-            held_by_security=ticket.is_held_by_security(),
-            resources=tuple(beliefs_of(run)),
-            started=self.started(ticket),
-            solved=ticket.reopened_count == 0,
+        ids = [t.id for t in tickets]
+        runs = CueRun.objects.prefetch_related("resources", "cues").in_bulk(
+            [t.handoff_run for t in tickets]
         )
+        started = self.started(ids)
+        held = set(
+            ReviewItem.objects.open_security()
+            .filter(ticket_id__in=ids)
+            .values_list("ticket_id", flat=True)
+        )
+        return [
+            Case(
+                ticket=t.public_id,
+                created_at=t.created_at,
+                requester=str(t.reporter_id),
+                incident=str(t.incident_id) if t.incident_id else None,
+                simulated=t.is_simulated,
+                held_by_security=t.status == PipelineStatus.BLOCKED.value or t.id in held,
+                resources=tuple(beliefs_of(runs[t.handoff_run])),
+                started=started[t.id],
+                solved=t.reopened_count == 0,
+            )
+            for t in tickets
+        ]
 
 
 history = History()
