@@ -1266,6 +1266,14 @@ guard and that comment is later trimmed, the entry is the record.
 - **Intentions move only from the state they were read in** (`Intentions.move`). The sweep and the
   re-check can judge one intention at once; an unconditional save would tell a person twice, or undo
   a success. *`test_a_judged_intention_is_not_judged_again_by_the_sweep`.*
+- **A plan that needs a person raises `plan.needs_person`, not `runbook.finished`.** The latter goes only
+  to the assignee, and an unassigned ticket's failure would tell nobody; `plan.needs_person` also reaches
+  the team lead and the person who turned the plan live, who always exists.
+  *`test_a_failed_plan_on_an_unassigned_ticket_reaches_the_person_who_turned_it_live`.*
+- **The loop prunes predicates below `plans.min_predicate_impact`** (`PlanLoops.prune`), the floor approval
+  holds every predicate to. Without it a context that replays perfectly but carries one idle predicate can
+  never be approved, and the loop stops at `no_gain` without drafting the fix.
+  *`test_the_loop_prunes_a_predicate_that_changes_too_few_cases`.*
 - **`runbook_auto` gates only the live act.** Gating shadow with it would let a plan turn live
   after a shadow period in which nothing was watched.
   *`test_the_flag_off_still_watches_shadow_plans`.*

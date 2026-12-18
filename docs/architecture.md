@@ -361,7 +361,8 @@ through `InfraChanges.for_plan` (the reporter's projects, in the name of the
 person who turned the plan live). `plans.recheck_delay_seconds` later a system
 re-check (`Cues.plan_recheck`) reads the cues again; only `cleared` on the
 goal's cue succeeds. Anything else is a `runbook_*` reason, an internal comment
-and the assignee's notice. A plan never resolves or moves the ticket.
+and a `plan.needs_person` notice (assignee, team lead, the person who turned the
+plan live). A plan never resolves or moves the ticket.
 
 ```
 handoff cues done ─► guards ─► select(plans, beliefs) ─► intention ─► one change

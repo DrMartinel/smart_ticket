@@ -1,6 +1,7 @@
 # ADR-0079: A runbook runs by itself only when a live plan's context holds on verified beliefs
 
-**Status:** Proposed (2026-12-18; the owner chose the design 2026-12-17..18, F23 §k)
+**Status:** Accepted (2026-12-18; the owner chose the design 2026-12-17..18, F23 §k, and asked for TODO 48 to be
+completed before merge, its acceptance included)
 **Date:** 2026-12-18
 **Supersedes:** ADR-0072 decision "a runbook never runs by itself", and hard rule 7 as worded in CLAUDE.md
 **Builds on:** ADR-0001 (the LLM proposes, code decides), ADR-0003 and ADR-0071 (no self-confidence decides),
@@ -71,7 +72,9 @@ ADR-0075), intentions (`runbook_executions`) and a hand-off to people.
    (a system re-check over the reporter's projects) and compares. `cleared` → the intention succeeds and an internal
    comment says what was done and seen. Anything else (`still`, `worse`, `unknown`, a failed send, a lost answer)
    → `runbook_goal_not_reached` / `runbook_send_failed` / `runbook_outcome_unknown`, an internal comment and a
-   notification to the ticket's assignee or team. The ticket is never resolved by a plan.
+   `plan.needs_person` notice to the ticket's assignee, its team lead and the person who turned the plan live (who
+   always exists, so an unassigned ticket still reaches someone). A success raises `runbook.finished` to the
+   assignee. The ticket is never resolved by a plan.
 9. **The offline loop drafts; core-api decides.** Like a category's eval run (`CategoryEvalRun`), a `plan_loop_runs`
    row started from Admin runs on a worker: core-api harvests resolved tickets with their handoff
    beliefs and what staff did, splits them by time (newest → holdout, incident and requester groups kept whole,

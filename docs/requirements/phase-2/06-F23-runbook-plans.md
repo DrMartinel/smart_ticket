@@ -1,13 +1,14 @@
 # 6. F23 Runbook plans: a runbook runs when verified beliefs call for it — NEW
 
 Should · Wave 11 · implements
-[ADR-0079](../../adr/0079-a-runbook-runs-only-when-a-plan-s-context-holds-on-verified-beliefs.md) (Proposed) ·
+[ADR-0079](../../adr/0079-a-runbook-runs-only-when-a-plan-s-context-holds-on-verified-beliefs.md) (Accepted) ·
 supersedes ADR-0072's "never by itself" · builds on [F12](06-F12-runbooks.md) / ADR-0038 (catalog, executors),
 [F17](06-F17-infra.md) / ADR-0048, ADR-0074, ADR-0075 (cues, verdicts, re-checks), [F9](06-F9-rollout-control.md) /
 ADR-0051 (flags).
 
-**Status:** Proposed, 2026-12-18. The owner decided §k on 2026-12-17..18. Built 2026-12-18 on
-`claude/belief-edge-system-arch-1c98c0`: unit tests pass; no live check, eval or browser check has run (TODO 48).
+**Status:** Accepted, 2026-12-18. The owner decided §k on 2026-12-17..18. Built 2026-12-18 on
+`claude/belief-edge-system-arch-1c98c0`; checked live on cloud-sim and in the console, and the drafter's first eval
+has run (TODO 48).
 
 ## a. Problem & goal
 

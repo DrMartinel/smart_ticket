@@ -1037,18 +1037,19 @@ AC-F22-01..07 pass, the draft has been checked in a browser, and the eval suite 
 
 ## 48. F23 Runbook plans: what is left after the build
 
-**Priority:** High · **ADR:** [0079](adr/0079-a-runbook-runs-only-when-a-plan-s-context-holds-on-verified-beliefs.md) (Proposed 2026-12-18) · **Spec:** [F23](requirements/phase-2/06-F23-runbook-plans.md)
+**Priority:** Low · **ADR:** [0079](adr/0079-a-runbook-runs-only-when-a-plan-s-context-holds-on-verified-beliefs.md) (Accepted 2026-12-18) · **Spec:** [F23](requirements/phase-2/06-F23-runbook-plans.md)
 
 ### Work
 
 1. ~~Answer F23 §k, write ADR-0079, build in F23 §n's order.~~ Built 2026-12-18 on `claude/belief-edge-system-arch-1c98c0`; unit tests pass.
-2. Accept ADR-0079 (the owner), since it changes hard rule 7.
-3. Rebuild core-api, the workers, ai-engine and the console (`migrate` runs at start; copy the `PLAN_DRAFT_*` lines from `.env.example` into `.env`). In a browser: Admin → Settings → Runbooks › Plans lists `start_stopped_server` v1 in draft; Approve is refused while history is thin (`plan_replay_failed`, the evaluations kept); a loop run from the page ends with a drafted version.
-4. A live check on the cloud simulator: approve `RB-START-SERVER` in the catalog, put a plan in shadow, stop a server, hand off a ticket naming it, and see a shadow intention; then a live one sends one `start`, the system re-check reads `cleared`, and the ticket gets the comment and the assignee the notice. Repeat with the server faulted (no intention) and with cloud-sim refusing the start (`runbook_send_failed`).
-5. History: the loop needs resolved tickets with stored handoff cues and staff `start` changes. Run simulated weeks (`tools/simulate`) so train and validation fill; the holdout needs real tickets (`is_simulated` is false). The last simulated day is not shifted, so `shift_sim_time` never marks it; mark it or exclude it before relying on the holdout.
-6. Run `plan_draft.v1` through an eval (none exists) and record it in `evals/HISTORY.md`.
-7. The console's Plans page edits a context as JSON; a predicate builder from `/api/plans/catalog` would avoid typos the lint refuses.
+2. ~~Accept ADR-0079.~~ Accepted 2026-12-18 at the owner's request to finish this item before merge.
+3. ~~Browser check.~~ Done 2026-12-18 on a separate compose project with cloud-sim: Runbooks › Plans listed v1 in draft, Approve was refused with the evaluations kept, a loop run from the page drafted v2, Approve, Turn live (disabled until the shadow ends) and the predicate builder worked. It found that the page asked for reasons with `window.prompt` (now a dialog).
+4. ~~Live check on cloud-sim.~~ Done 2026-12-18: a shadow intention sent nothing; a live one sent one `start` (audited `system` with the plan's name), the system re-check read `cleared` and the intention succeeded with two internal comments; with the server's host down nothing was selected; with the customer's domain suspended the start was refused (`runbook_send_failed`, a comment, a `plan.needs_person` notice). It found three bugs, all fixed: `RB-START-SERVER`'s seed failed the catalog's own check, the loop never pruned weak predicates (so the seeded v1, whose fault predicate changes no case, could never be approved), and a failure on an unassigned ticket notified nobody. The 14-day shadow was stood in for by moving `shadow_started_at` back.
+5. History. ~~The last simulated day is never marked `is_simulated`.~~ Fixed (`shift_sim_time --days 0`, called after the last day). The live check built its history from 48 real tickets through the cue path instead of running `tools/simulate`; a simulated-weeks run has not been made with F23 in place.
+6. ~~Run `plan_draft.v1` through an eval.~~ First run 2026-12-18 (`evals/HISTORY.md`): 8/8 on lint, improvement and exact fix, 3 runs of 3. Its follow-ups (noisy and inexpressible scenarios, a run on real history) are open.
+7. ~~A predicate builder.~~ Done: New version edits the context as rows from `/api/plans/catalog`.
+8. Approve `RB-START-SERVER` in the catalog on the dev database (Admin → Runbooks) and run the loop there once resolved tickets with handoff cues exist; until then no plan can be approved there.
 
 ### Done when
 
-ADR-0079 is accepted, a plan has gone draft → shadow → live on the simulator with a checked goal, and the drafter's eval has run once.
+~~ADR-0079 is accepted, a plan has gone draft → shadow → live on the simulator with a checked goal, and the drafter's eval has run once.~~ Done 2026-12-18. Items 5 (a simulated-weeks run), 6's follow-ups and 8 remain, none blocking.
