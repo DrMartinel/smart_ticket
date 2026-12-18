@@ -89,7 +89,9 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument("--since", required=True, help="ISO time the simulated day started")
-        parser.add_argument("--days", type=int, required=True, help="whole days to move back")
+        parser.add_argument(
+            "--days", type=int, required=True, help="whole days to move back; 0 only marks"
+        )
         parser.add_argument("--yes", action="store_true", help="confirm the database is disposable")
 
     def handle(self, *args: Any, **options: Any) -> None:
@@ -97,8 +99,8 @@ class Command(BaseCommand):
             raise CommandError(f"refused: {settings.SETTINGS_MODULE} is not a development setting")
         if not options["yes"]:
             raise CommandError("refused: pass --yes to rewrite this database's timestamps")
-        if options["days"] < 1:
-            raise CommandError("refused: --days must be at least 1")
+        if options["days"] < 0:
+            raise CommandError("refused: --days must not be negative")
         since = datetime.fromisoformat(options["since"])
         if since.tzinfo is None:
             raise CommandError("refused: --since needs a timezone")
@@ -107,6 +109,8 @@ class Command(BaseCommand):
                 'UPDATE "tickets" SET is_simulated = true WHERE created_at >= %s', [since]
             )
             self.stdout.write(f"tickets marked simulated: {cursor.rowcount}")
+        if options["days"] == 0:
+            return
         moved = shift_since(since, options["days"])
         for table, rows in sorted(moved.items()):
             self.stdout.write(f"{table}: {rows}")

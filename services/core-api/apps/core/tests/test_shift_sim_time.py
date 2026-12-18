@@ -101,3 +101,21 @@ def test_shift_marks_the_day_s_tickets_simulated_and_no_older_one(employee_user)
     old.refresh_from_db()
     new.refresh_from_db()
     assert new.is_simulated and not old.is_simulated
+
+
+def test_the_last_day_is_marked_simulated_without_moving(employee_user):
+    from apps.infra.tests.test_cues import opened
+    from apps.tickets.models import Ticket
+
+    ticket = opened(employee_user, "last day")
+    Ticket.objects.filter(pk=ticket.pk).update(created_at=SINCE + timedelta(hours=1))
+
+    call_command("shift_sim_time", since=SINCE.isoformat(), days=0, yes=True)
+
+    ticket.refresh_from_db()
+    assert ticket.is_simulated and ticket.created_at == SINCE + timedelta(hours=1)
+
+
+def test_shift_refuses_negative_days(sim_rows):
+    with pytest.raises(CommandError):
+        call_command("shift_sim_time", since=SINCE.isoformat(), days=-1, yes=True)

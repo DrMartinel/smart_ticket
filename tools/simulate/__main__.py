@@ -153,7 +153,7 @@ def main() -> None:
                 company.run_day(day)
             finally:
                 back = args.days - day.number
-                if back and args.shift != "none":
+                if args.shift != "none":
                     world.tell(
                         f"shifting day {day.number} back {back} days: {shift(since, back, args.shift)}"
                     )
