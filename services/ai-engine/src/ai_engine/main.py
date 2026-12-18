@@ -47,12 +47,15 @@ from ai_engine.schemas import (
     KbSearchResponse,
     PiiDetectRequest,
     PiiDetectResponse,
+    PlanDraftRequest,
+    PlanDraftResponse,
     ReplyDraftRequest,
     ReplyDraftResponse,
     TicketDraftRequest,
     TicketDraftResponse,
 )
 from ai_engine.agent.ticket_draft import TicketDraftError, ticket_drafter
+from ai_engine.plan_draft import PlanDraftError, plan_drafter
 from ai_engine.reply_draft import ReplyDraftError, reply_drafter
 from ai_engine.ticket_brief import TicketBriefError, ticket_briefer
 from ai_engine.graph.agent import agent_graph, recursion_limit
@@ -288,6 +291,17 @@ def classify_batch_endpoint(req: ClassifyBatchRequest) -> ClassifyBatchResponse:
         logger.warning("classify batch failed: %s", type(e).__name__)
         raise HTTPException(status_code=502, detail="classify batch failed") from e
     return ClassifyBatchResponse(results=results, jev_calls=jev_calls)
+
+
+@app.post("/v1/plans/draft", response_model=PlanDraftResponse)
+def plan_draft(req: PlanDraftRequest) -> PlanDraftResponse:
+    """A proposed context for a runbook plan from its training failures (F23, ADR-0079); a 502
+    when the model wrote no valid draft."""
+    try:
+        return plan_drafter.draft(req)
+    except PlanDraftError as e:
+        logger.warning("plan draft failed: %s", e)
+        raise HTTPException(status_code=502, detail="plan draft failed") from e
 
 
 @app.post("/v1/optimize-category-description", response_model=CategoryOptimizeResponse)

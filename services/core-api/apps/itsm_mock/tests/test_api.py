@@ -31,6 +31,7 @@ class TestCatalog:
             "RB-UNLOCK-ACCOUNT",
             "RB-GRANT-ACCESS",
             "RB-RESTART-SERVICE",
+            "RB-START-SERVER",
         }
         assert not any(r["runnable"] for r in rows.values())
         assert rows["RB-GRANT-ACCESS"]["risk"] == "high"

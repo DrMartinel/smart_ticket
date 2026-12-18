@@ -42,6 +42,7 @@ class RunbookRefusal(StrEnum):
     BAD_CALLBACK_TOKEN = "bad_callback_token"
     RUNBOOK_EXISTS = "runbook_exists"
     ALREADY_LIVE = "already_live"
+    PLAN_ONLY = "runbook_plan_only"
 
 
 class RunbookError(CodedError):
@@ -335,6 +336,33 @@ class N8nExecutor(Executor):
         return Outcome(ExecutionState.FAILED, error=message)
 
 
+# ── the cloud ──
+
+PLAN_CHANGES = frozenset({"start"})
+
+
+class InfraExecutor(Executor):
+    """A cloud change that only a live runbook plan sends (ADR-0079); a person makes the same
+    change from the ticket's cloud page."""
+
+    kind = ExecutorKind.INFRA
+
+    def config_errors(self, config: dict[str, Any]) -> list[str]:
+        if config.get("change") not in PLAN_CHANGES:
+            return [f"config.change must be one of {sorted(PLAN_CHANGES)}"]
+        return []
+
+    def check_payload(self, config: dict[str, Any], payload: dict[str, Any]) -> None:
+        raise RunbookError(
+            409,
+            RunbookRefusal.PLAN_ONLY,
+            "a cloud runbook runs only through a live plan; make the change from the ticket",
+        )
+
+    def run(self, execution: RunbookExecution) -> Outcome:
+        return Outcome(ExecutionState.FAILED, error="a cloud runbook runs only through a plan")
+
+
 EXECUTORS: dict[ExecutorKind, Executor] = {
-    e.kind: e for e in (KeycloakExecutor(), N8nExecutor(), MockExecutor())
+    e.kind: e for e in (KeycloakExecutor(), N8nExecutor(), MockExecutor(), InfraExecutor())
 }

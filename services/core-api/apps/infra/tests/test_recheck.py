@@ -175,3 +175,35 @@ def test_a_recheck_reads_only_the_recent_window_not_the_whole_incident(
     minutes = settings.THRESHOLDS.cues.recheck_window_minutes
     assert run.window_end - run.window_start == timedelta(minutes=minutes)
     assert source.window_start < run.window_start
+
+
+def test_a_plan_recheck_reads_again_over_the_reporter_s_projects_with_no_person(
+    lan, backends, queued, monkeypatch
+):
+    from apps.infra import tasks as infra_tasks
+
+    monkeypatch.setattr(
+        infra_tasks.plan_recheck_cues,
+        "delay",
+        lambda r: infra_tasks.plan_recheck_cues.apply(args=(r,)),
+    )
+    ticket = hand_off(opened(lan, "db-01 chậm"))
+    source = run_of(ticket)
+
+    with TestCase.captureOnCommitCallbacks(execute=True):
+        run = cues_service.cues.plan_recheck(ticket, source)
+
+    run.refresh_from_db()
+    assert run.started_by_id is None and run.rechecks_id == source.id
+    assert run.outcome == CueRunOutcome.DONE
+    assert run.cues.count() == source.cues.count()
+
+
+def test_a_person_s_recheck_ignores_a_plan_s_run(lan, technician_user, backends, queued):
+    ticket = hand_off(opened(lan, "db-01 chậm"))
+    run = CueRun.objects.create(ticket=ticket, rechecks=run_of(ticket))
+
+    cues_service.cues.collect_recheck(run.id)
+
+    run.refresh_from_db()
+    assert run.outcome == CueRunOutcome.RUNNING

@@ -525,6 +525,9 @@ class Cues:
         )
         if created:
             self.finish(run, lambda: self.handoff_outcome(run))
+            from apps.plans.services.intentions import intentions
+
+            intentions.on_handoff_cues(run)
 
     def handoff_outcome(self, run: CueRun) -> CueRunOutcome:
         """Links the resources the ticket names among its reporter's Keystone projects and runs
@@ -767,16 +770,69 @@ class Cues:
         ):
             logger.warning("infra: %s can no longer read run %s", person, run.id)
             return CueRunOutcome.FAILED
+        log = QueryLog(person, InfraVia.HUMAN, ticket=run.ticket)
+        return self.repeat_run(run, source, log, InfraScope.all(), Surface.STAFF)
+
+    def plan_recheck(self, ticket: Ticket, source: CueRun) -> CueRun:
+        """Queues a run with no person that reads again the cues of the handoff run `source`
+        over the reporter's own projects, for a plan's goal check (ADR-0079)."""
+        run = CueRun.objects.create(ticket=ticket, rechecks=source)
+        from apps.infra import tasks
+
+        run_id = str(run.id)
+        transaction.on_commit(lambda: tasks.plan_recheck_cues.delay(run_id), robust=True)
+        return run
+
+    def collect_plan_recheck(self, run_id: uuid.UUID) -> None:
+        """Runs a plan's re-check once; leaves one past `running`, or with cues, as it is."""
+        run = (
+            CueRun.objects.select_related("ticket__reporter", "rechecks")
+            .filter(
+                pk=run_id,
+                outcome=CueRunOutcome.RUNNING.value,
+                started_by__isnull=True,
+                rechecks__isnull=False,
+            )
+            .first()
+        )
+        if run is not None and not run.cues.exists():
+            self.finish(run, lambda: self.plan_recheck_outcome(run))
+            from apps.plans.services.intentions import intentions
+
+            intentions.on_recheck_done(run)
+
+    def plan_recheck_outcome(self, run: CueRun) -> CueRunOutcome:
+        """Reads again the cues of the run `run` repeats over the reporter's Keystone projects,
+        as a cue read with no actor."""
+        source = run.rechecks
+        assert source is not None
+        ticket = run.ticket
+        log = QueryLog.of_cues(ticket)
+        started = time.monotonic()
+        try:
+            projects = member_projects(ticket.reporter, cue_openstack())
+        except BackendUnavailable as e:
+            logger.warning("infra: plan re-check scope for %s unavailable: %s", ticket.public_id, e)
+            log.scope_unavailable(started)
+            return CueRunOutcome.SCOPE_UNAVAILABLE
+        if not projects:
+            return CueRunOutcome.NO_CLOUD_USER
+        scope = InfraScope(everything=False, project_ids=projects)
+        return self.repeat_run(run, source, log, scope, Surface.CUSTOMER)
+
+    def repeat_run(
+        self, run: CueRun, source: CueRun, log: QueryLog, scope: InfraScope, surface: Surface
+    ) -> CueRunOutcome:
+        """Reads again every cue of `source` into `run`, within `scope`."""
         self.open_window(run, run.ticket)
-        log, cloud = QueryLog(person, InfraVia.HUMAN, ticket=run.ticket), cue_openstack()
-        scope = InfraScope.all()
+        cloud = cue_openstack()
         inventory = Inventory(log, scope, cloud, cue_alertmanager())
         collector = Collector(
             run,
             log,
             inventory,
             Observability(
-                log, scope, Catalog(Surface.STAFF), cloud, cue_prometheus(), cue_elasticsearch()
+                log, scope, Catalog(surface), cloud, cue_prometheus(), cue_elasticsearch()
             ),
             Clock(Calendar.objects.default_zone()),
             Context(log, scope, cloud),

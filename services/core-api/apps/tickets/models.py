@@ -466,6 +466,13 @@ class TicketManager(models.Manager["Ticket"]):
         )
         return self.unheld(tickets, user)
 
+    def security_hold(self) -> models.Q:
+        """A ticket security holds: blocked, or with an open item in a security queue (F8)."""
+        from apps.review.models import ReviewItem
+
+        open_item = ReviewItem.objects.open_security().filter(ticket=models.OuterRef("pk"))
+        return models.Q(status=PipelineStatus.BLOCKED.value) | models.Q(models.Exists(open_item))
+
     def unheld(self, tickets: QuerySet[Ticket], user: User) -> QuerySet[Ticket]:
         """`tickets` without security's holds, unless `user` works security's queue."""
         from apps.accounts.domain.access import Access
@@ -912,6 +919,8 @@ class Ticket(BaseModel):
     )
     resolved_at = models.DateTimeField(null=True, blank=True)
     reopened_count = models.SmallIntegerField(default=0)  # the most important metric
+    # Written by a simulated day and moved back by `shift_sim_time` (ADR-0070, F23 BR-F23-12).
+    is_simulated = models.BooleanField(default=False)
     # How many times the ticket has entered a completed status; ratings are per value (BR-F3-10).
     resolution_seq = models.SmallIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -1003,7 +1012,7 @@ class Ticket(BaseModel):
 
     def is_held_by_security(self) -> bool:
         """Whether security holds the ticket: blocked, or with an open item in a security queue
-        (F8)."""
+        (F8, `TicketManager.security_hold`)."""
         from apps.review.models import ReviewItem
 
         return (

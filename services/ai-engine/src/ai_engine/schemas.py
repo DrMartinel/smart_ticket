@@ -300,3 +300,46 @@ from ai_engine.graph.nodes.classify_category.schemas import (  # noqa: E402, F40
     SeedReviewSummaryOut,
     SyntheticSeedOut,
 )
+
+
+# --- Runbook plan drafting (F23, ADR-0079) ---------------------------------
+# Mirrored in core-api `infrastructure/dtos.py`; change both in the same PR (hard rule 4).
+
+
+class PlanBeliefOption(BaseModel):
+    """One verified belief a plan's context may read."""
+
+    name: str
+    kind: Literal["enum", "bool", "number"]
+    values: list[str] = Field(default_factory=list)
+    ops: list[str] = Field(default_factory=list)
+    meaning: str = ""
+
+
+class PlanFailure(BaseModel):
+    """A training case the current context got wrong: the beliefs about each linked resource."""
+
+    kind: Literal["false_fire", "miss"]
+    resources: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class PlanDraftRequest(BaseModel):
+    goal: str
+    goal_meaning: str
+    beliefs: list[PlanBeliefOption] = Field(min_length=1)
+    bounds: list[str] = Field(default_factory=list)
+    max_predicates: int = Field(ge=1)
+    current_context: list[dict[str, Any]] = Field(default_factory=list)
+    train_score: dict[str, Any] = Field(default_factory=dict)
+    failures: list[PlanFailure] = Field(default_factory=list)
+    lint_problems: list[str] = Field(default_factory=list)
+
+
+class PlanDraftResponse(BaseModel):
+    proposed_context: list[dict[str, Any]] = Field(default_factory=list)
+    proposed_rationale: str = ""
+    prompt_version: str = ""
+    model: str = ""
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd: float = 0.0

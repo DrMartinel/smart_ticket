@@ -128,6 +128,10 @@ class Settings(BaseSettings):
     reply_draft_client_provider: Literal["vllm", "openai", "deepseek"]
     reply_draft_prompt_version: str
     reply_draft_temperature: float = Field(ge=0)
+    # The offline loop's plan drafter (F23, ADR-0079).
+    plan_draft_client_provider: Literal["vllm", "openai", "deepseek"]
+    plan_draft_prompt_version: str
+    plan_draft_temperature: float = Field(ge=0)
     agent_tool_connect_timeout_sec: float = Field(gt=0)
     agent_tool_read_timeout_sec: float = Field(gt=0)
     agent_ask_poll_interval_sec: float = Field(gt=0)

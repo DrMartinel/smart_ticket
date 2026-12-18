@@ -1,0 +1,176 @@
+# 6. F23 Runbook plans: a runbook runs when verified beliefs call for it — NEW
+
+Should · Wave 11 · implements
+[ADR-0079](../../adr/0079-a-runbook-runs-only-when-a-plan-s-context-holds-on-verified-beliefs.md) (Accepted) ·
+supersedes ADR-0072's "never by itself" · builds on [F12](06-F12-runbooks.md) / ADR-0038 (catalog, executors),
+[F17](06-F17-infra.md) / ADR-0048, ADR-0074, ADR-0075 (cues, verdicts, re-checks), [F9](06-F9-rollout-control.md) /
+ADR-0051 (flags).
+
+**Status:** Accepted, 2026-12-18. The owner decided §k on 2026-12-17..18. Built 2026-12-18 on
+`claude/belief-edge-system-arch-1c98c0`; checked live on cloud-sim and in the console, and the drafter's first eval
+has run (TODO 48).
+
+## a. Problem & goal
+
+The commonest cloud ticket, "my server is down", is often a server in `SHUTOFF`. The cues already read that at
+handoff, and the fix is one Nova `start`. Today a person must read the cue and press the change.
+
+**Goal:** a BDI plan library. A plan says *for goal G, when these verified beliefs hold, run runbook R, and check
+G after*. Code selects a plan only when its whole context holds; the LLM never chooses one. An offline loop drafts
+and revises plan contexts from resolved tickets; a person approves, watches the plan in shadow, and turns it live.
+
+## b. Process flow
+
+```mermaid
+flowchart TD
+  H[Handoff] --> C[Cue run done]
+  C --> G{Safety guards}
+  G -- fail --> N[No intention]
+  G -- pass --> S{select plans}
+  S -- none / ambiguous --> N
+  S -- shadow plan --> SH[Intention: shadow]
+  S -- live plan --> I[Intention: live]
+  I --> X[Send change once]
+  X -- refused / lost --> F[Comment + notify]
+  X -- sent --> R[Re-read cue]
+  R -- cleared --> OK[Succeeded + comment]
+  R -- other --> F
+```
+
+Offline:
+
+```mermaid
+flowchart LR
+  A[Harvest cases] --> B[Split by time]
+  B --> D[Draft context]
+  D --> L[Lint]
+  L --> P[Replay train/val]
+  P -- better --> D
+  P -- cap / no gain --> O[Draft plan]
+  O --> AP[Approve: holdout replay]
+  AP --> SW[Shadow 14 days]
+  SW --> LV[Person turns live]
+```
+
+## c. State changes
+
+- `runbook_plans.state`: `draft → approved → shadow → live → retired`. `approved` is a passing replay recorded;
+  approving moves straight on to `shadow` (`shadow_started_at`).
+- `plan_intentions.state`: `shadow` (terminal) · `pending → sent → succeeded | goal_not_reached` ·
+  `pending → send_failed | outcome_unknown`.
+
+## d. Use cases
+
+1. **UC-F23-01** A ticket about a stopped server is handed off; the cue reads `SHUTOFF`; the live plan
+   `start_stopped_server` starts it; the re-read shows `ACTIVE`; the ticket gets an internal note.
+2. **UC-F23-02** Same, but the server goes back to `SHUTOFF`: `runbook_goal_not_reached`, the assignee is told.
+3. **UC-F23-03** A plan in shadow records "would have started srv-x" and sends nothing.
+4. **UC-F23-04** An engineer runs the offline loop, gets a draft, approves it in Admin; core-api replays it on the
+   holdout and refuses (precision 0.92).
+5. **UC-F23-05** A manager edits a live plan's context: a new draft version is made; the live version keeps running
+   until the new one is live.
+
+## e. Business rules
+
+- **BR-F23-01** Beliefs are verified only: handoff cue evidence and verdicts, the resource's linked project, the
+  ticket's incident link and status, plan run history. No `proposed_*`, category, signal or description.
+- **BR-F23-02** Goals are a closed enum with a success condition in code. Only `server_running` exists.
+- **BR-F23-03** A context predicate is `{belief, op, value}`: `belief` from `BELIEFS`, `op` from `OPS`, `value` an
+  enum member allowed for that belief, or `{"threshold": "<plans key>"}`. Lint refuses any other shape, literal
+  numbers, ids, names, IP addresses, dates and free strings.
+- **BR-F23-04** Safety guards are code, not plan rows: flag live; ticket handed off, open, not held by security, no
+  incident; cue run `done`; resource linked from the reporter's projects; runbook runnable; no intention on that
+  resource within `plans.recent_run_minutes`.
+- **BR-F23-05** Two applicable plans → none (`plan_ambiguous`).
+- **BR-F23-06** Approval needs `runbooks:execute` and a replay by core-api: false-fire precision ≥
+  `plans.min_precision` on validation and holdout, at least `plans.min_cases` positive holdout cases, every
+  predicate changing ≥ `plans.min_predicate_impact` cases. The holdout replay is stored once per version.
+- **BR-F23-07** Approval puts the plan in shadow; a person with `runbooks:execute` turns it live no sooner than
+  `plans.shadow_days` later.
+- **BR-F23-08** Changing a plan's context or runbook makes a new `draft` version; the old version keeps its state.
+- **BR-F23-09** A live intention is written before the change is sent; the change goes once through
+  `InfraChanges` over the reporter's projects, attributed to the person who turned the plan live.
+- **BR-F23-10** After `plans.recheck_delay_seconds` the cue is re-read; only `cleared` succeeds.
+- **BR-F23-11** A plan never resolves or moves a ticket.
+- **BR-F23-12** The offline loop splits by time (newest `holdout_fraction` → holdout), keeps a mass incident's or a
+  requester's cases in one split, puts simulated cases only in train/validation, feeds the reviser train failures
+  only, stops at `plans.max_rounds` or the first round without validation gain.
+- **BR-F23-13** In replay a start is the right fix when a person made it, or a live plan made it and its goal
+  check read `cleared` and no person changed that server afterwards, on a ticket never reopened; a plan's start that failed or missed its goal is a false fire.
+
+## f. Functional requirements
+
+- **FR-F23-001** `Plans.consider(cue_run)` on the `infra` queue after a handoff cue run finishes.
+- **FR-F23-002** `Plans.check_goal(intention)` scheduled after a sent change.
+- **FR-F23-003** Admin routes to list, create, change, approve, turn live and retire plans, and list intentions.
+- **FR-F23-004** `PlanLoops.start` / `execute`: a `plan_loop_runs` row run on a worker, like a category eval run;
+  ai-engine's `POST /v1/plans/draft` proposes each revision from train failures sent as beliefs only.
+- **FR-F23-005** The loop's best context becomes the plan's next draft version; it never changes a state.
+
+## g. Data changes
+
+- `runbook_plans`: `code`, `version`, `goal`, `runbook` FK, `context` JSON, `state`, `reason`, `drafted_by`,
+  `approved_by/at`, `shadow_started_at`, `made_live_by/at`, `retired_at`, `created_at`; unique (`code`, `version`).
+- `plan_evaluations`: `plan` FK, `split`, `cases`, `positives`, `fires`, `false_fires`, `misses`, `precision`,
+  `impacts` JSON, `passed`, `created_by`, `created_at`.
+- `plan_intentions`: `ticket`, `plan`, `cue_run`, `resource_id`, `project_id`, `mode`, `state`, `beliefs` JSON,
+  `execution` FK null, `recheck_run` FK null, `reason_code`, `detail`, timestamps.
+- `plan_loop_runs`: `code`, `goal`, `runbook`, `base_context`, `requested_by`, `state`, `stop`, `dataset_counts`,
+  `rounds`, `best_context`, `result_plan`, `error`, timestamps.
+- `tickets.is_simulated`, set by `shift_sim_time` on the tickets a simulated day wrote.
+- `ExecutorKind.INFRA`; seed runbook `RB-START-SERVER` (`{"change": "start"}`, unapproved) and plan
+  `start_stopped_server` v1 in `draft`.
+
+## h. API changes, tasks, events
+
+### h.1 Routes
+
+| Method path | Permission | Agent tier |
+|---|---|---|
+| `GET /api/plans` | `runbooks:catalog:read` | NONE |
+| `POST /api/plans` | `runbooks:catalog:manage` | NONE |
+| `POST /api/plans/{code}/versions` | `runbooks:catalog:manage` | NONE |
+| `POST /api/plans/{code}/versions/{v}/approve` | `runbooks:execute` | NONE |
+| `POST /api/plans/{code}/versions/{v}/live` | `runbooks:execute` (and `infra:operate`, checked by the service) | NONE |
+| `POST /api/plans/{code}/versions/{v}/retire` | `runbooks:execute` | NONE |
+| `GET /api/plans/intentions` | `runbooks:catalog:read` | NONE |
+| `GET /api/plans/catalog` | `runbooks:catalog:read` | NONE |
+| `POST /api/plans/loops` | `runbooks:catalog:manage` | NONE |
+| `GET /api/plans/loops`, `GET /api/plans/loops/{run_id}` | `runbooks:catalog:read` | NONE |
+
+### h.2 Refusal codes
+
+`plan_not_found`, `plan_context_invalid`, `plan_not_draft`, `plan_not_shadow`, `plan_shadow_too_short`,
+`plan_replay_failed`, `plan_reason_required`.
+
+### h.3 Celery, events, notifications
+
+`plans.consider`, `plans.check_goal` and `infra.plan_recheck_cues` on the `infra` queue; `plans.goal_sweep` on beat;
+`plans.run_loop` on the default queue. Outcomes reuse `NotificationEvent.RUNBOOK_FINISHED` (the assignee) and an
+internal system comment. `ReasonCode`: `runbook_goal_not_reached`, `runbook_send_failed`,
+`runbook_outcome_unknown`, `plan_ambiguous`.
+
+## i. Impact on existing behaviour
+
+The router, triage and the manual Run path are unchanged. Cue collection gains one on-commit hook after a handoff
+run. `RunbookExecution` gains nothing; a plan's change is recorded as an intention and an `infra_change` audit row.
+
+## j. Acceptance criteria
+
+- A shadow plan sends nothing; a draft or approved plan is never selected.
+- A context predicate naming a non-belief, a literal number or an id is refused at save and in the loop.
+- A failed guard, an ambiguous selection or a lost answer never ends in "assume it's fine".
+- Approval with holdout precision below the floor is refused and the evaluation stored.
+
+## k. Open questions (decided)
+
+1. First goal: `server_running` only. 2. Access requests: out, no entitlement rules. 3. Plans live as Admin rows.
+4. Approver: `runbooks:execute`; the loop's starter may approve. 5. Floors: precision 1.0, 3 rounds, 5 tickets.
+6. Shadow 14 days, then a person turns live. 7. Simulated tickets in train/validation only. Accepted additions:
+safety guards never pruned; time split with grouping; holdout read once. `runbook_auto` starts on (ADR-0051).
+
+## n. Build order
+
+1. Domain: beliefs, predicates, lint, selection, goals (pure, tested). 2. Models and migrations, seeds, flag.
+3. Services: consider, intention, send, check goal, notifications. 4. History and replay, approve gate.
+5. Routes. 6. The loop run and ai-engine's drafter. 7. Admin console page (Admin → Settings → Runbooks › Plans).

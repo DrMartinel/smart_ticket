@@ -349,6 +349,24 @@ METRICS: dict[str, MetricSpec] = {
         labels=("component",),
         description="95th-percentile latency of one call to a component.",
     ),
+    "plan_draft_lint_ok": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Plan-drafter scenarios whose proposed context passes core-api's lint "
+        "(test_plan_draft, F23).",
+    ),
+    "plan_draft_fixed_on_held_out": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Plan-drafter scenarios whose proposed context has no false fire and no "
+        "miss on held-out cases drawn from the scenario's staff rule (test_plan_draft, F23).",
+    ),
+    "plan_draft_improved_on_held_out": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Plan-drafter scenarios whose proposed context scores better on held-out "
+        "cases than the current one, by the loop's keep order (test_plan_draft, F23).",
+    ),
 }
 
 

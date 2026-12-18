@@ -1232,3 +1232,48 @@ guard and that comment is later trimmed, the entry is the record.
 - **`by_urgency` sorting on the open clock, not `sla_due_at`.** That column mirrors the resolution
   clock only, so a late first reply would sort below tickets that look less late.
   *`test_open_work_is_ordered_by_deadline_then_priority_then_age`.*
+
+## Runbook plans (ADR-0079)
+
+- **An unknown belief satisfies no predicate** (`Predicate.holds`). Without it `ne danger` or `not_in`
+  would hold on a cue that could not be read, and a plan would act on what nobody saw.
+  *`test_an_unknown_belief_satisfies_no_predicate`, `test_an_unread_health_cue_starts_nothing`.*
+- **The safety guards live in `selection.guard`, not in plan rows.** The loop prunes predicates that
+  change few historical tickets; a guard against a rare case (a mass incident, a recent run) would
+  be pruned for having no effect. *`test_a_failed_guard_selects_nothing_even_in_shadow`.*
+- **Two applicable picks select none** (`select`). Choosing one would tie-break on order, which no
+  person approved. *`test_two_applicable_plans_select_none`, `test_two_stopped_servers_start_neither`.*
+- **The intention row is written before the change is sent**, unique per run, plan and resource. Sending
+  first would let a retried task send twice. *`test_the_same_run_considered_twice_sends_once`.*
+- **Only `cleared` reaches the goal** (`Intentions.judge`). `unknown` means the re-read failed, not
+  that the server runs. *`test_an_unknown_recheck_is_not_success`.*
+- **The holdout is replayed once per version** (`uq_plan_holdout_once`). Re-reading it after each edit
+  turns it into a validation set the author tunes against. *`test_the_holdout_is_replayed_once_per_version`.*
+- **The drafter sees training failures as beliefs only.** Validation or holdout cases in its prompt would
+  make the gates measure memory; ticket text would send masked customer words to a model for no use.
+  *`test_the_drafter_sees_only_training_failures_and_no_ticket`.*
+- **History counts a start as the fix only from a person, or from a live plan whose goal check read
+  `cleared` and that no person changed again** (`History.started`), and replay still needs the ticket never reopened. Counting a plan's
+  bare `system` start, or one whose goal was not reached, would let a plan's fires label themselves
+  correct; dropping verified successes instead would leave a later version too few true fires to clear
+  `min_true_fires`, so no version after the first live one could be approved (the owner's choice,
+  2026-12-18). *`test_a_plan_s_own_start_is_not_what_staff_did`,
+  `test_a_live_plan_s_unverified_start_is_not_the_fix`, `test_a_plan_s_start_a_person_undid_is_a_false_fire`,
+  `test_a_stricter_version_is_approved_on_the_live_version_s_verified_fixes`.*
+- **A plan re-checks the person who turned it live before each act** (`Intentions.refusal`). A plan
+  outlives its approver; acting as someone deactivated or without `infra:operate` would change a
+  cloud they could not. *`test_a_plan_whose_person_was_deactivated_sends_nothing`.*
+- **Intentions move only from the state they were read in** (`Intentions.move`). The sweep and the
+  re-check can judge one intention at once; an unconditional save would tell a person twice, or undo
+  a success. *`test_a_judged_intention_is_not_judged_again_by_the_sweep`.*
+- **A plan that needs a person raises `plan.needs_person`, not `runbook.finished`.** The latter goes only
+  to the assignee, and an unassigned ticket's failure would tell nobody; `plan.needs_person` also reaches
+  the team lead and the person who turned the plan live, who always exists.
+  *`test_a_failed_plan_on_an_unassigned_ticket_reaches_the_person_who_turned_it_live`.*
+- **The loop prunes predicates below `plans.min_predicate_impact`** (`PlanLoops.prune`), the floor approval
+  holds every predicate to. Without it a context that replays perfectly but carries one idle predicate can
+  never be approved, and the loop stops at `no_gain` without drafting the fix.
+  *`test_the_loop_prunes_a_predicate_that_changes_too_few_cases`.*
+- **`runbook_auto` gates only the live act.** Gating shadow with it would let a plan turn live
+  after a shadow period in which nothing was watched.
+  *`test_the_flag_off_still_watches_shadow_plans`.*

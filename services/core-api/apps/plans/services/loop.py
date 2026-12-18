@@ -1,0 +1,266 @@
+"""The offline loop: harvest resolved tickets, split them, have ai-engine draft a context from
+training failures, lint and replay it, keep a revision only when validation improves, and stop
+at the round cap or the first round without gain; the result is a draft version (BR-F23-12)."""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import timedelta
+from typing import Any
+
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+
+from apps.accounts.models import User
+from apps.plans.domain.beliefs import BELIEFS
+from apps.plans.domain.predicates import OPS, lint, parse
+from apps.plans.domain.replay import Case, Score, fire, impacts, score, split
+from apps.plans.domain.selection import PlanSpec
+from apps.plans.domain.vocabulary import (
+    Goal,
+    LoopState,
+    LoopStop,
+    PlanError,
+    PlanRefusal,
+    PlanState,
+    Split,
+)
+from apps.plans.models import Plan, PlanLoopRun
+from apps.plans.services.history import history
+from apps.plans.services.plans import plans
+from infrastructure.ai_engine import AIEngineUnavailable, ai_engine
+from infrastructure.dtos import PlanBeliefOption, PlanDraftRequest, PlanFailure
+
+logger = logging.getLogger(__name__)
+
+GOAL_MEANING = {
+    Goal.SERVER_RUNNING: (
+        "A server the requester's ticket is about is SHUTOFF and should be running; the plan "
+        "starts it. Code already requires server.status SHUTOFF and a danger verdict, so the "
+        "context only adds what must also hold for starting it to be the right fix."
+    ),
+}
+
+
+class PlanLoops:
+    """Starts and runs the offline loop."""
+
+    def start(
+        self, code: str, goal: Goal, runbook_code: str, base_context: Any, actor: User
+    ) -> PlanLoopRun:
+        """Queues a loop run for plan `code`; refuses one while another is queued or running."""
+        runbook = plans.check(goal, runbook_code, base_context)
+        latest = Plan.objects.latest_of(code)
+        if latest is not None and latest.goal != goal.value:
+            raise PlanError(409, PlanRefusal.EXISTS, "the plan has another goal")
+        with transaction.atomic():
+            unfinished = PlanLoopRun.objects.select_for_update().filter(
+                code=code, state__in=[LoopState.QUEUED.value, LoopState.RUNNING.value]
+            )
+            cutoff = timezone.now() - timedelta(
+                minutes=settings.THRESHOLDS.plans.loop_timeout_minutes
+            )
+            unfinished.filter(created_at__lt=cutoff).update(
+                state=LoopState.FAILED.value, error="timed out", finished_at=timezone.now()
+            )
+            if unfinished.exists():
+                raise PlanError(409, PlanRefusal.LOOP_RUNNING, "a loop is already running")
+            run = PlanLoopRun.objects.create(
+                code=code,
+                goal=goal.value,
+                runbook=runbook,
+                base_context=base_context,
+                requested_by=actor,
+            )
+            from apps.plans import tasks
+
+            run_id = str(run.id)
+            transaction.on_commit(lambda: tasks.run_loop.delay(run_id), robust=True)
+        return run
+
+    def execute(self, run_id: uuid.UUID) -> None:
+        """Runs a queued loop once; a run that raises is failed, never left running."""
+        updated = PlanLoopRun.objects.filter(pk=run_id, state=LoopState.QUEUED.value).update(
+            state=LoopState.RUNNING.value
+        )
+        if not updated:
+            return
+        run = PlanLoopRun.objects.select_related("runbook", "requested_by").get(pk=run_id)
+        try:
+            self.rounds(run, history.cases())
+        except Exception as e:  # noqa: BLE001 — a failed loop drafts nothing
+            logger.exception("plans: loop run %s failed", run.id)
+            PlanLoopRun.objects.filter(pk=run.pk, state=LoopState.RUNNING.value).update(
+                state=LoopState.FAILED.value, error=type(e).__name__, finished_at=timezone.now()
+            )
+
+    def rounds(self, run: PlanLoopRun, cases: list[Case]) -> None:
+        """The loop itself, over `cases`; the holdout is never read here."""
+        caps = settings.THRESHOLDS.plans
+        bounds, goal = caps.bounds, Goal(run.goal)
+        parts = split(cases, caps.holdout_fraction, caps.validation_fraction)
+        train, validation = parts[Split.TRAIN], parts[Split.VALIDATION]
+        run.dataset_counts = {s.value: len(c) for s, c in parts.items()}
+        developed = train + validation
+        best = list(run.base_context)
+        spec = self.spec(run, best)
+        best_train, best_val = score(spec, train, bounds), score(spec, validation, bounds)
+        run.rounds = [self.round_row(0, best, best_train, best_val)]
+        if not train or not any(c.is_positive(spec) for c in train):
+            self.finish(run, LoopStop.TOO_FEW_CASES, best)
+            return
+        pruned = self.prune(run, best, developed)
+        if pruned != best:
+            spec = self.spec(run, pruned)
+            s_train, s_val = score(spec, train, bounds), score(spec, validation, bounds)
+            run.rounds.append({**self.round_row(0, pruned, s_train, s_val), "pruned": True})
+            if s_val.key() >= best_val.key():
+                best, best_train, best_val = pruned, s_train, s_val
+            spec = self.spec(run, best)
+        problems: list[str] = []
+        current, current_train = best, best_train
+        stop = LoopStop.ROUND_CAP
+        for n in range(1, caps.max_rounds + 1):
+            try:
+                drafted = ai_engine.plan_draft(
+                    self.request(goal, current, current_train, train, spec, problems)
+                )
+            except AIEngineUnavailable as e:
+                logger.warning("plans: loop %s round %s: drafter failed: %s", run.id, n, e)
+                stop = LoopStop.DRAFTER_FAILED
+                break
+            proposed = drafted.proposed_context
+            problems = lint(proposed, bounds, caps.max_predicates)
+            if problems:
+                run.rounds.append({"round": n, "context": proposed, "lint": problems})
+                continue
+            proposed = self.prune(run, proposed, developed)
+            spec = self.spec(run, proposed)
+            s_train, s_val = score(spec, train, bounds), score(spec, validation, bounds)
+            run.rounds.append(
+                {
+                    **self.round_row(n, proposed, s_train, s_val),
+                    "rationale": drafted.proposed_rationale,
+                }
+            )
+            current, current_train = proposed, s_train
+            if s_val.key() <= best_val.key():
+                stop = LoopStop.NO_GAIN
+                break
+            best, best_val = proposed, s_val
+            if s_val.false_fires == 0 and s_val.misses == 0:
+                stop = LoopStop.PERFECT
+                break
+        self.finish(run, stop, best)
+
+    def finish(self, run: PlanLoopRun, stop: LoopStop, best: list[dict[str, Any]]) -> None:
+        """Records the stop and writes the best context as the plan's next draft version, unless
+        the plan exists and the loop changed nothing; a run failed meanwhile writes nothing."""
+        with transaction.atomic():
+            if (
+                not PlanLoopRun.objects.select_for_update()
+                .filter(pk=run.pk, state=LoopState.RUNNING.value)
+                .exists()
+            ):
+                logger.warning("plans: loop run %s was failed before it finished", run.id)
+                return
+            run.stop, run.best_context, run.state = stop.value, best, LoopState.DONE.value
+            run.finished_at = timezone.now()
+            reason = f"offline loop {run.id}: {stop.value}"
+            exists = Plan.objects.filter(code=run.code).exists()
+            if exists and best != list(run.base_context):
+                run.result_plan = plans.new_version(
+                    run.code, best, None, reason, run.runbook.code, loop_run=run
+                )
+            elif not exists:
+                run.result_plan = plans.create(
+                    run.code, Goal(run.goal), run.runbook.code, best, run.requested_by, reason
+                )
+                Plan.objects.filter(pk=run.result_plan.pk).update(loop_run=run)
+            run.save()
+
+    def prune(
+        self, run: PlanLoopRun, context: list[dict[str, Any]], cases: list[Case]
+    ) -> list[dict[str, Any]]:
+        """`context` without the predicates that change fewer than `plans.min_predicate_impact`
+        of `cases`, the floor approval holds every predicate to."""
+        caps = settings.THRESHOLDS.plans
+        changed = impacts(self.spec(run, context), cases, caps.bounds)
+        return [p for p, n in zip(context, changed, strict=True) if n >= caps.min_predicate_impact]
+
+    @staticmethod
+    def spec(run: PlanLoopRun, context: list[dict[str, Any]]) -> PlanSpec:
+        caps = settings.THRESHOLDS.plans
+        return PlanSpec(
+            run.code,
+            0,
+            Goal(run.goal),
+            PlanState.DRAFT,
+            parse(context, caps.bounds, caps.max_predicates),
+            True,
+        )
+
+    @staticmethod
+    def round_row(
+        n: int, context: list[dict[str, Any]], train: Score, val: Score
+    ) -> dict[str, Any]:
+        return {
+            "round": n,
+            "context": context,
+            "train": train.as_json(),
+            "validation": val.as_json(),
+        }
+
+    def request(
+        self,
+        goal: Goal,
+        context: list[dict[str, Any]],
+        train_score: Score,
+        train: list[Case],
+        spec: PlanSpec,
+        problems: list[str],
+    ) -> PlanDraftRequest:
+        """What the drafter reads: the belief catalog, the current context, and training failures
+        as beliefs only (never ticket text)."""
+        caps = settings.THRESHOLDS.plans
+        failures: list[PlanFailure] = []
+        for case in train:
+            hit = fire(spec, case, caps.bounds)
+            wrong = (hit is not None and not (case.solved and hit in case.started)) or (
+                hit is None and case.is_positive(spec)
+            )
+            if not wrong:
+                continue
+            failures.append(
+                PlanFailure(
+                    kind="false_fire" if hit is not None else "miss",
+                    resources=[r.values for r in case.resources],
+                )
+            )
+            if len(failures) >= caps.max_failures_shown:
+                break
+        return PlanDraftRequest(
+            goal=goal.value,
+            goal_meaning=GOAL_MEANING[goal],
+            beliefs=[
+                PlanBeliefOption(
+                    name=name,
+                    kind=spec_.kind.value,
+                    values=[v for v in spec_.values if v != "unknown"],
+                    ops=sorted(o.value for o in OPS[spec_.kind]),
+                    meaning=spec_.meaning,
+                )
+                for name, spec_ in BELIEFS.items()
+            ],
+            bounds=sorted(caps.bounds),
+            max_predicates=caps.max_predicates,
+            current_context=context,
+            train_score=train_score.as_json(),
+            failures=failures,
+            lint_problems=problems,
+        )
+
+
+plan_loops = PlanLoops()

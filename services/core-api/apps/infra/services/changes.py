@@ -63,12 +63,21 @@ class InfraChanges:
     open ticket; or, on a customer route, their own Keystone projects' with no ticket."""
 
     def __init__(
-        self, caller: Caller, scope: InfraScope, cloud: OpenStack, *, for_a_ticket: bool
+        self,
+        caller: Caller,
+        scope: InfraScope,
+        cloud: OpenStack,
+        *,
+        for_a_ticket: bool,
+        plan: str | None = None,
+        plan_ticket: Ticket | None = None,
     ) -> None:
         self.caller = caller
         self.scope = scope
         self.cloud = cloud
         self.for_a_ticket = for_a_ticket
+        self.plan = plan
+        self.plan_ticket = plan_ticket
 
     @classmethod
     def for_all(cls, caller: Caller) -> InfraChanges:
@@ -80,6 +89,14 @@ class InfraChanges:
         """Customer changes on the caller's Keystone projects only."""
         cloud = openstack()
         return cls(caller, QueryLog.of(caller).own_scope(cloud), cloud, for_a_ticket=False)
+
+    @classmethod
+    def for_plan(cls, caller: Caller, ticket: Ticket, plan: str) -> InfraChanges:
+        """A live plan's change for `ticket`, on its reporter's Keystone projects only, in the
+        name of `caller`, the person who turned the plan live (ADR-0079)."""
+        cloud = openstack()
+        scope = InfraScope.own(ticket.reporter, cloud)
+        return cls(caller, scope, cloud, for_a_ticket=True, plan=plan, plan_ticket=ticket)
 
     # ── servers ──
 
@@ -186,6 +203,8 @@ class InfraChanges:
         route (BR-F17-11)."""
         if not self.for_a_ticket:
             return None
+        if self.plan_ticket is not None:
+            return self.plan_ticket
         user = self.caller.user
         refused = InfraError(
             InfraRefusal.TICKET_REQUIRED,
@@ -304,7 +323,7 @@ class InfraChanges:
         try:
             AuditLog.objects.record(
                 "infra_change",
-                actor_type="human",
+                actor_type="system" if self.plan else "human",
                 actor_id=user.id,
                 ticket_id=ticket.id if ticket else None,
                 payload={
@@ -312,6 +331,7 @@ class InfraChanges:
                     "project_id": change.target.project_id,
                     "outcome": outcome.value,
                     "ticket_public_id": ticket.public_id if ticket else None,
+                    **({"plan": self.plan} if self.plan else {}),
                 },
                 trace_id=self.caller.trace_id,
             )
@@ -320,14 +340,21 @@ class InfraChanges:
         if ticket is None:
             return
         try:
-            comments.by_staff(
-                ticket,
-                user,
-                change.note(outcome, user.preferred_language()),
-                visibility=CommentVisibility.INTERNAL,
-                move_to_waiting=False,
-                expected_version=None,
-            )
+            if self.plan:
+                comments.system(
+                    ticket,
+                    f"Plan {self.plan}: {change.note(outcome, user.preferred_language())}",
+                    visibility=CommentVisibility.INTERNAL,
+                )
+            else:
+                comments.by_staff(
+                    ticket,
+                    user,
+                    change.note(outcome, user.preferred_language()),
+                    visibility=CommentVisibility.INTERNAL,
+                    move_to_waiting=False,
+                    expected_version=None,
+                )
         except Exception:  # noqa: BLE001 — the change is already sent
             logger.exception("infra: noting %s on %s failed", change.kind.value, ticket.public_id)
         if outcome is not ChangeOutcome.DONE or ticket.customer is None:

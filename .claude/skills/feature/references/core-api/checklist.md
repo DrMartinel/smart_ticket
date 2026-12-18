@@ -17,7 +17,7 @@ removable but aren't are listed in `.claude/skills/refactor/references/load-bear
 - [regression] A `Branch` is chosen only in `router.py`. `Router` stays pure: no I/O, no global config, data fetched before the call (hard rule 1).
 - [regression] Nothing the LLM wrote is treated as a decision. `proposed_` fields stay prefixed and are never copied into a decision field unchecked (hard rule 5).
 - [regression] The LLM's self-confidence enters no route (ADR-0003, ADR-0071).
-- [regression] A `RunbookProposal` still always reaches a person (ADR-0006). Nothing goes around `runbooks.execute` / `runbooks.run`.
+- [regression] A `RunbookProposal` still always reaches a person (ADR-0072). Nothing goes around `runbooks.execute` / `runbooks.run`, except a live plan selected by `apps/plans` (ADR-0079): its context reads only `BELIEFS`, its guards stay code in `selection.guard`, and its goal is checked by `Intentions.judge`.
 - [regression] Auto-reply authority comes only from a page's grant (`KbArticle.is_authorized()`), never from model output or a prompt.
 - [regression] Going live still needs the branch's rollout flag (`Rollout.is_live`, ADR-0051), and whether a decision was held back is read with `was_held_back()` / `objects.held_back()`, never stored again.
 - [regression] Raw PII is read only through `PiiReveal.reveal()`; no new `crypto.decrypt()` caller. Text a person writes is masked on the way in (`comments.add`, the masking path), never stored raw.

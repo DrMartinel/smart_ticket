@@ -36,6 +36,8 @@ from infrastructure.dtos import (
     KbSearchResponse,
     PiiDetectRequest,
     PiiDetectResponse,
+    PlanDraftRequest,
+    PlanDraftResponse,
     ReplyDraftRequest,
     ReplyDraftResponse,
     RunbookOption,
@@ -183,6 +185,20 @@ class AIEngineClient:
                 self._post(
                     "/v1/tickets/reply-draft", request, read_timeout=settings.MODEL_TIMEOUT_SEC
                 )
+            )
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == httpx.codes.BAD_GATEWAY:
+                raise AIEngineModelFailed(str(e)) from e
+            raise AIEngineUnavailable(str(e)) from e
+        except (httpx.HTTPError, ValueError) as e:
+            raise AIEngineUnavailable(str(e)) from e
+
+    def plan_draft(self, request: PlanDraftRequest) -> PlanDraftResponse:
+        """A drafted plan context from training failures (F23). Raises `AIEngineUnavailable` on
+        any failure; `AIEngineModelFailed` when the model wrote no valid draft."""
+        try:
+            return PlanDraftResponse.model_validate(
+                self._post("/v1/plans/draft", request, read_timeout=settings.MODEL_TIMEOUT_SEC)
             )
         except httpx.HTTPStatusError as e:
             if e.response.status_code == httpx.codes.BAD_GATEWAY:

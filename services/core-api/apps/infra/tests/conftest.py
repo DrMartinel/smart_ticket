@@ -26,6 +26,7 @@ from apps.infra import tasks
 from apps.infra.clients.backends import Alertmanager, Elasticsearch, OpenStack, Prometheus
 from apps.infra.services import changes, cues, customers, inventory, observability
 from apps.notifications import tasks as notification_tasks
+from apps.plans import tasks as plan_tasks
 
 # The real client, captured before the root conftest's ai-engine stub replaces `httpx.Client`.
 _Client = httpx.Client
@@ -363,6 +364,9 @@ def queued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     monkeypatch.setattr(tasks.ticket_cues, "delay", run)
     monkeypatch.setattr(tasks.linked_cues, "delay", lambda r: tasks.linked_cues.apply(args=(r,)))
     monkeypatch.setattr(tasks.recheck_cues, "delay", lambda r: tasks.recheck_cues.apply(args=(r,)))
+    monkeypatch.setattr(
+        plan_tasks.consider, "delay", lambda r: plan_tasks.consider.apply(args=(r,))
+    )
     monkeypatch.setattr(notification_tasks.dispatch, "delay", lambda *a: None)
     return found
 

@@ -21,6 +21,7 @@ class ExecutorKind(StrEnum):
     KEYCLOAK = "keycloak"
     N8N = "n8n"
     MOCK = "mock"
+    INFRA = "infra"
 
 
 class TargetRule(StrEnum):
