@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { ContextBuilder, type Predicate } from "@/components/plans/ContextBuilder";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ConfirmDialog } from "@/components/ui/confirm";
 import { P, can } from "@/lib/permissions";
 
 const STATE_BADGE: Record<string, "neutral" | "info" | "warn" | "ok"> = {
@@ -161,6 +162,7 @@ export default function PlansPage() {
   const [editing, setEditing] = useState<{ plan: PlanOut; context: Predicate[]; reason: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState<{ path: string; label: string; reason: string } | null>(null);
 
   const load = useCallback(() => {
     Promise.all([
@@ -201,11 +203,7 @@ export default function PlansPage() {
     }
   };
 
-  const act = (path: string, label: string) => {
-    const reason = window.prompt(`${label}: why?`);
-    if (!reason) return;
-    void run(() => api.post(path, { reason }));
-  };
+  const act = (path: string, label: string) => setAsking({ path, label, reason: "" });
 
   const latest = new Map<string, PlanOut>();
   for (const p of plans ?? []) if (!latest.has(p.code)) latest.set(p.code, p);
@@ -225,6 +223,26 @@ export default function PlansPage() {
           </>
         }
       />
+
+      <ConfirmDialog
+        open={asking !== null}
+        title={asking ? `${asking.label} this version` : ""}
+        confirmLabel={asking?.label ?? ""}
+        onClose={() => setAsking(null)}
+        onConfirm={() => {
+          const reason = asking?.reason.trim();
+          if (!asking || !reason) return;
+          return run(() => api.post(asking.path, { reason }));
+        }}
+      >
+        <Input
+          aria-label="Reason"
+          placeholder="Why"
+          value={asking?.reason ?? ""}
+          onChange={(e) => asking && setAsking({ ...asking, reason: e.target.value })}
+          required
+        />
+      </ConfirmDialog>
 
       {error && (
         <Alert variant="danger" className="text-sm">
@@ -340,9 +358,13 @@ export default function PlansPage() {
               train {l.dataset_counts.train ?? 0} · validation {l.dataset_counts.validation ?? 0} · holdout{" "}
               {l.dataset_counts.holdout ?? 0} (read only at approval)
             </p>
-            {l.rounds.map((r) => (
-              <p key={r.round as number}>
-                Round {r.round as number}:{" "}
+            {l.rounds.map((r, i) => (
+              <p key={i}>
+                Round {r.round as number}
+                {r.pruned ? " (weak conditions pruned)" : ""}:{" "}
+                <span className="mr-3 font-mono text-xs">
+                  {((r.context as Predicate[] | undefined) ?? []).map(phrase).join(" and ") || "no conditions"}
+                </span>
                 {"lint" in r ? (
                   <span className="text-danger">refused: {(r.lint as string[]).join("; ")}</span>
                 ) : (
