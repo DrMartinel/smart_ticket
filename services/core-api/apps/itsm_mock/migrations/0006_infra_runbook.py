@@ -11,7 +11,7 @@ START = {
     "executor": "infra",
     "config": {"change": "start"},
     "required_fields": [],
-    "target_rule": "reporter",
+    "target_rule": "any",
     "risk": "low",
 }
 

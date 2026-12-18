@@ -433,3 +433,11 @@ def test_a_loop_run_failed_as_timed_out_writes_no_version_when_it_finishes(
     assert Plan.objects.count() == before
     stored = PlanLoopRun.objects.get(pk=run.pk)
     assert stored.state == LoopState.FAILED and stored.error == "timed out"
+
+
+def test_the_seeded_cloud_runbook_can_be_made_live_in_the_catalog(manager_user):
+    from apps.itsm_mock.services.runbooks import runbooks
+
+    runbook = runbooks.activate("RB-START-SERVER", manager_user)
+
+    assert runbook.is_runnable()
