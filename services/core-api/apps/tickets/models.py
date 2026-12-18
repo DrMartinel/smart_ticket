@@ -466,6 +466,13 @@ class TicketManager(models.Manager["Ticket"]):
         )
         return self.unheld(tickets, user)
 
+    def security_hold(self) -> models.Q:
+        """A ticket security holds: blocked, or with an open item in a security queue (F8)."""
+        from apps.review.models import ReviewItem
+
+        open_item = ReviewItem.objects.open_security().filter(ticket=models.OuterRef("pk"))
+        return models.Q(status=PipelineStatus.BLOCKED.value) | models.Q(models.Exists(open_item))
+
     def unheld(self, tickets: QuerySet[Ticket], user: User) -> QuerySet[Ticket]:
         """`tickets` without security's holds, unless `user` works security's queue."""
         from apps.accounts.domain.access import Access
@@ -1004,14 +1011,8 @@ class Ticket(BaseModel):
         return Stage.WORK
 
     def is_held_by_security(self) -> bool:
-        """Whether security holds the ticket: blocked, or with an open item in a security queue
-        (F8)."""
-        from apps.review.models import ReviewItem
-
-        return (
-            self.status == PipelineStatus.BLOCKED.value
-            or ReviewItem.objects.open_security().filter(ticket=self).exists()
-        )
+        """Whether security holds the ticket (`TicketManager.security_hold`)."""
+        return Ticket.objects.filter(pk=self.pk).filter(Ticket.objects.security_hold()).exists()
 
     def has_unsafe_text(self) -> bool:
         """Whether its text is unscreened or judged unsafe: still in triage, its masking failed or

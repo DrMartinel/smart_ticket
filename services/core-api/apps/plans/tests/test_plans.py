@@ -418,3 +418,18 @@ def test_the_catalog_lists_only_verified_beliefs(api_as, manager_user):
     assert "server.status" in [b["name"] for b in reply["beliefs"]]
     assert not any(b["name"].startswith("proposed_") for b in reply["beliefs"])
     assert reply["runbooks"] == ["RB-START-SERVER"]
+
+
+def test_a_loop_run_failed_as_timed_out_writes_no_version_when_it_finishes(
+    manager_user, runbook, drafter
+):
+    drafter([{"belief": "server.fault.present", "op": "is_false"}])
+    run = loop_run(manager_user)
+    PlanLoopRun.objects.filter(pk=run.pk).update(state=LoopState.FAILED.value, error="timed out")
+    before = Plan.objects.count()
+
+    plan_loops.rounds(run, good_history())
+
+    assert Plan.objects.count() == before
+    stored = PlanLoopRun.objects.get(pk=run.pk)
+    assert stored.state == LoopState.FAILED and stored.error == "timed out"

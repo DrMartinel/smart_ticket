@@ -98,6 +98,19 @@ def test_two_stopped_servers_start_neither(employee_user, make_plan, cloud):
     ).exists()
 
 
+def test_an_ambiguous_run_considered_twice_tells_people_once(employee_user, make_plan, cloud):
+    make_plan()
+    run = handoff_run(handed_off(employee_user), {"a": "SHUTOFF", "b": "SHUTOFF"})
+
+    consider(run)
+    consider(run)
+
+    assert (
+        TicketComment.objects.filter(body_masked__contains=ReasonCode.PLAN_AMBIGUOUS.value).count()
+        == 1
+    )
+
+
 def test_a_faulted_server_is_not_started(employee_user, make_plan, cloud):
     make_plan()
 

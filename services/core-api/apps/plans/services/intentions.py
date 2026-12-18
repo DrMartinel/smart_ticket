@@ -102,7 +102,11 @@ class Intentions:
 
     def skipped(self, run: CueRun, skip: Skip) -> None:
         """Audits a selection that found two live picks, so none acted, and tells the ticket's
-        people."""
+        people, once per run."""
+        if AuditLog.objects.filter(
+            event="plan_skipped", ticket_id=run.ticket_id, payload__cue_run=str(run.id)
+        ).exists():
+            return
         AuditLog.objects.record(
             "plan_skipped",
             actor_type="system",

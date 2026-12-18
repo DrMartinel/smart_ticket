@@ -92,9 +92,9 @@ class PlanLoops:
             self.rounds(run, history.cases())
         except Exception as e:  # noqa: BLE001 — a failed loop drafts nothing
             logger.exception("plans: loop run %s failed", run.id)
-            run.state, run.error = LoopState.FAILED.value, type(e).__name__
-        run.finished_at = timezone.now()
-        run.save()
+            PlanLoopRun.objects.filter(pk=run.pk, state=LoopState.RUNNING.value).update(
+                state=LoopState.FAILED.value, error=type(e).__name__, finished_at=timezone.now()
+            )
 
     def rounds(self, run: PlanLoopRun, cases: list[Case]) -> None:
         """The loop itself, over `cases`; the holdout is never read here."""
@@ -147,21 +147,29 @@ class PlanLoops:
 
     def finish(self, run: PlanLoopRun, stop: LoopStop, best: list[dict[str, Any]]) -> None:
         """Records the stop and writes the best context as the plan's next draft version, unless
-        the plan exists and the loop changed nothing."""
-        run.stop, run.best_context, run.state = stop.value, best, LoopState.DONE.value
-        reason = f"offline loop {run.id}: {stop.value}"
-        exists = Plan.objects.filter(code=run.code).exists()
-        if exists and best == list(run.base_context):
-            return
-        if exists:
-            run.result_plan = plans.new_version(
-                run.code, best, None, reason, run.runbook.code, loop_run=run
-            )
-        else:
-            run.result_plan = plans.create(
-                run.code, Goal(run.goal), run.runbook.code, best, run.requested_by, reason
-            )
-            Plan.objects.filter(pk=run.result_plan.pk).update(loop_run=run)
+        the plan exists and the loop changed nothing; a run failed meanwhile writes nothing."""
+        with transaction.atomic():
+            if (
+                not PlanLoopRun.objects.select_for_update()
+                .filter(pk=run.pk, state=LoopState.RUNNING.value)
+                .exists()
+            ):
+                logger.warning("plans: loop run %s was failed before it finished", run.id)
+                return
+            run.stop, run.best_context, run.state = stop.value, best, LoopState.DONE.value
+            run.finished_at = timezone.now()
+            reason = f"offline loop {run.id}: {stop.value}"
+            exists = Plan.objects.filter(code=run.code).exists()
+            if exists and best != list(run.base_context):
+                run.result_plan = plans.new_version(
+                    run.code, best, None, reason, run.runbook.code, loop_run=run
+                )
+            elif not exists:
+                run.result_plan = plans.create(
+                    run.code, Goal(run.goal), run.runbook.code, best, run.requested_by, reason
+                )
+                Plan.objects.filter(pk=run.result_plan.pk).update(loop_run=run)
+            run.save()
 
     @staticmethod
     def spec(run: PlanLoopRun, context: list[dict[str, Any]]) -> PlanSpec:

@@ -14,11 +14,9 @@ from django.utils import timezone
 from apps.audit.models import AuditLog
 from apps.infra.domain.vocabulary import CueRunOutcome, ResourceKind
 from apps.infra.models import CueRun
-from apps.lifecycle.domain.vocabulary import PipelineStatus
 from apps.plans.domain.beliefs import CueRow, ResourceBeliefs, resource_beliefs
 from apps.plans.domain.replay import Case
 from apps.plans.domain.vocabulary import IntentionMode
-from apps.review.models import ReviewItem
 from apps.tickets.models import Ticket
 
 
@@ -94,9 +92,9 @@ class History:
         )
         started = self.started(ids)
         held = set(
-            ReviewItem.objects.open_security()
-            .filter(ticket_id__in=ids)
-            .values_list("ticket_id", flat=True)
+            Ticket.objects.filter(pk__in=ids)
+            .filter(Ticket.objects.security_hold())
+            .values_list("pk", flat=True)
         )
         return [
             Case(
@@ -105,7 +103,7 @@ class History:
                 requester=str(t.reporter_id),
                 incident=str(t.incident_id) if t.incident_id else None,
                 simulated=t.is_simulated,
-                held_by_security=t.status == PipelineStatus.BLOCKED.value or t.id in held,
+                held_by_security=t.id in held,
                 resources=tuple(beliefs_of(runs[t.handoff_run])),
                 started=started[t.id],
                 solved=t.reopened_count == 0,
