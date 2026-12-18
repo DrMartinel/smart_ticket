@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.db.models import OuterRef, Subquery
@@ -58,21 +58,33 @@ class History:
 
     def started(self, ticket_ids: list[uuid.UUID]) -> dict[uuid.UUID, frozenset[str]]:
         """The servers started for each ticket that count as the right fix: a person's start by
-        the audit trail, or a live plan's start whose goal check read `cleared`."""
+        the audit trail, or a live plan's start whose goal check read `cleared` and that no
+        person changed again afterwards."""
         rows = AuditLog.objects.filter(
             ticket_id__in=ticket_ids, event="infra_change", actor_type="human"
-        ).values_list("ticket_id", "payload")
+        ).values_list("ticket_id", "payload", "occurred_at")
         found: dict[uuid.UUID, set[str]] = defaultdict(set)
-        for ticket_id, p in rows:
-            if ticket_id and p.get("change") == "start" and p.get("outcome") == "done":
-                found[ticket_id].add(str(p.get("target_id")))
+        changed: dict[tuple[uuid.UUID, str], list[datetime]] = defaultdict(list)
+        for ticket_id, p, at in rows:
+            if not ticket_id or p.get("outcome") != "done":
+                continue
+            target = str(p.get("target_id"))
+            changed[(ticket_id, target)].append(at)
+            if p.get("change") == "start":
+                found[ticket_id].add(target)
         verified = PlanIntention.objects.filter(
             ticket_id__in=ticket_ids,
             mode=IntentionMode.LIVE.value,
             state=IntentionState.SUCCEEDED.value,
-        ).values_list("ticket_id", "resource_id")
-        for ticket_id, resource_id in verified:
-            found[ticket_id].add(resource_id)
+        ).values_list("ticket_id", "resource_id", "checked_at")
+        for ticket_id, resource_id, checked_at in verified:
+            later = [
+                at
+                for at in changed[(ticket_id, resource_id)]
+                if checked_at is None or at > checked_at
+            ]
+            if not later:
+                found[ticket_id].add(resource_id)
         return {t: frozenset(found.get(t, ())) for t in ticket_ids}
 
     def cases(self) -> list[Case]:

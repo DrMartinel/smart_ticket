@@ -78,8 +78,8 @@ ADR-0075), intentions (`runbook_executions`) and a hand-off to people.
    simulated tickets only in train and validation), asks ai-engine's drafter (ADR-0012: the only model client) for a
    context from train failures only, sent as beliefs and never ticket text, lints it, replays it, keeps a revision only if validation improves, and stops at `plans.max_rounds` or the
    first round with no improvement. Its output is a draft plan; it never writes a plan's state.
-   A start counts as the right fix when a person made it, or when a live plan made it and its goal check read
-   `cleared`; either way the ticket must never have been reopened (the owner's choice, 2026-12-18). A plan's
+   A start counts as the right fix when a person made it, or when a live plan made it, its goal check read
+   `cleared` and no person changed that server again afterwards (a stop that undoes it makes it a false fire); either way the ticket must never have been reopened (the owner's choice, 2026-12-18). A plan's
    start that failed or did not reach its goal is a false fire. Without this, a live version's own fixes
    would leave no true fires for the next version's replay.
 10. **Flag on by default** (`runbook_auto`, ADR-0051, the owner's choice). Plans themselves start in `draft`, so the

@@ -1253,12 +1253,12 @@ guard and that comment is later trimmed, the entry is the record.
   make the gates measure memory; ticket text would send masked customer words to a model for no use.
   *`test_the_drafter_sees_only_training_failures_and_no_ticket`.*
 - **History counts a start as the fix only from a person, or from a live plan whose goal check read
-  `cleared`** (`History.started`), and replay still needs the ticket never reopened. Counting a plan's
+  `cleared` and that no person changed again** (`History.started`), and replay still needs the ticket never reopened. Counting a plan's
   bare `system` start, or one whose goal was not reached, would let a plan's fires label themselves
   correct; dropping verified successes instead would leave a later version too few true fires to clear
   `min_true_fires`, so no version after the first live one could be approved (the owner's choice,
   2026-12-18). *`test_a_plan_s_own_start_is_not_what_staff_did`,
-  `test_a_live_plan_s_unverified_start_is_not_the_fix`,
+  `test_a_live_plan_s_unverified_start_is_not_the_fix`, `test_a_plan_s_start_a_person_undid_is_a_false_fire`,
   `test_a_stricter_version_is_approved_on_the_live_version_s_verified_fixes`.*
 - **A plan re-checks the person who turned it live before each act** (`Intentions.refusal`). A plan
   outlives its approver; acting as someone deactivated or without `infra:operate` would change a

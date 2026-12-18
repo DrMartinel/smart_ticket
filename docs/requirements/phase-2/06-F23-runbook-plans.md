@@ -95,7 +95,7 @@ flowchart LR
   requester's cases in one split, puts simulated cases only in train/validation, feeds the reviser train failures
   only, stops at `plans.max_rounds` or the first round without validation gain.
 - **BR-F23-13** In replay a start is the right fix when a person made it, or a live plan made it and its goal
-  check read `cleared`, on a ticket never reopened; a plan's start that failed or missed its goal is a false fire.
+  check read `cleared` and no person changed that server afterwards, on a ticket never reopened; a plan's start that failed or missed its goal is a false fire.
 
 ## f. Functional requirements
 

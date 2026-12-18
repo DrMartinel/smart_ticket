@@ -90,6 +90,7 @@ def live_intention(ticket, run, plan, state: IntentionState) -> None:
         project_id="proj-1",
         mode=IntentionMode.LIVE.value,
         state=state.value,
+        checked_at=timezone.now(),
     )
 
 
@@ -110,6 +111,25 @@ def test_a_live_plan_s_verified_success_counts_as_the_fix(employee_user, make_pl
 def test_a_live_plan_s_unverified_start_is_not_the_fix(employee_user, make_plan, state):
     ticket = handed_off(employee_user)
     live_intention(ticket, handoff_run(ticket), make_plan(), state)
+    resolved(ticket)
+
+    [case] = history.cases()
+
+    assert case.started == frozenset()
+
+
+def test_a_plan_s_start_a_person_undid_is_a_false_fire(employee_user, make_plan):
+    from datetime import timedelta
+
+    ticket = handed_off(employee_user)
+    live_intention(ticket, handoff_run(ticket), make_plan(), IntentionState.SUCCEEDED)
+    PlanIntention.objects.update(checked_at=timezone.now() - timedelta(minutes=5))
+    AuditLog.objects.record(
+        "infra_change",
+        actor_type="human",
+        ticket_id=ticket.id,
+        payload={"change": "stop", "target_id": "srv-1", "outcome": "done"},
+    )
     resolved(ticket)
 
     [case] = history.cases()
