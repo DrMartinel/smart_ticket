@@ -36,15 +36,15 @@ _NOT_A_PASSWORD = (
     r"(?!\[[A-Z_]+_\d+\]|https?://"
     r"|(?:i|vol|sg|subnet|vpc|ami|eni|snap|igw|rtb|nat|eipalloc)-[0-9a-f]{8,17}\b"
     r"|(?:db\.)?[a-z]\d\w{0,4}\.(?:nano|micro|small|medium|\d{0,2}x?large|metal)\b"
-    r"|\d{1,3}-[a-z]+\b"
-    r"|\w+-(?:encoded|hashed|encrypted|protected|based)\b"
-    r"|(?:sha|md|aes|tls|pbkdf|iso)-?\d+(?:-\w+)?(?=[\s.,;:!?]|$))"
+    r"|\d{1,3}-[a-z]+(?=[.,;:!?]*(?:\s|$))"
+    r"|\w+-(?:encoded|hashed|encrypted|protected|based|generated)(?=[.,;:!?]*(?:\s|$))"
+    r"|(?:sha|md|aes|rsa|tls|pbkdf|iso)-?\d+(?:-\w+)?(?=[\s.,;:!?]|$))"
 )
 
 # Six characters or more with a digit beside a letter, a symbol inside, or digits alone.
 _PASSWORD_VALUE = (
     r"(?=\S{6})(?:(?=\S*\d)(?=\S*[^\W\d_])|(?=\S*[@#$%^*+=]\w)"
-    r"|(?=\S*(?-i:[A-Z])\S*[!&]\w)|(?=\d{6}))\S+"
+    r"|(?=(?-i:[^\sA-Z]*[A-Z])\S*[!&]\w)(?![a-z]+!(?:please|the|i|it|and|help)\b)|(?=\d{6}))\S+"
 )
 
 # "the password I use is Spring2026!Finance", "mật khẩu tôi đang dùng là Abc12345".
@@ -54,7 +54,7 @@ _SPOKEN_PASSWORD = (
     r"(?:\s+(?:for|of|on|to)(?:\s+(?!(?:when|while|and|but|because|if|since)\b)"
     r"[^\s]{0,62}[^\s.,;:!?]){1,4}?)?\s+(?:is|was)"
     r"|(?:mật\s*khẩu|mat\s*khau)"
-    r"(?:\s+(?!(?:mã|ma|lỗi|loi|sai|và|va|nhưng|nhung|khi)\b)\w+){0,5}?\s+(?:là|la))"
+    r"(?:\s+(?!(?:mã|ma|lỗi|loi|sai|và|va|nhưng|nhung|khi|không|khong)\b)\w+){0,5}?\s+(?:là|la))"
     r"(?:\s*[:=]\s*|\s+)(?:(?:now|still|currently|set\s+to)\s+)?[\"'`]?"
     + _NOT_A_PASSWORD
     + _PASSWORD_VALUE

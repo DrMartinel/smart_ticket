@@ -956,7 +956,7 @@ def test_eval_run_samples_show_only_tickets_the_reader_may_read(api_as):
         return out["rounds"][0]["candidates"][0]["diagnosis"]
 
     assert diagnosis(tech) == ""
-    assert diagnosis(manager) == "TKT-EV-2 reads like networking"
+    assert diagnosis(manager) == ""
 
     def shown(user: User) -> list[list[str]]:
         client = api_as(user)

@@ -710,6 +710,8 @@ Part 1 (the `ticket_categories` table, its foreign keys, the read and rename rou
    - `TeamForm` builds its "(inactive)" options from the form's draft, so an unticked one disappears until a reload. Build them from the saved team.
    - Publishing a draft copies its category without checking that it is still active.
 
+6. **Before a category is made private** (none is), decide whether a private *secondary* tag hides a ticket (ADR-0068). `Access.ticket_filter` and `covers_ticket` read only the primary category; a department head's view (`in_department_of`) also leaves out a ticket with any private tag.
+
 ### Done when
 
 A category added as a row (with a description that passed review and an owning team) is offered to Jev, routed only once marked routable, and covered by per-category F1.

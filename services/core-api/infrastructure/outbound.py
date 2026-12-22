@@ -67,7 +67,7 @@ class OutboundHttp:
         try:
             with httpx.Client(timeout=timeout, follow_redirects=False) as client:
                 request = client.build_request(method, url, headers=headers, **payload)
-                with self._answer(client, request, addresses) as response:
+                with self._answer(client, request, addresses, deadline) as response:
                     body = b""
                     for chunk in response.iter_bytes():
                         if time.monotonic() > deadline:
@@ -84,7 +84,7 @@ class OutboundHttp:
 
     @contextmanager
     def _answer(
-        self, client: httpx.Client, request: httpx.Request, addresses: list[str]
+        self, client: httpx.Client, request: httpx.Request, addresses: list[str], deadline: float
     ) -> Iterator[httpx.Response]:
         """The streamed response to `request`, sent to the first of `addresses` that connects,
         under the host's own name."""
@@ -96,7 +96,7 @@ class OutboundHttp:
                 response = client.send(request, stream=True)
                 break
             except (httpx.ConnectError, httpx.ConnectTimeout):
-                if i == len(addresses) - 1:
+                if i == len(addresses) - 1 or time.monotonic() > deadline:
                     raise
         try:
             yield response

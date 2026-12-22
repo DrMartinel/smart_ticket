@@ -655,6 +655,7 @@ class TestSecretsWithoutAKeyword:
             ("My password is winter-20262026", "winter-20262026"),
             ("the password is AES256Finance!", "AES256Finance!"),
             ("the password is Summer!Rain", "Summer!Rain"),
+            ("my password is 99-Bottles!Beer", "99-Bottles!Beer"),
             (
                 "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADAN\n-----END PRIVATE KEY-----",
                 "MIIEvQIBADAN",
@@ -691,6 +692,10 @@ class TestSecretsWithoutAKeyword:
             "the password is 8-characters long",
             "the password is PBKDF2-hashed",
             "the password is 90-day rotated",
+            "the password is Expired!Please help",
+            "the password is RSA-2048",
+            "the password is EC2-generated",
+            "mật khẩu không vào được là ERR12345",
             "the password is expired!Please help",
             "the password is wrong&the login fails",
             "the password for the instance is db.t3.micro",

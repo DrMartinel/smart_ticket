@@ -1,6 +1,16 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { IBM_Plex_Mono, IBM_Plex_Sans, IBM_Plex_Serif } from "next/font/google";
+import "@fontsource/ibm-plex-sans/400.css";
+import "@fontsource/ibm-plex-sans/500.css";
+import "@fontsource/ibm-plex-sans/600.css";
+import "@fontsource/ibm-plex-sans/400-italic.css";
+import "@fontsource/ibm-plex-sans/500-italic.css";
+import "@fontsource/ibm-plex-sans/600-italic.css";
+import "@fontsource/ibm-plex-serif/500.css";
+import "@fontsource/ibm-plex-serif/600.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
+import "@fontsource/ibm-plex-mono/600.css";
 import "./globals.css";
 import { AuthProvider } from "@/lib/auth";
 import { I18nProvider } from "@/lib/i18n";
@@ -9,15 +19,6 @@ import { ThemeProvider } from "@/lib/theme";
 import AppShell from "@/components/AppShell";
 import { TourProvider } from "@/components/tour/TourProvider";
 import { Toaster } from "@/components/ui/toast";
-
-const sans = IBM_Plex_Sans({
-  subsets: ["latin", "latin-ext", "vietnamese"],
-  weight: ["400", "500", "600"],
-  style: ["normal", "italic"],
-  variable: "--font-plex-sans",
-});
-const serif = IBM_Plex_Serif({ subsets: ["latin", "latin-ext", "vietnamese"], weight: ["500", "600"], variable: "--font-plex-serif" });
-const mono = IBM_Plex_Mono({ subsets: ["latin", "latin-ext", "vietnamese"], weight: ["400", "500", "600"], variable: "--font-plex-mono" });
 
 export const metadata: Metadata = {
   title: "Smart Ticket · Support console",
@@ -40,7 +41,7 @@ const INIT_THEME_AND_LOCALE_SCRIPT = `(() => {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${sans.variable} ${serif.variable} ${mono.variable}`}>
+    <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: INIT_THEME_AND_LOCALE_SCRIPT }} />
       </head>
