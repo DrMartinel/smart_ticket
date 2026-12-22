@@ -21,8 +21,15 @@ from apps.plans.models import PlanIntention
 from apps.tickets.models import Ticket
 
 
-def beliefs_of(run: CueRun) -> list[ResourceBeliefs]:
-    """The verified beliefs about each resource `run` linked, in link order."""
+def starts_allowed(ticket: Ticket) -> frozenset[str]:
+    """The servers the reporter let support start when they sent the ticket from the chat."""
+    turn = ticket.agent_turn
+    return frozenset(turn.support_may_start) if turn is not None else frozenset()
+
+
+def beliefs_of(run: CueRun, requested: frozenset[str]) -> list[ResourceBeliefs]:
+    """The verified beliefs about each resource `run` linked, in link order; the reporter let
+    support start the `requested` ones."""
     resources = sorted(run.resources.all(), key=lambda r: r.seq)
     cues = sorted(run.cues.all(), key=lambda c: c.seq)
     ticket_wide: list[CueRow] = [
@@ -38,6 +45,7 @@ def beliefs_of(run: CueRun) -> list[ResourceBeliefs]:
             [(c.template, c.status, c.evidence) for c in cues if c.resource_id == r.id],
             ticket_wide,
             servers,
+            r.resource_id in requested,
         )
         for r in resources
     ]
@@ -101,6 +109,7 @@ class History:
         )
         tickets = list(
             Ticket.objects.filter(resolved_at__isnull=False, created_at__gte=since)
+            .select_related("agent_turn")
             .annotate(handoff_run=Subquery(latest_run))
             .filter(handoff_run__isnull=False)
             .order_by("-created_at")[: caps.max_cases]
@@ -123,7 +132,7 @@ class History:
                 incident=str(t.incident_id) if t.incident_id else None,
                 simulated=t.is_simulated,
                 held_by_security=t.id in held,
-                resources=tuple(beliefs_of(runs[t.handoff_run])),
+                resources=tuple(beliefs_of(runs[t.handoff_run], starts_allowed(t))),
                 started=started[t.id],
                 solved=t.reopened_count == 0,
             )

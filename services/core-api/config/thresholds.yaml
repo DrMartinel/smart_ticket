@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-038"
+version: "CR-2026-041"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 retrieval:
@@ -473,25 +473,42 @@ plans:
   # and every predicate changing at least min_predicate_impact cases. The
   # owner chose 1.0 / 3 rounds / 5 tickets / 14 days (2026-12-18).
   recent_run_minutes: 60
+  # Cues read longer ago than this start nothing: the cloud may have changed.
+  max_cue_age_minutes: 15        # 🔧 assumption
   recheck_delay_seconds: 120     # 🔧 assumption
   shadow_days: 14
+  # A live plan whose newest this many starts all failed, or were reopened after,
+  # goes back to watching by itself.
+  max_failures_in_a_row: 3       # 🔧 assumption
   # A sent change whose goal check has not finished this long after it was sent
   # is handed to a person as goal not reached.
   goal_check_timeout_minutes: 30
   min_precision: 1.0
   min_true_fires: 5
+  # Holdout cases where starting would have been wrong; without any, a plan
+  # with no context replays perfectly and proves nothing.
+  min_counterexamples: 10
+  # Resolved real tickets on which the shadow pick matched what staff did; one
+  # that did not match refuses turning live.
+  min_shadow_results: 20
   min_predicate_impact: 5
+  # A plan acts only where staff's own correct starts, at least this many, had
+  # the same kind of value for every belief: what history never showed waits
+  # for a person.
+  min_covered_starts: 5          # 🔧 assumption
   max_predicates: 8
   # The offline loop: at most max_rounds revisions; the newest holdout_fraction
   # of real cases is the holdout, the next validation_fraction validation; it
   # reads resolved tickets of the last history_days, at most max_cases, and
-  # shows the drafter at most max_failures_shown train failures per round.
+  # shows the drafter at most max_failures_shown train failures per round and
+  # max_successes_shown distinct kinds of correct start.
   max_rounds: 3
   holdout_fraction: 0.2
   validation_fraction: 0.2
   history_days: 180              # 🔧 assumption
   max_cases: 2000
   max_failures_shown: 20
+  max_successes_shown: 20        # 🔧 assumption
   # A loop run still queued or running this long after it was requested is
   # failed, so it never blocks the next run of its plan.
   loop_timeout_minutes: 120      # 🔧 assumption

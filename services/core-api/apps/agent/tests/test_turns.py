@@ -1986,6 +1986,7 @@ def test_a_hand_off_offers_its_drafted_ticket_and_opens_it(
         "body": DRAFT_BODY,
         "drafted": True,
         "draftable": False,
+        "startable": [],
     }
     ticket = _ask(client, turn)
     assert (ticket.subject_masked, ticket.body_masked) == (DRAFT_SUBJECT, DRAFT_BODY)
@@ -2093,7 +2094,13 @@ def test_a_draft_no_person_could_submit_is_dropped(employee_user, api_as, engine
         "",
     )
     shown = client.get(f"/api/agent/turns/{turn.id}").json()["ticket_draft"]
-    assert shown == {"subject": FOLDER, "body": FOLDER, "drafted": False, "draftable": True}
+    assert shown == {
+        "subject": FOLDER,
+        "body": FOLDER,
+        "drafted": False,
+        "draftable": True,
+        "startable": [],
+    }
 
 
 @pytest.mark.django_db
@@ -2126,6 +2133,7 @@ def test_a_failed_turn_offers_its_message_as_the_ticket(employee_user, api_as, e
         "body": FOLDER,
         "drafted": False,
         "draftable": True,
+        "startable": [],
     }
     ticket = _ask(client, turn)
     assert (ticket.subject_masked, ticket.body_masked) == (FOLDER, FOLDER)
@@ -2217,6 +2225,7 @@ def test_an_injection_hand_off_is_never_drafted(employee_user, api_as, engine, q
         "body": turn.message_masked,
         "drafted": False,
         "draftable": False,
+        "startable": [],
     }
     assert engine.draft_bodies == []
 
@@ -2295,7 +2304,7 @@ def test_a_limit_hand_off_offers_a_drafted_ticket_that_opens_as_drafted(
     ticket = _ask(client, turn)
 
     assert (before["drafted"], before["draftable"]) == (False, True)
-    assert offered == {**DRAFT, "drafted": True, "draftable": False} == again
+    assert offered == {**DRAFT, "drafted": True, "draftable": False, "startable": []} == again
     assert len(engine.draft_bodies) == 1
     assert (ticket.subject_masked, ticket.body_masked) == (DRAFT["subject"], DRAFT["body"])
     assert AuditLog.objects.get(event="agent_handoff_ticket_requested").payload["drafted"] is True

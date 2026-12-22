@@ -16,10 +16,12 @@ from apps.plans.domain.selection import Guards, PlanSpec, select
 from apps.plans.domain.vocabulary import Goal, PlanState, Skip, Split
 
 BOUNDS = {"error_lines": 0.0}
-OPEN = Guards(True, True, False, False, True)
+OPEN = Guards(True, True, False, False, True, True)
 
 
-def server(rid: str = "srv-1", over: dict[str, object] | None = None) -> ResourceBeliefs:
+def server(
+    rid: str = "srv-1", over: dict[str, object] | None = None, *, requested: bool = True
+) -> ResourceBeliefs:
     values = {
         "server.status": "SHUTOFF",
         "server.state.concern": "danger",
@@ -32,7 +34,7 @@ def server(rid: str = "srv-1", over: dict[str, object] | None = None) -> Resourc
         "run.servers_linked": 1.0,
     }
     values.update(over or {})
-    return ResourceBeliefs(rid, "proj", "server", values)
+    return ResourceBeliefs(rid, "proj", "server", values, start_requested=requested)
 
 
 def plan(
@@ -100,10 +102,11 @@ def test_an_unknown_belief_satisfies_no_predicate() -> None:
 @pytest.mark.parametrize(
     ("guards", "skip"),
     [
-        (Guards(True, False, False, False, True), Skip.TICKET_NOT_OPEN),
-        (Guards(True, True, True, False, True), Skip.SECURITY_HOLD),
-        (Guards(True, True, False, True, True), Skip.MASS_INCIDENT),
-        (Guards(True, True, False, False, False), Skip.CUES_NOT_DONE),
+        (Guards(True, False, False, False, True, True), Skip.TICKET_NOT_OPEN),
+        (Guards(True, True, True, False, True, True), Skip.SECURITY_HOLD),
+        (Guards(True, True, False, True, True, True), Skip.MASS_INCIDENT),
+        (Guards(True, True, False, False, False, True), Skip.CUES_NOT_DONE),
+        (Guards(True, True, False, False, True, False), Skip.CUES_STALE),
     ],
 )
 def test_a_failed_guard_selects_nothing_even_in_shadow(guards: Guards, skip: Skip) -> None:
@@ -124,7 +127,7 @@ def test_a_shadow_plan_is_never_the_live_pick() -> None:
 
 
 def test_the_flag_off_still_records_shadow_picks_but_no_live_one() -> None:
-    off = Guards(False, True, False, False, True)
+    off = Guards(False, True, False, False, True, True)
     chosen = select([plan(), plan(state=PlanState.SHADOW, code="b")], [server()], off, BOUNDS)
     assert chosen.live is None and chosen.skip is Skip.FLAG_OFF and len(chosen.shadow) == 1
 
@@ -145,7 +148,7 @@ def test_a_server_not_shutoff_confirms_no_goal_whatever_the_context() -> None:
 
 
 def test_a_recently_run_resource_is_not_picked() -> None:
-    guards = Guards(True, True, False, False, True, frozenset({"srv-1"}))
+    guards = Guards(True, True, False, False, True, True, frozenset({"srv-1"}))
     assert select([plan()], [server()], guards, BOUNDS).live is None
 
 
@@ -171,9 +174,14 @@ def test_beliefs_from_a_shutoff_state_cue_confirm_the_goal() -> None:
         "p",
         "server",
         "named",
-        [("server.state", "ok", {"status": "SHUTOFF"}), ("server.fault", "empty", {})],
+        [
+            ("server.state", "ok", {"status": "SHUTOFF"}),
+            ("server.fault", "empty", {}),
+            ("server.placement", "ok", {"host_up": True}),
+        ],
         [("context.health", "ok", {})],
         1,
+        start_requested=True,
     )
     assert plan().applies_to(b, BOUNDS)
 
@@ -243,8 +251,8 @@ def test_a_predicate_that_changes_nothing_has_no_impact() -> None:
             {"belief": "context.health.concern", "op": "eq", "value": "none"},
         ]
     )
-    cases = [case(1), case(2, resource=server(over={"server.fault.present": True}))]
-    assert impacts(p, cases, BOUNDS) == [1, 0]
+    cases = [case(1), case(2, resource=server(over={"context.health.concern": "danger"}))]
+    assert impacts(p, cases, BOUNDS) == [0, 1]
 
 
 def test_one_incident_s_cases_stay_in_one_split() -> None:

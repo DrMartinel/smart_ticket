@@ -247,6 +247,8 @@ class AgentTurn(BaseModel):
     handoff_ticket = models.ForeignKey(
         "tickets.Ticket", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    # The servers whose prepared start the person let support carry out when they sent the ticket.
+    support_may_start = models.JSONField(default=list, blank=True)
     queued_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
@@ -288,6 +290,19 @@ class AgentTurn(BaseModel):
             and not self.has_ticket_draft()
             and self.stop_reason not in {reason.value for reason in UNDRAFTED}
         )
+
+    def prepared_starts(self) -> list[str]:
+        """The servers whose latest action in the conversation, up to this turn, is a start
+        prepared for the person and neither dismissed nor carried out."""
+        latest = {
+            a.target_ref: a
+            for a in AgentAction.objects.filter(
+                conversation_id=self.conversation_id,
+                turn__seq__lte=self.seq,
+                target_kind=AgentTargetKind.SERVER.value,
+            ).order_by("turn__seq", "created_at")
+        }
+        return [server for server, action in latest.items() if action.is_open_start()]
 
     def offers_ticket(self) -> bool:
         """Whether the turn, on the chat surface, waits for its person to ask for a ticket: it
@@ -397,6 +412,10 @@ class AgentTargetKind(StrEnum):
     SECURITY_GROUP = "security_group"
 
 
+# The route a customer's own start of a server is prepared on.
+START_MY_SERVER_ROUTE = "api/requester/infra/servers/<server_id>/start"
+
+
 class AgentActionQuerySet(models.QuerySet["AgentAction"]):
     def of_user(self, user: User) -> AgentActionQuerySet:
         return self.filter(user=user)
@@ -473,3 +492,11 @@ class AgentAction(BaseModel):
             models.Index(fields=["user", "state"]),
             models.Index(fields=["target_kind", "target_ref", "state"]),
         ]
+
+    def is_open_start(self) -> bool:
+        """Whether this is a server start prepared for a customer that they neither dismissed nor
+        carried out."""
+        return self.route == START_MY_SERVER_ROUTE and self.state in (
+            AgentActionState.PENDING.value,
+            AgentActionState.EXPIRED.value,
+        )

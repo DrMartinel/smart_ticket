@@ -115,6 +115,7 @@ class ReasonCode(StrEnum):
     RUNBOOK_SEND_FAILED = "runbook_send_failed"
     RUNBOOK_OUTCOME_UNKNOWN = "runbook_outcome_unknown"
     PLAN_AMBIGUOUS = "plan_ambiguous"
+    RUNBOOK_PLAN_PAUSED = "runbook_plan_paused"
 
 
 AGENT_HANDOFF_REASONS = frozenset(

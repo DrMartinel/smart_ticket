@@ -60,7 +60,9 @@ def turn(request: AuthedRequest, turn_id: uuid.UUID) -> AgentTurnOut:
 @router.post("/turns/{turn_id}/ticket", auth=SessionAuth(), response=AgentTurnOut)
 @require(Permission.AGENT_USE, agent=AgentTier.NONE)
 def open_ticket(request: AuthedRequest, turn_id: uuid.UUID, payload: AgentTicketIn) -> AgentTurnOut:
-    opened = agent_turns.open_ticket(request.auth.user, turn_id, payload.ticket_in())
+    opened = agent_turns.open_ticket(
+        request.auth.user, turn_id, payload.ticket_in(), payload.support_may_start
+    )
     return AgentTurnOut.of(AgentTurn.objects.with_receipts().get(id=opened.id))
 
 

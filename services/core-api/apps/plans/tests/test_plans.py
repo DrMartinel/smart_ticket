@@ -4,6 +4,7 @@ the offline loop and the routes (F23)."""
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -13,20 +14,33 @@ from apps.itsm_mock.clients.executors import EXECUTORS, RunbookError, RunbookRef
 from apps.itsm_mock.models import ExecutorKind
 from apps.plans.domain.beliefs import ResourceBeliefs
 from apps.plans.domain.replay import Case
-from apps.plans.domain.vocabulary import Goal, LoopState, LoopStop, PlanRefusal, PlanState
-from apps.plans.models import Plan, PlanEvaluation, PlanLoopRun
+from apps.plans.domain.selection import PlanSpec
+from apps.plans.domain.vocabulary import (
+    Goal,
+    IntentionMode,
+    IntentionState,
+    LiveBlocker,
+    LoopState,
+    LoopStop,
+    PlanRefusal,
+    PlanState,
+)
+from apps.plans.models import Plan, PlanEvaluation, PlanIntention, PlanLoopRun
 from apps.plans.services import plans as plans_module
 from apps.plans.services.history import history
 from apps.plans.services.loop import plan_loops
 from apps.plans.services.plans import plans
-from apps.plans.tests.conftest import FAULT_FREE
+from apps.rollout.domain.vocabulary import FlagBranch
+from apps.rollout.testing import flags_off
+from apps.plans.tests.conftest import FAULT_FREE, handed_off, handoff_run, shadowed
 
 pytestmark = pytest.mark.django_db
 
+HEALTHY = {"belief": "context.health.concern", "op": "eq", "value": "none"}
 T0 = datetime(2026, 6, 1, tzinfo=UTC)
 
 
-def server(fault: bool = False, status: str = "SHUTOFF") -> ResourceBeliefs:
+def server(unhealthy: bool = False, status: str = "SHUTOFF") -> ResourceBeliefs:
     return ResourceBeliefs(
         "srv",
         "p",
@@ -34,18 +48,19 @@ def server(fault: bool = False, status: str = "SHUTOFF") -> ResourceBeliefs:
         {
             "server.status": status,
             "server.state.concern": "danger" if status != "ACTIVE" else "none",
-            "server.fault.present": fault,
+            "server.fault.present": False,
             "server.host_up": True,
             "server.error_logs.total": 0.0,
-            "context.health.concern": "none",
+            "context.health.concern": "danger" if unhealthy else "none",
             "context.changes.concern": "none",
             "resource.source": "named",
             "run.servers_linked": 1.0,
         },
+        start_requested=True,
     )
 
 
-def case(n: int, *, fault: bool = False, started: bool = True) -> Case:
+def case(n: int, *, unhealthy: bool = False, started: bool = True) -> Case:
     return Case(
         f"T-{n}",
         T0 + timedelta(hours=n),
@@ -53,15 +68,15 @@ def case(n: int, *, fault: bool = False, started: bool = True) -> Case:
         None,
         False,
         False,
-        (server(fault),),
+        (server(unhealthy),),
         frozenset({"srv"}) if started else frozenset(),
         True,
     )
 
 
-def good_history(n: int = 60) -> list[Case]:
-    """Faulted servers were never started by staff; healthy stopped ones always were."""
-    return [case(i, fault=i % 2 == 1, started=i % 2 == 0) for i in range(n)]
+def good_history(n: int = 120) -> list[Case]:
+    """Staff never started a server while the cloud was unhealthy, and always did otherwise."""
+    return [case(i, unhealthy=i % 2 == 1, started=i % 2 == 0) for i in range(n)]
 
 
 @pytest.fixture
@@ -143,14 +158,12 @@ def test_a_predicate_that_changes_too_few_cases_fails_approval(manager_user, mak
     with pytest.raises(plans_module.PlanError) as refused:
         plans.approve(draft.code, draft.version, manager_user, "try")
 
-    assert any("predicate 1" in p for p in refused.value.details["validation"])
+    assert any("condition 1 " in p for p in refused.value.details["validation"])
 
 
 def test_a_draft_clearing_every_floor_moves_to_shadow(manager_user, make_plan, cases):
     cases(good_history())
-    draft = make_plan(
-        PlanState.DRAFT, context=[{"belief": "server.fault.present", "op": "is_false"}]
-    )
+    draft = make_plan(PlanState.DRAFT, context=[HEALTHY])
 
     approved = plans.approve(draft.code, draft.version, manager_user, "clean history")
 
@@ -165,9 +178,7 @@ def test_the_person_who_started_the_loop_may_approve(manager_user, make_plan, ca
         runbook=make_plan(PlanState.DRAFT).runbook,
         requested_by=manager_user,
     )
-    draft = make_plan(
-        PlanState.DRAFT, context=[{"belief": "server.fault.present", "op": "is_false"}], version=3
-    )
+    draft = make_plan(PlanState.DRAFT, context=[HEALTHY], version=3)
     Plan.objects.filter(pk=draft.pk).update(loop_run=run)
 
     assert plans.approve(draft.code, 3, manager_user, "mine").state == PlanState.SHADOW
@@ -194,9 +205,13 @@ def test_a_draft_cannot_turn_live(manager_user, make_plan):
     assert refused.value.code is PlanRefusal.NOT_SHADOW
 
 
-def test_turning_a_version_live_retires_the_live_one(manager_user, make_plan):
+def test_turning_a_version_live_retires_the_live_one(
+    manager_user, employee_user, make_plan, floors
+):
+    floors(min_shadow_results=1)
     old = make_plan(PlanState.LIVE, version=2)
     new = make_plan(PlanState.SHADOW, version=3)
+    shadowed(new, handed_off(employee_user))
 
     plans.make_live(new.code, 3, manager_user, "better")
 
@@ -275,12 +290,12 @@ def drafter(serve_ai_engine):
 
 
 def test_the_loop_keeps_a_revision_that_improves_validation(manager_user, runbook, drafter):
-    seen = drafter([{"belief": "server.fault.present", "op": "is_false"}], [])
+    seen = drafter([HEALTHY], [])
     run = loop_run(manager_user)
 
     plan_loops.rounds(run, good_history())
 
-    assert run.best_context == [{"belief": "server.fault.present", "op": "is_false"}]
+    assert run.best_context == [HEALTHY]
     assert run.stop in (LoopStop.PERFECT, LoopStop.NO_GAIN)
     assert run.result_plan is not None and run.result_plan.state == PlanState.DRAFT
     assert seen[0]["failures"] and all(f["kind"] == "false_fire" for f in seen[0]["failures"])
@@ -295,6 +310,35 @@ def test_the_loop_stops_at_the_first_round_without_gain(manager_user, runbook, d
     assert run.stop == LoopStop.NO_GAIN and len(run.rounds) == 2
 
 
+def test_the_loop_goes_on_while_a_training_ticket_would_still_be_acted_on_wrongly(
+    manager_user, runbook, drafter
+):
+    changed = {"context.health.concern": "none", "context.changes.concern": "danger"}
+    train = good_history()
+    for i in range(1, 13, 2):
+        resource = train[i].resources[0]
+        train[i] = replace(
+            train[i], resources=(replace(resource, values={**resource.values, **changed}),)
+        )
+    calm = {"belief": "context.changes.concern", "op": "eq", "value": "none"}
+    drafter([HEALTHY], [HEALTHY, calm])
+    run = loop_run(manager_user)
+
+    plan_loops.rounds(run, train)
+
+    assert run.best_context == [HEALTHY, calm] and run.stop == LoopStop.PERFECT
+
+
+def test_the_loop_never_keeps_a_context_that_never_fires(manager_user, runbook, drafter):
+    never = {"belief": "resource.source", "op": "eq", "value": "help_box"}
+    drafter([never])
+    run = loop_run(manager_user)
+
+    plan_loops.rounds(run, good_history())
+
+    assert run.best_context == [] and run.stop == LoopStop.NO_GAIN
+
+
 def test_the_loop_never_runs_past_its_round_cap(manager_user, runbook, drafter, settings):
     bad = [{"belief": "proposed_runbook", "op": "eq", "value": "x"}]
     drafter(*[bad] * 10)
@@ -307,7 +351,7 @@ def test_the_loop_never_runs_past_its_round_cap(manager_user, runbook, drafter, 
     assert all("lint" in r for r in run.rounds[1:])
 
 
-def test_the_drafter_sees_only_training_failures_and_no_ticket(manager_user, runbook, drafter):
+def test_the_drafter_sees_only_training_cases_and_no_ticket(manager_user, runbook, drafter):
     from apps.plans.domain.replay import split
     from apps.plans.domain.vocabulary import Split
 
@@ -322,19 +366,40 @@ def test_the_drafter_sees_only_training_failures_and_no_ticket(manager_user, run
 
     shown = seen[0]["failures"]
     assert len(shown) == min(train_false_fires, caps.max_failures_shown) < all_false_fires
-    assert "T-" not in json.dumps(shown)
+    right = seen[0]["successes"]
+    assert sum(s["cases"] for s in right) == sum(bool(c.started) for c in parts[Split.TRAIN])
+    assert "T-" not in json.dumps(shown + right)
+
+
+def test_the_drafter_is_shown_each_kind_of_correct_start_once_and_no_wrong_one(settings):
+    def seen(i: int, source: str, *, started: bool = True) -> Case:
+        found = case(i, unhealthy=False, started=started)
+        resource = found.resources[0]
+        values = {**resource.values, "resource.source": source}
+        return replace(found, resources=(replace(resource, values=values),))
+
+    train = [seen(i, "named") for i in range(3)]
+    train += [seen(3, "picked"), seen(4, "help_box", started=False)]
+    spec = PlanSpec("p", 0, Goal.SERVER_RUNNING, PlanState.DRAFT, (), True)
+
+    found = plan_loops.successes(spec, train)
+    assert [(s.cases, s.beliefs["resource.source"]) for s in found] == [(3, "named"), (1, "picked")]
+
+    caps = settings.THRESHOLDS.plans.model_copy(update={"max_successes_shown": 1})
+    settings.THRESHOLDS = settings.THRESHOLDS.model_copy(update={"plans": caps})
+    assert [s.cases for s in plan_loops.successes(spec, train)] == [3]
 
 
 def test_a_drafter_failure_stops_the_loop_with_the_base_context(
     manager_user, runbook, serve_ai_engine
 ):
     serve_ai_engine(lambda request: httpx.Response(502))
-    run = loop_run(manager_user, base=[{"belief": "server.fault.present", "op": "is_false"}])
+    run = loop_run(manager_user, base=[HEALTHY])
 
     plan_loops.rounds(run, good_history())
 
     assert run.stop == LoopStop.DRAFTER_FAILED
-    assert run.best_context == [{"belief": "server.fault.present", "op": "is_false"}]
+    assert run.best_context == [HEALTHY]
 
 
 def test_too_few_cases_drafts_nothing_new(manager_user, runbook, drafter):
@@ -423,7 +488,7 @@ def test_the_catalog_lists_only_verified_beliefs(api_as, manager_user):
 def test_a_loop_run_failed_as_timed_out_writes_no_version_when_it_finishes(
     manager_user, runbook, drafter
 ):
-    drafter([{"belief": "server.fault.present", "op": "is_false"}])
+    drafter([HEALTHY])
     run = loop_run(manager_user)
     PlanLoopRun.objects.filter(pk=run.pk).update(state=LoopState.FAILED.value, error="timed out")
     before = Plan.objects.count()
@@ -444,7 +509,7 @@ def test_the_seeded_cloud_runbook_can_be_made_live_in_the_catalog(manager_user):
 
 
 def test_the_loop_prunes_a_predicate_that_changes_too_few_cases(manager_user, runbook, drafter):
-    useful = {"belief": "server.fault.present", "op": "is_false"}
+    useful = HEALTHY
     idle = {"belief": "resource.source", "op": "eq", "value": "named"}
     drafter([useful, idle])
     run = loop_run(manager_user, base=[useful, idle])
@@ -453,3 +518,53 @@ def test_the_loop_prunes_a_predicate_that_changes_too_few_cases(manager_user, ru
 
     assert run.best_context == [useful]
     assert run.result_plan is not None and run.result_plan.context == [useful]
+
+
+# ── what the Plans page shows ──
+
+
+def test_the_list_says_what_keeps_a_watching_version_from_turning_live(
+    api_as, manager_user, employee_user, make_plan
+):
+    plan = make_plan(PlanState.SHADOW, code="watched", shadow_days_ago=1)
+    shadowed(plan, handed_off(employee_user))
+    shadowed(plan, handed_off(employee_user), started=False)
+    listed = api_as(manager_user).get("/api/plans").json()
+    row = next(p for p in listed if p["code"] == "watched")
+    assert row["record"]["right"] == 1
+    assert len(row["record"]["wrong_tickets"]) == 1
+    assert LiveBlocker.SHADOW_DAYS.value in row["blockers"]
+    assert LiveBlocker.WRONG_PICKS.value in row["blockers"]
+
+
+def test_a_blocker_shown_is_one_turning_live_refuses(manager_user, make_plan):
+    plan = make_plan(PlanState.SHADOW, code="young")
+    shown = next(p for p in plans.all() if p.code == "young")
+    assert shown.blockers == [LiveBlocker.FEW_MATCHES]
+    with pytest.raises(plans_module.PlanError) as err:
+        plans.make_live(plan.code, plan.version, manager_user, "ready")
+    assert err.value.code == PlanRefusal.SHADOW_UNPROVEN
+
+
+def test_the_catalog_says_when_automation_is_switched_off(api_as, manager_user):
+    assert api_as(manager_user).get("/api/plans/catalog").json()["automation_on"] is True
+    flags_off(FlagBranch.RUNBOOK_AUTO)
+    assert api_as(manager_user).get("/api/plans/catalog").json()["automation_on"] is False
+
+
+def test_many_watching_picks_do_not_hide_a_failed_start(manager_user, employee_user, make_plan):
+    ticket = handed_off(employee_user)
+    live = make_plan(code="acts")
+    failed = PlanIntention.objects.create(
+        ticket=ticket,
+        plan=live,
+        cue_run=handoff_run(ticket),
+        resource_id="srv-1",
+        project_id="proj-1",
+        mode=IntentionMode.LIVE.value,
+        state=IntentionState.SEND_FAILED.value,
+    )
+    watching = make_plan(PlanState.SHADOW, code="watches")
+    for _ in range(3):
+        shadowed(watching, handed_off(employee_user))
+    assert failed in plans.intentions(1)

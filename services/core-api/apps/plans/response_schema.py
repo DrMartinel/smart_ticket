@@ -18,12 +18,36 @@ class PlanEvaluationOut(Schema):
     created_at: datetime
 
 
+class ShadowRecordOut(Schema):
+    right: int
+    wrong_tickets: list[str]
+    needed: int
+
+
+class LiveResultsOut(Schema):
+    started: int
+    worked: int
+    needs_person: int
+    running: int
+
+
+class PlanPreviewOut(Schema):
+    problems: list[str]
+    tickets: int
+    right: int
+    wrong: int
+    missed: int
+    wrong_tickets: list[str]
+    idle: list[int]
+
+
 class PlanOut(Schema):
     code: str
     version: int
     goal: str
     runbook: str
     context: list[dict[str, Any]]
+    covered: dict[str, list[str]]
     state: str
     reason: str
     drafted_by: str | None
@@ -37,6 +61,17 @@ class PlanOut(Schema):
     retired_at: datetime | None
     created_at: datetime
     evaluations: list[PlanEvaluationOut]
+    # Only the plan list fills these: how a shadow period and the live runs are going.
+    record: ShadowRecordOut | None = None
+    blockers: list[str] = []
+    results: LiveResultsOut | None = None
+    paused_at: datetime | None = None
+    cannot_act: str = ""
+    test_outcome: str = "none"
+
+    @staticmethod
+    def resolve_test_outcome(obj: Any) -> str:
+        return obj.test_outcome().value
 
     @staticmethod
     def resolve_runbook(obj: Any) -> str:
@@ -73,6 +108,7 @@ class PlanIntentionOut(Schema):
     plan: str
     version: int
     resource_id: str
+    resource_name: str | None = None
     project_id: str
     mode: str
     state: str
@@ -82,6 +118,11 @@ class PlanIntentionOut(Schema):
     created_at: datetime
     sent_at: datetime | None
     checked_at: datetime | None
+    ticket_done: bool = False
+
+    @staticmethod
+    def resolve_ticket_done(obj: Any) -> bool:
+        return obj.ticket.resolved_at is not None
 
     @staticmethod
     def resolve_ticket(obj: Any) -> str:
@@ -133,4 +174,5 @@ class PlanCatalogOut(Schema):
     beliefs: list[BeliefOut]
     bounds: dict[str, float]
     max_predicates: int
+    automation_on: bool
     runbooks: list[str]

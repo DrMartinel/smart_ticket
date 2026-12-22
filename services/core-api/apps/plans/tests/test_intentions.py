@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from apps.audit.models import AuditLog
+from apps.infra.domain.changes import AUTOMATIC_FIX
 from apps.infra.domain.vocabulary import InfraError, InfraOutcomeUnknown, InfraRefusal
 from apps.infra.models import CueRun
 from apps.plans.domain.vocabulary import IntentionMode, IntentionState, PlanState
@@ -359,3 +360,13 @@ def test_a_failed_plan_on_an_unassigned_ticket_reaches_the_person_who_turned_it_
     assert Message.objects.filter(
         ticket=ticket, event="plan.needs_person", user=manager_user
     ).exists()
+
+
+def test_a_plan_s_note_names_the_server_and_what_to_do_next(employee_user, make_plan, cloud):
+    intention = sent(employee_user, make_plan, cloud)
+    intention.cue_run.resources.update(name="web-front")
+    intentions.judge(intention, recheck_run(intention.cue_run, "SHUTOFF", "still"))
+    note = TicketComment.objects.filter(ticket=intention.ticket).latest("created_at").body_masked
+    assert note.startswith(f"{AUTOMATIC_FIX}: web-front ")
+    assert intention.resource_id not in note
+    assert "Check its status" in note

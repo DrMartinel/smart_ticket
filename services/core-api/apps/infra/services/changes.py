@@ -12,6 +12,7 @@ from typing import Any
 
 from apps.accounts.domain.access import Access
 from apps.accounts.domain.catalog import Permission
+from apps.accounts.models import Language
 from apps.accounts.permissions import Caller
 from apps.audit.models import AuditLog
 from apps.infra.clients.backends import (
@@ -24,6 +25,7 @@ from apps.infra.clients.backends import (
     openstack,
 )
 from apps.infra.domain.changes import (
+    AUTOMATIC_FIX,
     Change,
     ChangeOutcome,
     ChangeTarget,
@@ -343,7 +345,7 @@ class InfraChanges:
             if self.plan:
                 comments.system(
                     ticket,
-                    f"Plan {self.plan}: {change.note(outcome, user.preferred_language())}",
+                    f"{AUTOMATIC_FIX}: {change.note(outcome, Language.EN)} ({self.plan})",
                     visibility=CommentVisibility.INTERNAL,
                 )
             else:
@@ -368,7 +370,7 @@ class InfraChanges:
                     NotificationEvent.INFRA_CHANGE_ON_YOUR_RESOURCE,
                     ticket,
                     Notice(
-                        actor=user.username,
+                        actor="Smart Ticket" if self.plan else user.username,
                         message=change.target.name or change.target.id,
                         detail=change.kind.value,
                         data=change.details(),

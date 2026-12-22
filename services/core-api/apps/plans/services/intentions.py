@@ -8,17 +8,16 @@ import uuid
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
-from apps.accounts.domain.catalog import Permission
-from apps.accounts.domain.access import Access
 from apps.accounts.models import User
 from apps.accounts.permissions import Caller
 from apps.audit.models import AuditLog
 from apps.infra.clients.backends import BackendUnavailable
+from apps.infra.domain.changes import AUTOMATIC_FIX
 from apps.infra.domain.vocabulary import CueChange, CueRunOutcome, InfraError, InfraOutcomeUnknown
-from apps.infra.models import CueRun
+from apps.infra.models import CueRun, TicketResource
 from apps.infra.services.changes import InfraChanges
 from apps.lifecycle.domain.vocabulary import TRIAGE_STATUSES
 from apps.notifications.domain.vocabulary import NotificationEvent
@@ -27,7 +26,8 @@ from apps.plans.domain.goals import GOALS
 from apps.plans.domain.selection import Guards, Pick, select
 from apps.plans.domain.vocabulary import IntentionMode, IntentionState, PlanState, Skip
 from apps.plans.models import Plan, PlanIntention
-from apps.plans.services.history import beliefs_of
+from apps.plans.services.history import beliefs_of, starts_allowed
+from apps.plans.services.plans import plans
 from apps.rollout.domain.vocabulary import FlagBranch
 from apps.rollout.services.rollout import rollout
 from apps.tickets.domain.router import ReasonCode
@@ -36,13 +36,29 @@ from apps.tickets.services.comments import comments
 
 logger = logging.getLogger(__name__)
 
-# What the person who turned a plan live must still hold whenever it acts in their name.
-_ACTS_AS = (Permission.RUNBOOKS_EXECUTE, Permission.INFRA_OPERATE)
-
 _FAILED = {
     IntentionState.SEND_FAILED: ReasonCode.RUNBOOK_SEND_FAILED,
     IntentionState.OUTCOME_UNKNOWN: ReasonCode.RUNBOOK_OUTCOME_UNKNOWN,
     IntentionState.GOAL_NOT_REACHED: ReasonCode.RUNBOOK_GOAL_NOT_REACHED,
+}
+
+# What a failed intention's note says after the server's name.
+_NEEDS_PERSON = {
+    IntentionState.GOAL_NOT_REACHED: (
+        "was sent a start, but it could not be confirmed running: {detail}. "
+        "Check its status and logs."
+    ),
+    IntentionState.SEND_FAILED: "could not be started: {detail}. Please handle it.",
+    IntentionState.OUTCOME_UNKNOWN: (
+        "may have been started: {detail}. Check its status before starting it yourself."
+    ),
+}
+
+# What a goal check that did not succeed read, in words.
+_SEEN = {
+    CueChange.STILL.value: "it is still stopped",
+    CueChange.WORSE.value: "its state got worse",
+    CueChange.UNKNOWN.value: "its status could not be read",
 }
 
 
@@ -65,23 +81,36 @@ class Intentions:
     def guards(self, run: CueRun, resource_ids: list[str]) -> Guards:
         """The facts the fixed safety guards read for `run`'s ticket, read now."""
         ticket = run.ticket
-        since = timezone.now() - timedelta(minutes=settings.THRESHOLDS.plans.recent_run_minutes)
+        oldest = timezone.now() - timedelta(minutes=settings.THRESHOLDS.plans.max_cue_age_minutes)
         return Guards(
             flag_live=rollout.is_live(FlagBranch.RUNBOOK_AUTO),
             ticket_open=ticket.resolved_at is None and ticket.status not in TRIAGE_STATUSES,
             held_by_security=ticket.is_held_by_security() or ticket.has_unsafe_text(),
             in_incident=ticket.incident_id is not None,
             cues_done=run.outcome == CueRunOutcome.DONE.value and run.transfer_id is not None,
-            recently_run=PlanIntention.objects.recent_on(resource_ids, since),
+            cues_fresh=run.finished_at is not None and run.finished_at >= oldest,
+            recently_run=self.recently_run(resource_ids),
         )
+
+    @staticmethod
+    def recently_run(resource_ids: list[str]) -> frozenset[str]:
+        """The resources a live intention was written for within `plans.recent_run_minutes`."""
+        since = timezone.now() - timedelta(minutes=settings.THRESHOLDS.plans.recent_run_minutes)
+        return PlanIntention.objects.recent_on(resource_ids, since)
 
     def consider(self, run_id: uuid.UUID) -> None:
         """Selects at most one live plan for the handoff run's ticket and acts on it, and records
         every shadow plan that applies."""
-        run = CueRun.objects.select_related("ticket__reporter").filter(pk=run_id).first()
+        run = (
+            CueRun.objects.select_related("ticket__reporter", "ticket__agent_turn")
+            .filter(pk=run_id)
+            .first()
+        )
         if run is None:
             return
-        candidates = beliefs_of(run)
+        # What the reporter allowed covers the ticket as first sent, not once it is reopened.
+        allowed = frozenset() if run.ticket.reopened_count else starts_allowed(run.ticket)
+        candidates = beliefs_of(run, allowed)
         rows = {(p.code, p.version): p for p in Plan.objects.selectable()}
         selection = select(
             [p.spec() for p in rows.values()],
@@ -117,8 +146,8 @@ class Intentions:
         live = Plan.objects.filter(state=PlanState.LIVE.value).select_related("made_live_by")
         self.notify(
             run.ticket,
-            f"No runbook plan acted ({ReasonCode.PLAN_AMBIGUOUS.value}): more than one live plan "
-            "applied",
+            f"{AUTOMATIC_FIX}: nothing was started, because more than one plan or server matched. "
+            f"Choose the server and start it yourself. ({ReasonCode.PLAN_AMBIGUOUS.value})",
             ReasonCode.PLAN_AMBIGUOUS.value,
             {"cue_run": str(run.id), "skip": skip.value},
             NotificationEvent.PLAN_NEEDS_PERSON,
@@ -128,14 +157,24 @@ class Intentions:
     def record(
         self, run: CueRun, plan: Plan, pick: Pick, mode: IntentionMode
     ) -> PlanIntention | None:
-        """Writes the intention before anything acts; None when this run already has it."""
+        """Writes the intention before anything acts; None when this run already has it, or a
+        live one finds that another ticket's plan took the resource first."""
+        resource_id = pick.resource.resource_id
         try:
             with transaction.atomic():
+                if mode is IntentionMode.LIVE:
+                    with connection.cursor() as cursor:
+                        cursor.execute(
+                            "SELECT pg_advisory_xact_lock(hashtext(%s))", [f"plan:{resource_id}"]
+                        )
+                    if self.recently_run([resource_id]):
+                        logger.info("plans: %s was taken by another ticket's plan", resource_id)
+                        return None
                 return PlanIntention.objects.create(
                     ticket=run.ticket,
                     plan=plan,
                     cue_run=run,
-                    resource_id=pick.resource.resource_id,
+                    resource_id=resource_id,
                     project_id=pick.resource.project_id,
                     mode=mode.value,
                     state=(
@@ -155,7 +194,7 @@ class Intentions:
         or a lost answer is handed to the ticket's people, a sent change is checked later."""
         plan, ticket = intention.plan, intention.ticket
         name = f"{plan.code} v{plan.version}"
-        refused = self.refusal(plan)
+        refused = plans.refusal(plan)
         if refused is not None:
             self.fail(intention, IntentionState.SEND_FAILED, refused)
             return
@@ -170,9 +209,11 @@ class Intentions:
         except (InfraError, BackendUnavailable) as e:
             self.fail(intention, IntentionState.SEND_FAILED, str(e))
             return
-        except Exception as e:  # noqa: BLE001 — a failed send reaches a person, never "fine"
+        except Exception:  # noqa: BLE001 — a failed send reaches a person, never "fine"
             logger.exception("plans: %s on %s failed", name, ticket.public_id)
-            self.fail(intention, IntentionState.SEND_FAILED, type(e).__name__)
+            self.fail(
+                intention, IntentionState.SEND_FAILED, "something went wrong while sending it"
+            )
             return
         if not self.move(intention, IntentionState.SENT, sent_at=timezone.now()):
             return
@@ -183,21 +224,6 @@ class Intentions:
         transaction.on_commit(
             lambda: tasks.check_goal.apply_async((intention_id,), countdown=delay), robust=True
         )
-
-    @staticmethod
-    def refusal(plan: Plan) -> str | None:
-        """Why the plan may not act now, or None: its goal sends a change it doesn't know, or the
-        person who turned it live is no longer active or no longer holds what acting needs."""
-        if GOALS[plan.goal_enum()].change != "start":
-            return f"the goal's change {GOALS[plan.goal_enum()].change} is not one a plan sends"
-        person = plan.made_live_by
-        if person is None or not person.is_active:
-            return "the person who turned the plan live is no longer active"
-        access = Access.of(person)
-        missing = [p.value for p in _ACTS_AS if not access.holds(p)]
-        if missing:
-            return f"the person who turned the plan live no longer holds {', '.join(missing)}"
-        return None
 
     # ── the goal check ──
 
@@ -241,10 +267,12 @@ class Intentions:
         change = cue.change if cue is not None else None
         if change == goal.success_change.value:
             if self.move(intention, IntentionState.SUCCEEDED, checked_at=timezone.now()):
-                self.tell(intention, f"reached its goal: {cue.summary if cue else ''}".strip())
+                self.tell(intention, "is running again. Confirm with the customer, then resolve.")
             return
         seen = change or CueChange.UNKNOWN.value
-        self.fail(intention, IntentionState.GOAL_NOT_REACHED, f"the re-check read {seen}")
+        self.fail(
+            intention, IntentionState.GOAL_NOT_REACHED, _SEEN.get(seen, f"the check read {seen}")
+        )
 
     def sweep(self) -> int:
         """Hands to a person every live intention stuck past `plans.goal_check_timeout_minutes`:
@@ -296,9 +324,11 @@ class Intentions:
         if moved:
             self.tell(
                 intention,
-                f"needs a person ({intention.reason_code}): {detail}",
+                _NEEDS_PERSON[state].format(detail=detail),
                 NotificationEvent.PLAN_NEEDS_PERSON,
             )
+            if intention.plan.state == PlanState.LIVE.value:
+                plans.pause_if_failing(intention.plan, intention.ticket)
         return moved
 
     def tell(
@@ -312,12 +342,21 @@ class Intentions:
         plan = intention.plan
         self.notify(
             intention.ticket,
-            f"Plan {plan.code} v{plan.version} on {intention.resource_id} {what}",
+            f"{AUTOMATIC_FIX}: {self.server_name(intention)} {what} "
+            f"({' · '.join(filter(None, [f'{plan.code} v{plan.version}', intention.reason_code]))})",
             intention.reason_code,
             {"intention": str(intention.id), "state": intention.state},
             event,
             (plan.made_live_by,) if plan.made_live_by is not None else (),
         )
+
+    @staticmethod
+    def server_name(intention: PlanIntention) -> str:
+        """The server's name as the ticket's cue run read it, or its ID."""
+        found = TicketResource.objects.filter(
+            run_id=intention.cue_run_id, resource_id=intention.resource_id
+        ).first()
+        return found.name if found is not None and found.name else intention.resource_id
 
     @staticmethod
     def notify(

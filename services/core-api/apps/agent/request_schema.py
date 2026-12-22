@@ -112,6 +112,8 @@ class AgentTicketIn(Schema):
 
     subject: TicketSubject | None = None
     body: TicketBody | None = None
+    # The servers the person ticked for support to start (F23 BR-F23-15).
+    support_may_start: list[str] = []
 
     @model_validator(mode="after")
     def both_or_neither(self) -> AgentTicketIn:

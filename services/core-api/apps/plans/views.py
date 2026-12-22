@@ -10,13 +10,15 @@ from ninja import Router, Status
 
 from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import AgentTier, AuthedRequest, SessionAuth, require
+from apps.plans.domain.vocabulary import Preview
 from apps.plans.models import Plan, PlanIntention, PlanLoopRun
-from apps.plans.request_schema import PlanIn, PlanLoopIn, PlanReasonIn, PlanVersionIn
+from apps.plans.request_schema import PlanIn, PlanLoopIn, PlanPreviewIn, PlanReasonIn, PlanVersionIn
 from apps.plans.response_schema import (
     PlanCatalogOut,
     PlanIntentionOut,
     PlanLoopRunOut,
     PlanOut,
+    PlanPreviewOut,
 )
 from apps.plans.services.loop import plan_loops
 from apps.plans.services.plans import plans
@@ -53,6 +55,12 @@ def create_plan(request: AuthedRequest, payload: PlanIn) -> Status[Plan]:
     return Status(201, plan)
 
 
+@router.post("/preview", auth=SessionAuth(), response=PlanPreviewOut)
+@require(Permission.RUNBOOKS_CATALOG_MANAGE, agent=AgentTier.NONE)
+def preview_plan(request: AuthedRequest, payload: PlanPreviewIn) -> Preview:
+    return plans.preview(payload.goal, payload.runbook, payload.context)
+
+
 @router.post("/{code}/versions", auth=SessionAuth(), response={201: PlanOut})
 @require(Permission.RUNBOOKS_CATALOG_MANAGE, agent=AgentTier.NONE)
 def new_plan_version(request: AuthedRequest, code: str, payload: PlanVersionIn) -> Status[Plan]:
@@ -72,6 +80,12 @@ def approve_plan(request: AuthedRequest, code: str, version: int, payload: PlanR
 @require(Permission.RUNBOOKS_EXECUTE, agent=AgentTier.NONE)
 def make_plan_live(request: AuthedRequest, code: str, version: int, payload: PlanReasonIn) -> Plan:
     return plans.make_live(code, version, request.auth.user, payload.reason)
+
+
+@router.post("/{code}/versions/{version}/take-over", auth=SessionAuth(), response=PlanOut)
+@require(Permission.RUNBOOKS_EXECUTE, agent=AgentTier.NONE)
+def take_plan_over(request: AuthedRequest, code: str, version: int, payload: PlanReasonIn) -> Plan:
+    return plans.take_over(code, version, request.auth.user, payload.reason)
 
 
 @router.post("/{code}/versions/{version}/retire", auth=SessionAuth(), response=PlanOut)

@@ -252,11 +252,15 @@ def make_thresholds(**overrides) -> Thresholds:
         ),
         plans=PlansThresholds(
             recent_run_minutes=60,
+            max_cue_age_minutes=15,
             recheck_delay_seconds=120,
             shadow_days=14,
             goal_check_timeout_minutes=30,
+            max_failures_in_a_row=3,
             min_precision=1.0,
             min_true_fires=5,
+            min_counterexamples=10,
+            min_shadow_results=20,
             min_predicate_impact=5,
             max_predicates=8,
             max_rounds=3,
@@ -265,6 +269,8 @@ def make_thresholds(**overrides) -> Thresholds:
             history_days=180,
             max_cases=2000,
             max_failures_shown=20,
+            max_successes_shown=20,
+            min_covered_starts=5,
             loop_timeout_minutes=120,
             bounds={"no_error_lines": 0},
         ),
@@ -628,7 +634,11 @@ def test_a_degraded_run_keeps_a_failed_handoffs_reason_and_jevs_category():
     [
         ({"classification.category_confidence": 0.0}, ReasonCode.TAG_LOW_CONFIDENCE, None),
         ({"retrieval.rerank_total": 0.0}, ReasonCode.RETRIEVAL_FLOOR, "network"),
-        ({"policy.agent_handoff_reason": "agent_tool_failed"}, ReasonCode.AGENT_TOOL_FAILED, "network"),
+        (
+            {"policy.agent_handoff_reason": "agent_tool_failed"},
+            ReasonCode.AGENT_TOOL_FAILED,
+            "network",
+        ),
     ],
 )
 def test_a_doubt_on_a_runbook_proposal_is_recorded_like_any_other(doubt, reason, expected_cat):
