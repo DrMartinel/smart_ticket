@@ -107,3 +107,16 @@ none widens access beyond the decision above.
     requester's department at submit (`tickets.requester_department`); the
     facts table carries it, and a viewer whose operations-report access is
     department-scoped sees only their subtree (`Reports.department_scope`).
+
+## Amendment (2026-12-22): managers hold every permission, security runs runbooks
+
+The owner confirmed two widenings made on 2026-12-08, which the access tests
+and specs had not followed:
+
+- **A manager holds every permission** (`SystemRole.MANAGER` is
+  `frozenset(Permission)`), the add-ons' and the security queue's included.
+  This replaces the statement in decision 2 that a manager does not hold the
+  add-ons it can give.
+- **Security reads the runbook catalog, and approves and runs runbooks**
+  (`runbooks:catalog:read`, `runbooks:execute`), as technicians and managers
+  do. FR-PRE1-005 now reads "staff".

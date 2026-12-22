@@ -715,10 +715,16 @@ class Assignment:
             before_category = ticket.primary_tag
             before_tags = ticket.tag_slugs
             if requested_tags:
-                new_tags = [category, *[t for t in requested_tags if t != category]][:3] if category else requested_tags
+                new_tags = (
+                    [category, *[t for t in requested_tags if t != category]][:3]
+                    if category
+                    else requested_tags
+                )
             elif category != before_category:
                 new_tags = (
-                    [category, *[t for t in before_tags if t not in (before_category, category)]][:3]
+                    [category, *[t for t in before_tags if t not in (before_category, category)]][
+                        :3
+                    ]
                     if category
                     else []
                 )

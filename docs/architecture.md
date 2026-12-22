@@ -148,8 +148,8 @@ The baseline is rolling and per-category, so "unusual" means unusual *for this o
 injection ──► InjectionDetected ──► emit_signals   (zero tokens spent)
        │ InjectionClear
        ▼
-   mask_guard ──► MaskFailed ──► emit_signals   (no model sees text only the
-       │                                         regex tier masked)
+   mask_guard ──► MaskFailed ──► emit_signals   (mask_failed or critical: no model
+       │                                         sees text only the regex tier masked)
        │ Masked
        ▼
    draft_answer      the chat model writes the documentation passage it expects

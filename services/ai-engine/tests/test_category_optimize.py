@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ai_engine.core.providers import clients
-from ai_engine.core.providers.clients import JevChoice, LLMResult
+from ai_engine.core.providers.clients import LLMResult
 from ai_engine.main import app
 
 
@@ -149,10 +149,15 @@ def test_optimize_improves_description_and_skips_overlong(client, monkeypatch):
     data = resp.json()
     assert data["mode"] == "eval_and_improve"
     assert data["improved"] is True
-    assert data["suggested_description"] == "GuardDuty findings and leaked keys; NOT access requests."
+    assert (
+        data["suggested_description"] == "GuardDuty findings and leaked keys; NOT access requests."
+    )
     assert data["baseline_metrics"]["target_f1"] < data["suggested_metrics"]["target_f1"]
     assert data["suggested_metrics"]["target_f1"] == 1.0
-    assert data["rounds"][0]["candidates"][0]["skipped_reason"] == "invalid or overlong (>500 chars) reply"
+    assert (
+        data["rounds"][0]["candidates"][0]["skipped_reason"]
+        == "invalid or overlong (>500 chars) reply"
+    )
     assert data["rounds"][0]["candidates"][1]["accepted"] is True
     assert data["llm_calls"] == 2
 

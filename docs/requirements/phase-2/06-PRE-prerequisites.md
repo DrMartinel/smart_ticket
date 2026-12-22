@@ -75,7 +75,7 @@ None.
 | FR-PRE1-002 | The system shall return 404 to an employee who requests a ticket they did not report |
 | FR-PRE1-003 | The system shall audit each refusal as `access_denied` with user, route, method and role |
 | FR-PRE1-004 | The system shall include a test that lists every Ninja route and fails if a non-exempt route has no gate |
-| FR-PRE1-005 | The system shall check that the decider of a `runbook_approval` item and the executor are `technician` or `manager` (ADR-0006: "a person" means staff) |
+| FR-PRE1-005 | The system shall check that the decider of a `runbook_approval` item and the executor are staff: `technician`, `manager` or `security` (ADR-0006: "a person" means staff) |
 
 ## g. Data changes
 
@@ -91,7 +91,7 @@ None. `audit_log` gets a new event name.
 | `POST /api/kb`, `/kb/{slug}/reingest` | any signed-in | manager (F6 adds `kb_editor` for drafts) |
 | `POST /api/kb/{slug}/auto-reply-allowed`, `/risk-tier` | any signed-in; model checks manager | manager at the route **and** the model (both kept) |
 | `GET /api/metrics/dashboard` | any signed-in | technician, manager |
-| `GET /api/itsm/runbooks`, `POST /api/itsm/review-items/{id}/execute` | any signed-in | technician, manager |
+| `GET /api/itsm/runbooks`, `POST /api/itsm/review-items/{id}/execute` | any signed-in | technician, manager, security |
 | `GET /api/fewshot/category/{category}` | any signed-in | technician, manager |
 | `GET /api/kb` | any signed-in | unchanged (employees may read live pages) |
 | `POST /api/tickets/submit` | any signed-in | every role, declared (v0.6.1) |
@@ -113,7 +113,7 @@ Refusal body:
 - Changes: 13 routes refuse callers they used to serve.
 - Must not change: any staff flow; chat flows; sign-in.
 - ADRs: 0006 (made enforceable), 0029 (unchanged).
-- Regression tests: `test_every_route_is_gated`; `test_employee_cannot_read_another_ticket`; `test_employee_cannot_decide_review_item`; `test_runbook_needs_staff_approver_and_executor`; existing review, KB and metrics tests run as staff users.
+- Regression tests: `test_every_route_is_gated`; `test_employee_cannot_read_another_ticket`; `test_employee_cannot_decide_review_item`; `test_staff_approve_and_execute_a_runbook`; existing review, KB and metrics tests run as staff users.
 - Docs: README route table becomes true; README and CLAUDE.md fix `services/web` → `admin-console` and `chat` (R-07).
 
 ## j. Acceptance criteria

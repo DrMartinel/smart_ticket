@@ -306,6 +306,17 @@ class TicketManager(models.Manager["Ticket"]):
             return tickets
         return tickets.filter(reporter__department_id__in=departments).distinct()
 
+    def hidden_from(self, user: User, public_ids: set[str]) -> set[str]:
+        """The tickets in `public_ids` that `user`'s `tickets:read` does not reach (ADR-0068)."""
+        from apps.accounts.domain.access import Access
+        from apps.accounts.domain.catalog import Permission
+
+        named = self.filter(public_id__in=public_ids)
+        readable = named.filter(Access.of(user).ticket_filter(Permission.TICKETS_READ))
+        return set(named.values_list("public_id", flat=True)) - set(
+            readable.values_list("public_id", flat=True)
+        )
+
     def for_requester(self, user: User) -> QuerySet[Ticket]:
         """Tickets `user` reported, form and chat, with when each last changed (BR-F3-04)."""
         return (
@@ -586,7 +597,9 @@ class TicketManager(models.Manager["Ticket"]):
             models.Prefetch("ai_runs", AiRun.objects.order_by("-created_at")),
             models.Prefetch(
                 "ticket_tags",
-                TicketTag.objects.select_related("tag").order_by("-is_primary", "-confidence", "created_at"),
+                TicketTag.objects.select_related("tag").order_by(
+                    "-is_primary", "-confidence", "created_at"
+                ),
             ),
             models.Prefetch(
                 "agent_turn__steps",
@@ -1107,7 +1120,9 @@ class Ticket(BaseModel):
         with transaction.atomic():
             TicketTag.objects.filter(ticket=self).delete()
             if normalized:
-                tag_map = {t.slug: t for t in Tag.objects.filter(slug__in=[s for s, _ in normalized])}
+                tag_map = {
+                    t.slug: t for t in Tag.objects.filter(slug__in=[s for s, _ in normalized])
+                }
                 rows_to_create: list[TicketTag] = []
                 for idx, (slug, conf) in enumerate(normalized):
                     tag_obj = tag_map.get(slug)

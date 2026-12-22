@@ -119,7 +119,7 @@ A trace ID from `audit_log` resolves to a complete LLM trace in the chosen backe
 Three defects found while converting the graph nodes to classes, each
 deliberately left out of that refactor so it stays behaviour-preserving.
 
-### 6a. `AIRunRequest.prompt_version` is echoed but never honored
+### 6a. ~~`AIRunRequest.prompt_version` is echoed but never honored~~ Done: `main.py` returns `settings.prompt_version`
 
 **Priority:** Medium · **Spec:** §12.3
 
@@ -388,9 +388,8 @@ ADR-0026 is accepted or superseded on a full run, and no Jev-scale threshold is 
    stack, after rebuilding `core-api`, `worker` and `beat`.
    Still open: PRE-2 accepted both ADRs without it (owner's decision,
    2026-10-17). The stack has no n8n service and no SMTP relay yet.
-5. `OutboundHttp` checks the resolved address, then connects by name: a DNS
-   answer that changes between the two is not caught. Pin the connection to
-   the checked address if webhooks ever reach untrusted hosts.
+5. ~~`OutboundHttp` checks the resolved address, then connects by name.~~ Done
+   2026-12-23: it connects to the addresses it checked.
 6. Sign-in (ADR-0029): ~~lock an account after repeated failed passwords~~
    (done by F13: Keycloak's brute-force detection, and the break-glass lockout),
    and show a user their sign-ins (`GET /api/auth/sessions`) with a way to end them.
@@ -588,9 +587,8 @@ each file is clean.
   how often DeepSeek needs it is unmeasured. The reply language now follows
   the message (FR-F15-021, amended): Vietnamese typed without accents reads
   as English. The scripted trace suite
-  (`evals/suites/test_agent_traces.py`, Postgres and no model) passes
-  locally since 2026-11-27 (34 traces); add it to the offline eval gate's
-  suite step, which still skips it (`eval-gate.yml`). It still needs a
+  (`evals/suites/test_agent_traces.py`, Postgres and no model) runs
+  in the offline eval gate since 2026-12-23 (`eval-gate.yml`). It still needs a
   case for the category list (ADR-0049 part 4): `list_categories`, then
   `draft_reassign` to a category added as a row. Then the live agent
   eval on `agent.v4` (OQ-F15-07, graded on actions per OQ-F15-15): write
@@ -602,33 +600,22 @@ each file is clean.
   baseline is reviewed by someone other than its author (OQ-F15-08).
 - **Rerun the injection suite** after the patterns moved to
   `graph/nodes/injection_patterns.py` (expected 1.00, triage unchanged).
-- **A turn has no deadline of its own in ai-engine.** core-api's running-turn
-  token check (FR-F15-003) now refuses its calls once `agent.sweep` hands the
-  turn off, but ai-engine keeps polling until its own limits stop it.
-- **`superseded` actions.** `agent.sweep` does not yet mark a pending action
-  `superseded` when its ticket or review item changes (§c); applying one
-  still goes through the route's own checks.
-- **The regex tier misses a VN phone written with spaces** (`0912 345 678`,
-  the spec's own example); only NER catches it. Seen while testing PR 6.
+- ~~**A turn has no deadline of its own in ai-engine.**~~ Done 2026-12-23:
+  `limits.max_seconds` carries `AI_ENGINE_AGENT_READ_TIMEOUT_SEC`, and a turn
+  past it takes no further step.
+- ~~**`superseded` actions.**~~ Done 2026-12-23: `agent.sweep` ends a pending
+  action whose ticket moved past its `expected_version` or whose review was decided.
+- ~~**The regex tier misses a VN phone written with spaces.**~~ Done 2026-12-23,
+  with passwords said in a sentence ("the password I use is …").
 
-- **`POST /api/review/items/{id}/decide` does not refuse a resolved item.**
-  A second save (another tab, a lost response, a draft applied elsewhere)
-  writes a second `ReviewDecision` and `EvalCandidate` and hands off again.
-  Refuse a non-open item with a coded 409. Predates F15; seen in the PR 8
-  review, where the console's draft link can lead to it.
+- ~~**`POST /api/review/items/{id}/decide` does not refuse a resolved item.**~~
+  Done: `ReviewDecisions.decide` locks the item and refuses a decided one with 409 `review_already_decided`.
 
-- **`agent_step_limit` cannot fire with the shipped thresholds.** Every
-  model call that doesn't end the turn is a tool call, and
-  `max_tool_calls_per_turn` (6) is below `max_steps` (8), so the tool cap
-  always stops a turn first. Raise the tool cap to at least `max_steps`, or
-  reword AC-F15-05 around `agent_tool_limit` (seen in the PR 9 review).
+- ~~**`agent_step_limit` cannot fire with the shipped thresholds.**~~ Done:
+  `max_steps` is 16 and only writes count against the 6-call cap.
 
-- **A `critical` ticket still reaches triage's models.** ai-engine's
-  `mask_guard` short-circuits only `mask_failed`, so a ticket at `critical`
-  (any form or chat ticket, and now an agent hand-off at
-  `agent_pii_critical`) is drafted and reranked on its regex-only masking
-  before the router blocks it. Treat `critical` like `mask_failed` there, or
-  skip `analyze` in the pipeline. Predates F15; seen in the PR 6 review.
+- ~~**A `critical` ticket still reaches triage's models.**~~ Done 2026-12-23:
+  ai-engine's `mask_guard` stops it like a `mask_failed` one.
 
 - **The chat's assistant page and the console's panel and draft banner are
   English only** (FR-F15-021 asks for vi and en, following
@@ -653,7 +640,7 @@ each file is clean.
 
 - **Built 2026-12-08:** argument guards (`lifecycle.move`, `lifecycle.fields`, `kb.drafts.create`), route-declared `target` kinds (`BR-F16-05`), turn-stable `person_N` handles (`BR-F16-04`), grouped confirmation actions (`group_seq`, `pending_actions`, conflict/limit checks, grouped confirmation cards in `admin-console` and `chat`), console `page_context`, console tools (lifecycle, KB search/drafting, diagnostic cues/runbooks, SLA breaches, teams/workload, incidents, aggregate reports), chat tools (notifications, department tickets), "Written with the assistant" (`via_agent`) labels, `agent.sweep` `pending_actions` sync, `agent.v12`, and scripted traces `AC-F16-01..08` in `evals/suites/test_agent_traces.py`.
 - **Left:** accept or reject ADR-0047 after reviewing the build, browser checks on both UIs, and run the live agent eval on `agent.v12` alongside item 23.
-- **Note on entry condition:** F15's live agent eval and `superseded` sweep marking from item 23 are still pending.
+- **Note on entry condition:** F15's live agent eval from item 23 is still pending.
 
 ### Done when
 
@@ -722,6 +709,8 @@ Part 1 (the `ticket_categories` table, its foreign keys, the read and rename rou
    - `Assignment.category_for` refuses a team that owns no active category with `category_required` and an empty list, which the reassign dialog can't act on. Give it its own refusal.
    - `TeamForm` builds its "(inactive)" options from the form's draft, so an unticked one disappears until a reload. Build them from the saved team.
    - Publishing a draft copies its category without checking that it is still active.
+
+6. **Before a category is made private** (none is), decide whether a private *secondary* tag hides a ticket (ADR-0068). `Access.ticket_filter` and `covers_ticket` read only the primary category; a department head's view (`in_department_of`) also leaves out a ticket with any private tag.
 
 ### Done when
 

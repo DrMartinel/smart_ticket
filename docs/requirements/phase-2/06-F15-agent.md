@@ -945,8 +945,8 @@ Each departure is the smaller choice; none lets an agent do more.
     `POST /api/agent/turns` answers 403 `agent_off`.
 27. `agent.sweep` also hands off a turn still `queued` after
     `token_ttl_seconds` (no worker took it), as `agent_engine_unavailable`.
-28. `agent.sweep` does not yet mark an action `superseded` when its target
-    changes (§c); see TODO 23.
+28. `agent.sweep` marks a pending action `superseded` when its ticket moved past
+    its `expected_version` or its review was decided (§c, since 2026-12-23).
 29. A chat hand-off ticket joins the employee's open F3 chat conversation, if
     any. The agent conversation records the chat conversation its last turn
     ran under.
@@ -1006,7 +1006,7 @@ Each departure is the smaller choice; none lets an agent do more.
     it. A drafted `corrected_kb_id` shows on the banner but is not carried
     into the form, which has no page picker. Other drafts (reassign, priority, comment decision) apply as drafted
     or are dismissed; one drafted at an older ticket version says so and
-    cannot be applied (no `superseded` state yet, TODO 23).
+    cannot be applied; the sweep ends it `superseded`.
 43. The ticket detail carries `agent_handoff_reason`; the page names it above
     the routing decision.
 44. The console's panel, draft banner and hand-off line are English only,

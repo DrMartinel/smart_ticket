@@ -1,5 +1,5 @@
 """
-Mask-guard tests: a ticket whose masking failed runs the injection check
+Mask-guard tests: a ticket whose masking failed or found critical PII runs the injection check
 and reaches no model, retrieval or DB.
 """
 
@@ -50,9 +50,12 @@ def _run(ticket) -> TriageState:
     return TriageState.model_validate(triage_graph.invoke(state))
 
 
-def test_a_mask_failed_ticket_reaches_no_model(every_provider_raises, make_ticket):
+@pytest.mark.parametrize("level", [PIILevel.MASK_FAILED, PIILevel.CRITICAL])
+def test_a_ticket_only_the_regex_tier_masked_reaches_no_model(
+    level, every_provider_raises, make_ticket
+):
     ticket = make_ticket("VPN fails for Mr. Hung", "on the 5th floor").model_copy(
-        update={"pii_level": PIILevel.MASK_FAILED}
+        update={"pii_level": level}
     )
 
     final = _run(ticket)

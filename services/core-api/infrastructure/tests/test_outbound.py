@@ -83,3 +83,38 @@ def test_a_transport_failure_is_transient(allowed, monkeypatch):
 
     with pytest.raises(OutboundUnavailable):
         OutboundHttp().send("https://hooks.example.com/x", method="POST")
+
+
+def test_a_request_goes_to_the_checked_address_under_the_host_s_name(allowed, monkeypatch):
+    resolving_to(monkeypatch, "93.184.216.34")
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200)
+
+    serve(monkeypatch, answer)
+
+    OutboundHttp().send("https://hooks.example.com:8443/x?a=1", method="POST", json_body={})
+
+    (request,) = seen
+    assert str(request.url) == "https://93.184.216.34:8443/x?a=1"
+    assert request.headers["host"] == "hooks.example.com:8443"
+    assert request.extensions["sni_hostname"] == "hooks.example.com"
+
+
+def test_the_next_checked_address_is_tried_when_one_does_not_connect(allowed, monkeypatch):
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *a, **kw: [(2, 1, 6, "", (ip, 0)) for ip in ("93.184.216.34", "93.184.216.35")],
+    )
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "93.184.216.34":
+            raise httpx.ConnectError("refused")
+        return httpx.Response(200)
+
+    serve(monkeypatch, answer)
+
+    assert OutboundHttp().send("https://hooks.example.com/x", method="POST").ok

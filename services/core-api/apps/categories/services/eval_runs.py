@@ -6,7 +6,8 @@ import logging
 import random
 from collections import defaultdict
 from datetime import datetime, timedelta
-from typing import Any
+from functools import partial
+from typing import Any, Literal
 from uuid import UUID
 
 from asgiref.sync import async_to_sync
@@ -68,7 +69,10 @@ def _is_safe_to_auto_apply(
     if baseline.target_f1 is None or suggested.target_f1 is None:
         return False, "Skipped auto-apply: no positive examples for target category."
     if suggested.min_f1 < _AUTO_APPLY_F1_FLOOR:
-        return False, f"Skipped auto-apply: min_f1 {suggested.min_f1:.3f} < {_AUTO_APPLY_F1_FLOOR:.2f}."
+        return (
+            False,
+            f"Skipped auto-apply: min_f1 {suggested.min_f1:.3f} < {_AUTO_APPLY_F1_FLOOR:.2f}.",
+        )
     target_better = suggested.target_f1 > baseline.target_f1 or (
         suggested.target_f1 == baseline.target_f1 and suggested.stolen_count < baseline.stolen_count
     )
@@ -137,7 +141,9 @@ def _build_hybrid_dataset(
     active_slugs: set[str],
     *,
     per_category_cap: int = _MAX_CASES_PER_CATEGORY,
-) -> tuple[list[LabeledMaskedCase], list[LabeledMaskedCase], list[LabeledMaskedCase], dict[str, Any]]:
+) -> tuple[
+    list[LabeledMaskedCase], list[LabeledMaskedCase], list[LabeledMaskedCase], dict[str, Any]
+]:
     """Collect DB tickets created/reviewed after tag creation in 3 trust tiers + seeds."""
     cutoff = run.category.created_at
     by_category: dict[str, list[LabeledMaskedCase]] = defaultdict(list)
@@ -163,7 +169,9 @@ def _build_hybrid_dataset(
         )
 
     # Tier 1: Resolved/closed tickets created since the tag existed, with zero reassignments.
-    for ticket in _high_trust_ticket_queryset(active_slugs, created_after=cutoff).order_by("-created_at")[:1000]:
+    for ticket in _high_trust_ticket_queryset(active_slugs, created_after=cutoff).order_by(
+        "-created_at"
+    )[:1000]:
         tid = str(ticket.id)
         if tid in seen_ticket_ids:
             continue
@@ -263,12 +271,12 @@ def _build_hybrid_dataset(
     test_cases: list[LabeledMaskedCase] = []
 
     for slug in sorted(by_category):
-        bucket = list(by_category[slug])
-        rng.shuffle(bucket)
-        n_train, n_val, n_test = _allocate_counts(len(bucket))
-        train_cases.extend(bucket[:n_train])
-        val_cases.extend(bucket[n_train : n_train + n_val])
-        test_cases.extend(bucket[n_train + n_val : n_train + n_val + n_test])
+        cases = list(by_category[slug])
+        rng.shuffle(cases)
+        n_train, n_val, n_test = _allocate_counts(len(cases))
+        train_cases.extend(cases[:n_train])
+        val_cases.extend(cases[n_train : n_train + n_val])
+        test_cases.extend(cases[n_train + n_val : n_train + n_val + n_test])
 
     counts: dict[str, Any] = {
         "dataset_source": "hybrid",
@@ -369,7 +377,9 @@ class CategoryEvalRunService:
         category = Category.objects.filter(slug=slug).first()
         if category is None:
             raise CategoryError(404, CategoryRefusal.CATEGORY_NOT_FOUND, f"no category {slug!r}")
-        return list(CategoryEvalRun.objects.select_related("category").filter(category=category)[:20])
+        return list(
+            CategoryEvalRun.objects.select_related("category").filter(category=category)[:20]
+        )
 
     def readiness(self, slug: str) -> CategoryReadinessOut:
         category = Category.objects.filter(slug=slug).first()
@@ -391,7 +401,11 @@ class CategoryEvalRunService:
             dec_tags = (
                 dec.corrected_tags
                 if dec.corrected_tags
-                else ([dec.corrected_category] if dec.corrected_category else dec.review_item.ticket.tag_slugs)
+                else (
+                    [dec.corrected_category]
+                    if dec.corrected_category
+                    else dec.review_item.ticket.tag_slugs
+                )
             )
             if slug in dec_tags:
                 reviewed_ticket_ids.add(dec.review_item.ticket_id)
@@ -413,15 +427,25 @@ class CategoryEvalRunService:
         ).order_by("-created_at")[:20]
         for r in real_runs:
             ds = r.dataset_counts or {}
-            if ds.get("dataset_source") == "synthetic_only" or int(ds.get("synthetic_seeds") or 0) > 0:
+            if (
+                ds.get("dataset_source") == "synthetic_only"
+                or int(ds.get("synthetic_seeds") or 0) > 0
+            ):
                 continue
             metrics = r.suggested_metrics or r.baseline_metrics or {}
             t_f1 = metrics.get("target_f1")
             m_f1 = metrics.get("min_f1")
-            if t_f1 is not None and m_f1 is not None and float(t_f1) >= 0.85 and float(m_f1) >= 0.85:
+            if (
+                t_f1 is not None
+                and m_f1 is not None
+                and float(t_f1) >= 0.85
+                and float(m_f1) >= 0.85
+            ):
                 has_real_eval_passed = True
                 break
 
+        stage: Literal["day0_synthetic", "shadow_validation", "live_monitored"]
+        rec_source: Literal["synthetic_only", "hybrid"]
         if category.is_routable:
             stage = "live_monitored"
             rec_source = "hybrid"
@@ -476,6 +500,24 @@ class CategoryEvalRunService:
             )
         return run
 
+    def without_hidden_samples(
+        self, runs: list[CategoryEvalRun], reader: User
+    ) -> list[CategoryEvalRun]:
+        """`runs`, unsaved, with only the misclassified samples `reader` may read (ADR-0068), and no
+        diagnosis."""
+        samples: list[list[dict[str, Any]]] = []
+        for run in runs:
+            candidates = [c for r in run.rounds or [] for c in r.get("candidates", [])]
+            for candidate in candidates:
+                candidate["diagnosis"] = ""
+            metrics = [run.baseline_metrics, run.suggested_metrics]
+            metrics += [c.get("val_metrics") for c in candidates]
+            samples += [m["sample_misclassifications"] for m in metrics if m]
+        hidden = Ticket.objects.hidden_from(reader, {s["id"] for rows in samples for s in rows})
+        for rows in samples:
+            rows[:] = [s for s in rows if s["id"] not in hidden]
+        return runs
+
     def generate_seeds(
         self, actor: User, slug: str, count: int, *, max_review_rounds: int = 2
     ) -> GenerateCategorySeedsResponse:
@@ -504,9 +546,7 @@ class CategoryEvalRunService:
             )
         )
 
-    def start_run(
-        self, actor: User, slug: str, payload: CategoryEvalRunCreate
-    ) -> CategoryEvalRun:
+    def start_run(self, actor: User, slug: str, payload: CategoryEvalRunCreate) -> CategoryEvalRun:
         if not Access.of(actor).holds(Permission.CATEGORIES_DEFINE):
             raise CategoryError(
                 403,
@@ -520,9 +560,7 @@ class CategoryEvalRunService:
         masked_seeds: list[dict[str, str]] = []
         ner_max_share = settings.THRESHOLDS.masking.ner_max_share
         for idx, ex in enumerate(payload.seed_examples, start=1):
-            masked = async_to_sync(mask)(
-                TicketIn(subject=ex.subject, body=ex.body), ner_max_share
-            )
+            masked = async_to_sync(mask)(TicketIn(subject=ex.subject, body=ex.body), ner_max_share)
             if masked.pii_level in (PIILevel.CRITICAL, PIILevel.MASK_FAILED):
                 raise CategoryError(
                     422,
@@ -588,21 +626,17 @@ class CategoryEvalRunService:
             extra_llm_calls = 0
             extra_cost_usd = 0.0
 
-            need_target_seeds = (
-                not run.seed_examples_masked
-                and (
-                    dataset_source == "synthetic_only"
-                    or (
-                        bool(cfg.get("auto_generate_seeds"))
-                        and Ticket.objects.filter(pii_level__in=_SAFE_PII_LEVELS)
-                        .filter(
-                            Q(ticket_tags__tag__slug=run.category.slug)
-                            | Q(category=run.category.slug)
-                        )
-                        .distinct()
-                        .count()
-                        < 3
+            need_target_seeds = not run.seed_examples_masked and (
+                dataset_source == "synthetic_only"
+                or (
+                    bool(cfg.get("auto_generate_seeds"))
+                    and Ticket.objects.filter(pii_level__in=_SAFE_PII_LEVELS)
+                    .filter(
+                        Q(ticket_tags__tag__slug=run.category.slug) | Q(category=run.category.slug)
                     )
+                    .distinct()
+                    .count()
+                    < 3
                 )
             )
             if need_target_seeds:
@@ -778,11 +812,20 @@ class CategoryEvalRunService:
                 if dec.corrected_tags
                 else ([dec.corrected_category] if dec.corrected_category else [])
             )
-            if corrected_tags and predicted_tags and corrected_tags == predicted_tags and dec.category_verdict != "wrong":
+            if (
+                corrected_tags
+                and predicted_tags
+                and corrected_tags == predicted_tags
+                and dec.category_verdict != "wrong"
+            ):
                 continue
 
             counted_any = False
-            for slug in set(corrected_tags) ^ set(predicted_tags) if (corrected_tags and predicted_tags) else set(corrected_tags) | set(predicted_tags):
+            for slug in (
+                set(corrected_tags) ^ set(predicted_tags)
+                if (corrected_tags and predicted_tags)
+                else set(corrected_tags) | set(predicted_tags)
+            ):
                 if slug in active_cats:
                     override_counts[slug] += 1
                     counted_any = True
@@ -834,7 +877,7 @@ class CategoryEvalRunService:
                 run_id_str = str(run.id)
                 from apps.categories.tasks import run_category_eval_task
 
-                transaction.on_commit(lambda rid=run_id_str: run_category_eval_task.delay(rid))
+                transaction.on_commit(partial(run_category_eval_task.delay, run_id_str))
             triggered_slugs.append(slug)
 
         return {

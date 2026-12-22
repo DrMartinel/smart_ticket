@@ -32,9 +32,12 @@ def test_an_unclassified_ticket(employee_user, api_as):
         "pii_level",
         "status",
         "category",
+        "primary_tag",
+        "tags",
         "created_at",
     }
     assert body["category"] is None
+    assert (body["primary_tag"], body["tags"]) == (None, [])
 
 
 @pytest.mark.django_db

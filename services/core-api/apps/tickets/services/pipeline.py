@@ -259,10 +259,10 @@ def _tag_scores_from_run(ai_run: AiRun | None) -> dict[str, float]:
     return out
 
 
-def _apply_decision_tags(
-    ticket: Ticket, decision: Decision, ai_run: AiRun | None
-) -> None:
-    slugs = list(decision.tags) if decision.tags else ([decision.category] if decision.category else [])
+def _apply_decision_tags(ticket: Ticket, decision: Decision, ai_run: AiRun | None) -> None:
+    slugs = (
+        list(decision.tags) if decision.tags else ([decision.category] if decision.category else [])
+    )
     if not slugs:
         return
     scores = _tag_scores_from_run(ai_run)

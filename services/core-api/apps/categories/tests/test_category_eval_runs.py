@@ -14,7 +14,8 @@ from apps.audit.models import AuditLog
 from apps.categories.models import Category, CategoryEvalRun, CategoryEvalStatus
 from apps.categories.services.eval_runs import _build_hybrid_dataset, category_eval_runs
 from apps.review.models import ReviewDecision, ReviewItem
-from apps.teams.models import Reassignment
+from apps.teams.models import Department, Reassignment
+from apps.teams.testing import join
 from apps.tickets.domain.masking import MaskResult
 from apps.tickets.models import AiRun, Ticket
 from infrastructure.dtos import (
@@ -38,7 +39,9 @@ def _person(username: str, role: UserRole) -> User:
     )
 
 
-def _sample_metrics(*, target_slug: str, target_f1: float | None, stolen: int = 0) -> EvalMetricsOut:
+def _sample_metrics(
+    *, target_slug: str, target_f1: float | None, stolen: int = 0
+) -> EvalMetricsOut:
     per_cat = {
         "access": CategoryMetricsOut(
             precision=0.9, recall=0.9, f1=0.9, tp=9, fp=1, fn=1, support=10
@@ -170,11 +173,7 @@ def test_eval_run_masks_seeds_executes_and_applies(
         )
 
     async def fake_mask(ticket_in, ner_max_share, taken=()):
-        level = (
-            PIILevel.CRITICAL
-            if "SECRET_PASSWORD" in ticket_in.body
-            else PIILevel.ROUTINE
-        )
+        level = PIILevel.CRITICAL if "SECRET_PASSWORD" in ticket_in.body else PIILevel.ROUTINE
         return MaskResult(
             subject_masked=ticket_in.subject,
             body_masked=ticket_in.body.replace("alice@corp.test", "[EMAIL_1]"),
@@ -703,7 +702,9 @@ def test_review_drift_sweep_and_safe_auto_apply(
             suggested_description="Sharper network description including private-subnet Lambda timeouts.",
             improved=True,
             baseline_metrics=_sample_metrics(target_slug=req.target_slug, target_f1=0.80, stolen=1),
-            suggested_metrics=_sample_metrics(target_slug=req.target_slug, target_f1=0.95, stolen=0),
+            suggested_metrics=_sample_metrics(
+                target_slug=req.target_slug, target_f1=0.95, stolen=0
+            ),
             rounds=[],
             jev_calls=20,
             llm_calls=1,
@@ -717,7 +718,10 @@ def test_review_drift_sweep_and_safe_auto_apply(
     assert "Auto-applied safely" in done_net.auto_apply_reason
     net_cat = Category.objects.get(slug="network")
     assert net_cat.version == orig_version + 1
-    assert net_cat.description == "Sharper network description including private-subnet Lambda timeouts."
+    assert (
+        net_cat.description
+        == "Sharper network description including private-subnet Lambda timeouts."
+    )
     assert AuditLog.objects.filter(event="category_auto_fixed").exists()
 
     # Unsafe improvement (min_f1 < 0.85) on 'platform' stays COMPLETED without overwriting.
@@ -730,7 +734,9 @@ def test_review_drift_sweep_and_safe_auto_apply(
             suggested_description="Risky platform description.",
             improved=True,
             baseline_metrics=_sample_metrics(target_slug=req.target_slug, target_f1=0.75, stolen=1),
-            suggested_metrics=_sample_metrics(target_slug=req.target_slug, target_f1=0.80, stolen=0),
+            suggested_metrics=_sample_metrics(
+                target_slug=req.target_slug, target_f1=0.80, stolen=0
+            ),
             rounds=[],
             jev_calls=20,
             llm_calls=1,
@@ -812,9 +818,7 @@ def test_category_readiness_stages_and_high_trust_dataset(api_as):
         requested_by=manager,
         initial_description=k8s.description,
     )
-    train_c, val_c, test_c, counts = _build_hybrid_dataset(
-        run, {"kubernetes"}, per_category_cap=4
-    )
+    train_c, val_c, test_c, counts = _build_hybrid_dataset(run, {"kubernetes"}, per_category_cap=4)
     assert counts["high_trust_real_tickets"] == 4
     assert counts["target_real_tickets"] == 4
     all_ids = {c.id for c in (*train_c, *val_c, *test_c)}
@@ -898,3 +902,80 @@ def test_hybrid_dataset_excludes_tickets_created_before_target_category():
     assert "TKT-NEW-PLAT-1" in all_ids
     assert "TKT-NEW-DB-1" in all_ids
     assert counts["cutoff_at"] == db_cat.created_at.isoformat()
+
+
+@pytest.mark.django_db
+def test_eval_run_samples_show_only_tickets_the_reader_may_read(api_as):
+    """ADR-0068: a run's misclassified samples follow the reader's `tickets:read`."""
+    network, compute = (Department.objects.get(slug=slug) for slug in ("network", "compute"))
+    reporter = _person("lan.nt", UserRole.EMPLOYEE)
+    tech = _person("khoa.lv", UserRole.TECHNICIAN)
+    join(network, tech)
+    manager = _person("huy.pq", UserRole.MANAGER)
+    for public_id, team in (("TKT-EV-1", network), ("TKT-EV-2", compute)):
+        Ticket.objects.create(
+            public_id=public_id,
+            reporter=reporter,
+            subject_masked="s",
+            body_masked="b",
+            pii_level=PIILevel.ROUTINE.value,
+            team=team,
+            category="access",
+        )
+    sample = {"truth": "access", "predicted": "network", "confidence": 0.5, "subject_masked": "s"}
+    metrics = _sample_metrics(target_slug="access", target_f1=0.9).model_dump(mode="json")
+    metrics["sample_misclassifications"] = [
+        {"id": i, **sample} for i in ("TKT-EV-1", "TKT-EV-2", "seed-1")
+    ]
+    category = Category.objects.get(slug="access")
+    run = CategoryEvalRun.objects.create(
+        category=category,
+        initial_description="d",
+        baseline_metrics=metrics,
+        suggested_metrics=metrics,
+        rounds=[
+            {
+                "round_index": 0,
+                "best_val_score": 0.9,
+                "candidates": [
+                    {
+                        "round_index": 0,
+                        "candidate_index": 0,
+                        "diagnosis": "TKT-EV-2 reads like networking",
+                        "description": "d",
+                        "accepted": False,
+                        "val_metrics": metrics,
+                    }
+                ],
+            }
+        ],
+    )
+
+    def diagnosis(user: User) -> str:
+        out = api_as(user).get(f"/api/categories/access/eval-runs/{run.id}").json()
+        return out["rounds"][0]["candidates"][0]["diagnosis"]
+
+    assert diagnosis(tech) == ""
+    assert diagnosis(manager) == ""
+
+    def shown(user: User) -> list[list[str]]:
+        client = api_as(user)
+        one = client.get(f"/api/categories/access/eval-runs/{run.id}").json()
+        (listed,) = client.get("/api/categories/access/eval-runs").json()
+        return [
+            [s["id"] for s in part["sample_misclassifications"]]
+            for out in (one, listed)
+            for part in (
+                out["baseline_metrics"],
+                out["suggested_metrics"],
+                out["rounds"][0]["candidates"][0]["val_metrics"],
+            )
+        ]
+
+    assert shown(tech) == [["TKT-EV-1", "seed-1"]] * 6
+    assert shown(manager) == [["TKT-EV-1", "TKT-EV-2", "seed-1"]] * 6
+
+    Category.objects.filter(slug="access").update(is_private=True)
+    assert shown(manager) == [["seed-1"]] * 6
+    run.refresh_from_db()
+    assert run.baseline_metrics == metrics

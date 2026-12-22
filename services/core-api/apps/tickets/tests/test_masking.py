@@ -97,6 +97,28 @@ class TestRegexTier:
         assert result.has_critical is False
 
 
+class TestSpacedPhones:
+    @pytest.mark.parametrize(
+        "phone", ["0912 345 678", "+84 912 345 678", "(+84) 91-234-5678", "091.234.5678"]
+    )
+    def test_a_phone_written_in_groups_is_masked(self, phone):
+        assert mask_regex_tier(f"call {phone}.")[0] == "call [PHONE_VN_1]."
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "10.30.100.200",
+            "2026-12-05 09 30 12 1",
+            "i-0912 345 678x",
+            "failed on 03-05-2026 10:30",
+            "08.12.2026 09:15",
+            "07-08-2026 12 pods",
+        ],
+    )
+    def test_other_digit_groups_are_not_a_phone(self, text):
+        assert "PHONE_VN" not in mask_regex_tier(text)[0]
+
+
 class TestMaskCriticalShortCircuit:
     def test_critical_short_circuits_before_llm(self, monkeypatch):
         called = False
@@ -621,6 +643,19 @@ class TestSecretsWithoutAKeyword:
                 "MIIEpAIBAAKCAQEA1",
             ),
             ("-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk cut off", "b3BlbnNzaC1rZXk"),
+            ("the password I use is Spring2026!Finance", "Spring2026!Finance"),
+            ("My password is hunter22 and it fails", "hunter22"),
+            ("password for the prod db is Tr0ub4dor", "Tr0ub4dor"),
+            ("My password is still Summer#Rain", "Summer#Rain"),
+            ("the passcode we set is 482913", "482913"),
+            ("mật khẩu của tôi là Abc12345", "Abc12345"),
+            ("mat khau la Abc12345", "Abc12345"),
+            ("mật khẩu tôi đang dùng là Abc12345", "Abc12345"),
+            ("My password is: Hunter22", "Hunter22"),
+            ("My password is winter-20262026", "winter-20262026"),
+            ("the password is AES256Finance!", "AES256Finance!"),
+            ("the password is Summer!Rain", "Summer!Rain"),
+            ("my password is 99-Bottles!Beer", "99-Bottles!Beer"),
             (
                 "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADAN\n-----END PRIVATE KEY-----",
                 "MIIEvQIBADAN",
@@ -645,6 +680,29 @@ class TestSecretsWithoutAKeyword:
             '{"password": null}',
             '"nextForwardToken": "f/34783877304859518393868359594929986069206639495"',
             "password_reset_url sent to the user",
+            "my password is expired",
+            "the password is incorrect!!",
+            "my password is not working since 2026",
+            "the password is case-sensitive",
+            "the password policy is ISO27001",
+            "the password is SHA-256 hashed",
+            "I forgot the password for RDS. The instance is i-0abc123def4567890",
+            "password for RDS when the instance is i-0abc123def",
+            "the password is base64-encoded in user data",
+            "the password is 8-characters long",
+            "the password is PBKDF2-hashed",
+            "the password is 90-day rotated",
+            "the password is Expired!Please help",
+            "the password is RSA-2048",
+            "the password is EC2-generated",
+            "mật khẩu không vào được là ERR12345",
+            "the password is expired!Please help",
+            "the password is wrong&the login fails",
+            "the password for the instance is db.t3.micro",
+            "my password is [FREEFORM_1] and login fails",
+            "my password is [EMAIL_1]",
+            "mật khẩu không đúng, mã lỗi là ERR12345",
+            "mật khẩu sai mã lỗi là ERR12345",
             "the token expired, please sign in again",
             "-----BEGIN CERTIFICATE-----",
             "-----BEGIN PUBLIC KEY-----",

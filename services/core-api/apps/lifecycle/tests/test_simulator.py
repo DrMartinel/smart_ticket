@@ -8,15 +8,18 @@ import pytest
 
 from apps.categories.models import Category
 from apps.lifecycle.domain.rules import EventCode, FieldType, RuleCode
-from apps.lifecycle.domain.vocabulary import ActionCode, Phase, Position, StatusKind, TransitionPolicy
-from apps.lifecycle.models import ActionRun, TicketFieldValue, Transfer, Workflow, WorkflowEventRuleRun
+from apps.lifecycle.domain.vocabulary import ActionCode, Position, TransitionPolicy
+from apps.lifecycle.models import (
+    ActionRun,
+    TicketFieldValue,
+    Transfer,
+    Workflow,
+    WorkflowEventRuleRun,
+)
 from apps.lifecycle.request_schema import (
-    ActionIn,
     FieldEventIn,
     FieldIn,
     RuleIn,
-    StatusIn,
-    TransitionIn,
     TransitionPatch,
     WorkflowIn,
 )
@@ -24,7 +27,7 @@ from apps.lifecycle.services.config import workflow_config
 from apps.lifecycle.services.event_rules import event_rules
 from apps.lifecycle.services.idle import idle_timers
 from apps.lifecycle.services.triggers import workflow_triggers
-from apps.lifecycle.tests.conftest import actions, status_of
+from apps.lifecycle.tests.conftest import actions
 from apps.notifications.domain.vocabulary import NotificationEvent
 from apps.tickets.models import Ticket
 
@@ -41,7 +44,9 @@ def _sim(client, workflow: Workflow, body: dict):
     )
 
 
-def test_employee_cannot_simulate_and_technician_can(api_as, employee_user, technician_user, strict):
+def test_employee_cannot_simulate_and_technician_can(
+    api_as, employee_user, technician_user, strict
+):
     assert _sim(api_as(employee_user), strict.workflow, {"command": "init"}).status_code == 403
     resp = _sim(api_as(technician_user), strict.workflow, {"command": "init"})
     assert resp.status_code == 200
@@ -103,9 +108,7 @@ def test_init_evaluates_trigger_matching_and_other_workflow_capture(
     assert any(t["kind"] == "entry" and t["status"] == "warn" for t in d2["trace"])
 
 
-def test_blocked_transition_unlocked_by_set_fields_and_sla_pauses(
-    api_as, manager_user, strict
-):
+def test_blocked_transition_unlocked_by_set_fields_and_sla_pauses(api_as, manager_user, strict):
     field = workflow_config.add_field(
         strict.workflow, FieldIn(name="Root cause", field_type=FieldType.TEXT)
     )
@@ -168,8 +171,7 @@ def test_blocked_transition_unlocked_by_set_fields_and_sla_pauses(
     ).json()
     assert hold_res["state"]["sla_state"] == "paused"
     assert any(
-        t["kind"] == "sla_change" and t["data"].get("to") == "paused"
-        for t in hold_res["trace"]
+        t["kind"] == "sla_change" and t["data"].get("to") == "paused" for t in hold_res["trace"]
     )
 
     # Zero DB writes
@@ -215,9 +217,7 @@ def test_field_event_fires_action_in_memory(api_as, manager_user, strict):
     assert any(t["kind"] == "field_event" and t["status"] == "pass" for t in res["trace"])
 
 
-def test_idle_timer_and_event_rule_condition_breakdown_and_chaining(
-    api_as, manager_user, strict
-):
+def test_idle_timer_and_event_rule_condition_breakdown_and_chaining(api_as, manager_user, strict):
     timer = idle_timers.create(
         manager_user,
         workflow_id=strict.workflow.id,
@@ -329,7 +329,9 @@ def test_webhook_redacts_headers_and_before_abort_stops_move(
     ).json()
     assert aborted["state"]["status_id"] == str(strict.review.id)
     webhook_trace = next(
-        t for t in aborted["trace"] if t["kind"] == "action" and t["data"].get("action") == "call_webhook"
+        t
+        for t in aborted["trace"]
+        if t["kind"] == "action" and t["data"].get("action") == "call_webhook"
     )
     assert "super-secret-token" not in json.dumps(webhook_trace)
     assert "***" in webhook_trace["data"]["params"]["headers"]
