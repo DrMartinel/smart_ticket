@@ -152,11 +152,14 @@ Asked by the owner to fill the gaps left in the feature; **the owner has not rev
    it was turned live all failed, or had their ticket reopened, core-api moves it to `shadow` (`runbook_plan_paused`,
    audited `plan_paused`) and tells the people behind it and the managers (`plan.paused`). A new shadow period starts and
    only picks from it count, so a person turns it live again on new evidence. Before this, a plan whose cloud
-   account broke went on failing on every ticket until someone noticed.
+   account broke went on failing on every ticket until someone noticed. The periodic sweep checks it too, so reopened
+   tickets alone pause a plan. A plan whose person can no longer act is not paused: it waits to be taken over (5).
    - *Not taken:* `retired`, which can't be undone and would throw away conditions that may be right.
 2. **A test that only lacked tickets can be run again on the same version** (`PlanEvaluation.needs_tickets`). It
    made no false fire, so running it again teaches nobody how to pass; before, the final test's result stayed
    and the only way on was an identical new version. A final test with a false fire still stands for good.
+   A condition no past ticket could prove, because too few show when not to start, counts as a lack of tickets, not as
+   a condition to remove.
 3. **People are told when watching ends** (`plan.progress`): once when the version is ready to turn live, once when
    it would have made a mistake.
 4. **An edit is tried while it is written.** `POST /api/plans/preview` replays the conditions on train and validation

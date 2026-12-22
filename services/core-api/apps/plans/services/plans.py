@@ -7,7 +7,7 @@ import uuid
 from typing import Any
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Max
 from django.utils import timezone
 
@@ -195,9 +195,13 @@ class Plans:
         developed = parts[Split.TRAIN] + parts[Split.VALIDATION]
         changed = impacts(spec, developed, bounds)
         weak = [i for i, n in enumerate(changed) if n < caps.min_predicate_impact]
+        shown = score(spec, developed, bounds).counterexamples
+        unproven = bool(weak) and shown < caps.min_predicate_impact
         out = []
         validation = score(spec, parts[Split.VALIDATION], bounds)
-        problems = self.floor_problems(validation, weak, is_holdout=False)
+        problems = self.floor_problems(validation, [] if unproven else weak, is_holdout=False)
+        if unproven:
+            problems.append(self.too_few_counterexamples(shown, caps.min_predicate_impact))
         known = self.known_false_fires(score(spec, parts[Split.TRAIN], bounds))
         problems += known
         out.append(
@@ -209,16 +213,26 @@ class Plans:
                 passed=not problems,
                 problems=problems,
                 needs_tickets=bool(problems)
-                and not weak
+                and (unproven or not weak)
                 and not known
                 and self.lacks_tickets(validation),
                 created_by=actor,
             )
         )
-        held = plan.evaluations.filter(split=Split.HOLDOUT.value).first() or self.refuted(plan)
+        held = plan.evaluations.filter(split=Split.HOLDOUT.value).first()
         if held is not None and held.needs_tickets:
             held.delete()
             held = None
+        refuted = self.refuted(plan) if held is None else None
+        if refuted is not None:
+            held = PlanEvaluation.objects.create(
+                plan=plan,
+                split=Split.HOLDOUT.value,
+                score=refuted.score,
+                passed=refuted.passed,
+                problems=refuted.problems,
+                created_by=actor,
+            )
         if held is None:
             holdout = score(spec, parts[Split.HOLDOUT], bounds)
             problems = self.floor_problems(holdout, [], is_holdout=True)
@@ -233,6 +247,10 @@ class Plans:
             )
         out.append(held)
         return out
+
+    @staticmethod
+    def too_few_counterexamples(shown: int, needed: int) -> str:
+        return f"only {shown} past tickets show when not to start; at least {needed} are needed"
 
     @staticmethod
     def lacks_tickets(result: Score) -> bool:
@@ -261,7 +279,9 @@ class Plans:
             wrong=result.false_fires,
             missed=result.misses,
             wrong_tickets=tuple(result.false_fire_tickets[:5]),
-            idle=tuple(i for i, n in enumerate(changed) if n < caps.min_predicate_impact),
+            idle=tuple(i for i, n in enumerate(changed) if n < caps.min_predicate_impact)
+            if result.counterexamples >= caps.min_predicate_impact
+            else (),
         )
 
     @staticmethod
@@ -298,8 +318,7 @@ class Plans:
             )
         if is_holdout and result.counterexamples < caps.min_counterexamples:
             problems.append(
-                f"only {result.counterexamples} past tickets show when not to start; at least "
-                f"{caps.min_counterexamples} are needed"
+                Plans.too_few_counterexamples(result.counterexamples, caps.min_counterexamples)
             )
         problems += [
             f"condition {i + 1} changes the answer on fewer than {caps.min_predicate_impact} tickets: "
@@ -385,6 +404,10 @@ class Plans:
                     409,
                     PlanRefusal.RUNBOOK_INVALID,
                     "the plan's runbook is off: turn it on in the runbook catalog first",
+                )
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext(%s))", [f"plan-goal:{plan.goal}"]
                 )
             rival = (
                 Plan.objects.filter(goal=plan.goal, state=PlanState.LIVE.value)
@@ -513,11 +536,17 @@ class Plans:
         self.audit("plan_retired", plan, actor, why)
         return plan
 
-    def pause_if_failing(self, plan: Plan, ticket: Ticket) -> bool:
-        """Sends a live version whose newest starts all failed back to a new shadow period and
-        tells the people behind it; whether it did."""
+    def pause_failing(self) -> int:
+        """Pauses every live version whose newest starts all failed or were reopened; how many."""
+        live = Plan.objects.filter(state=PlanState.LIVE.value).select_related("made_live_by")
+        return sum(self.pause_if_failing(plan) for plan in live)
+
+    def pause_if_failing(self, plan: Plan, ticket: Ticket | None = None) -> bool:
+        """Sends a live version whose newest starts all failed or were reopened back to a new
+        shadow period and tells the people behind it; whether it did. One whose person can no
+        longer act stays live, to be taken over."""
         in_a_row = settings.THRESHOLDS.plans.max_failures_in_a_row
-        if not PlanIntention.objects.keeps_failing(plan, in_a_row):
+        if self.refusal(plan) or not PlanIntention.objects.keeps_failing(plan, in_a_row):
             return False
         now = timezone.now()
         paused = Plan.objects.filter(pk=plan.pk, state=PlanState.LIVE.value).update(
@@ -531,7 +560,7 @@ class Plans:
         self.tell(
             plan,
             NotificationEvent.PLAN_PAUSED,
-            f"{plan.title()} stopped itself after {in_a_row} failed starts in a row. "
+            f"{plan.title()} stopped itself: its last {in_a_row} starts failed or were reopened. "
             "It only watches now; start servers yourself.",
             ticket,
             reason,

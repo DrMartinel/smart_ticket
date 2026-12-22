@@ -26,7 +26,7 @@ def goal_sweep() -> int:
     from apps.plans.services.intentions import intentions
     from apps.plans.services.plans import plans
 
-    return intentions.sweep() + plans.tell_progress()
+    return intentions.sweep() + plans.pause_failing() + plans.tell_progress()
 
 
 @shared_task(name="plans.run_loop", max_retries=0)

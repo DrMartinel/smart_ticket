@@ -8,9 +8,11 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
+from apps.accounts.models import User
 from apps.audit.models import AuditLog
 from apps.notifications.models import Message
 from apps.plans.domain.vocabulary import (
+    Goal,
     IntentionMode,
     IntentionState,
     LiveBlocker,
@@ -22,6 +24,7 @@ from apps.plans.models import Plan, PlanEvaluation, PlanIntention
 from apps.plans.services import plans as plans_module
 from apps.plans.services.intentions import intentions
 from apps.plans.services.plans import plans
+from apps.plans.tasks import goal_sweep
 from apps.plans.tests.conftest import FAULT_FREE, handed_off, handoff_run, shadowed
 from apps.plans.tests.test_plans import HEALTHY, case, cases, good_history  # noqa: F401
 from apps.tickets.domain.router import ReasonCode
@@ -125,6 +128,35 @@ def test_a_plan_that_stopped_itself_proves_itself_again_from_the_start(
     assert {LiveBlocker.SHADOW_DAYS, LiveBlocker.FEW_MATCHES} <= set(plans.blockers(plan, record))
     with pytest.raises(plans_module.PlanError):
         plans.make_live(plan.code, plan.version, manager_user, "again")
+
+
+def test_reopened_tickets_alone_send_a_plan_back_to_watching(employee_user, make_plan, floors):
+    floors(max_failures_in_a_row=2)
+    plan = make_plan()
+    for _ in range(2):
+        undone = start(plan, employee_user, IntentionState.SUCCEEDED)
+        Ticket.objects.filter(pk=undone.ticket_id).update(reopened_count=1)
+
+    goal_sweep()
+
+    plan.refresh_from_db()
+    assert plan.state == PlanState.SHADOW and plan.paused_at is not None
+
+
+def test_a_plan_whose_person_left_stays_live_to_be_taken_over(
+    employee_user, manager_user, make_plan, floors
+):
+    floors(max_failures_in_a_row=2)
+    plan = make_plan()
+    User.objects.filter(pk=plan.made_live_by_id).update(is_active=False)
+
+    for _ in range(3):
+        plan = Plan.objects.get(pk=plan.pk)
+        intentions.act(start(plan, employee_user, IntentionState.PENDING))
+    goal_sweep()
+
+    assert PlanIntention.objects.filter(state=IntentionState.SEND_FAILED.value).count() == 3
+    assert Plan.objects.get(pk=plan.pk).state == PlanState.LIVE
 
 
 # ── telling its people ──
@@ -274,3 +306,33 @@ def test_a_second_live_plan_for_the_same_problem_is_refused(
     with pytest.raises(plans_module.PlanError) as refused:
         plans.make_live(watching.code, watching.version, manager_user, "go")
     assert refused.value.code == PlanRefusal.RIVAL_LIVE
+
+
+def test_conditions_an_earlier_version_failed_with_show_as_failed(manager_user, make_plan, cases):  # noqa: F811
+    cases(good_history())
+    first = make_plan(PlanState.DRAFT, context=[HEALTHY])
+    PlanEvaluation.objects.create(
+        plan=first,
+        split="holdout",
+        score={"false_fires": 1},
+        passed=False,
+        problems=["1 of its 6 starts were wrong"],
+    )
+    second = make_plan(PlanState.DRAFT, context=[HEALTHY], version=3)
+
+    with pytest.raises(plans_module.PlanError):
+        plans.approve(second.code, second.version, manager_user, "again")
+
+    assert second.test_outcome() == TestOutcome.FAILED
+
+
+def test_a_condition_no_history_could_prove_asks_for_tickets(manager_user, make_plan, cases):  # noqa: F811
+    cases([])
+    draft = make_plan(PlanState.DRAFT, context=[HEALTHY])
+
+    with pytest.raises(plans_module.PlanError) as refused:
+        plans.approve(draft.code, draft.version, manager_user, "try")
+
+    assert draft.test_outcome() == TestOutcome.MORE_TICKETS
+    assert not any("remove it" in p for found in refused.value.details.values() for p in found)
+    assert plans.preview(Goal.SERVER_RUNNING, draft.runbook.code, [HEALTHY]).idle == ()

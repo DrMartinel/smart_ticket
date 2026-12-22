@@ -16,7 +16,7 @@ from apps.infra.services.changes import InfraChanges
 from apps.infra.tests.conftest import LAN_SUBJECT, cloud_sim  # noqa: F401
 from apps.plans.domain.replay import Case
 from apps.plans.domain.vocabulary import IntentionState, PlanError, PlanRefusal, PlanState
-from apps.plans.models import PlanEvaluation, PlanIntention
+from apps.plans.models import PlanIntention
 from apps.plans.services.history import history
 from apps.plans.services.intentions import Intentions, intentions
 from apps.plans.services.loop import plan_loops
@@ -262,7 +262,8 @@ def test_the_same_conditions_do_not_get_a_second_holdout_read_after_a_false_fire
     details = refused_approval(second, manager_user)
 
     assert any("starts were wrong" in p for p in details["holdout"])
-    assert PlanEvaluation.objects.filter(split="holdout").count() == 1
+    old, new = (p.evaluations.get(split="holdout") for p in (first, second))
+    assert new.score == old.score and new.problems == old.problems
 
 
 def test_conditions_refused_only_for_too_few_cases_are_read_again_as_a_new_version(
