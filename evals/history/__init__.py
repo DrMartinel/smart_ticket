@@ -367,6 +367,78 @@ METRICS: dict[str, MetricSpec] = {
         description="Plan-drafter scenarios whose proposed context scores better on held-out "
         "cases than the current one, by the loop's keep order (test_plan_draft, F23).",
     ),
+    "plan_draft_hard_lint_ok": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Harder plan-drafter scenarios whose proposed context passes core-api's lint "
+        "(test_plan_draft, F23).",
+    ),
+    "plan_draft_hard_no_added_false_fire": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Harder plan-drafter scenarios whose proposed context has no more false fires on "
+        "held-out cases than the current one (test_plan_draft, F23).",
+    ),
+    "plan_draft_hard_met": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Harder plan-drafter scenarios answered acceptably on held-out cases, by each "
+        "scenario's own `expect` (test_plan_draft, F23).",
+    ),
+    "plan_loop_wrong_start_rate": MetricSpec(
+        unit="ratio",
+        higher_is_better=False,
+        description="Starts by approved plans that the staff rule forbids, on fresh tickets of "
+        "desks with random hidden rules (test_plan_loop, F23).",
+    ),
+    "plan_loop_approved_of_possible": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Desks whose rule clears the approval floors where the loop's draft does too, over "
+        "desks with random hidden rules (test_plan_loop, F23).",
+    ),
+    "plan_loop_starts_covered": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Starts staff would make that an approved plan makes, on fresh tickets of "
+        "desks with random hidden rules (test_plan_loop, F23).",
+    ),
+    "plan_loop_unseen_danger_wrong_start_rate": MetricSpec(
+        unit="ratio",
+        higher_is_better=False,
+        description="Starts by approved plans that the staff rule forbids, on fresh tickets of "
+        "desks whose history never showed the danger (test_plan_loop, F23).",
+    ),
+    "plan_loop_unseen_danger_approved_of_possible": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Desks whose rule clears the approval floors where the loop's draft does too, over "
+        "desks whose history never showed the danger (test_plan_loop, F23).",
+    ),
+    "plan_loop_unseen_danger_starts_covered": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Starts staff would make that an approved plan makes, on fresh tickets of "
+        "desks whose history never showed the danger (test_plan_loop, F23).",
+    ),
+    "plan_loop_rare_danger_wrong_start_rate": MetricSpec(
+        unit="ratio",
+        higher_is_better=False,
+        description="Starts by approved plans that the staff rule forbids, on fresh tickets of "
+        "desks where the danger is rare (test_plan_loop, F23).",
+    ),
+    "plan_loop_rare_danger_approved_of_possible": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Desks whose rule clears the approval floors where the loop's draft does too, over "
+        "desks where the danger is rare (test_plan_loop, F23).",
+    ),
+    "plan_loop_rare_danger_starts_covered": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Starts staff would make that an approved plan makes, on fresh tickets of "
+        "desks where the danger is rare (test_plan_loop, F23).",
+    ),
 }
 
 
