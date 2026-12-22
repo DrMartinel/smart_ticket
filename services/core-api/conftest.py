@@ -139,10 +139,7 @@ def _offline_ai_engine(serve_ai_engine):
 def _offline_celery():
     """Queues every task a test sends in memory, never in Redis."""
 
-    # Imported here for the same reason as in `api_as`.
-    from config.celery import app
-
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("CELERY_RESULT_BACKEND", "cache+memory://")
-        app.conf.update(CELERY_BROKER_URL="memory://")
+        patch.setenv("CELERY_BROKER_URL", "memory://")
         yield

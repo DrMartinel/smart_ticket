@@ -61,7 +61,7 @@ active until removed.
 | ID | Actor | What | Rules |
 |---|---|---|---|
 | UC-F11-01 | kb_editor | Open a page's graph tab: outgoing and incoming edges, score, evidence (symptom → remedy pairs), build id, stale flag | BR-F11-02, 04 |
-| UC-F11-02 | kb_editor | Confirm an edge (`reviewed = true`), hide an edge, or add a missing pointer with a reason | BR-F11-02, 03, 06 |
+| UC-F11-02 | kb_editor, manager | Confirm an edge (`reviewed = true`), hide an edge, or add a missing pointer with a reason | BR-F11-02, 03, 06 |
 | UC-F11-03 | kb_editor, system | Request a rebuild for a page (button, or automatically on publish); see when it last ran | BR-F11-01, 05 |
 | UC-F11-04 | manager, kb_editor | See graph health: pages with ≥ 1 edge, stale edges, hidden/added overrides, expansion contribution | BR-F11-04 |
 

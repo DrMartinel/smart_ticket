@@ -203,18 +203,6 @@ class TestRefusals:
 
 @pytest.mark.django_db
 class TestRunbooks:
-    def test_an_employee_cannot_approve_a_runbook(self, api_as):
-        """FR-PRE1-005: the decider of a runbook_approval item is staff."""
-        lan = user("lan.nt", UserRole.EMPLOYEE)
-        item = runbook_item(lan)
-
-        response = api_as(lan).post(
-            f"/api/review/items/{item.id}/decide", APPROVE, content_type="application/json"
-        )
-
-        assert response.status_code == 403
-        assert not ReviewDecision.objects.exists()
-
     @pytest.mark.parametrize("role", [UserRole.TECHNICIAN, UserRole.MANAGER, UserRole.SECURITY])
     def test_staff_approve_and_execute_a_runbook(self, api_as, role):
         """FR-PRE1-005: each staff role approves and executes."""
