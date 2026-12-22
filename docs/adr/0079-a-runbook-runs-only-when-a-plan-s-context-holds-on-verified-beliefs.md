@@ -169,6 +169,9 @@ Asked by the owner to fill the gaps left in the feature; **the owner has not rev
    (`POST …/take-over`, audited `plan_taken_over`); while the first person can still act, nobody else can.
 6. **A second live plan for the same goal is refused** (`plan_rival_live`). Two that match one ticket already stopped
    each other (`plan_ambiguous`), so turning the second live silently switched both off.
+7. **A customer's own change undoes a plan's start too** (point 9 of the decision). It names no ticket, so the replay
+   missed it and still counted the start as right. A change to the server that names no ticket, or another one, now
+   counts from the goal check until the ticket is resolved; later ones are the customer's normal use.
 
 ## Consequences
 

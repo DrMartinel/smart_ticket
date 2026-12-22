@@ -67,7 +67,8 @@ class History:
     def started(self, ticket_ids: list[uuid.UUID]) -> dict[uuid.UUID, frozenset[str]]:
         """The servers started for each ticket that count as the right fix: a person's start by
         the audit trail, or a live plan's start whose goal check read `cleared` and that no
-        person changed again afterwards."""
+        person changed again afterwards: for the ticket at any time, or without it or for
+        another one until the ticket was resolved."""
         rows = AuditLog.objects.filter(
             ticket_id__in=ticket_ids, event="infra_change", actor_type="human"
         ).values_list("ticket_id", "payload", "occurred_at")
@@ -80,18 +81,25 @@ class History:
             changed[(ticket_id, target)].append(at)
             if p.get("change") == "start" and p.get("outcome") == "done":
                 found[ticket_id].add(target)
-        verified = PlanIntention.objects.filter(
-            ticket_id__in=ticket_ids,
-            mode=IntentionMode.LIVE.value,
-            state=IntentionState.SUCCEEDED.value,
-        ).values_list("ticket_id", "resource_id", "checked_at")
-        for ticket_id, resource_id, checked_at in verified:
-            later = [
-                at
-                for at in changed[(ticket_id, resource_id)]
-                if checked_at is None or at > checked_at
+        verified = list(
+            PlanIntention.objects.filter(
+                ticket_id__in=ticket_ids,
+                mode=IntentionMode.LIVE.value,
+                state=IntentionState.SUCCEEDED.value,
+            ).values_list("ticket_id", "resource_id", "checked_at", "ticket__resolved_at")
+        )
+        # A customer's own change names no ticket.
+        anywhere: dict[str, list[datetime]] = defaultdict(list)
+        servers = {resource_id for _, resource_id, _, _ in verified}
+        for target, at in AuditLog.objects.filter(
+            event="infra_change", actor_type="human", payload__target_id__in=servers
+        ).values_list("payload__target_id", "occurred_at"):
+            anywhere[target].append(at)
+        for ticket_id, resource_id, checked_at, resolved_at in verified:
+            times = changed[(ticket_id, resource_id)] + [
+                at for at in anywhere[resource_id] if resolved_at is None or at <= resolved_at
             ]
-            if not later:
+            if not any(checked_at is None or at > checked_at for at in times):
                 found[ticket_id].add(resource_id)
         return {t: frozenset(found.get(t, ())) for t in ticket_ids}
 

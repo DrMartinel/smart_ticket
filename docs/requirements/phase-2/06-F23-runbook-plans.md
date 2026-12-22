@@ -101,7 +101,8 @@ flowchart LR
   requester's cases in one split, puts simulated cases only in train/validation, feeds the reviser train cases
   only, stops at `plans.max_rounds` or the first round without validation gain.
 - **BR-F23-13** In replay a start is the right fix when a person made it, or a live plan made it and its goal
-  check read `cleared` and no person changed that server afterwards, on a ticket never reopened; a plan's start that failed or missed its goal is a false fire.
+  check read `cleared` and no person changed that server afterwards (the customer's own change, which names no
+  ticket, counts until the ticket is resolved), on a ticket never reopened; a plan's start that failed or missed its goal is a false fire.
 - **BR-F23-14** A plan acts only on a resource whose every belief has a kind of value (the value, or the range between
   two `plans` bounds) that at least `plans.min_covered_starts` correct starts had when the version was approved
   (`runbook_plans.covered`). Approval is also refused when the version would have been wrong on a training ticket.

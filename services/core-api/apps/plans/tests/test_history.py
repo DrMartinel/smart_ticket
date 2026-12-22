@@ -129,6 +129,41 @@ def test_a_plan_s_start_a_person_undid_is_a_false_fire(employee_user, make_plan,
     assert case.started == frozenset()
 
 
+def changed_by_its_owner(owner, server: str) -> None:
+    """A customer's own stop of `server`, which names no ticket."""
+    AuditLog.objects.record(
+        "infra_change",
+        actor_type="human",
+        actor_id=owner.id,
+        payload={"change": "stop", "outcome": "done", "target_id": server},
+    )
+
+
+def test_a_plan_s_start_the_customer_undid_is_a_false_fire(employee_user, make_plan):
+    ticket = handed_off(employee_user)
+    live_intention(ticket, handoff_run(ticket), make_plan(), IntentionState.SUCCEEDED)
+    changed_by_its_owner(employee_user, "srv-1")
+    resolved(ticket)
+
+    [case] = history.cases()
+
+    assert case.started == frozenset()
+
+
+def test_a_customer_s_change_that_undid_nothing_keeps_the_fix(employee_user, make_plan):
+    ticket = handed_off(employee_user)
+    run = handoff_run(ticket)
+    changed_by_its_owner(employee_user, "srv-1")
+    live_intention(ticket, run, make_plan(), IntentionState.SUCCEEDED)
+    changed_by_its_owner(employee_user, "srv-2")
+    resolved(ticket)
+    changed_by_its_owner(employee_user, "srv-1")
+
+    [case] = history.cases()
+
+    assert case.started == frozenset({"srv-1"})
+
+
 def test_a_reopened_ticket_a_plan_fixed_is_not_solved(employee_user, make_plan):
     ticket = handed_off(employee_user)
     live_intention(ticket, handoff_run(ticket), make_plan(), IntentionState.SUCCEEDED)
