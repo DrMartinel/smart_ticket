@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Max, Q, QuerySet
 from django.utils import timezone
 from django.utils.text import slugify
@@ -91,6 +91,8 @@ def refusing_duplicates[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
 
     return wrapper
 
+
+_TRIGGER_LOCK = "workflow_triggers"
 
 # `Ticket.status` holds a status key, so a key fits its column.
 KEY_LENGTH = Ticket._meta.get_field("status").max_length or 20
@@ -257,29 +259,47 @@ class WorkflowConfig:
         self.audit("workflow_deleted", workflow, actor)
         workflow.delete()
 
-    def category_dead_ends(self, workflow: Workflow) -> list[str]:
-        """The statuses a handed-off ticket can be at in a strict workflow with no way out."""
+    def category_dead_ends(
+        self, workflow: Workflow, transitions: QuerySet[Transition] | None = None
+    ) -> list[str]:
+        """The statuses a handed-off ticket can be at in a strict workflow with no way out, by its
+        `transitions` when given."""
         if workflow.transition_policy != TransitionPolicy.STRICT.value:
             return []
-        exits = set(workflow.transitions.values_list("from_status__key", flat=True))
+        if transitions is None:
+            transitions = workflow.transitions.all()
+        exits = set(transitions.values_list("from_status__key", flat=True))
         return sorted(s.value for s in CATEGORY_WORKFLOW_STATUSES if s.value not in exits)
+
+    def lock_triggers(self) -> None:
+        """Serialises the changes the tie and way-out checks read."""
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [_TRIGGER_LOCK])
 
     @contextlib.contextmanager
     def keeping_way_out(self, workflow: Workflow) -> Iterator[None]:
         """Refuses a change that leaves a status a handed-off ticket can be at with no way out,
         in a workflow an active trigger sends tickets to."""
-        before = self.category_dead_ends(workflow)
         with transaction.atomic():
+            self.lock_triggers()
+            before = self.category_dead_ends(Workflow.objects.get(pk=workflow.pk))
             yield
-            lost = sorted(set(self.category_dead_ends(workflow)) - set(before))
-            if lost and workflow.triggers.filter(is_active=True).exists():
-                raise LifecycleError(
-                    422,
-                    FailureCode.WORKFLOW_HAS_NO_WAY_OUT,
-                    "triggers send tickets to this workflow: a strict workflow needs a transition "
-                    f"out of {', '.join(lost)}",
-                    details={"statuses": lost},
-                )
+            after = self.category_dead_ends(Workflow.objects.get(pk=workflow.pk))
+            self.check_way_out_kept(workflow, before, after)
+
+    def check_way_out_kept(
+        self, workflow: Workflow, before: Sequence[str], after: Sequence[str]
+    ) -> None:
+        """Refuses new dead ends in a workflow with an active trigger."""
+        lost = sorted(set(after) - set(before))
+        if lost and workflow.triggers.filter(is_active=True).exists():
+            raise LifecycleError(
+                422,
+                FailureCode.WORKFLOW_HAS_NO_WAY_OUT,
+                "triggers send tickets to this workflow: a strict workflow needs a transition "
+                f"out of {', '.join(lost)}",
+                details={"statuses": lost},
+            )
 
     # ── statuses ──
 
@@ -374,6 +394,11 @@ class WorkflowConfig:
                 "tickets are in this status: pass migrate_to",
                 details={"ticket_count": count},
             )
+        workflow = status.workflow
+        left = workflow.transitions.exclude(Q(from_status=status) | Q(to_status=status))
+        self.check_way_out_kept(
+            workflow, self.category_dead_ends(workflow), self.category_dead_ends(workflow, left)
+        )
         if count and target is not None:
             lifecycle.evacuate(status, target, actor=actor)
         with self.keeping_way_out(status.workflow):

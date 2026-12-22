@@ -247,13 +247,15 @@ Two things to decide before starting, not during:
 - ~~**The OpenAI cost rate is a placeholder; Jev's and the draft's spend are
   not counted.**~~ Done 2026-12-23: `CLOUD_INPUT_COST_PER_1M_USD` and
   `CLOUD_OUTPUT_COST_PER_1M_USD` price `CLOUD_MODEL`, `JEV_INPUT_COST_PER_1M_USD`
-  prices the tokens each Jev reply reports, and `ai_runs.cost_usd` and
+  prices the tokens each Jev reply reports, and for the triage and agent runs `ai_runs.cost_usd` and
   `agent_turns.cost_usd` hold the sum.
 - **The daily ceiling reads `ai_runs` only.** Agent turns, catch-up briefs and
   reply drafts record their cost but don't count toward
   `budget.daily_cost_ceiling_usd`, and nothing stops them when it is reached.
-  Decide whether the chat's spend may stop triage. The agent's KB searches,
-  ticket drafts and category checks report no cost at all.
+  Decide whether the chat's spend may stop triage. PII NER (billed when
+  `NER_CLIENT_PROVIDER=deepseek`, the shipped value), the agent's KB searches,
+  ticket drafts and category checks report no cost at all: counting them needs
+  a cost field on their replies in both services.
 
 ---
 

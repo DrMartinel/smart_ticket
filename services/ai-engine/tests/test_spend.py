@@ -29,8 +29,9 @@ def test_a_jev_request_is_billed_by_its_input_tokens(serve, monkeypatch):
     assert jev.usd == pytest.approx(0.084)
 
 
-def test_a_reply_without_usage_costs_nothing_and_still_answers(serve, caplog):
-    serve("jev", _reply())
+@pytest.mark.parametrize("usage", [None, {}, {"input_tokens": None}, "free"])
+def test_a_reply_without_usable_usage_costs_nothing_and_still_answers(serve, caplog, usage):
+    serve("jev", _reply(usage))
 
     with spend.metered() as jev:
         assert clients.jev.ask({}, "q", _YES_NO) == 0.4

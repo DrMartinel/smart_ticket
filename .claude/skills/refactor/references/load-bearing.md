@@ -202,9 +202,10 @@ guard and that comment is later trimmed, the entry is the record.
   calls it; without the reseed a flushed or damaged table stops every ticket.
 - **`FieldValues.keeping_unchanged` compares keyed hashes, and the hash lives
   on the quarantine row.** Each save numbers its placeholders afresh, so the
-  masked text alone always looks changed and fires event rules. Hashes are
-  keyed with the PII key and expire with the row: a hash kept longer would
-  still let someone test a guessed phone number.
+  masked text alone always looks changed and fires event rules. The
+  hash is keyed, covers the ticket's id and is stored for field values only,
+  so a copy of the database can't show which tickets or chats share a value;
+  it expires with its row.
 
 ### Sign-in (ADR-0029)
 
@@ -1208,7 +1209,7 @@ guard and that comment is later trimmed, the entry is the record.
 - **Graph health counting only runs that report `origin`.** Older runs have
   none; counting them as fused understates the expansion share.
   *`test_the_expansion_share_counts_only_runs_that_report_origins`.*
-- **`--pending` writes `entity_graph_resolutions.jsonl` after the database.**
+- **A build writes `entity_graph_resolutions.jsonl` after the database.**
   The next build finds moved pointers by comparing with it; written first, a
   failed write would lose the move and leave the old edge until a full build.
 

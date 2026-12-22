@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from asgiref.sync import async_to_sync
@@ -39,7 +39,7 @@ from apps.lifecycle.domain.rules import (
 from apps.lifecycle.domain.vocabulary import FailureCode, Phase
 from apps.notifications.services.ticket_events import ticket_events
 from apps.tickets.models import PiiQuarantine, Ticket
-from apps.tickets.utils.crypto import QuarantineEntry, build_quarantine_entries
+from apps.tickets.utils.crypto import QuarantineEntry, build_quarantine_entries, value_hash
 from apps.tickets.domain.masking import mask_reply
 from apps.tickets.domain.patterns import PIILevel
 
@@ -102,7 +102,10 @@ class FieldValues:
             masked = async_to_sync(mask_reply)(
                 value, settings.THRESHOLDS.masking.ner_max_share, taken
             )
-            entries = build_quarantine_entries(masked.placeholder_map)
+            entries = {
+                ph: replace(entry, value_hash=value_hash(ticket.id, masked.placeholder_map[ph]))
+                for ph, entry in build_quarantine_entries(masked.placeholder_map).items()
+            }
             quarantine.update(entries)
             taken += list(entries)
             level = level.worse(masked.pii_level)

@@ -490,17 +490,19 @@ def test_an_unrequested_page_whose_pointer_moved_gets_its_new_edge(pending, tmp_
 
     assert run(ScriptedChat(), "--pending") == 0
 
-    [(clear_sql, _), (_, rows), _] = kb.writes[0]
-    assert "(kb_article_associations.source_article_id, " in clear_sql
+    [_, (_, rows), _] = kb.writes[0]
     assert (COPY, FIX) in {(r["source_article_id"], r["target_article_id"]) for r in rows}
     resolved = {r["source_slug"]: r["target_slug"] for r in _lines(files.out / files.RESOLUTIONS)}
     assert resolved["gd.findings-copy"] != "ses.sandbox"
 
 
-def test_a_failed_write_keeps_the_resolutions_the_next_build_compares_with(pending, tmp_path, run):
+@pytest.mark.parametrize("mode", ["--pending", "--rescore-only"])
+def test_a_failed_write_keeps_the_resolutions_the_next_build_compares_with(
+    pending, tmp_path, run, mode
+):
     pending(write_error=OperationalError("down", {}, Exception()))
 
-    assert run(ScriptedChat(), "--pending") == 1
+    assert run(ScriptedChat(), mode) == 1
 
     assert not (tmp_path / "out" / build.BuildFiles.RESOLUTIONS).exists()
 

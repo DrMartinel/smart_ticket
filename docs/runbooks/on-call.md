@@ -24,8 +24,9 @@ ticket routes to HITL with `degraded_reason="budget_exceeded"`.
 
 **Actions:**
 1. Check `ai_runs` for a spike in `tokens_in`/`tokens_out` per ticket.
-   ai-engine makes at most two LLM calls per ticket (the draft and the
-   proposal, both in those counts; Jev's tokens are only in `cost_usd`) and
+   A triage run (`/v1/analyze`) makes at most two LLM calls (the draft and
+   the proposal, both in those counts; Jev's tokens are only in `cost_usd`,
+   and masking's PII NER calls are in neither) and
    enforces no per-ticket token budget, so a spike means oversized inputs or runaway
    generations (bounded only by `CLOUD_MAX_OUTPUT_TOKENS`).
 2. If it's legitimate volume, that's a capacity-planning conversation for

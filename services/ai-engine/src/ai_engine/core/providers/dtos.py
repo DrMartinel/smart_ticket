@@ -125,4 +125,5 @@ class JevUsage(BaseModel):
 class JevReply(BaseModel):
     model: str
     answers: dict[str, JevAnswer]
-    usage: JevUsage | None = None
+    # Read apart, as `JevUsage`: a bad one must not lose the answers.
+    usage: Any = None

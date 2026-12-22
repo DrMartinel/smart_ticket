@@ -21,7 +21,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, insert, or_, select, tuple_, update
+from sqlalchemy import delete, insert, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from ai_engine.core.associations.extract import PairExtractor, ReplyCache
@@ -135,11 +135,11 @@ class KbSnapshot:
         rows: list[AssociationRow],
         *,
         pages: set[uuid.UUID] | None = None,
-        moved: AbstractSet[tuple[str, str]] = frozenset(),
+        moved: AbstractSet[str] = frozenset(),
         closing: RebuildRequests | None = None,
     ) -> tuple[int, int]:
-        """Replaces the `entity_graph` rows with `rows`, or only the rows touching `pages` and the
-        `moved` pairs, keeps each surviving pair's `reviewed`, and closes `closing` in the same
+        """Replaces the `entity_graph` rows with `rows`, or only the rows touching `pages` or
+        leaving a `moved` page, keeps each surviving pair's `reviewed`, and closes `closing` in the same
         transaction."""
 
         article_id = {a.slug: a.id for a in self.articles}
@@ -151,21 +151,14 @@ class KbSnapshot:
                 for r in known
                 if article_id[r.source_slug] in pages
                 or article_id[r.target_slug] in pages
-                or (r.source_slug, r.target_slug) in moved
-            ]
-            moved_ids = [
-                (article_id[source], article_id[target])
-                for source, target in sorted(moved)
-                if source in article_id and target in article_id
+                or r.source_slug in moved
             ]
             replaced = replaced.where(
                 or_(
-                    KbArticleAssociation.source_article_id.in_(pages),
+                    KbArticleAssociation.source_article_id.in_(
+                        pages | {article_id[slug] for slug in moved if slug in article_id}
+                    ),
                     KbArticleAssociation.target_article_id.in_(pages),
-                    tuple_(
-                        KbArticleAssociation.source_article_id,
-                        KbArticleAssociation.target_article_id,
-                    ).in_(moved_ids),
                 )
             )
         reviewed = self.reviewed_pairs()
@@ -361,24 +354,22 @@ class BuildFiles:
             if line
         ]
 
-    def moved_pairs(self, resolutions: list[ResolutionRow]) -> set[tuple[str, str]]:
-        """The edges a page's named page left or reached since the last build's
+    def moved_pages(self, resolutions: list[ResolutionRow]) -> set[str]:
+        """The pages naming a page that resolves elsewhere since the last build's
         `entity_graph_resolutions.jsonl`; none when there is no such file."""
 
         path = self.out / self.RESOLUTIONS
         if not path.exists():
+            print(f"no {path}: pointers that moved are not looked for", file=sys.stderr)
             return set()
         before = {
             (r["source_slug"], r["name"]): r["target_slug"]
             for r in map(json.loads, path.read_text(encoding="utf-8").splitlines())
         }
         return {
-            (r.source_slug, target)
+            r.source_slug
             for r in resolutions
-            for old in [before.get((r.source_slug, r.name), r.target_slug)]
-            if old != r.target_slug
-            for target in (old, r.target_slug)
-            if target is not None
+            if before.get((r.source_slug, r.name), r.target_slug) != r.target_slug
         }
 
     def write(self, name: str, rows: list[Any]) -> None:
@@ -486,7 +477,7 @@ class EntityGraphBuild:
             written, _ = every_page.replace_entity_graph(
                 rows,
                 pages=set(requests.article_ids),
-                moved=files.moved_pairs(resolutions),
+                moved=files.moved_pages(resolutions),
                 closing=requests,
             )
             files.write(BuildFiles.RESOLUTIONS, resolutions)
@@ -528,7 +519,6 @@ class EntityGraphBuild:
 
         scorer = EdgeScorer(policy=policy)
         rows, resolutions = scorer.score(pairs, every_page)
-        files.write(BuildFiles.RESOLUTIONS, resolutions)
         files.write(BuildFiles.GRAPH, rows)
         written = skipped = 0
         if args.sample is None:
@@ -537,6 +527,7 @@ class EntityGraphBuild:
             except SQLAlchemyError as e:
                 print(f"build failed writing kb_article_associations: {e}", file=sys.stderr)
                 return 1
+        files.write(BuildFiles.RESOLUTIONS, resolutions)
 
         methods = Counter(r.method for r in resolutions)
         named = sum(p.page is not None for p in pairs)

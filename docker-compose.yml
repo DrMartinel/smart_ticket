@@ -392,8 +392,9 @@ services:
       - sh
       - -c
       - >-
-        test -f /graph/out/entity_graph_pairs.jsonl
-        || (mkdir -p /graph/out && cp /seed/entity_graph_pairs.jsonl /graph/out/);
+        mkdir -p /graph/out;
+        for f in entity_graph_pairs.jsonl entity_graph_resolutions.jsonl; do
+        test -f /graph/out/$$f || cp /seed/$$f /graph/out/; done;
         exec python -m ai_engine.core.associations.build --pending --watch
         --out /graph/out --working-dir /graph/cache
     volumes:

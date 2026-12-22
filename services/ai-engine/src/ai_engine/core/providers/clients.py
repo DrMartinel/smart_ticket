@@ -44,6 +44,7 @@ from ai_engine.core.providers.dtos import (
     JevNoulAnswer,
     JevReply,
     JevRequest,
+    JevUsage,
     JsonSchema,
     Message,
     RerankReply,
@@ -271,11 +272,11 @@ class JevClient(HttpClient):
             reply = JevReply.model_validate(body)
         except ValidationError as e:
             raise ValueError(f"unusable Jev reply: {body!r}") from e
-        if reply.usage is None:
-            logger.warning("Jev's reply has no usage: its cost is not counted")
-        else:
-            rate = settings.jev_input_cost_per_1m_usd
-            spend.record(reply.usage.input_tokens * rate / 1_000_000)
+        try:
+            tokens = JevUsage.model_validate(reply.usage).input_tokens
+            spend.record(tokens * settings.jev_input_cost_per_1m_usd / 1_000_000)
+        except ValidationError:
+            logger.warning("Jev's reply has no usable usage: its cost is not counted")
         if reply.model != self.model:
             raise ValueError(f"Jev answered as {reply.model!r}, expected {self.model!r}")
         if set(reply.answers) != set(questions):

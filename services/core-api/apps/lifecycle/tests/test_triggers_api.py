@@ -18,7 +18,7 @@ from apps.lifecycle.domain.vocabulary import (
 from apps.lifecycle.models import Transition, Workflow, WorkflowTrigger
 from apps.lifecycle.request_schema import StatusIn, WorkflowIn
 from apps.lifecycle.services.config import workflow_config
-from apps.lifecycle.tests.conftest import StrictFlow
+from apps.lifecycle.tests.conftest import StrictFlow, put_in
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("no_seeded_triggers")]
 
@@ -366,11 +366,15 @@ def test_the_last_transition_out_of_a_handoff_status_cannot_be_deleted(admin, st
     assert strict_with_exits.transitions.filter(name="escalated").exists()
 
 
-def test_a_status_holding_the_only_ways_out_cannot_be_deleted(admin, strict_with_exits):
+def test_a_refused_status_deletion_moves_no_ticket(admin, strict_with_exits, ticket):
     status = strict_with_exits.transitions.get(name="escalated").to_status
+    other = workflow_config.add_status(strict_with_exits, StatusIn(name="Other", color="#336699"))
+    put_in(ticket, status)
 
-    response = admin.delete(f"/api/lifecycle/statuses/{status.id}")
+    response = admin.delete(f"/api/lifecycle/statuses/{status.id}?migrate_to={other.id}")
 
+    ticket.refresh_from_db()
+    assert ticket.workflow_status_id == status.id
     assert refusal(response) == (422, FailureCode.WORKFLOW_HAS_NO_WAY_OUT)
     assert strict_with_exits.statuses.filter(pk=status.pk).exists()
 
