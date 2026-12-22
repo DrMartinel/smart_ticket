@@ -500,6 +500,26 @@ class CategoryEvalRunService:
             )
         return run
 
+    def without_hidden_samples(
+        self, runs: list[CategoryEvalRun], reader: User
+    ) -> list[CategoryEvalRun]:
+        """`runs`, unsaved, with only the misclassified samples `reader` may read: seeds, and
+        tickets their `tickets:read` reaches (ADR-0068)."""
+        metrics = [m for run in runs for m in (run.baseline_metrics, run.suggested_metrics) if m]
+        ids = {sample["id"] for m in metrics for sample in m.get("sample_misclassifications", [])}
+        tickets = Ticket.objects.filter(public_id__in=ids)
+        readable = tickets.filter(Access.of(reader).ticket_filter(Permission.TICKETS_READ))
+        hidden = set(tickets.values_list("public_id", flat=True)) - set(
+            readable.values_list("public_id", flat=True)
+        )
+        for m in metrics:
+            m["sample_misclassifications"] = [
+                sample
+                for sample in m.get("sample_misclassifications", [])
+                if sample["id"] not in hidden
+            ]
+        return runs
+
     def generate_seeds(
         self, actor: User, slug: str, count: int, *, max_review_rounds: int = 2
     ) -> GenerateCategorySeedsResponse:

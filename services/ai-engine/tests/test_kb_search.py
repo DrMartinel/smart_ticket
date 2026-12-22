@@ -72,7 +72,8 @@ def test_an_injected_query_stops_before_retrieval(client, monkeypatch):
     assert (resp.json()["stopped"], resp.json()["hits"]) == ("injection", [])
 
 
-def test_a_query_whose_masking_failed_stops_before_retrieval(client, monkeypatch):
+@pytest.mark.parametrize("level", ["mask_failed", "critical"])
+def test_a_query_only_the_regex_tier_masked_stops_before_retrieval(client, monkeypatch, level):
     from ai_engine.core.providers import clients
 
     def must_not_draft(*args, **kwargs):
@@ -80,7 +81,7 @@ def test_a_query_whose_masking_failed_stops_before_retrieval(client, monkeypatch
 
     monkeypatch.setattr(clients.draft, "complete", must_not_draft)
 
-    resp = client.post("/v1/kb/search", json=_body(pii_level="mask_failed"))
+    resp = client.post("/v1/kb/search", json=_body(pii_level=level))
 
     assert (resp.json()["stopped"], resp.json()["hits"]) == ("mask_failed", [])
 

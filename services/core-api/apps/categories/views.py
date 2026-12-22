@@ -82,7 +82,9 @@ def category_readiness(request: AuthedRequest, slug: str) -> CategoryReadinessOu
 @router.get("/{slug}/eval-runs", auth=SessionAuth(), response=list[CategoryEvalRunOut])
 @require(Permission.CATEGORIES_READ, agent=AgentTier.NONE)
 def list_eval_runs(request: AuthedRequest, slug: str) -> list[CategoryEvalRun]:
-    return category_eval_runs.list_runs(slug)
+    return category_eval_runs.without_hidden_samples(
+        category_eval_runs.list_runs(slug), request.auth.user
+    )
 
 
 @router.post("/{slug}/eval-runs", auth=SessionAuth(), response={202: CategoryEvalRunOut})
@@ -114,7 +116,8 @@ def generate_eval_seeds(
 @router.get("/{slug}/eval-runs/{run_id}", auth=SessionAuth(), response=CategoryEvalRunOut)
 @require(Permission.CATEGORIES_READ, agent=AgentTier.NONE)
 def get_eval_run(request: AuthedRequest, slug: str, run_id: UUID) -> CategoryEvalRun:
-    return category_eval_runs.get_run(slug, run_id)
+    run = category_eval_runs.get_run(slug, run_id)
+    return category_eval_runs.without_hidden_samples([run], request.auth.user)[0]
 
 
 @router.post("/{slug}/eval-runs/{run_id}/apply", auth=SessionAuth(), response=CategoryOut)

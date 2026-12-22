@@ -160,7 +160,7 @@ def kb_search(req: KbSearchRequest) -> KbSearchResponse:
     final_state = TriageState.model_validate(search_graph.invoke(initial_state))
     if final_state.injection_detected:
         return KbSearchResponse(request_id=req.request_id, stopped="injection")
-    if req.pii_level is PIILevel.MASK_FAILED:
+    if req.pii_level in (PIILevel.MASK_FAILED, PIILevel.CRITICAL):
         return KbSearchResponse(request_id=req.request_id, stopped="mask_failed")
     return KbSearchResponse(
         request_id=req.request_id,

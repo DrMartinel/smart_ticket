@@ -30,9 +30,24 @@ class PIILevel(StrEnum):
         return min(self, other, key=severity.index)
 
 
+# "the password I use is Spring2026!Finance", "mật khẩu của tôi là Abc12345": what follows counts
+# as a password when it is six characters or more with a digit beside a letter, a symbol inside,
+# or digits alone.
+_SPOKEN_PASSWORD = (
+    r"\b(?:password|passwd|pwd|passcode|passphrase|mật\s*khẩu|mat\s*khau)"
+    r"(?:\s+(?:that\s+)?(?:i|we)\s+(?:\w+\s+)?(?:use|used|set|chose|typed|tried|have|got))?"
+    r"(?:\s+(?:for|of|on|to|của|cua)(?:\s+(?!(?:when|while|and|but|because|if|since)\b)"
+    r"[^\s]{0,62}[^\s.,;:!?]){1,4}?)?"
+    r"\s+(?:is|was|là|la)\s+(?:(?:now|still|currently|set\s+to)\s+)?[\"'`]?"
+    r"(?![a-z]{1,8}-[0-9a-f]{8,17}\b|(?:sha|md|aes|tls)-?\d)"
+    r"(?=\S{6})(?:(?=\S*\d)(?=\S*[^\W\d_])|(?=\S*[@#$%^&*!+=]\w)|(?=\d{6}))\S+"
+)
+
 # label -> (compiled pattern, PIILevel)
 CRITICAL_PATTERNS: dict[str, re.Pattern[str]] = {
-    "PASSWORD": re.compile(r"(?i)\b(password|mật\s*khẩu|mat\s*khau|pass)\s*[:=]\s*\S+"),
+    "PASSWORD": re.compile(
+        r"(?i)\b(?:password|mật\s*khẩu|mat\s*khau|pass)\s*[:=]\s*\S+|" + _SPOKEN_PASSWORD
+    ),
     "TOKEN": re.compile(
         r"(?i)\b(api[_ -]?key|api[_ -]?token|access[_ -]?token|bearer|secret[_ -]?key|token)\s*[:=]\s*\S+"
     ),
@@ -69,7 +84,10 @@ SENSITIVE_PATTERNS: dict[str, re.Pattern[str]] = {
 
 ROUTINE_PATTERNS: dict[str, re.Pattern[str]] = {
     "EMAIL": re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b"),
-    "PHONE_VN": re.compile(r"(?:\+84|0)(?:3|5|7|8|9)\d{8}\b"),
+    "PHONE_VN": re.compile(
+        r"(?:\+84|0)(?:3|5|7|8|9)\d{8}\b"
+        r"|(?<![\w.-])(?:\(?\+84\)?[ .-]?|0)[35789](?:[ .-]?\d){8}(?![\w-]|\.\d)"
+    ),
     "EMPLOYEE_CODE": re.compile(r"\bNV-?\d{4,7}\b", re.I),
     "INTERNAL_IP": re.compile(
         r"\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}"

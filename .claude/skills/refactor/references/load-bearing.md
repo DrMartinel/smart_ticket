@@ -989,16 +989,25 @@ guard and that comment is later trimmed, the entry is the record.
   *`test_build.py::test_the_triage_graph_has_no_cycle`,
   `test_compiler.py::test_the_default_still_rejects_a_cycle_a_limit_bounds`.*
 - **`mask_guard` between the injection guard and `draft_answer`.** A
-  `mask_failed` ticket's text was masked by the regex tier only, so it may
+  `mask_failed` or `critical` ticket's text was masked by the regex tier only, so it may
   still hold free-form PII; the guard sends it straight to `emit_signals`,
   and no hosted model (DeepSeek's draft and proposal, Jev, the cross-encoder)
   sees it. Before it, the router's `PII_MASK_FAILED` gate ran only after the
   whole graph, so every such ticket went to DeepSeek and Jev first (found
   2026-11-02 on TKT-2026-001300 to 001302). It sits after `injection` so a
   mask-failed ticket with an injection is still blocked with a security
-  alert. *`test_mask_guard.py::test_a_mask_failed_ticket_reaches_no_model`,
+  alert. *`test_mask_guard.py::test_a_ticket_only_the_regex_tier_masked_reaches_no_model`,
   `::test_a_mask_failed_ticket_with_an_injection_is_still_flagged`,
   `test_build.py::test_safety_critical_routes`.*
+- **`_SPOKEN_PASSWORD`'s lookaheads in `patterns.py`.** A critical hit blocks the
+  ticket, so "my password is expired" or an instance id after "password for RDS"
+  must not count, while "my password is hunter22" must. Dropping the look for a
+  digit or an inner symbol blocks ordinary sign-in tickets.
+  *`test_masking.py::TestSecretsWithoutAKeyword`.*
+- **`CategoryEvalRunService.without_hidden_samples` on both eval-run reads.** A
+  run is built from every team's tickets; its samples carry their ids and
+  subjects, which `categories:read` alone must not show (ADR-0068).
+  *`test_category_eval_runs.py::test_eval_run_samples_show_only_tickets_the_reader_may_read`.*
 - **The floor reads Jev's passages' total (ADR-0026).** On the choice scale the
   top-1 drops when a ticket is ambiguous, so a top-1 floor would refuse it.
   `rerank_total` defaults to 0.0 (below the floor).

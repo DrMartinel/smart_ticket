@@ -35,7 +35,7 @@ class KbSearch:
         """Jev's top passages for `query`, from authorized pages only, best first; none when
         Jev's total for the passages is under `retrieval.floor`, as for a ticket (ADR-0053)."""
         masked = async_to_sync(mask_reply)(query, settings.THRESHOLDS.masking.ner_max_share, [])
-        if masked.pii_level is PIILevel.MASK_FAILED:
+        if masked.pii_level in (PIILevel.MASK_FAILED, PIILevel.CRITICAL):
             raise KbError(422, KbRefusal.SEARCH_MASK_FAILED, "the query could not be masked")
         return self.run_masked(masked.text_masked, masked.pii_level)
 

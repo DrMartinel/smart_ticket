@@ -17,6 +17,7 @@ from apps.accounts.testing import api_client_for
 from apps.agent.models import AgentAction, AgentActionState
 from apps.agent.testing import as_agent, runbook_item
 from apps.agent.services.actions import AgentCall
+from apps.agent.services.turns import agent_turns
 from apps.audit.context import audit_context
 from apps.audit.models import AuditLog
 from apps.itsm_mock.clients.executors import RunbookError
@@ -557,3 +558,44 @@ def test_actions_in_a_group_apply_independently(technician_user, manager_user, e
     assert r2.status_code == 409
     assert r3.status_code == 200
     assert AgentTurn.objects.get(id=actions[0].turn_id).pending_actions == 1
+
+
+def test_the_sweep_supersedes_an_action_whose_ticket_moved(technician_user, employee_user):
+    moved, still = _ticket_for(employee_user), _ticket_for(employee_user)
+    client = as_agent(technician_user, "take_ticket")
+    actions = [
+        AgentAction.objects.get(
+            id=client.post(
+                f"/api/tickets/{t.public_id}/take",
+                {"expected_version": t.version},
+                content_type="application/json",
+            ).json()["action_id"]
+        )
+        for t in (moved, still)
+    ]
+    Ticket.objects.filter(pk=moved.pk).update(version=moved.version + 1)
+
+    result = agent_turns.sweep()
+
+    assert result.actions_superseded == 1
+    for action in actions:
+        action.refresh_from_db()
+    assert [a.state for a in actions] == ["superseded", "pending"]
+    actions[0].turn.refresh_from_db()
+    assert actions[0].turn.pending_actions == 1
+
+
+@pytest.mark.parametrize(
+    ("state", "ended"), [("resolved", "superseded"), ("claimed", "pending"), ("pending", "pending")]
+)
+def test_the_sweep_supersedes_an_action_on_a_decided_review_only(
+    technician_user, employee_user, state, ended
+):
+    item = runbook_item(employee_user)
+    action = proposed_claim(technician_user, item)
+    type(item).objects.filter(pk=item.pk).update(state=state)
+
+    agent_turns.sweep()
+
+    action.refresh_from_db()
+    assert action.state == ended
