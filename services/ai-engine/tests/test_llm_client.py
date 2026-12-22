@@ -13,7 +13,13 @@ import httpx
 import pytest
 from langchain_core.messages import AIMessage
 
-from ai_engine.core.providers.clients import AllLLMDownError, ChatClient, LLMResult
+from ai_engine.core.providers.clients import (
+    SELF_HOSTED,
+    AllLLMDownError,
+    ChatClient,
+    LLMResult,
+    TokenRate,
+)
 
 
 class _FakeChatModel:
@@ -37,12 +43,12 @@ class _FakeChatModel:
 
 
 class _FakeLLM(ChatClient):
-    def __init__(self, *replies, name="fake/model", cost=0.0, constrains_schema=True):
+    def __init__(self, *replies, name="fake/model", rate=SELF_HOSTED, constrains_schema=True):
         self._model = _FakeChatModel(replies)
         super().__init__(
             model=name,
             chat_model=self._model,
-            cost_per_1k_tokens=cost,
+            rate=rate,
             constrains_schema=constrains_schema,
         )
 
@@ -146,21 +152,17 @@ def test_model_name_comes_from_config_not_the_response():
     assert result.model == "Qwen/Qwen3-8B-AWQ"
 
 
-def test_cost_is_billed_at_the_providers_own_rate():
-    """The rate lives on the provider. A client-side "is this the cloud link?"
-    check would bill every provider at one rate, and the dashboard would
-    look plausible while wrong.
-    """
-
-    result = _FakeLLM(_ok(tokens_in=900, tokens_out=100), cost=0.003).complete(
+def test_input_and_output_tokens_are_billed_at_their_own_rates():
+    rate = TokenRate(input_usd=0.3, output_usd=1.2)
+    result = _FakeLLM(_ok(tokens_in=900_000, tokens_out=100_000), rate=rate).complete(
         "s", "u", schema_name="s", schema={}
     )
-    assert result.tokens_in == 900
-    assert result.cost_usd == pytest.approx(0.003)
+    assert result.tokens_in == 900_000
+    assert result.cost_usd == pytest.approx(0.27 + 0.12)
 
 
 def test_local_provider_is_free():
-    result = _FakeLLM(_ok(tokens_in=1000, tokens_out=0), cost=0.0).complete(
+    result = _FakeLLM(_ok(tokens_in=1000, tokens_out=0)).complete(
         "s", "u", schema_name="s", schema={}
     )
     assert result.cost_usd == 0.0, "self-hosted vLLM is local compute, treated as free"

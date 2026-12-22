@@ -200,6 +200,11 @@ guard and that comment is later trimmed, the entry is the record.
   timeout, and a catastrophic pattern would hang a request holding the ticket lock.
 - **`Workflow.objects.default()` reseeding a missing default.** Submission
   calls it; without the reseed a flushed or damaged table stops every ticket.
+- **`FieldValues.keeping_unchanged` compares keyed hashes, and the hash lives
+  on the quarantine row.** Each save numbers its placeholders afresh, so the
+  masked text alone always looks changed and fires event rules. Hashes are
+  keyed with the PII key and expire with the row: a hash kept longer would
+  still let someone test a guessed phone number.
 
 ### Sign-in (ADR-0029)
 
@@ -973,6 +978,8 @@ guard and that comment is later trimmed, the entry is the record.
 
 ## ai-engine
 
+- **`spend.carried` wraps what a thread pool runs.** A new thread starts with
+  no run to count toward, so without it those Jev requests are silently free.
 - **`TriageState` is frozen with `extra="forbid"`.** Without that, an in-place
   mutation is silently discarded. *`tests/test_state.py`.*
 - **The `_reject_unknown_keys` adapter in `graph/build/builder.py`.** LangGraph drops unknown
@@ -1201,7 +1208,9 @@ guard and that comment is later trimmed, the entry is the record.
 - **Graph health counting only runs that report `origin`.** Older runs have
   none; counting them as fused understates the expansion share.
   *`test_the_expansion_share_counts_only_runs_that_report_origins`.*
-
+- **`--pending` writes `entity_graph_resolutions.jsonl` after the database.**
+  The next build finds moved pointers by comparing with it; written first, a
+  failed write would lose the move and leave the old edge until a full build.
 
 ### Runbook executors (F12, ADR-0038)
 

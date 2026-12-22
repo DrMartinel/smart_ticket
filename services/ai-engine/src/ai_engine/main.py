@@ -73,6 +73,7 @@ from ai_engine.graph.ticket import TicketMasked
 from ai_engine.core.config import settings
 from ai_engine.core.providers.embeddings import embedder
 from ai_engine.core.providers.pii import pii_detector
+from ai_engine.core.providers.spend import metered
 from ai_engine.graph.triage import triage_graph
 
 logging.basicConfig(level=logging.INFO)
@@ -110,7 +111,8 @@ def analyze(req: AIRunRequest) -> AIRunResponse:
         runbooks=req.runbooks,
     )
 
-    final_state = TriageState.model_validate(triage_graph.invoke(initial_state))
+    with metered() as jev:
+        final_state = TriageState.model_validate(triage_graph.invoke(initial_state))
 
     if final_state.signals is None:
         raise RuntimeError("triage graph finished without emitting signals")
@@ -138,7 +140,7 @@ def analyze(req: AIRunRequest) -> AIRunResponse:
         ],
         tokens_in=final_state.tokens_in,
         tokens_out=final_state.tokens_out,
-        cost_usd=final_state.cost_usd,
+        cost_usd=final_state.cost_usd + jev.usd,
         latency_ms=latency_ms,
         degraded_reason=final_state.degraded_reason,
     )
@@ -215,7 +217,8 @@ def agent_turn(req: AgentTurnRequest) -> AgentTurnResponse:
     deadline = None if seconds is None else time.monotonic() + seconds
     initial_state = AgentState.model_validate({**req.model_dump(), "deadline": deadline})
     config = RunnableConfig(recursion_limit=recursion_limit(req.limits.max_steps))
-    final_state = AgentState.model_validate(agent_graph.invoke(initial_state, config=config))
+    with metered() as jev:
+        final_state = AgentState.model_validate(agent_graph.invoke(initial_state, config=config))
 
     outcome: AgentOutcome = "replied"
     if final_state.awaiting_confirmation and final_state.stop_reason in (
@@ -247,7 +250,7 @@ def agent_turn(req: AgentTurnRequest) -> AgentTurnResponse:
         prompt_version=settings.agent_prompt_version,
         tokens_in=final_state.tokens_in,
         tokens_out=final_state.tokens_out,
-        cost_usd=final_state.cost_usd,
+        cost_usd=final_state.cost_usd + jev.usd,
     )
 
 
@@ -313,7 +316,9 @@ def optimize_category_description_endpoint(
 ) -> CategoryOptimizeResponse:
     """Stateless category-description eval and reflective improvement against Jev."""
     try:
-        return run_optimize_category_description(req)
+        with metered() as jev:
+            result = run_optimize_category_description(req)
+        return result.model_copy(update={"cost_usd": result.cost_usd + jev.usd})
     except Exception as e:
         logger.warning("category optimize failed: %s", type(e).__name__)
         raise HTTPException(status_code=502, detail="category optimize failed") from e

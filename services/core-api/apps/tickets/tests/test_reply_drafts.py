@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from django.utils import timezone
 
+from apps.lifecycle.models import Workflow
 from apps.lifecycle.tests.conftest import make_ticket
 from apps.rollout.domain.vocabulary import FlagBranch
 from apps.rollout.testing import flags_off
@@ -500,6 +501,28 @@ def test_a_reply_sent_as_offered_links_with_edit_distance_zero(
 
     row = TicketReplyDraft.objects.get(id=out["id"])
     assert str(row.sent_comment_id) == sent_comment["id"]
+    assert row.edit_distance == 0.0
+
+
+@pytest.mark.django_db
+def test_a_reply_sent_with_a_move_links_to_its_draft(
+    api_as, ner_finds_nothing, employee_user, technician_user, engine
+):
+    engine(GOOD)
+    ticket = threaded(employee_user)
+    client = api_as(technician_user)
+    out = draft(client, ticket)
+    target = Workflow.objects.default().statuses.get(key="in_progress")
+
+    response = post(
+        client,
+        f"/api/lifecycle/tickets/{ticket.public_id}/move",
+        {"status_id": str(target.id), "reply": out["text"], "reply_draft_id": out["id"]},
+    )
+
+    assert response.status_code == 200, response.content
+    row = TicketReplyDraft.objects.get(id=out["id"])
+    assert row.sent_comment is not None and row.sent_comment.ticket_id == ticket.pk
     assert row.edit_distance == 0.0
 
 

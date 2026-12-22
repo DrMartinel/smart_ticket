@@ -14,13 +14,14 @@ import sys
 import time
 import uuid
 from collections import Counter, defaultdict
+from collections.abc import Set as AbstractSet
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, insert, or_, select, update
+from sqlalchemy import delete, insert, or_, select, tuple_, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from ai_engine.core.associations.extract import PairExtractor, ReplyCache
@@ -134,10 +135,12 @@ class KbSnapshot:
         rows: list[AssociationRow],
         *,
         pages: set[uuid.UUID] | None = None,
+        moved: AbstractSet[tuple[str, str]] = frozenset(),
         closing: RebuildRequests | None = None,
     ) -> tuple[int, int]:
-        """Replaces the `entity_graph` rows with `rows`, or only the rows touching `pages`, keeps
-        each surviving pair's `reviewed`, and closes `closing` in the same transaction."""
+        """Replaces the `entity_graph` rows with `rows`, or only the rows touching `pages` and the
+        `moved` pairs, keeps each surviving pair's `reviewed`, and closes `closing` in the same
+        transaction."""
 
         article_id = {a.slug: a.id for a in self.articles}
         known = [r for r in rows if r.source_slug in article_id and r.target_slug in article_id]
@@ -146,12 +149,23 @@ class KbSnapshot:
             known = [
                 r
                 for r in known
-                if article_id[r.source_slug] in pages or article_id[r.target_slug] in pages
+                if article_id[r.source_slug] in pages
+                or article_id[r.target_slug] in pages
+                or (r.source_slug, r.target_slug) in moved
+            ]
+            moved_ids = [
+                (article_id[source], article_id[target])
+                for source, target in sorted(moved)
+                if source in article_id and target in article_id
             ]
             replaced = replaced.where(
                 or_(
                     KbArticleAssociation.source_article_id.in_(pages),
                     KbArticleAssociation.target_article_id.in_(pages),
+                    tuple_(
+                        KbArticleAssociation.source_article_id,
+                        KbArticleAssociation.target_article_id,
+                    ).in_(moved_ids),
                 )
             )
         reviewed = self.reviewed_pairs()
@@ -347,6 +361,26 @@ class BuildFiles:
             if line
         ]
 
+    def moved_pairs(self, resolutions: list[ResolutionRow]) -> set[tuple[str, str]]:
+        """The edges a page's named page left or reached since the last build's
+        `entity_graph_resolutions.jsonl`; none when there is no such file."""
+
+        path = self.out / self.RESOLUTIONS
+        if not path.exists():
+            return set()
+        before = {
+            (r["source_slug"], r["name"]): r["target_slug"]
+            for r in map(json.loads, path.read_text(encoding="utf-8").splitlines())
+        }
+        return {
+            (r.source_slug, target)
+            for r in resolutions
+            for old in [before.get((r.source_slug, r.name), r.target_slug)]
+            if old != r.target_slug
+            for target in (old, r.target_slug)
+            if target is not None
+        }
+
     def write(self, name: str, rows: list[Any]) -> None:
         """Writes `rows` to the file `name`, one JSON object per line."""
 
@@ -448,11 +482,14 @@ class EntityGraphBuild:
             pairs = sorted(set(kept) | set(extracted), key=PagePair.order)
             rows, resolutions = EdgeScorer(policy=policy).score(pairs, every_page)
             files.write(BuildFiles.PAIRS, pairs)
-            files.write(BuildFiles.RESOLUTIONS, resolutions)
             files.write(BuildFiles.GRAPH, rows)
             written, _ = every_page.replace_entity_graph(
-                rows, pages=set(requests.article_ids), closing=requests
+                rows,
+                pages=set(requests.article_ids),
+                moved=files.moved_pairs(resolutions),
+                closing=requests,
             )
+            files.write(BuildFiles.RESOLUTIONS, resolutions)
         except (BuildFailed, OSError, SQLAlchemyError) as e:
             print(f"pending build failed: {e}", file=sys.stderr)
             try:

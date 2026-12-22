@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from apps.events.models import DomainEvent
 from apps.lifecycle.models import ActionRun, TicketFieldValue, Workflow
 from apps.lifecycle.request_schema import FieldEventIn, FieldIn, FieldPatch, FieldRuleIn
 from apps.lifecycle.tests.conftest import actions
@@ -35,6 +36,32 @@ def test_free_text_a_person_types_is_masked_and_quarantined(ticket, technician_u
     ticket = Ticket.objects.get(pk=ticket.pk)
     assert any(ph.startswith("[EMAIL_") for ph in ticket.pii_map)
     assert PiiQuarantine.objects.filter(ticket=ticket).exists()
+
+
+def test_saving_the_same_personal_data_again_is_not_a_change(ticket, technician_user):
+    note = add_field("Contact", FieldType.TEXT)
+    text = {note.id: "call jane.doe@example.com"}
+    field_values.write(ticket.id, text, actor=technician_user)
+    stored = TicketFieldValue.objects.get(ticket=ticket, field=note).value
+    changed = DomainEvent.objects.filter(name="ticket.field_changed", ticket=ticket)
+    fired = changed.count()
+
+    field_values.write(ticket.id, text, actor=technician_user)
+
+    assert TicketFieldValue.objects.get(ticket=ticket, field=note).value == stored
+    assert PiiQuarantine.objects.filter(ticket=ticket).count() == 1
+    assert fired and changed.count() == fired
+
+
+def test_other_personal_data_in_the_same_words_is_a_change(ticket, technician_user):
+    note = add_field("Contact", FieldType.TEXT)
+    field_values.write(ticket.id, {note.id: "call jane.doe@example.com"}, actor=technician_user)
+    stored = TicketFieldValue.objects.get(ticket=ticket, field=note).value
+
+    field_values.write(ticket.id, {note.id: "call john.roe@example.com"}, actor=technician_user)
+
+    assert TicketFieldValue.objects.get(ticket=ticket, field=note).value != stored
+    assert PiiQuarantine.objects.filter(ticket=ticket).count() == 2
 
 
 def test_masked_placeholders_continue_the_tickets_numbering(ticket, technician_user):

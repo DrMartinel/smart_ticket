@@ -118,6 +118,11 @@ class JevChoiceAnswer(BaseModel):
 type JevAnswer = Annotated[JevNoulAnswer | JevChoiceAnswer, Field(discriminator="type")]
 
 
+class JevUsage(BaseModel):
+    input_tokens: int = Field(ge=0)
+
+
 class JevReply(BaseModel):
     model: str
     answers: dict[str, JevAnswer]
+    usage: JevUsage | None = None

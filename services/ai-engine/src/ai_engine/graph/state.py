@@ -101,11 +101,13 @@ class TriageState(BaseModel):
     # SelectFewshotsNode
     fewshots: list[dict[str, Any]] = []
 
-    # InferNode
-    proposal: LLMProposalEnvelope | None = None
+    # DraftAnswerNode and InferNode: the chat calls' totals, Jev's not included.
     tokens_in: int = 0
     tokens_out: int = 0
     cost_usd: float = 0.0
+
+    # InferNode
+    proposal: LLMProposalEnvelope | None = None
     model_used: str | None = None
     degraded_reason: str | None = None
 

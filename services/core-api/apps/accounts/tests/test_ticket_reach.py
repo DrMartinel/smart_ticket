@@ -10,7 +10,7 @@ from apps.accounts.models import Department, User
 from apps.accounts.services.departments import DepartmentDraft, departments
 from apps.categories.models import Category
 from apps.lifecycle.tests.conftest import make_ticket
-from apps.tickets.models import Ticket
+from apps.tickets.models import Ticket, TicketTag
 
 
 def person(username: str, role: str, department: Department) -> User:
@@ -153,3 +153,21 @@ def test_a_private_ticket_in_review_stays_with_its_department(org):
     ticket = ticket_for(org, org["hr"], "hr-case")
     in_review(ticket)
     assert not reads(org["it_tech"], ticket)
+
+
+def test_a_private_second_tag_hides_the_ticket_outside_the_handling_department(org):
+    ticket = ticket_for(org, org["net"])
+    TicketTag.objects.create(ticket=ticket, tag=Category.objects.get(slug="hr-case"))
+    head = person("sales.head", "manager", org["sales"])
+    departments.move_headship(org["boss"], org["sales"], head)
+
+    assert not reads(org["boss"], ticket)
+    assert not reads(head, ticket)
+    assert reads(org["net_tech"], ticket)
+
+
+def test_a_second_tag_that_is_not_private_hides_nothing(org):
+    ticket = ticket_for(org, org["net"])
+    TicketTag.objects.create(ticket=ticket, tag=Category.objects.get(slug="access"))
+
+    assert reads(org["boss"], ticket)

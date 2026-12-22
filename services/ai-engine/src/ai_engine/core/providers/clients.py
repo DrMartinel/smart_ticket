@@ -33,6 +33,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
 
 from ai_engine.core.config import settings
+from ai_engine.core.providers import spend
 from ai_engine.core.providers.dtos import (
     ChatReply,
     ChatRequest,
@@ -96,10 +97,23 @@ class LLMResult(BaseModel):
 # not fail loudly — it just raises the HITL rate as prose stops parsing.
 _JSON_OBJECT = {"type": "json_object"}
 
-VLLM_COST_PER_1K_TOKENS = 0.0
-OPENAI_COST_PER_1K_TOKENS = 0.003
-# DeepSeek's peak output rate per 1k tokens (ADR-0019).
-DEEPSEEK_COST_PER_1K_TOKENS = 0.0012
+
+class TokenRate(NamedTuple):
+    """A model's price in USD per million tokens."""
+
+    input_usd: float
+    output_usd: float
+
+    def cost(self, tokens_in: int, tokens_out: int) -> float:
+        return (tokens_in * self.input_usd + tokens_out * self.output_usd) / 1_000_000
+
+
+SELF_HOSTED = TokenRate(0.0, 0.0)
+
+
+def cloud_rate() -> TokenRate:
+    """The price of `CLOUD_MODEL`."""
+    return TokenRate(settings.cloud_input_cost_per_1m_usd, settings.cloud_output_cost_per_1m_usd)
 
 
 def _split_timeout(http_module: Any) -> Any:
@@ -257,6 +271,11 @@ class JevClient(HttpClient):
             reply = JevReply.model_validate(body)
         except ValidationError as e:
             raise ValueError(f"unusable Jev reply: {body!r}") from e
+        if reply.usage is None:
+            logger.warning("Jev's reply has no usage: its cost is not counted")
+        else:
+            rate = settings.jev_input_cost_per_1m_usd
+            spend.record(reply.usage.input_tokens * rate / 1_000_000)
         if reply.model != self.model:
             raise ValueError(f"Jev answered as {reply.model!r}, expected {self.model!r}")
         if set(reply.answers) != set(questions):
@@ -286,12 +305,12 @@ class ChatClient:
         *,
         model: str,
         chat_model: BaseChatModel,
-        cost_per_1k_tokens: float,
+        rate: TokenRate,
         constrains_schema: bool,
     ) -> None:
         self.model = model
         self.chat_model = chat_model
-        self.cost_per_1k_tokens = cost_per_1k_tokens
+        self.rate = rate
         self.constrains_schema = constrains_schema
 
     def complete(
@@ -322,7 +341,7 @@ class ChatClient:
             usage = message.usage_metadata
             tokens_in = usage["input_tokens"] if usage else 0
             tokens_out = usage["output_tokens"] if usage else 0
-            cost_usd = (tokens_in + tokens_out) / 1000 * self.cost_per_1k_tokens
+            cost_usd = self.rate.cost(tokens_in, tokens_out)
             if not isinstance(text, str) or not text.strip():
                 raise BlankReplyError(
                     f"LLM returned unusable content: {text!r}",
@@ -363,7 +382,7 @@ class ChatClient:
                 timeout=_split_timeout(httpx2),
                 max_retries=0,
             ),
-            cost_per_1k_tokens=VLLM_COST_PER_1K_TOKENS,
+            rate=SELF_HOSTED,
             constrains_schema=True,
         )
 
@@ -388,7 +407,7 @@ class ChatClient:
                 timeout=_split_timeout(httpx2),
                 max_retries=0,
             ),
-            cost_per_1k_tokens=OPENAI_COST_PER_1K_TOKENS,
+            rate=cloud_rate(),
             # OpenAI's json_schema mode takes only a strict subset of JSON Schema
             # (every property required, no oneOf), which the proposal union isn't.
             # Plain JSON mode, and infer.py's validation catches the rest.
@@ -402,7 +421,7 @@ class ChatClient:
         return cls(
             model=chat_model.model_name,
             chat_model=chat_model,
-            cost_per_1k_tokens=DEEPSEEK_COST_PER_1K_TOKENS,
+            rate=cloud_rate(),
             constrains_schema=False,
         )
 

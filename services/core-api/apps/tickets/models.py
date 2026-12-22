@@ -1205,6 +1205,7 @@ class PiiQuarantineManager(models.Manager["PiiQuarantine"]):
                     ciphertext=entry.ciphertext,
                     nonce=entry.nonce,
                     expires_at=entry.expires_at,
+                    value_hash=entry.value_hash,
                 )
                 for entry in entries.values()
             ]
@@ -1220,6 +1221,7 @@ class PiiQuarantineManager(models.Manager["PiiQuarantine"]):
                     ciphertext=entry.ciphertext,
                     nonce=entry.nonce,
                     expires_at=entry.expires_at,
+                    value_hash=entry.value_hash,
                 )
                 for entry in entries.values()
             ]
@@ -1236,6 +1238,7 @@ class PiiQuarantineManager(models.Manager["PiiQuarantine"]):
                 ticket=ticket,
                 ciphertext=rows[ref].ciphertext,
                 nonce=rows[ref].nonce,
+                value_hash=rows[ref].value_hash,
                 expires_at=rows[ref].expires_at,
             )
             for ph, ref in wanted.items()
@@ -1259,6 +1262,8 @@ class PiiQuarantine(models.Model):
     )
     ciphertext = models.BinaryField()
     nonce = models.BinaryField()
+    # Empty on rows older than the column.
+    value_hash = models.CharField(max_length=64, blank=True, default="")
     expires_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
 

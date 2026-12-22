@@ -24,6 +24,11 @@ const PATTERNS_VI: Array<[RegExp, (...args: string[]) => string]> = [
   ],
   [/^The (\d+) smallest are not shown\.$/, (_, n) => `Đã ẩn ${n} mục nhỏ nhất.`],
   [/^(\d+) late, (\d+) due soon, (\d+) not due yet$/, (_, a, b, c) => `${a} trễ hạn, ${b} sắp đến hạn, ${c} chưa đến hạn`],
+  [
+    /^(\d+) item\(s\) were left out because they looked like instructions\.$/,
+    (_, n) => `Đã bỏ ${n} mục vì trông giống câu lệnh.`,
+  ],
+  [/^Messages are up to (.+) characters\.$/, (_, n) => `Tin nhắn dài tối đa ${n} ký tự.`],
   [/^Take ([A-Z]+-\d+-\d+)$/, (_, id) => `Nhận xử lý ${id}`],
   [/^Move ([A-Z]+-\d+-\d+)$/, (_, id) => `Chuyển đơn ${id}`],
   [/^Ticket ([A-Z]+-\d+-\d+)$/, (_, id) => `Đơn ${id}`],

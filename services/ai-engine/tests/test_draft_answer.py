@@ -64,7 +64,7 @@ def test_the_draft_runs_at_the_configured_temperature(run):
 def test_the_draft_and_its_embedding_are_returned(run):
     out, _, embedder = run(reply=_reply('{"draft": " SES bounces "}'))
 
-    assert out == {"draft_text": "SES bounces", "draft_embedding": [0.4]}
+    assert (out["draft_text"], out["draft_embedding"]) == ("SES bounces", [0.4])
     assert embedder.calls == ["SES bounces"]
 
 
@@ -94,3 +94,12 @@ def test_earlier_turns_precede_the_ticket_in_the_draft_request(run, make_ticket)
         "Turn 1 (handed to support): VPN TLS handshake failed\n\n"
         "Subject: Still failing\n\nDid that, still fails on [PHONE_VN_1]"
     )
+
+
+def test_the_draft_s_cost_is_kept_when_the_proposal_never_runs(run):
+    reply = _reply('{"draft": "SES bounces"}').model_copy(
+        update={"tokens_in": 40, "tokens_out": 8, "cost_usd": 0.002}
+    )
+    out, _, _ = run(reply=reply)
+
+    assert (out["tokens_in"], out["tokens_out"], out["cost_usd"]) == (40, 8, 0.002)

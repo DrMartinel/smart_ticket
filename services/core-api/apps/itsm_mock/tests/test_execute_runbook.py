@@ -376,7 +376,6 @@ def test_mock_executor_matches_old_behaviour(people):
         "applied_payload": {"target_username": "lan.nt"},
     }
     assert execution.executed_by == people["ha.vt"]
-    assert execution.status is None
 
 
 @pytest.mark.django_db

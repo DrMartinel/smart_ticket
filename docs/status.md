@@ -48,7 +48,7 @@ Component-by-component state against [`requirement.md`](../requirement.md) (Arch
 | §8.2 | Shadow mode | ✅ | Same `route()` in both modes |
 | §9 | Incident detector (adaptive baseline + 3σ) | ✅ | Matching and detection serialized by one Postgres advisory lock; incidents keyed by similarity, not category (F7) |
 | §10.1 | Circuit breaker | ❌ Removed | Deliberately dropped to simplify; every LLM failure is `all_llm_down` → HITL |
-| §10.2 | Per-ticket budget + daily cost ceiling | ⚠️ Partial | Per-ticket budget removed; daily ceiling still enforced in core-api |
+| §10.2 | Per-ticket budget + daily cost ceiling | ⚠️ Partial | Per-ticket budget removed; daily ceiling still enforced in core-api, over triage runs only (draft, proposal and Jev; TODO 8) |
 | §10.3 | Failure-mode table — always degrade to a human | ✅ | Including the embedding path (fixed 2026-07-28) |
 | §11.1 | Dashboard metrics | ✅ | `approve_rate_per_reviewer`, `median_time_spent` implemented (`reopen_rate_after_autoreply` and the hallucination-catch rate went with auto-reply, ADR-0060); since F10 `sla_compliance` reads SLA clocks and automation is split into live and would-have |
 | §11.2 | `trace_id` propagation | ⚠️ Partial | Threaded through app + audit log; no LangSmith/Langfuse export — see [Gap 4](#gap-4-no-external-trace-backend) |

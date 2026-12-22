@@ -10,9 +10,13 @@ import pytest
 from apps.audit.models import AuditLog
 from apps.categories.models import Category
 from apps.lifecycle.domain.errors import LifecycleError
-from apps.lifecycle.domain.vocabulary import FailureCode, TransitionPolicy, TriggerRefusal
-from apps.lifecycle.models import Workflow, WorkflowTrigger
-from apps.lifecycle.request_schema import WorkflowIn
+from apps.lifecycle.domain.vocabulary import (
+    FailureCode,
+    TransitionPolicy,
+    TriggerRefusal,
+)
+from apps.lifecycle.models import Transition, Workflow, WorkflowTrigger
+from apps.lifecycle.request_schema import StatusIn, WorkflowIn
 from apps.lifecycle.services.config import workflow_config
 from apps.lifecycle.tests.conftest import StrictFlow
 
@@ -309,6 +313,66 @@ def test_a_trigger_whose_workflow_lost_its_way_out_can_still_be_turned_off(admin
 
     assert response.status_code == 200
     assert response.json()["is_active"] is False
+
+
+def test_a_triggered_workflow_cannot_be_made_strict_without_a_way_out(admin, major):
+    create(admin, major)
+
+    response = send(
+        admin, "patch", f"/api/lifecycle/workflows/{major.id}", {"transition_policy": "strict"}
+    )
+
+    assert refusal(response) == (422, FailureCode.WORKFLOW_HAS_NO_WAY_OUT)
+    major.refresh_from_db()
+    assert major.transition_policy == TransitionPolicy.OPEN.value
+
+
+def test_a_workflow_with_no_active_trigger_can_be_made_strict(admin, major):
+    create(admin, major, is_active=False)
+
+    response = send(
+        admin, "patch", f"/api/lifecycle/workflows/{major.id}", {"transition_policy": "strict"}
+    )
+
+    assert response.status_code == 200
+
+
+@pytest.fixture
+def strict_with_exits(admin, major) -> Workflow:
+    """A strict workflow with a trigger and one transition out of every handoff status."""
+    goal = workflow_config.add_status(major, StatusIn(name="Goal", color="#336699"))
+    for key in workflow_config.category_dead_ends(
+        Workflow(pk=major.pk, transition_policy=TransitionPolicy.STRICT.value)
+    ):
+        Transition.objects.create(
+            workflow=major,
+            from_status=major.statuses.get(key=key),
+            to_status=goal,
+            name=key,
+        )
+    Workflow.objects.filter(pk=major.pk).update(transition_policy=TransitionPolicy.STRICT.value)
+    major.refresh_from_db()
+    assert create(admin, major).status_code in (200, 201)
+    return major
+
+
+def test_the_last_transition_out_of_a_handoff_status_cannot_be_deleted(admin, strict_with_exits):
+    transition = strict_with_exits.transitions.get(name="escalated")
+
+    response = send(admin, "delete", f"/api/lifecycle/transitions/{transition.id}")
+
+    assert refusal(response) == (422, FailureCode.WORKFLOW_HAS_NO_WAY_OUT)
+    assert response.json()["details"] == {"statuses": ["escalated"]}
+    assert strict_with_exits.transitions.filter(name="escalated").exists()
+
+
+def test_a_status_holding_the_only_ways_out_cannot_be_deleted(admin, strict_with_exits):
+    status = strict_with_exits.transitions.get(name="escalated").to_status
+
+    response = admin.delete(f"/api/lifecycle/statuses/{status.id}")
+
+    assert refusal(response) == (422, FailureCode.WORKFLOW_HAS_NO_WAY_OUT)
+    assert strict_with_exits.statuses.filter(pk=status.pk).exists()
 
 
 @pytest.mark.parametrize("branch", ["auto_reply", "clarify"])

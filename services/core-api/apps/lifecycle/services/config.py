@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import re
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -224,9 +225,10 @@ class WorkflowConfig:
             )
         if "transition_policy" in changes:
             changes["transition_policy"] = changes["transition_policy"].value
-        for name, value in changes.items():
-            setattr(workflow, name, value)
-        workflow.save()
+        with self.keeping_way_out(workflow):
+            for name, value in changes.items():
+                setattr(workflow, name, value)
+            workflow.save()
         self.audit("workflow_updated", workflow, actor, changes=sorted(changes))
         return workflow
 
@@ -261,6 +263,23 @@ class WorkflowConfig:
             return []
         exits = set(workflow.transitions.values_list("from_status__key", flat=True))
         return sorted(s.value for s in CATEGORY_WORKFLOW_STATUSES if s.value not in exits)
+
+    @contextlib.contextmanager
+    def keeping_way_out(self, workflow: Workflow) -> Iterator[None]:
+        """Refuses a change that leaves a status a handed-off ticket can be at with no way out,
+        in a workflow an active trigger sends tickets to."""
+        before = self.category_dead_ends(workflow)
+        with transaction.atomic():
+            yield
+            lost = sorted(set(self.category_dead_ends(workflow)) - set(before))
+            if lost and workflow.triggers.filter(is_active=True).exists():
+                raise LifecycleError(
+                    422,
+                    FailureCode.WORKFLOW_HAS_NO_WAY_OUT,
+                    "triggers send tickets to this workflow: a strict workflow needs a transition "
+                    f"out of {', '.join(lost)}",
+                    details={"statuses": lost},
+                )
 
     # ── statuses ──
 
@@ -357,7 +376,7 @@ class WorkflowConfig:
             )
         if count and target is not None:
             lifecycle.evacuate(status, target, actor=actor)
-        with transaction.atomic():
+        with self.keeping_way_out(status.workflow):
             AuditLog.objects.record(
                 "workflow_status_deleted",
                 actor_type="human",
@@ -448,6 +467,10 @@ class WorkflowConfig:
             self.check_actions(data.actions, transition.workflow, owner="transition")
             self.replace_actions(transition.actions, data.actions, transition=transition)
         return transition
+
+    def delete_transition(self, transition: Transition) -> None:
+        with self.keeping_way_out(transition.workflow):
+            transition.delete()
 
     def check_ends(self, start: WorkflowStatus, end: WorkflowStatus, bidirectional: bool) -> None:
         """Refuses a transition into a pipeline status, either way it can be taken."""
