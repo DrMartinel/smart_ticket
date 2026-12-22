@@ -264,9 +264,7 @@ class WorkflowSimulator:
             case "set_fields":
                 self._cmd_set_fields(bundle, state, payload.field_updates, trace, depth=0)
             case "fire_event":
-                self._cmd_fire_event(
-                    bundle, state, payload.event_name, payload.event_data, trace
-                )
+                self._cmd_fire_event(bundle, state, payload.event_name, payload.event_data, trace)
             case "fire_idle_timer":
                 self._cmd_fire_idle_timer(bundle, state, payload.timer_id, trace)
 
@@ -283,9 +281,7 @@ class WorkflowSimulator:
 
     # ── commands ──
 
-    def _cmd_init(
-        self, bundle: _WfBundle, state: _SimState, trace: list[dict[str, Any]]
-    ) -> None:
+    def _cmd_init(self, bundle: _WfBundle, state: _SimState, trace: list[dict[str, Any]]) -> None:
         start = self._pick_start_status(bundle, state)
         state.status_id = start.id
         state.status_key = start.key
@@ -399,9 +395,7 @@ class WorkflowSimulator:
         for name, raw in updates.items():
             cf = bundle.fields_by_name.get(name)
             if cf is None:
-                trace.append(
-                    _trace("error", f"Unknown custom field '{name}'", status="fail")
-                )
+                trace.append(_trace("error", f"Unknown custom field '{name}'", status="fail"))
                 continue
 
             ft = FieldType(cf.field_type)
@@ -497,9 +491,7 @@ class WorkflowSimulator:
         try:
             ev = NotificationEvent(event_name)
         except ValueError:
-            trace.append(
-                _trace("error", f"Unknown event '{event_name}'", status="fail")
-            )
+            trace.append(_trace("error", f"Unknown event '{event_name}'", status="fail"))
             return
         if ev not in TICKET_EVENT_RULE_EVENTS:
             trace.append(
@@ -742,7 +734,9 @@ class WorkflowSimulator:
 
         move_label = (
             f"Back to {target.name}"
-            if transition is not None and resolution.direction and resolution.direction.value == "reverse"
+            if transition is not None
+            and resolution.direction
+            and resolution.direction.value == "reverse"
             else (transition.name if transition is not None else trigger.value)
         )
         trace.append(
@@ -868,8 +862,7 @@ class WorkflowSimulator:
         matching_rules = [
             r
             for r in bundle.event_rules
-            if r.event == event_name
-            and (r.status_id is None or r.status_id == state.status_id)
+            if r.event == event_name and (r.status_id is None or r.status_id == state.status_id)
         ]
 
         trace.append(
@@ -1009,9 +1002,7 @@ class WorkflowSimulator:
         if code is ActionCode.CALL_WEBHOOK and "headers" in rendered:
             rendered["headers"] = redact_webhook_headers(rendered.get("headers"))
 
-        warning_note = (
-            f" (unknown placeholder(s): {', '.join(unknown)})" if unknown else ""
-        )
+        warning_note = f" (unknown placeholder(s): {', '.join(unknown)})" if unknown else ""
 
         match code:
             case ActionCode.SET_FIELD:
@@ -1244,9 +1235,7 @@ class WorkflowSimulator:
             key=lambda a: (a.sort_order, str(a.id)),
         )
 
-    def _evaluate_trigger_match(
-        self, workflow: Workflow, state: _SimState
-    ) -> dict[str, Any]:
+    def _evaluate_trigger_match(self, workflow: Workflow, state: _SimState) -> dict[str, Any]:
         all_triggers = list(WorkflowTrigger.objects.select_related("workflow").all())
         default_wf = Workflow.objects.default()
         selection = select_workflow(
@@ -1320,11 +1309,7 @@ class WorkflowSimulator:
             )
             broken = violations([configured], {str(rule.field_id): val}, ctx)
             passed = len(broken) == 0
-            msg = (
-                f"{spec.name} passed"
-                if passed
-                else broken[0].message
-            )
+            msg = f"{spec.name} passed" if passed else broken[0].message
             if passed and not msg:
                 msg = spec.err_message.format_map(
                     _Placeholders(field=field_name, **{k: str(v) for k, v in rule.params.items()})
@@ -1341,9 +1326,7 @@ class WorkflowSimulator:
             )
         return results
 
-    def _compute_moves(
-        self, bundle: _WfBundle, state: _SimState
-    ) -> list[dict[str, Any]]:
+    def _compute_moves(self, bundle: _WfBundle, state: _SimState) -> list[dict[str, Any]]:
         current = (
             bundle.statuses_by_id.get(state.status_id) if state.status_id is not None else None
         )
@@ -1400,9 +1383,7 @@ class WorkflowSimulator:
             )
         return out
 
-    def _armed_timers(
-        self, bundle: _WfBundle, state: _SimState
-    ) -> list[dict[str, Any]]:
+    def _armed_timers(self, bundle: _WfBundle, state: _SimState) -> list[dict[str, Any]]:
         if not state.status_key:
             return []
         return [

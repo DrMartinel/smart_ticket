@@ -628,7 +628,11 @@ def test_a_degraded_run_keeps_a_failed_handoffs_reason_and_jevs_category():
     [
         ({"classification.category_confidence": 0.0}, ReasonCode.TAG_LOW_CONFIDENCE, None),
         ({"retrieval.rerank_total": 0.0}, ReasonCode.RETRIEVAL_FLOOR, "network"),
-        ({"policy.agent_handoff_reason": "agent_tool_failed"}, ReasonCode.AGENT_TOOL_FAILED, "network"),
+        (
+            {"policy.agent_handoff_reason": "agent_tool_failed"},
+            ReasonCode.AGENT_TOOL_FAILED,
+            "network",
+        ),
     ],
 )
 def test_a_doubt_on_a_runbook_proposal_is_recorded_like_any_other(doubt, reason, expected_cat):

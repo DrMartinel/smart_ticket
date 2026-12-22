@@ -81,4 +81,15 @@ def test_holds_reads_the_base_role():
     caller = Caller(manager, route="/", method="GET")
 
     assert caller.holds(Permission.ROLLOUT_FLAG_ON)
+    assert caller.holds(Permission.SECURITY_QUEUE_WORK)
+
+
+@pytest.mark.django_db
+def test_a_technician_lacks_what_the_base_role_leaves_out():
+    technician = User(username="t", role=UserRole.TECHNICIAN.value)
+
+    caller = Caller(technician, route="/", method="GET")
+
+    assert caller.holds(Permission.RUNBOOKS_EXECUTE)
+    assert not caller.holds(Permission.ROLLOUT_FLAG_ON)
     assert not caller.holds(Permission.SECURITY_QUEUE_WORK)

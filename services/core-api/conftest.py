@@ -133,3 +133,13 @@ def _offline_ai_engine(serve_ai_engine):
     needs other answers calls `serve_ai_engine` itself, which replaces this."""
 
     return serve_ai_engine(_offline_handler)
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _offline_celery():
+    """Queues every task a test sends in memory, never in Redis."""
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("CELERY_RESULT_BACKEND", "cache+memory://")
+        patch.setenv("CELERY_BROKER_URL", "memory://")
+        yield

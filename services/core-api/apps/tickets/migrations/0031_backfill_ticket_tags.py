@@ -12,9 +12,7 @@ def backfill_ticket_tags(apps, schema_editor):
     if not tags_by_slug:
         return
 
-    existing = set(
-        TicketTag.objects.filter(is_primary=True).values_list("ticket_id", flat=True)
-    )
+    existing = set(TicketTag.objects.filter(is_primary=True).values_list("ticket_id", flat=True))
     batch = []
     for ticket_id, category_slug in (
         Ticket.objects.exclude(category__isnull=True)
@@ -44,7 +42,6 @@ def backfill_ticket_tags(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("tickets", "0030_tickettag"),
         ("categories", "0001_initial"),

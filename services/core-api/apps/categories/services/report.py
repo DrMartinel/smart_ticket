@@ -14,7 +14,7 @@ from apps.categories.response_schema import TagHealthRowOut, TagPairOverlapOut, 
 from apps.review.models import ReviewDecision
 from apps.teams.models import Reassignment
 from apps.tickets.domain.router import Branch
-from apps.tickets.models import RoutingDecision, Ticket
+from apps.tickets.models import Ticket
 
 
 class TagsReportService:
@@ -89,18 +89,32 @@ class TagsReportService:
             .order_by("-created_at")[:2000]
         )
         for r in reassignments:
-            from_list = [str(s) for s in (r.from_tags or ([r.from_category] if r.from_category else [])) if s]
-            to_list = [str(s) for s in (r.to_tags or ([r.to_category] if r.to_category else [])) if s]
+            from_list = [
+                str(s) for s in (r.from_tags or ([r.from_category] if r.from_category else [])) if s
+            ]
+            to_list = [
+                str(s) for s in (r.to_tags or ([r.to_category] if r.to_category else [])) if s
+            ]
             if not from_list and not to_list:
                 continue
             if from_list == to_list:
                 continue
-            for s in set(from_list) ^ set(to_list) if (from_list and to_list) else set(from_list) | set(to_list):
+            for s in (
+                set(from_list) ^ set(to_list)
+                if (from_list and to_list)
+                else set(from_list) | set(to_list)
+            ):
                 if s in by_slug:
                     tag_overrides[s] += 1
             from_primary = from_list[0] if from_list else None
             to_primary = to_list[0] if to_list else None
-            if from_primary and to_primary and from_primary != to_primary and from_primary in by_slug and to_primary in by_slug:
+            if (
+                from_primary
+                and to_primary
+                and from_primary != to_primary
+                and from_primary in by_slug
+                and to_primary in by_slug
+            ):
                 a, b = sorted((from_primary, to_primary))
                 pair = (a, b)
                 if from_primary == a:
@@ -140,7 +154,12 @@ class TagsReportService:
                 )
                 if s
             ]
-            if corrected_list and predicted_list and corrected_list == predicted_list and dec.category_verdict != "wrong":
+            if (
+                corrected_list
+                and predicted_list
+                and corrected_list == predicted_list
+                and dec.category_verdict != "wrong"
+            ):
                 continue
 
             changed = (
@@ -198,7 +217,11 @@ class TagsReportService:
             latest_f1 = float(ev["f1"]) if ev.get("f1") is not None else None
             latest_overlaps = int(ev.get("border_overlaps") or 0)
 
-            if ov >= 5 or (vol >= 5 and ov_rate >= 0.20) or (latest_f1 is not None and latest_f1 < 0.75):
+            if (
+                ov >= 5
+                or (vol >= 5 and ov_rate >= 0.20)
+                or (latest_f1 is not None and latest_f1 < 0.75)
+            ):
                 drift_status = "drift"
             elif ov >= 2 or (vol >= 3 and cf_rate >= 0.35) or latest_overlaps >= 3:
                 drift_status = "watch"

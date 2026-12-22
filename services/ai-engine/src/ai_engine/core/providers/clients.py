@@ -227,9 +227,7 @@ class JevClient(HttpClient):
         out: dict[str, float] = {}
         for qid, answer in answers.items():
             if not isinstance(answer, JevNoulAnswer):
-                raise ValueError(
-                    f"Jev answered yes/no question {qid!r} otherwise: {answer!r}"
-                )
+                raise ValueError(f"Jev answered yes/no question {qid!r} otherwise: {answer!r}")
             out[qid] = answer.noul
         return out
 

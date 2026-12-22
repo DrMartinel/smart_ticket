@@ -14,7 +14,9 @@ DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent / "runs"
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Jointly calibrate all tag borders with dspy.GEPA.")
+    parser = argparse.ArgumentParser(
+        description="Jointly calibrate all tag borders with dspy.GEPA."
+    )
     parser.add_argument("--golden", type=Path, default=GOLDEN_PATH)
     parser.add_argument("--tags-json", type=Path, default=None)
     parser.add_argument("--auto", choices=["light", "medium", "heavy"], default="light")

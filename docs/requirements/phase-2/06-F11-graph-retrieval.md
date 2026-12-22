@@ -61,7 +61,7 @@ active until removed.
 | ID | Actor | What | Rules |
 |---|---|---|---|
 | UC-F11-01 | kb_editor | Open a page's graph tab: outgoing and incoming edges, score, evidence (symptom → remedy pairs), build id, stale flag | BR-F11-02, 04 |
-| UC-F11-02 | kb_editor | Confirm an edge (`reviewed = true`), hide an edge, or add a missing pointer with a reason | BR-F11-02, 03, 06 |
+| UC-F11-02 | kb_editor, manager | Confirm an edge (`reviewed = true`), hide an edge, or add a missing pointer with a reason | BR-F11-02, 03, 06 |
 | UC-F11-03 | kb_editor, system | Request a rebuild for a page (button, or automatically on publish); see when it last ran | BR-F11-01, 05 |
 | UC-F11-04 | manager, kb_editor | See graph health: pages with ≥ 1 edge, stale edges, hidden/added overrides, expansion contribution | BR-F11-04 |
 
@@ -115,9 +115,9 @@ Wire change (rule 4, both services): retrieved-chunk entries gain
 | Method · Path | Role | Request | Response | Errors |
 |---|---|---|---|---|
 | `GET /api/kb/{slug}/graph` | kb_editor, manager | — | `{outgoing[], incoming[], last_build, pending_request}` | 404 |
-| `POST /api/kb/{slug}/graph/edges/{target}/confirm` | kb_editor | — | edge | 404 |
-| `POST /api/kb/{slug}/graph/overrides` | kb_editor | `{target, action, reason}` | override | 409 `override_exists` · 422 `self_edge` |
-| `DELETE /api/kb/{slug}/graph/overrides/{target}` | kb_editor | `{reason}` | 204 | — |
+| `POST /api/kb/{slug}/graph/edges/{target}/confirm` | kb_editor, manager | — | edge | 404 |
+| `POST /api/kb/{slug}/graph/overrides` | kb_editor, manager | `{target, action, reason}` | override | 409 `override_exists` · 422 `self_edge` |
+| `DELETE /api/kb/{slug}/graph/overrides/{target}` | kb_editor, manager | `{reason}` | 204 | — |
 | `POST /api/kb/{slug}/graph/rebuild` | kb_editor, manager | — | request | 409 `already_pending` |
 | `GET /api/reports/kb` | CHANGED (F10) | — | adds graph health block | — |
 

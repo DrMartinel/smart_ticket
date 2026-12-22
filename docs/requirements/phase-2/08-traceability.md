@@ -105,7 +105,7 @@ Acceptance scenarios (Gherkin, §j) and the regression tests named in §i.
 
 | Feature | Acceptance scenarios | Regression tests |
 |---|---|---|
-| PRE-1 | AC-PRE1-01 … AC-PRE1-04 (4) | `test_employee_cannot_decide_review_item`, `test_employee_cannot_read_another_ticket`, `test_every_route_is_gated`, `test_runbook_needs_staff_approver_and_executor` |
+| PRE-1 | AC-PRE1-01 … AC-PRE1-04 (4) | `test_employee_cannot_decide_review_item`, `test_employee_cannot_read_another_ticket`, `test_every_route_is_gated`, `test_staff_approve_and_execute_a_runbook` |
 | PRE-2 | AC-PRE2-01 | — |
 | F1 | AC-F1-01 … AC-F1-12 (12) | `test_business_time_skips_weekend_and_holiday`, `test_dst_free_zone_round_trip_utc`, `test_each_sla_level_fires_once`, `test_hardening`, `test_no_clock_time_in_triage_statuses`, `test_pause_resume_keeps_elapsed`, `test_policy_edit_does_not_change_running_clock`, `test_system_move_succeeds_when_sla_hook_raises` |
 | F2 | AC-F2-01 … AC-F2-08 (8) | `test_assignment_never_changes_routing_decision`, `test_auto_route_assigns_team_from_router_category`, `test_concurrent_assignments_balance`, `test_no_eligible_member_leaves_unassigned_and_notifies_lead`, `test_review_reroute_sets_category_and_eval_candidate` |

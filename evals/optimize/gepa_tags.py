@@ -179,7 +179,9 @@ def make_gepa_border_metric(
             ),
         )
 
-        target_slug = pred_name.removeprefix("tag_") if pred_name and pred_name.startswith("tag_") else None
+        target_slug = (
+            pred_name.removeprefix("tag_") if pred_name and pred_name.startswith("tag_") else None
+        )
         feedback_parts = [
             f"truth={truth_tags}, predicted={pred_tags}, f1={f1:.2f}, primary_ok={bool(primary_ok)}"
         ]
@@ -262,7 +264,11 @@ def evaluate_taxonomy(
         per_tag[slug] = {"precision": p, "recall": r, "f1": f1, "support": support[slug]}
 
     total_tp, total_fp, total_fn = sum(tp.values()), sum(fp.values()), sum(fn.values())
-    micro_f1 = (2 * total_tp / (2 * total_tp + total_fp + total_fn)) if (2 * total_tp + total_fp + total_fn) else 0.0
+    micro_f1 = (
+        (2 * total_tp / (2 * total_tp + total_fp + total_fn))
+        if (2 * total_tp + total_fp + total_fn)
+        else 0.0
+    )
     macro_f1 = sum(v["f1"] for v in per_tag.values()) / len(per_tag) if per_tag else 0.0
     return {
         "cases": len(cases),

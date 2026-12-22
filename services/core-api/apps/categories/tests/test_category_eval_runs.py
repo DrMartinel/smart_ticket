@@ -38,7 +38,9 @@ def _person(username: str, role: UserRole) -> User:
     )
 
 
-def _sample_metrics(*, target_slug: str, target_f1: float | None, stolen: int = 0) -> EvalMetricsOut:
+def _sample_metrics(
+    *, target_slug: str, target_f1: float | None, stolen: int = 0
+) -> EvalMetricsOut:
     per_cat = {
         "access": CategoryMetricsOut(
             precision=0.9, recall=0.9, f1=0.9, tp=9, fp=1, fn=1, support=10
@@ -170,11 +172,7 @@ def test_eval_run_masks_seeds_executes_and_applies(
         )
 
     async def fake_mask(ticket_in, ner_max_share, taken=()):
-        level = (
-            PIILevel.CRITICAL
-            if "SECRET_PASSWORD" in ticket_in.body
-            else PIILevel.ROUTINE
-        )
+        level = PIILevel.CRITICAL if "SECRET_PASSWORD" in ticket_in.body else PIILevel.ROUTINE
         return MaskResult(
             subject_masked=ticket_in.subject,
             body_masked=ticket_in.body.replace("alice@corp.test", "[EMAIL_1]"),
@@ -703,7 +701,9 @@ def test_review_drift_sweep_and_safe_auto_apply(
             suggested_description="Sharper network description including private-subnet Lambda timeouts.",
             improved=True,
             baseline_metrics=_sample_metrics(target_slug=req.target_slug, target_f1=0.80, stolen=1),
-            suggested_metrics=_sample_metrics(target_slug=req.target_slug, target_f1=0.95, stolen=0),
+            suggested_metrics=_sample_metrics(
+                target_slug=req.target_slug, target_f1=0.95, stolen=0
+            ),
             rounds=[],
             jev_calls=20,
             llm_calls=1,
@@ -717,7 +717,10 @@ def test_review_drift_sweep_and_safe_auto_apply(
     assert "Auto-applied safely" in done_net.auto_apply_reason
     net_cat = Category.objects.get(slug="network")
     assert net_cat.version == orig_version + 1
-    assert net_cat.description == "Sharper network description including private-subnet Lambda timeouts."
+    assert (
+        net_cat.description
+        == "Sharper network description including private-subnet Lambda timeouts."
+    )
     assert AuditLog.objects.filter(event="category_auto_fixed").exists()
 
     # Unsafe improvement (min_f1 < 0.85) on 'platform' stays COMPLETED without overwriting.
@@ -730,7 +733,9 @@ def test_review_drift_sweep_and_safe_auto_apply(
             suggested_description="Risky platform description.",
             improved=True,
             baseline_metrics=_sample_metrics(target_slug=req.target_slug, target_f1=0.75, stolen=1),
-            suggested_metrics=_sample_metrics(target_slug=req.target_slug, target_f1=0.80, stolen=0),
+            suggested_metrics=_sample_metrics(
+                target_slug=req.target_slug, target_f1=0.80, stolen=0
+            ),
             rounds=[],
             jev_calls=20,
             llm_calls=1,
@@ -812,9 +817,7 @@ def test_category_readiness_stages_and_high_trust_dataset(api_as):
         requested_by=manager,
         initial_description=k8s.description,
     )
-    train_c, val_c, test_c, counts = _build_hybrid_dataset(
-        run, {"kubernetes"}, per_category_cap=4
-    )
+    train_c, val_c, test_c, counts = _build_hybrid_dataset(run, {"kubernetes"}, per_category_cap=4)
     assert counts["high_trust_real_tickets"] == 4
     assert counts["target_real_tickets"] == 4
     all_ids = {c.id for c in (*train_c, *val_c, *test_c)}

@@ -45,7 +45,9 @@ class RefineCategoryDescription(dspy.Signature):
       belong to `other_slug`, not `target_slug`.").
     - Never mention ticket IDs or quote specific golden tickets verbatim."""
 
-    target_slug: str = dspy.InputField(desc="Slug of the category whose description is being refined.")
+    target_slug: str = dspy.InputField(
+        desc="Slug of the category whose description is being refined."
+    )
     current_description: str = dspy.InputField(desc="Current description for target_slug.")
     other_categories: str = dspy.InputField(
         desc="Fixed descriptions of all other active categories that Jev sees alongside target_slug."
@@ -249,7 +251,9 @@ def _format_previous_attempts(attempts: Sequence[CandidateRecord]) -> str:
     lines: list[str] = []
     for a in attempts[-6:]:
         if a.skipped_reason:
-            lines.append(f"- Round {a.round_index}.{a.candidate_index}: skipped ({a.skipped_reason})")
+            lines.append(
+                f"- Round {a.round_index}.{a.candidate_index}: skipped ({a.skipped_reason})"
+            )
             continue
         assert a.val_summary is not None and a.val_score is not None
         status = "ACCEPTED" if a.accepted else "rejected"

@@ -407,9 +407,12 @@ def _format_refiner_prompt(
     focus_hint: str,
     max_chars: int,
 ) -> str:
-    other_text = "\n".join(
-        f"- `{c.slug}`: {c.description}" for c in other_categories if c.slug != target_slug
-    ) or "(none)"
+    other_text = (
+        "\n".join(
+            f"- `{c.slug}`: {c.description}" for c in other_categories if c.slug != target_slug
+        )
+        or "(none)"
+    )
 
     stolen = [
         e
@@ -439,8 +442,7 @@ def _format_refiner_prompt(
         return "\n".join(lines)
 
     pairs_str = (
-        ", ".join(f"{k}: {v}" for k, v in train_metrics.border_overlap_pairs.items())
-        or "none"
+        ", ".join(f"{k}: {v}" for k, v in train_metrics.border_overlap_pairs.items()) or "none"
     )
     metric_lines = [
         f"min_f1={train_metrics.min_f1:.3f}, target_f1={train_metrics.target_f1}, "
@@ -456,7 +458,9 @@ def _format_refiner_prompt(
     attempt_lines = []
     for a in attempts[-6:]:
         if a.skipped_reason:
-            attempt_lines.append(f"- Round {a.round_index}.{a.candidate_index}: skipped ({a.skipped_reason})")
+            attempt_lines.append(
+                f"- Round {a.round_index}.{a.candidate_index}: skipped ({a.skipped_reason})"
+            )
         elif a.val_metrics is not None and a.val_score is not None:
             status = "ACCEPTED" if a.accepted else "rejected"
             attempt_lines.append(
@@ -477,9 +481,11 @@ def _format_refiner_prompt(
         + _fmt_err(stolen, "None — no tickets from other categories were stolen.")
         + "\n\n"
         f"## missed_examples (false negatives whose truth is {target_slug})\n"
-        + _fmt_err(missed, "None — all target-category training tickets were recalled (or none exist).")
+        + _fmt_err(
+            missed, "None — all target-category training tickets were recalled (or none exist)."
+        )
         + "\n\n"
-        f"## previous_attempts\n" + ("\n".join(attempt_lines) if attempt_lines else "(none yet)")
+        "## previous_attempts\n" + ("\n".join(attempt_lines) if attempt_lines else "(none yet)")
     )
 
 
@@ -665,9 +671,7 @@ def optimize_category_description(
 
     if best_desc != initial_desc:
         best_cats = _replace_category_description(base_cats, req.target_slug, best_desc)
-        suggested_final, _ = evaluator.evaluate(
-            final_cases, best_cats, target_slug=req.target_slug
-        )
+        suggested_final, _ = evaluator.evaluate(final_cases, best_cats, target_slug=req.target_slug)
     else:
         suggested_final = baseline_final
 
@@ -813,7 +817,7 @@ def _call_seed_reviewer(
         f"## target_description\n{req.target_description}\n\n"
         f"## other_categories\n{other_text}\n\n"
         f"## already_verified\n" + "\n".join(verified_lines) + "\n\n"
-        f"## candidates\n" + "\n".join(cand_lines) + "\n"
+        "## candidates\n" + "\n".join(cand_lines) + "\n"
     )
     if review_fn is not None:
         llm_res = review_fn(TAG_SEEDS_REVIEW_PROMPT, user_prompt)
@@ -838,8 +842,7 @@ def generate_category_seeds(
 ) -> GenerateCategorySeedsResponse:
     """Generate synthetic tickets, then review, auto-fix, and replace weak ones."""
     other_text = (
-        "\n".join(f"- `{c.slug}`: {c.description}" for c in req.other_categories)
-        or "(none)"
+        "\n".join(f"- `{c.slug}`: {c.description}" for c in req.other_categories) or "(none)"
     )
     unverified, total_cost = _call_seed_generator(
         req, count=req.count, other_text=other_text, propose_fn=propose_fn
@@ -894,7 +897,9 @@ def generate_category_seeds(
 
             expected_ok = not rev.expected_category or rev.expected_category == req.target_slug
             if rev.verdict == "pass" and expected_ok:
-                was_fixed = bool(seed.review_note) or round_idx > 1 and seed.review_status == "auto_fixed"
+                was_fixed = (
+                    bool(seed.review_note) or round_idx > 1 and seed.review_status == "auto_fixed"
+                )
                 status: Literal["passed", "auto_fixed"] = "auto_fixed" if was_fixed else "passed"
                 if status == "passed" and round_idx == 1:
                     passed_first_try += 1
