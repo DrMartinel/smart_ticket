@@ -1,5 +1,5 @@
 """PlanDrafter: proposes a runbook plan's context from the verified beliefs of training cases the
-current context got wrong (F23, ADR-0079). It proposes only; core-api lints, replays and keeps
+current context got right and wrong (F23, ADR-0079). It proposes only; core-api lints, replays and keeps
 or drops it."""
 
 from __future__ import annotations
@@ -54,9 +54,10 @@ class PlanDrafter:
 
     @staticmethod
     def prompt(request: PlanDraftRequest) -> str:
-        """The goal, the grammar, the current context and its score, and the failures."""
+        """The goal, the grammar, the current context and its score, and the training cases."""
         beliefs = [b.model_dump() for b in request.beliefs]
         failures = [f.model_dump() for f in request.failures]
+        successes = [s.model_dump() for s in request.successes]
         parts = [
             f"## Goal\n{request.goal}: {request.goal_meaning}",
             f"## Beliefs you may name\n{json.dumps(beliefs, indent=1)}",
@@ -64,6 +65,7 @@ class PlanDrafter:
             f"## At most\n{request.max_predicates} predicates",
             f"## Current context\n{json.dumps(request.current_context)}",
             f"## Its score on the training cases\n{json.dumps(request.train_score)}",
+            f"## Correct starts on the training cases\n{json.dumps(successes, indent=1)}",
             f"## Training cases it got wrong\n{json.dumps(failures, indent=1)}",
         ]
         if request.lint_problems:
