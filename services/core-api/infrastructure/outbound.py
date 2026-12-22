@@ -10,7 +10,8 @@ from __future__ import annotations
 import ipaddress
 import socket
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
@@ -55,19 +56,18 @@ class OutboundHttp:
     ) -> OutboundResponse:
         """Sends `json_body` as JSON, or `content` as is; raises `OutboundRefused` for a
         disallowed destination, `OutboundUnavailable` on transport failure."""
-        self.check_destination(url)
+        addresses = self.check_destination(url)
         timeout = httpx.Timeout(
             settings.LIFECYCLE_HTTP_READ_TIMEOUT_SEC,
             connect=settings.LIFECYCLE_HTTP_CONNECT_TIMEOUT_SEC,
         )
         limit = settings.LIFECYCLE_HTTP_MAX_RESPONSE_BYTES
         deadline = time.monotonic() + settings.LIFECYCLE_HTTP_TOTAL_TIMEOUT_SEC
+        payload: dict[str, Any] = {"json": json_body} if content is None else {"content": content}
         try:
             with httpx.Client(timeout=timeout, follow_redirects=False) as client:
-                payload: dict[str, Any] = (
-                    {"json": json_body} if content is None else {"content": content}
-                )
-                with client.stream(method, url, headers=headers, **payload) as response:
+                request = client.build_request(method, url, headers=headers, **payload)
+                with self._answer(client, request, addresses) as response:
                     body = b""
                     for chunk in response.iter_bytes():
                         if time.monotonic() > deadline:
@@ -81,6 +81,27 @@ class OutboundHttp:
             raise OutboundUnavailable(str(e)) from e
         except httpx.HTTPError as e:
             raise OutboundNoAnswer(str(e)) from e
+
+    @contextmanager
+    def _answer(
+        self, client: httpx.Client, request: httpx.Request, addresses: list[str]
+    ) -> Iterator[httpx.Response]:
+        """The streamed response to `request`, sent to the first of `addresses` that connects,
+        under the host's own name."""
+        host = request.url.host
+        request.extensions = {**request.extensions, "sni_hostname": host}
+        for i, address in enumerate(addresses):
+            request.url = request.url.copy_with(host=address)
+            try:
+                response = client.send(request, stream=True)
+                break
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                if i == len(addresses) - 1:
+                    raise
+        try:
+            yield response
+        finally:
+            response.close()
 
     def check_url(self, url: str) -> tuple[str, int | None]:
         """The host and port of `url`; raises `OutboundRefused` unless it is http(s) to an
@@ -97,15 +118,16 @@ class OutboundHttp:
             raise OutboundRefused(f"host {host!r} is not in LIFECYCLE_WEBHOOK_ALLOWED_HOSTS")
         return host, port
 
-    def check_destination(self, url: str) -> None:
-        """Raises `OutboundRefused` unless `url` is http(s) to an allowed host with a routable address."""
+    def check_destination(self, url: str) -> list[str]:
+        """The addresses of `url`'s host; raises `OutboundRefused` unless it is http(s) to an
+        allowed host whose every address is routable."""
         host, port = self.check_url(url)
         try:
             infos = socket.getaddrinfo(host, port or None, proto=socket.IPPROTO_TCP)
         except socket.gaierror as e:
             raise OutboundUnavailable(f"cannot resolve {host!r}: {e}") from e
-        for info in infos:
-            address = ipaddress.ip_address(info[4][0])
+        addresses = list(dict.fromkeys(str(info[4][0]) for info in infos))
+        for address in map(ipaddress.ip_address, addresses):
             if (
                 address.is_link_local
                 or address.is_multicast
@@ -113,6 +135,7 @@ class OutboundHttp:
                 or address.is_reserved
             ):
                 raise OutboundRefused(f"host {host!r} resolves to a refused address {address}")
+        return addresses
 
 
 # --- the outbound client ---

@@ -388,9 +388,8 @@ ADR-0026 is accepted or superseded on a full run, and no Jev-scale threshold is 
    stack, after rebuilding `core-api`, `worker` and `beat`.
    Still open: PRE-2 accepted both ADRs without it (owner's decision,
    2026-10-17). The stack has no n8n service and no SMTP relay yet.
-5. `OutboundHttp` checks the resolved address, then connects by name: a DNS
-   answer that changes between the two is not caught. Pin the connection to
-   the checked address if webhooks ever reach untrusted hosts.
+5. ~~`OutboundHttp` checks the resolved address, then connects by name.~~ Done
+   2026-12-23: it connects to the addresses it checked.
 6. Sign-in (ADR-0029): ~~lock an account after repeated failed passwords~~
    (done by F13: Keycloak's brute-force detection, and the break-glass lockout),
    and show a user their sign-ins (`GET /api/auth/sessions`) with a way to end them.
@@ -588,9 +587,8 @@ each file is clean.
   how often DeepSeek needs it is unmeasured. The reply language now follows
   the message (FR-F15-021, amended): Vietnamese typed without accents reads
   as English. The scripted trace suite
-  (`evals/suites/test_agent_traces.py`, Postgres and no model) passes
-  locally since 2026-11-27 (34 traces); add it to the offline eval gate's
-  suite step, which still skips it (`eval-gate.yml`). It still needs a
+  (`evals/suites/test_agent_traces.py`, Postgres and no model) runs
+  in the offline eval gate since 2026-12-23 (`eval-gate.yml`). It still needs a
   case for the category list (ADR-0049 part 4): `list_categories`, then
   `draft_reassign` to a category added as a row. Then the live agent
   eval on `agent.v4` (OQ-F15-07, graded on actions per OQ-F15-15): write
@@ -602,16 +600,16 @@ each file is clean.
   baseline is reviewed by someone other than its author (OQ-F15-08).
 - **Rerun the injection suite** after the patterns moved to
   `graph/nodes/injection_patterns.py` (expected 1.00, triage unchanged).
-- **A turn has no deadline of its own in ai-engine.** core-api's running-turn
-  token check (FR-F15-003) now refuses its calls once `agent.sweep` hands the
-  turn off, but ai-engine keeps polling until its own limits stop it.
+- ~~**A turn has no deadline of its own in ai-engine.**~~ Done 2026-12-23:
+  `limits.max_seconds` carries `AI_ENGINE_AGENT_READ_TIMEOUT_SEC`, and a turn
+  past it takes no further step.
 - ~~**`superseded` actions.**~~ Done 2026-12-23: `agent.sweep` ends a pending
   action whose ticket moved past its `expected_version` or whose review was decided.
 - ~~**The regex tier misses a VN phone written with spaces.**~~ Done 2026-12-23,
   with passwords said in a sentence ("the password I use is …").
 
 - ~~**`POST /api/review/items/{id}/decide` does not refuse a resolved item.**~~
-  Done: `ReviewDecisions.decide` locks the item and refuses a decided one.
+  Done: `ReviewDecisions.decide` locks the item and refuses a decided one with 409 `review_already_decided`.
 
 - ~~**`agent_step_limit` cannot fire with the shipped thresholds.**~~ Done:
   `max_steps` is 16 and only writes count against the 6-call cap.

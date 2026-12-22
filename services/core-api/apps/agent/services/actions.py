@@ -69,42 +69,6 @@ def sync_pending_actions(turn_id: uuid.UUID) -> None:
     AgentTurn.objects.filter(id=turn_id).update(pending_actions=remaining)
 
 
-def supersede_stale(now: datetime) -> int:
-    """Ends the pending actions whose review was decided or whose ticket moved past the version
-    they were proposed on, and returns how many."""
-    pending = AgentAction.objects.filter(state=AgentActionState.PENDING.value)
-    reviews = {
-        str(action.id): action.target_ref
-        for action in pending.filter(
-            target_kind=AgentTargetKind.REVIEW_ITEM.value, path__startswith="/api/review/items/"
-        )
-    }
-    decided = {
-        str(pk)
-        for pk in ReviewItem.objects.filter(id__in=reviews.values())
-        .exclude(state__in=ReviewItem.OPEN_STATES)
-        .values_list("id", flat=True)
-    }
-    stale = {pk for pk, item in reviews.items() if item in decided}
-    on_tickets = [
-        (str(action.id), action.target_ref, version)
-        for action in pending.filter(target_kind=AgentTargetKind.TICKET.value)
-        if (version := _expected_version(action.arguments)) is not None
-    ]
-    versions = dict(
-        Ticket.objects.filter(public_id__in=[ref for _, ref, _ in on_tickets]).values_list(
-            "public_id", "version"
-        )
-    )
-    stale |= {pk for pk, ref, version in on_tickets if versions.get(ref, version) != version}
-    rows = pending.filter(id__in=stale)
-    turn_ids = list(rows.values_list("turn_id", flat=True).distinct())
-    ended = rows.update(state=AgentActionState.SUPERSEDED.value, resolved_at=now)
-    for turn_id in turn_ids:
-        sync_pending_actions(turn_id)
-    return ended
-
-
 class AgentActionError(CodedError):
     """An apply core-api refuses."""
 
@@ -404,6 +368,41 @@ class AgentActions:
                 )
         finally:
             _applying.reset(token)
+
+    def supersede_stale(self, now: datetime) -> int:
+        """Ends the pending actions whose review was decided or whose ticket moved past the version
+        they were proposed on, and returns how many."""
+        pending = AgentAction.objects.filter(state=AgentActionState.PENDING.value)
+        reviews = {
+            str(action.id): action.target_ref
+            for action in pending.filter(
+                target_kind=AgentTargetKind.REVIEW_ITEM.value, path__startswith="/api/review/items/"
+            )
+        }
+        decided = {
+            str(pk)
+            for pk in ReviewItem.objects.filter(id__in=reviews.values())
+            .exclude(state__in=ReviewItem.OPEN_STATES)
+            .values_list("id", flat=True)
+        }
+        stale = {pk for pk, item in reviews.items() if item in decided}
+        on_tickets = [
+            (str(action.id), action.target_ref, version)
+            for action in pending.filter(target_kind=AgentTargetKind.TICKET.value)
+            if (version := _expected_version(action.arguments)) is not None
+        ]
+        versions = dict(
+            Ticket.objects.filter(public_id__in=[ref for _, ref, _ in on_tickets]).values_list(
+                "public_id", "version"
+            )
+        )
+        stale |= {pk for pk, ref, version in on_tickets if versions.get(ref, version) != version}
+        rows = pending.filter(id__in=stale)
+        turn_ids = list(rows.values_list("turn_id", flat=True).distinct())
+        ended = rows.update(state=AgentActionState.SUPERSEDED.value, resolved_at=now)
+        for turn_id in turn_ids:
+            sync_pending_actions(turn_id)
+        return ended
 
     def draft_being_applied(self) -> uuid.UUID | None:
         """The agent draft the current request is applying, if any."""

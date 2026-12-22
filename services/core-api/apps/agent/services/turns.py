@@ -34,7 +34,7 @@ from apps.agent.models import (
     AgentTurn,
     AgentTurnState,
 )
-from apps.agent.services.actions import AgentOrigin, supersede_stale, sync_pending_actions
+from apps.agent.services.actions import AgentOrigin, agent_actions, sync_pending_actions
 from apps.agent.services.steps import agent_steps
 from apps.agent.domain.vocabulary import (
     HANDOFF_TEXT,
@@ -274,6 +274,7 @@ class AgentTurns:
                 min_choice_confidence=th.min_choice_confidence,
                 max_guard_refusals=th.max_guard_refusals,
                 max_actions=th.max_actions_per_turn,
+                max_seconds=settings.AI_ENGINE_AGENT_READ_TIMEOUT_SEC,
             ),
             chat_conversation_id=chat_conversation.id if chat_conversation else None,
             actor_id=user.id,
@@ -714,7 +715,7 @@ class AgentTurns:
         expired = expired_qs.update(state=AgentActionState.EXPIRED.value, resolved_at=now)
         for turn_id in expired_turn_ids:
             sync_pending_actions(turn_id)
-        superseded = supersede_stale(now)
+        superseded = agent_actions.supersede_stale(now)
         idle_before = now - timedelta(minutes=th.conversation_idle_minutes)
         ended = (
             AgentConversation.objects.active()

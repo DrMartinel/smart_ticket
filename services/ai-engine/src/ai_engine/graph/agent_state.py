@@ -34,6 +34,8 @@ class AgentLimits(BaseModel):
     max_guard_refusals: int = Field(ge=0)
     # Pending confirm changes one turn may propose as a group (ADR-0047).
     max_actions: int = Field(default=1, ge=1)
+    # Seconds after which the turn makes no further step; None for no limit.
+    max_seconds: float | None = Field(default=None, gt=0)
 
 
 class AgentStopReason(StrEnum):
@@ -233,6 +235,7 @@ class AgentState(BaseModel):
     # The surface's query catalog, for a person who may query it (ADR-0052 decision 10).
     catalog: AgentCatalog | None = None
     page_context: AgentPageContext | None = None
+    deadline: float | None = None  # on time.monotonic()'s clock
 
     # ScreenMessageNode
     injection_detected: bool = False

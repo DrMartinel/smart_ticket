@@ -12,7 +12,8 @@ COPY . .
 # nothing for the browser. Compose passes it from .env as a build arg.
 ARG NEXT_PUBLIC_API_BASE
 ENV NEXT_PUBLIC_API_BASE=$NEXT_PUBLIC_API_BASE
-RUN npm run build
+# Tried twice: next/font downloads the fonts from Google during the build.
+RUN npm run build || npm run build
 
 FROM node:24-slim AS runner
 WORKDIR /app

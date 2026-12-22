@@ -933,22 +933,49 @@ def test_eval_run_samples_show_only_tickets_the_reader_may_read(api_as):
         initial_description="d",
         baseline_metrics=metrics,
         suggested_metrics=metrics,
+        rounds=[
+            {
+                "round_index": 0,
+                "best_val_score": 0.9,
+                "candidates": [
+                    {
+                        "round_index": 0,
+                        "candidate_index": 0,
+                        "diagnosis": "TKT-EV-2 reads like networking",
+                        "description": "d",
+                        "accepted": False,
+                        "val_metrics": metrics,
+                    }
+                ],
+            }
+        ],
     )
+
+    def diagnosis(user: User) -> str:
+        out = api_as(user).get(f"/api/categories/access/eval-runs/{run.id}").json()
+        return out["rounds"][0]["candidates"][0]["diagnosis"]
+
+    assert diagnosis(tech) == ""
+    assert diagnosis(manager) == "TKT-EV-2 reads like networking"
 
     def shown(user: User) -> list[list[str]]:
         client = api_as(user)
         one = client.get(f"/api/categories/access/eval-runs/{run.id}").json()
         (listed,) = client.get("/api/categories/access/eval-runs").json()
         return [
-            [s["id"] for s in out[key]["sample_misclassifications"]]
+            [s["id"] for s in part["sample_misclassifications"]]
             for out in (one, listed)
-            for key in ("baseline_metrics", "suggested_metrics")
+            for part in (
+                out["baseline_metrics"],
+                out["suggested_metrics"],
+                out["rounds"][0]["candidates"][0]["val_metrics"],
+            )
         ]
 
-    assert shown(tech) == [["TKT-EV-1", "seed-1"]] * 4
-    assert shown(manager) == [["TKT-EV-1", "TKT-EV-2", "seed-1"]] * 4
+    assert shown(tech) == [["TKT-EV-1", "seed-1"]] * 6
+    assert shown(manager) == [["TKT-EV-1", "TKT-EV-2", "seed-1"]] * 6
 
     Category.objects.filter(slug="access").update(is_private=True)
-    assert shown(manager) == [["seed-1"]] * 4
+    assert shown(manager) == [["seed-1"]] * 6
     run.refresh_from_db()
     assert run.baseline_metrics == metrics

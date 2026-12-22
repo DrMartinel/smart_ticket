@@ -10,6 +10,7 @@ from django.db import models, transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
+from apps.core.errors import CodedError
 from apps.core.models import BaseModel
 from apps.tickets.domain.router import Branch, ReviewQueue
 from apps.accounts.domain.access import Access
@@ -36,6 +37,17 @@ class Verdict(StrEnum):
 
 class ReviewError(Exception):
     pass
+
+
+class ReviewRefusal(StrEnum):
+    ALREADY_DECIDED = "review_already_decided"
+
+
+class AlreadyDecidedError(CodedError, ReviewError):
+    """A decision on a review someone already decided."""
+
+    def __init__(self) -> None:
+        super().__init__(409, ReviewRefusal.ALREADY_DECIDED, "this review is already decided")
 
 
 # Queues of blocked tickets: their content is the attack or the secret (F8, BR-F8-07).

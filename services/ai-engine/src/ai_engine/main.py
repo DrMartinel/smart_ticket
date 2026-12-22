@@ -65,9 +65,10 @@ from ai_engine.graph.nodes.classify_category.optimizer import (
     generate_category_seeds as run_generate_category_seeds,
     optimize_category_description as run_optimize_category_description,
 )
+from ai_engine.graph.nodes.mask_guard import UNREADABLE_LEVELS
 from ai_engine.graph.search import search_graph
 from ai_engine.graph.state import TriageState
-from ai_engine.graph.ticket import PIILevel, TicketMasked
+from ai_engine.graph.ticket import TicketMasked
 
 from ai_engine.core.config import settings
 from ai_engine.core.providers.embeddings import embedder
@@ -160,7 +161,7 @@ def kb_search(req: KbSearchRequest) -> KbSearchResponse:
     final_state = TriageState.model_validate(search_graph.invoke(initial_state))
     if final_state.injection_detected:
         return KbSearchResponse(request_id=req.request_id, stopped="injection")
-    if req.pii_level in (PIILevel.MASK_FAILED, PIILevel.CRITICAL):
+    if req.pii_level in UNREADABLE_LEVELS:
         return KbSearchResponse(request_id=req.request_id, stopped="mask_failed")
     return KbSearchResponse(
         request_id=req.request_id,
@@ -210,7 +211,9 @@ def agent_turn(req: AgentTurnRequest) -> AgentTurnResponse:
     """Runs one agent turn. A failure inside the graph is a 500: core-api
     hands the turn off as `agent_engine_unavailable`."""
 
-    initial_state = AgentState.model_validate(req.model_dump())
+    seconds = req.limits.max_seconds
+    deadline = None if seconds is None else time.monotonic() + seconds
+    initial_state = AgentState.model_validate({**req.model_dump(), "deadline": deadline})
     config = RunnableConfig(recursion_limit=recursion_limit(req.limits.max_steps))
     final_state = AgentState.model_validate(agent_graph.invoke(initial_state, config=config))
 

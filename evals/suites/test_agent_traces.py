@@ -310,7 +310,7 @@ def test_ac_f15_01_an_employee_s_ticket_is_opened_through_the_router(stack, linh
     assert ticket.proposed_handoff_summary == "VPN drops every ~10 minutes since this morning"
     decision = ticket.routing_decisions.get()
     assert ticket.agent_handoff_reason == "agent_unresolved"
-    assert (decision.branch, decision.reason_code) == ("hitl", "retrieval_below_floor")
+    assert (decision.branch, decision.reason_code) == ("auto_route", "retrieval_below_floor")
     assert all(PHONE not in prompt for prompt in model.prompts)
 
 
@@ -429,7 +429,7 @@ def test_ac_f15_05_a_turn_at_the_step_limit_hands_off_to_the_router(stack, linh,
     assert ticket is not None
     assert ticket.agent_handoff_reason == "agent_step_limit"
     decision = ticket.routing_decisions.get()
-    assert (decision.branch, decision.reason_code) == ("hitl", "agent_step_limit")
+    assert (decision.branch, decision.reason_code) == ("auto_route", "agent_step_limit")
 
 
 # ── The 2026-11-26 amendment: the agent finds out, asks, and says why ──
@@ -557,7 +557,7 @@ def test_ac_f15_14_the_ticket_is_what_the_person_sent_and_the_summary_stays_with
     assert SUMMARY not in request
     decision = ticket.routing_decisions.get()
     assert ticket.agent_handoff_reason == "agent_needs_staff"
-    assert (decision.branch, decision.reason_code) == ("hitl", "retrieval_below_floor")
+    assert (decision.branch, decision.reason_code) == ("auto_route", "retrieval_below_floor")
 
 
 @pytest.mark.django_db

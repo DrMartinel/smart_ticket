@@ -30,17 +30,34 @@ class PIILevel(StrEnum):
         return min(self, other, key=severity.index)
 
 
-# "the password I use is Spring2026!Finance", "mật khẩu của tôi là Abc12345": what follows counts
-# as a password when it is six characters or more with a digit beside a letter, a symbol inside,
-# or digits alone.
+# Words after "password is" that carry a digit or symbol but are no password: a placeholder, a
+# resource id, an instance type, a length or age, an algorithm.
+_NOT_A_PASSWORD = (
+    r"(?!\[[A-Z_]+_\d+\]|https?://"
+    r"|(?:i|vol|sg|subnet|vpc|ami|eni|snap|igw|rtb|nat|eipalloc)-[0-9a-f]{8,17}\b"
+    r"|(?:db\.)?[a-z]\d\w{0,4}\.(?:nano|micro|small|medium|\d{0,2}x?large|metal)\b"
+    r"|\d{1,3}-[a-z]+\b"
+    r"|\w+-(?:encoded|hashed|encrypted|protected|based)\b"
+    r"|(?:sha|md|aes|tls|pbkdf|iso)-?\d+(?:-\w+)?(?=[\s.,;:!?]|$))"
+)
+
+# Six characters or more with a digit beside a letter, a symbol inside, or digits alone.
+_PASSWORD_VALUE = (
+    r"(?=\S{6})(?:(?=\S*\d)(?=\S*[^\W\d_])|(?=\S*[@#$%^*+=]\w)"
+    r"|(?=\S*(?-i:[A-Z])\S*[!&]\w)|(?=\d{6}))\S+"
+)
+
+# "the password I use is Spring2026!Finance", "mật khẩu tôi đang dùng là Abc12345".
 _SPOKEN_PASSWORD = (
-    r"\b(?:password|passwd|pwd|passcode|passphrase|mật\s*khẩu|mat\s*khau)"
+    r"\b(?:(?:password|passwd|pwd|passcode|passphrase)"
     r"(?:\s+(?:that\s+)?(?:i|we)\s+(?:\w+\s+)?(?:use|used|set|chose|typed|tried|have|got))?"
-    r"(?:\s+(?:for|of|on|to|của|cua)(?:\s+(?!(?:when|while|and|but|because|if|since)\b)"
-    r"[^\s]{0,62}[^\s.,;:!?]){1,4}?)?"
-    r"\s+(?:is|was|là|la)\s+(?:(?:now|still|currently|set\s+to)\s+)?[\"'`]?"
-    r"(?![a-z]{1,8}-[0-9a-f]{8,17}\b|(?:sha|md|aes|tls)-?\d)"
-    r"(?=\S{6})(?:(?=\S*\d)(?=\S*[^\W\d_])|(?=\S*[@#$%^&*!+=]\w)|(?=\d{6}))\S+"
+    r"(?:\s+(?:for|of|on|to)(?:\s+(?!(?:when|while|and|but|because|if|since)\b)"
+    r"[^\s]{0,62}[^\s.,;:!?]){1,4}?)?\s+(?:is|was)"
+    r"|(?:mật\s*khẩu|mat\s*khau)"
+    r"(?:\s+(?!(?:mã|ma|lỗi|loi|sai|và|va|nhưng|nhung|khi)\b)\w+){0,5}?\s+(?:là|la))"
+    r"(?:\s*[:=]\s*|\s+)(?:(?:now|still|currently|set\s+to)\s+)?[\"'`]?"
+    + _NOT_A_PASSWORD
+    + _PASSWORD_VALUE
 )
 
 # label -> (compiled pattern, PIILevel)
@@ -86,7 +103,7 @@ ROUTINE_PATTERNS: dict[str, re.Pattern[str]] = {
     "EMAIL": re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b"),
     "PHONE_VN": re.compile(
         r"(?:\+84|0)(?:3|5|7|8|9)\d{8}\b"
-        r"|(?<![\w.-])(?:\(?\+84\)?[ .-]?|0)[35789](?:[ .-]?\d){8}(?![\w-]|\.\d)"
+        r"|(?<![\w.-])(?!\d\d[ .-]\d\d[ .-](?:19|20)\d\d\b)(?:\(?\+84\)?[ .-]?|0)[35789](?:[ .-]?\d){8}(?![\w-]|\.\d)"
     ),
     "EMPLOYEE_CODE": re.compile(r"\bNV-?\d{4,7}\b", re.I),
     "INTERNAL_IP": re.compile(

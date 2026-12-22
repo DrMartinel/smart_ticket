@@ -503,21 +503,19 @@ class CategoryEvalRunService:
     def without_hidden_samples(
         self, runs: list[CategoryEvalRun], reader: User
     ) -> list[CategoryEvalRun]:
-        """`runs`, unsaved, with only the misclassified samples `reader` may read: seeds, and
-        tickets their `tickets:read` reaches (ADR-0068)."""
-        metrics = [m for run in runs for m in (run.baseline_metrics, run.suggested_metrics) if m]
-        ids = {sample["id"] for m in metrics for sample in m.get("sample_misclassifications", [])}
-        tickets = Ticket.objects.filter(public_id__in=ids)
-        readable = tickets.filter(Access.of(reader).ticket_filter(Permission.TICKETS_READ))
-        hidden = set(tickets.values_list("public_id", flat=True)) - set(
-            readable.values_list("public_id", flat=True)
-        )
-        for m in metrics:
-            m["sample_misclassifications"] = [
-                sample
-                for sample in m.get("sample_misclassifications", [])
-                if sample["id"] not in hidden
-            ]
+        """`runs`, unsaved, with only the misclassified samples `reader` may read (ADR-0068), and no
+        diagnosis on a run that had others."""
+        for run in runs:
+            candidates = [c for r in run.rounds or [] for c in r.get("candidates", [])]
+            metrics = [run.baseline_metrics, run.suggested_metrics]
+            metrics += [c.get("val_metrics") for c in candidates]
+            samples = [m["sample_misclassifications"] for m in metrics if m]
+            hidden = Ticket.objects.hidden_from(reader, {s["id"] for rows in samples for s in rows})
+            for rows in samples:
+                rows[:] = [s for s in rows if s["id"] not in hidden]
+            if hidden:
+                for candidate in candidates:
+                    candidate["diagnosis"] = ""
         return runs
 
     def generate_seeds(

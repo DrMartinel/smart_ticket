@@ -13,8 +13,8 @@ from ai_engine.graph.state import TriageState
 from ai_engine.graph.ticket import PIILevel
 
 
-# Only the regex tier masked these texts.
-_REGEX_ONLY = frozenset({PIILevel.MASK_FAILED, PIILevel.CRITICAL})
+# Texts NER did not mask, or masked wrongly.
+UNREADABLE_LEVELS = frozenset({PIILevel.MASK_FAILED, PIILevel.CRITICAL})
 
 
 class MaskGuardOutcome(StrEnum):
@@ -31,7 +31,7 @@ class MaskGuardNode(BaseNode[TriageState]):
         return {}
 
     def decide(self, state: TriageState) -> MaskGuardOutcome:
-        if state.ticket.pii_level in _REGEX_ONLY:
+        if state.ticket.pii_level in UNREADABLE_LEVELS:
             return MaskGuardOutcome.MASK_FAILED
         return MaskGuardOutcome.MASKED
 

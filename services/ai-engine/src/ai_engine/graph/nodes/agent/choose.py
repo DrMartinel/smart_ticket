@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
@@ -142,6 +143,10 @@ _BLANK_HAND_OFF = (
 )
 
 
+class TurnOverdueError(Exception):
+    """The turn ran past its deadline."""
+
+
 class ChooseActionNode(BaseNode[AgentState]):
     """Asks the model for its next action, unless the turn has reached a cap."""
 
@@ -149,6 +154,8 @@ class ChooseActionNode(BaseNode[AgentState]):
     limits = frozenset({ChooseOutcome.LIMIT_REACHED})
 
     def __call__(self, state: AgentState) -> dict[str, Any]:
+        if state.deadline is not None and time.monotonic() >= state.deadline:
+            raise TurnOverdueError(f"agent turn {state.turn_id} ran past its deadline")
         caps = state.limits
         pending_count = sum(1 for s in state.steps if s.outcome == "confirmation_required")
         if state.awaiting_confirmation and pending_count >= caps.max_actions:

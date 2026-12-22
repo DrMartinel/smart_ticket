@@ -51,7 +51,7 @@ def create_category(request: AuthedRequest, payload: CategoryCreate) -> tuple[in
 @router.get("/report", auth=SessionAuth(), response=TagsReportOut)
 @require(Permission.CATEGORIES_READ, agent=AgentTier.READ)
 def tag_health_report(request: AuthedRequest, window_days: int = 14) -> TagsReportOut:
-    return tags_report.build(window_days=window_days)
+    return tags_report.build(request.auth.user, window_days=window_days)
 
 
 @router.post("/review-drift-sweep", auth=SessionAuth(), response=ReviewDriftSweepOut)

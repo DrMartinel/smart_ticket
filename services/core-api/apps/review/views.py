@@ -7,7 +7,13 @@ from ninja import Router
 from ninja.errors import HttpError
 
 from apps.accounts.domain.access import Access
-from apps.review.models import SECURITY_QUEUES, ReviewDecision, ReviewError, ReviewItem
+from apps.review.models import (
+    SECURITY_QUEUES,
+    AlreadyDecidedError,
+    ReviewDecision,
+    ReviewError,
+    ReviewItem,
+)
 from apps.review.request_schema import CommentDecisionIn, DecisionIn
 from apps.review.response_schema import DecisionOut, ReviewItemOut
 from apps.review.services.decisions import review_decisions
@@ -64,6 +70,8 @@ def decide_item(request: AuthedRequest, item_id: uuid.UUID, payload: DecisionIn)
         request.auth.require(permission)
     try:
         return review_decisions.decide_held(item, request.auth.user, payload)
+    except AlreadyDecidedError:
+        raise
     except ReviewError as e:
         raise HttpError(422, str(e)) from e
 
