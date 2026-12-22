@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import type { AgentActionOut, InfraQueryReceiptOut, Language, ServerDetailOut } from "@/lib/types/generated";
 import { infraApi } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 import { QUERY_TONE, RECEIPT_WORDS, SERVER_CHANGE, serverState } from "@/lib/infra";
 import { Badge } from "@/components/ui/badge";
 
@@ -69,6 +70,43 @@ function QueryReceipt({ query, language }: { query: InfraQueryReceiptOut; langua
         </p>
       )}
     </li>
+  );
+}
+
+/** The person's own say on whether support may start a server with this ticket, shown once the
+ * server's name is read and unticked until they tick it (F23 BR-F23-15). */
+export function SupportMayStart({
+  serverId,
+  checked,
+  onChange,
+}: {
+  serverId: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    infraApi
+      .server(serverId)
+      .then((s) => live && setName(s.name))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [serverId]);
+  if (name === null) return null;
+  return (
+    <label className="flex items-start gap-2">
+      <input
+        type="checkbox"
+        className="mt-1"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span>{t("turn.supportMayStart", { name })}</span>
+    </label>
   );
 }
 
