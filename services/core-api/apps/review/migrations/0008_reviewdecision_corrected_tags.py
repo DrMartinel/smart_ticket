@@ -4,15 +4,14 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('review', '0007_claims_own_their_ticket'),
+        ("review", "0007_claims_own_their_ticket"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='reviewdecision',
-            name='corrected_tags',
+            model_name="reviewdecision",
+            name="corrected_tags",
             field=models.JSONField(blank=True, null=True),
         ),
     ]

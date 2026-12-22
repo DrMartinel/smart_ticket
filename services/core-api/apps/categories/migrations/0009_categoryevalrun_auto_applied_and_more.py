@@ -6,36 +6,41 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('categories', '0008_categoryevalrun'),
+        ("categories", "0008_categoryevalrun"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='categoryevalrun',
-            name='auto_applied',
+            model_name="categoryevalrun",
+            name="auto_applied",
             field=models.BooleanField(default=False),
         ),
         migrations.AddField(
-            model_name='categoryevalrun',
-            name='auto_apply_if_safe',
+            model_name="categoryevalrun",
+            name="auto_apply_if_safe",
             field=models.BooleanField(default=False),
         ),
         migrations.AddField(
-            model_name='categoryevalrun',
-            name='auto_apply_reason',
-            field=models.TextField(blank=True, default=''),
+            model_name="categoryevalrun",
+            name="auto_apply_reason",
+            field=models.TextField(blank=True, default=""),
         ),
         migrations.AddField(
-            model_name='categoryevalrun',
-            name='trigger',
-            field=models.CharField(default='manual', max_length=20),
+            model_name="categoryevalrun",
+            name="trigger",
+            field=models.CharField(default="manual", max_length=20),
         ),
         migrations.AlterField(
-            model_name='categoryevalrun',
-            name='requested_by',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='+', to=settings.AUTH_USER_MODEL),
+            model_name="categoryevalrun",
+            name="requested_by",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.PROTECT,
+                related_name="+",
+                to=settings.AUTH_USER_MODEL,
+            ),
         ),
     ]

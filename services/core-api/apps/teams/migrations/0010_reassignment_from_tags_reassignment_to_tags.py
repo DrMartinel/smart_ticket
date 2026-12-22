@@ -4,20 +4,19 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('teams', '0009_drop_teams'),
+        ("teams", "0009_drop_teams"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='reassignment',
-            name='from_tags',
+            model_name="reassignment",
+            name="from_tags",
             field=models.JSONField(blank=True, default=list),
         ),
         migrations.AddField(
-            model_name='reassignment',
-            name='to_tags',
+            model_name="reassignment",
+            name="to_tags",
             field=models.JSONField(blank=True, default=list),
         ),
     ]

@@ -586,7 +586,9 @@ class TicketManager(models.Manager["Ticket"]):
             models.Prefetch("ai_runs", AiRun.objects.order_by("-created_at")),
             models.Prefetch(
                 "ticket_tags",
-                TicketTag.objects.select_related("tag").order_by("-is_primary", "-confidence", "created_at"),
+                TicketTag.objects.select_related("tag").order_by(
+                    "-is_primary", "-confidence", "created_at"
+                ),
             ),
             models.Prefetch(
                 "agent_turn__steps",
@@ -1107,7 +1109,9 @@ class Ticket(BaseModel):
         with transaction.atomic():
             TicketTag.objects.filter(ticket=self).delete()
             if normalized:
-                tag_map = {t.slug: t for t in Tag.objects.filter(slug__in=[s for s, _ in normalized])}
+                tag_map = {
+                    t.slug: t for t in Tag.objects.filter(slug__in=[s for s, _ in normalized])
+                }
                 rows_to_create: list[TicketTag] = []
                 for idx, (slug, conf) in enumerate(normalized):
                     tag_obj = tag_map.get(slug)

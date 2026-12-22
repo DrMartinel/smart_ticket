@@ -56,9 +56,7 @@ def tag_health_report(request: AuthedRequest, window_days: int = 14) -> TagsRepo
 
 @router.post("/review-drift-sweep", auth=SessionAuth(), response=ReviewDriftSweepOut)
 @require(Permission.CATEGORIES_DEFINE, agent=AgentTier.NONE)
-def sweep_review_drift(
-    request: AuthedRequest, payload: ReviewDriftSweepIn
-) -> dict[str, object]:
+def sweep_review_drift(request: AuthedRequest, payload: ReviewDriftSweepIn) -> dict[str, object]:
     if not Access.of(request.auth.user).holds(Permission.CATEGORIES_DEFINE):
         raise CategoryError(403, CategoryRefusal.NOT_ALLOWED, "only a manager sweeps review drift")
     return category_eval_runs.sweep_review_drift(

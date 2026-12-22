@@ -87,7 +87,9 @@ def _allocate_counts(
     while remaining > 0:
         best_idx = max(
             range(3),
-            key=lambda i: (weights[i] / total_req) - (counts[i] / available) if weights[i] > 0 else -1.0,
+            key=lambda i: (
+                (weights[i] / total_req) - (counts[i] / available) if weights[i] > 0 else -1.0
+            ),
         )
         counts[best_idx] += 1
         remaining -= 1

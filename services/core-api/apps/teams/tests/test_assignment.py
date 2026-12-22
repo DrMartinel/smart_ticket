@@ -618,7 +618,11 @@ def test_the_lead_moves_a_ticket_to_another_team_and_category(network, api_as):
     assert (row.from_user, row.to_user) == (network.people["khoa"], network.people["ha"])
     assert (row.from_category, row.to_category) == ("network", "access")
     label = EvalCandidate.objects.get(ticket=ticket, source="reroute")
-    assert label.human_truth == {"category": "access", "tags": ["access"], "reason_code": "wrong_team"}
+    assert label.human_truth == {
+        "category": "access",
+        "tags": ["access"],
+        "reason_code": "wrong_team",
+    }
     assert notices(network.people["ha"], "ticket.reassigned")
     assert notices(network.people["khoa"], "ticket.reassigned")
 
