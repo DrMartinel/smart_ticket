@@ -478,6 +478,8 @@ def test_pending_rebuilds_only_requested_pages_and_closes_them(pending, tmp_path
 
 def test_an_unrequested_page_whose_pointer_moved_gets_its_new_edge(pending, tmp_path, run):
     kb = pending()
+    write, statements = kb.write, []
+    kb.write = lambda steps: (statements.extend(s for s, _ in steps), write(steps))
     files = build.BuildFiles(tmp_path / "out")
     files.write(
         files.RESOLUTIONS,
@@ -490,6 +492,8 @@ def test_an_unrequested_page_whose_pointer_moved_gets_its_new_edge(pending, tmp_
 
     assert run(ScriptedChat(), "--pending") == 0
 
+    cleared = statements[0].compile().params
+    assert COPY in cleared["source_article_id_1"] and COPY not in cleared["target_article_id_1"]
     [_, (_, rows), _] = kb.writes[0]
     assert (COPY, FIX) in {(r["source_article_id"], r["target_article_id"]) for r in rows}
     resolved = {r["source_slug"]: r["target_slug"] for r in _lines(files.out / files.RESOLUTIONS)}

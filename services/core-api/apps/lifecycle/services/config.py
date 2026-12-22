@@ -221,13 +221,13 @@ class WorkflowConfig:
             self.check_unreferenced(
                 self.actions_naming_workflow(workflow), FailureCode.WORKFLOW_IN_USE, "renamed"
             )
-        if changes.get("is_default"):
-            Workflow.objects.filter(is_default=True).exclude(pk=workflow.pk).update(
-                is_default=False
-            )
         if "transition_policy" in changes:
             changes["transition_policy"] = changes["transition_policy"].value
         with self.keeping_way_out(workflow):
+            if changes.get("is_default"):
+                Workflow.objects.filter(is_default=True).exclude(pk=workflow.pk).update(
+                    is_default=False
+                )
             for name, value in changes.items():
                 setattr(workflow, name, value)
             workflow.save()

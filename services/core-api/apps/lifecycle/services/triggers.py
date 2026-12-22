@@ -135,7 +135,7 @@ class WorkflowTriggers:
 
     def check_way_out(self, workflow: Workflow) -> None:
         """Refuses a strict workflow a handed-off ticket could be stuck in."""
-        dead_ends = workflow_config.category_dead_ends(workflow)
+        dead_ends = workflow_config.category_dead_ends(Workflow.objects.get(pk=workflow.pk))
         if dead_ends:
             raise WorkflowTriggerError(
                 422,

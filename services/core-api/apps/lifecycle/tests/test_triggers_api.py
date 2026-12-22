@@ -9,7 +9,7 @@ import pytest
 
 from apps.audit.models import AuditLog
 from apps.categories.models import Category
-from apps.lifecycle.domain.errors import LifecycleError
+from apps.lifecycle.domain.errors import LifecycleError, WorkflowTriggerError
 from apps.lifecycle.domain.vocabulary import (
     FailureCode,
     TransitionPolicy,
@@ -18,6 +18,7 @@ from apps.lifecycle.domain.vocabulary import (
 from apps.lifecycle.models import Transition, Workflow, WorkflowTrigger
 from apps.lifecycle.request_schema import StatusIn, WorkflowIn
 from apps.lifecycle.services.config import workflow_config
+from apps.lifecycle.services.triggers import workflow_triggers
 from apps.lifecycle.tests.conftest import StrictFlow, put_in
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("no_seeded_triggers")]
@@ -354,6 +355,16 @@ def strict_with_exits(admin, major) -> Workflow:
     major.refresh_from_db()
     assert create(admin, major).status_code in (200, 201)
     return major
+
+
+def test_a_trigger_is_refused_when_its_workflow_was_made_strict_since_it_was_read(major):
+    read = Workflow.objects.get(pk=major.pk)
+    Workflow.objects.filter(pk=major.pk).update(transition_policy=TransitionPolicy.STRICT.value)
+
+    with pytest.raises(WorkflowTriggerError) as refused:
+        workflow_triggers.check_way_out(read)
+
+    assert refused.value.code == TriggerRefusal.WORKFLOW_HAS_NO_WAY_OUT
 
 
 def test_the_last_transition_out_of_a_handoff_status_cannot_be_deleted(admin, strict_with_exits):
