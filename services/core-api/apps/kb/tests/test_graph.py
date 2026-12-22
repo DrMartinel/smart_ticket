@@ -274,16 +274,18 @@ class TestCorrections:
         )
         assert (response.status_code, response.json()["code"]) == (404, "override_not_found")
 
-    @pytest.mark.parametrize("who", ["huy", "tech"])
-    def test_corrections_are_kb_editors_only(self, clients, vpn, who):
-        """§h: confirm and overrides are kb_editor's; a manager reads and rebuilds."""
+    @pytest.mark.parametrize(
+        ("who", "statuses"), [("tech", (403, 403)), ("mai", (200, 201)), ("huy", (200, 201))]
+    )
+    def test_corrections_are_for_kb_editors_and_managers(self, clients, vpn, who, statuses):
+        """§h: a kb_editor or a manager confirms and overrides; a plain technician does neither."""
         confirm = clients[who].post(f"/api/kb/{VPN}/graph/edges/{COMMON}/confirm")
         hide = clients[who].post(
             f"/api/kb/{VPN}/graph/overrides",
             {"target": COMMON, "action": "hide", "reason": "x"},
             content_type="application/json",
         )
-        assert (confirm.status_code, hide.status_code) == (403, 403)
+        assert (confirm.status_code, hide.status_code) == statuses
 
 
 class TestRebuildRequests:

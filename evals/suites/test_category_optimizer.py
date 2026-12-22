@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 from ai_engine.core.providers.clients import JevChoice
@@ -95,7 +96,7 @@ def test_load_cloud_categories_and_replace() -> None:
 def test_evaluator_metrics_and_cache() -> None:
     calls = 0
 
-    def fake_jev(case: TicketCase, categories: list[CategoryOption]) -> JevChoice:
+    def fake_jev(case: TicketCase, categories: Sequence[CategoryOption]) -> JevChoice:
         nonlocal calls
         calls += 1
         desc = next(c.description for c in categories if c.slug == "security")
@@ -155,8 +156,11 @@ def test_evaluator_metrics_and_cache() -> None:
 
 def test_selection_score_prefers_higher_truth_prob_on_f1_tie() -> None:
     def make_eval(truth_prob: float):
-        def fake_jev(case: TicketCase, categories: list[CategoryOption]) -> JevChoice:
-            probs = {c.slug: (truth_prob if c.slug == case.category else 1.0 - truth_prob) for c in categories}
+        def fake_jev(case: TicketCase, categories: Sequence[CategoryOption]) -> JevChoice:
+            probs = {
+                c.slug: (truth_prob if c.slug == case.category else 1.0 - truth_prob)
+                for c in categories
+            }
             return JevChoice(choice=case.category, confidence=truth_prob, probabilities=probs)
 
         return fake_jev
@@ -189,7 +193,7 @@ def test_optimizer_selects_best_val_candidate_without_touching_test() -> None:
     ]
     seen_case_ids_during_opt: set[str] = set()
 
-    def fake_jev(case: TicketCase, categories: list[CategoryOption]) -> JevChoice:
+    def fake_jev(case: TicketCase, categories: Sequence[CategoryOption]) -> JevChoice:
         seen_case_ids_during_opt.add(case.id)
         sec_desc = next(c.description for c in categories if c.slug == "security")
         if "NOT access" in sec_desc:
@@ -198,8 +202,10 @@ def test_optimizer_selects_best_val_candidate_without_touching_test() -> None:
             choice = "security"  # steals everything -> hurts min_f1
         else:
             # Initial description steals acc-*, misses sec-1
-            choice = "security" if case.id.startswith("acc-") else (
-                "access" if case.id.startswith("sec-1") else case.category
+            choice = (
+                "security"
+                if case.id.startswith("acc-")
+                else ("access" if case.id.startswith("sec-1") else case.category)
             )
         probs = {c.slug: (0.9 if c.slug == choice else 0.1) for c in categories}
         return JevChoice(choice=choice, confidence=0.9, probabilities=probs)
@@ -264,5 +270,8 @@ def test_optimizer_selects_best_val_candidate_without_touching_test() -> None:
     assert result.best_val_summary.target_f1 == 1.0
     assert result.best_val_summary.min_f1 == 1.0
     assert result.best_val_score > result.initial_val_score
-    assert result.rounds[0].candidates[0].skipped_reason == "invalid or overlong (>1000 chars) description"
+    assert (
+        result.rounds[0].candidates[0].skipped_reason
+        == "invalid or overlong (>1000 chars) description"
+    )
     assert result.rounds[1].candidates[1].skipped_reason == "duplicate description"

@@ -100,5 +100,5 @@ django_settings_module = "config.settings.test"
 
 # google-re2 ships no type information; only core-api's raw PromQL check uses it.
 [[tool.mypy.overrides]]
-module = ["re2"]
+module = ["re2", "dspy", "dspy.*"]
 ignore_missing_imports = true

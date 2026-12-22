@@ -23,6 +23,8 @@ from apps.tickets.tasks import process_ticket, reopen_ticket
 _APPS = Path(__file__).resolve().parents[2]
 # The one writer of `Ticket.status`, and the migration that adopts old tickets.
 _ALLOWED = {_APPS / "tickets" / "models.py"}
+# Receivers that save the `status` of a row that is not a ticket.
+_OTHER_ROWS = {"run"}
 
 
 class _StatusWrites(ast.NodeVisitor):
@@ -34,6 +36,12 @@ class _StatusWrites(ast.NodeVisitor):
             if isinstance(target, ast.Attribute) and target.attr == "status":
                 if isinstance(target.value, ast.Name) and "ticket" in target.value.id:
                     self.found.append(node.lineno)
+        self.generic_visit(node)
+
+    def visit_Call(self, node: ast.Call) -> None:
+        receiver = node.func.value if isinstance(node.func, ast.Attribute) else None
+        if isinstance(receiver, ast.Name) and receiver.id in _OTHER_ROWS:
+            return
         self.generic_visit(node)
 
     def visit_keyword(self, node: ast.keyword) -> None:
@@ -67,6 +75,13 @@ def test_the_scan_sees_a_status_write():
     visitor.visit(ast.parse('ticket.status = "x"\nticket.save(update_fields=["status"])'))
 
     assert len(visitor.found) == 2
+
+
+def test_the_scan_skips_the_status_of_an_eval_run():
+    visitor = _StatusWrites()
+    visitor.visit(ast.parse('run.status = "x"\nrun.save(update_fields=["status"])'))
+
+    assert visitor.found == []
 
 
 def test_every_action_code_has_a_handler():

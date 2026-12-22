@@ -115,9 +115,9 @@ Wire change (rule 4, both services): retrieved-chunk entries gain
 | Method · Path | Role | Request | Response | Errors |
 |---|---|---|---|---|
 | `GET /api/kb/{slug}/graph` | kb_editor, manager | — | `{outgoing[], incoming[], last_build, pending_request}` | 404 |
-| `POST /api/kb/{slug}/graph/edges/{target}/confirm` | kb_editor | — | edge | 404 |
-| `POST /api/kb/{slug}/graph/overrides` | kb_editor | `{target, action, reason}` | override | 409 `override_exists` · 422 `self_edge` |
-| `DELETE /api/kb/{slug}/graph/overrides/{target}` | kb_editor | `{reason}` | 204 | — |
+| `POST /api/kb/{slug}/graph/edges/{target}/confirm` | kb_editor, manager | — | edge | 404 |
+| `POST /api/kb/{slug}/graph/overrides` | kb_editor, manager | `{target, action, reason}` | override | 409 `override_exists` · 422 `self_edge` |
+| `DELETE /api/kb/{slug}/graph/overrides/{target}` | kb_editor, manager | `{reason}` | 204 | — |
 | `POST /api/kb/{slug}/graph/rebuild` | kb_editor, manager | — | request | 409 `already_pending` |
 | `GET /api/reports/kb` | CHANGED (F10) | — | adds graph health block | — |
 

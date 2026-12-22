@@ -203,21 +203,22 @@ class TestRefusals:
 
 @pytest.mark.django_db
 class TestRunbooks:
-    def test_security_cannot_approve_a_runbook(self, api_as):
-        """FR-PRE1-005: the decider of a runbook_approval item is a technician or manager."""
-        anh = user("anh.lh", UserRole.SECURITY)
-        item = runbook_item(user("lan.nt", UserRole.EMPLOYEE))
+    def test_an_employee_cannot_approve_a_runbook(self, api_as):
+        """FR-PRE1-005: the decider of a runbook_approval item is staff."""
+        lan = user("lan.nt", UserRole.EMPLOYEE)
+        item = runbook_item(lan)
 
-        response = api_as(anh).post(
+        response = api_as(lan).post(
             f"/api/review/items/{item.id}/decide", APPROVE, content_type="application/json"
         )
 
         assert response.status_code == 403
         assert not ReviewDecision.objects.exists()
 
-    def test_runbook_needs_staff_approver_and_executor(self, api_as):
-        """FR-PRE1-005: a technician approves, a technician executes."""
-        duc = user("duc.tm", UserRole.TECHNICIAN)
+    @pytest.mark.parametrize("role", [UserRole.TECHNICIAN, UserRole.MANAGER, UserRole.SECURITY])
+    def test_staff_approve_and_execute_a_runbook(self, api_as, role):
+        """FR-PRE1-005: each staff role approves and executes."""
+        duc = user("duc.tm", role)
         item = runbook_item(user("lan.nt", UserRole.EMPLOYEE))
         client = api_as(duc)
 
@@ -239,8 +240,7 @@ class TestRunbooks:
         assert executed.status_code == 200
         assert RunbookExecution.objects.get().executed_by == duc
 
-    @pytest.mark.parametrize("role", [UserRole.EMPLOYEE, UserRole.SECURITY])
-    def test_only_staff_execute(self, api_as, role):
+    def test_an_employee_cannot_execute_a_runbook(self, api_as):
         item = runbook_item(user("lan.nt", UserRole.EMPLOYEE))
         ReviewDecision.objects.create(
             review_item=item,
@@ -249,7 +249,7 @@ class TestRunbooks:
             time_spent_sec=30,
         )
 
-        response = api_as(user("caller", role)).post(
+        response = api_as(user("caller", UserRole.EMPLOYEE)).post(
             f"/api/itsm/review-items/{item.id}/execute",
             {"payload": {"target_username": "lan.nt"}},
             content_type="application/json",
@@ -276,10 +276,10 @@ GATED_ROUTES: list[tuple[str, str, dict[str, Any] | None, set[UserRole]]] = [
     ("post", "/api/kb/x/auto-reply-allowed", {"allowed": True, **_REASON}, {UserRole.MANAGER}),
     ("post", "/api/kb/x/risk-tier", {"risk_tier": "low", **_REASON}, {UserRole.MANAGER}),
     ("get", "/api/metrics/dashboard", None, _TECH_MGR),
-    ("get", "/api/itsm/runbooks", None, _TECH_MGR),
-    ("post", f"/api/itsm/review-items/{_ID}/execute", None, _TECH_MGR),
-    ("get", f"/api/itsm/review-items/{_ID}/runbook", None, _TECH_MGR),
-    ("post", f"/api/itsm/executions/{_ID}/resolve", None, _TECH_MGR),
+    ("get", "/api/itsm/runbooks", None, _STAFF),
+    ("post", f"/api/itsm/review-items/{_ID}/execute", None, _STAFF),
+    ("get", f"/api/itsm/review-items/{_ID}/runbook", None, _STAFF),
+    ("post", f"/api/itsm/executions/{_ID}/resolve", None, _STAFF),
     ("post", "/api/itsm/runbooks/RB-X/activate", None, {UserRole.MANAGER}),
     ("get", "/api/fewshot/category/access", None, _TECH_MGR),
 ]
