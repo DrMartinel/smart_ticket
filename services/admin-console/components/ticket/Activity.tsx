@@ -42,11 +42,14 @@ type Entry = { at: string; kind: Filter; comment?: CommentOut; event?: TicketEve
 
 const isSystemLog = (c: CommentOut) => c.author_kind === "system" && c.visibility === "internal" && !c.hidden_for_review;
 
+/** Whether a system note reports what a runbook plan did; core-api starts each with these words. */
+const isAutomaticFix = (c: CommentOut) => isSystemLog(c) && c.body_masked.startsWith("Automatic fix:");
+
 const entryKey = (e: Entry) => e.comment?.id ?? `${e.at}-${e.event?.title}`;
 
 /** The entries in order, each run of history lines together when `folded`; a failure stays on its own. */
 function groups(entries: Entry[], folded: boolean): Entry[][] {
-  const quiet = (e: Entry) => folded && e.kind === "history" && !e.event?.failed;
+  const quiet = (e: Entry) => folded && e.kind === "history" && !e.event?.failed && !(e.comment && isAutomaticFix(e.comment));
   const out: Entry[][] = [];
   for (const e of entries) {
     const last = out.at(-1);
@@ -264,7 +267,13 @@ function Comment({
   // Compact muted row for automated system workflow logs so they don't drown out human messages.
   if (isSystem && !comment.discarded) {
     return (
-      <div className="flex items-start gap-2 rounded-md border border-border/50 bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
+      <div
+        className={
+          isAutomaticFix(comment)
+            ? "flex items-start gap-2 rounded-md border border-l-4 border-border border-l-primary bg-card px-3 py-2 text-sm text-foreground"
+            : "flex items-start gap-2 rounded-md border border-border/50 bg-muted/25 px-3 py-2 text-xs text-muted-foreground"
+        }
+      >
         <Bot className="mt-0.5 size-3.5 shrink-0 opacity-75" aria-hidden />
         <p className="min-w-0 flex-1 whitespace-pre-wrap break-words leading-5">{comment.body_masked}</p>
         <span className="num shrink-0 text-[11px] opacity-80" title={dateTime(comment.created_at)}>

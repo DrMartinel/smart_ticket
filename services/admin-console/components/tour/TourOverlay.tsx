@@ -288,8 +288,19 @@ export default function TourOverlay({
     else onNext();
   }, [closing, needsSample, onOpenSample, last, handleClose, onNext]);
 
+  // The guide steps aside while a dialog of the page is open.
+  const [inDialog, setInDialog] = useState(false);
+  useEffect(() => {
+    const look = () => setInDialog(document.querySelector('[data-slot="dialog-content"][data-state="open"]') !== null);
+    look();
+    const watch = new MutationObserver(look);
+    watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-state"] });
+    return () => watch.disconnect();
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (inDialog || e.defaultPrevented) return;
       const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]");
       if (e.key === "Escape") handleClose();
       else if (typing) return;
@@ -298,11 +309,11 @@ export default function TourOverlay({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [handleClose, primaryAction, onBack, index, closing]);
+  }, [handleClose, primaryAction, onBack, index, closing, inDialog]);
 
   if (!mounted) return null;
 
-  const visible = entered && !closing;
+  const visible = entered && !closing && !inDialog;
   const progressPct = Math.min(100, Math.max(0, ((index + 1) / Math.max(1, count)) * 100));
   const moveDuration = scrolling ? "80ms" : "320ms";
 
@@ -338,7 +349,7 @@ export default function TourOverlay({
         role="dialog"
         aria-modal="false"
         aria-labelledby="tour-title"
-        className="pointer-events-auto fixed top-0 left-0 will-change-transform"
+        className={`fixed top-0 left-0 will-change-transform ${inDialog ? "pointer-events-none invisible" : "pointer-events-auto"}`}
         style={{
           width: `min(${CARD_WIDTH}px, calc(100vw - ${MARGIN * 2}px))`,
           transform: cardPos ? `translate3d(${cardPos.left}px, ${cardPos.top}px, 0)` : "translate3d(-9999px, -9999px, 0)",

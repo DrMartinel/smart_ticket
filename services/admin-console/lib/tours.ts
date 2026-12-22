@@ -331,8 +331,8 @@ export const TOURS: Tour[] = [
         when: has(P.runbooksExecute),
         side: "right",
         body: w(
-          "Một số phiếu (như mở khoá tài khoản) có runbook: một thao tác tự động trên hệ thống thật. Runbook luôn cần người: duyệt đề xuất trước, kiểm tra dữ liệu AI điền, rồi bấm \"Run runbook\". Nếu kết quả chưa rõ, bạn kiểm tra hệ thống đích và xác nhận kèm ghi chú.\n\nPhiếu không có runbook thì không có mục này.",
-          "Some tickets (an account unlock, say) come with a runbook: an automated action on a real system. A runbook always needs a person: approve the proposal first, check the data the AI filled in, then press \"Run runbook\". If the outcome is unclear, check the target system and confirm with a note.\n\nTickets without a runbook have no such section.",
+          "Một số phiếu (như mở khoá tài khoản) có runbook: một thao tác tự động trên hệ thống thật. Runbook cần người chạy, trừ khi một kế hoạch đang bật tự chạy nó: duyệt đề xuất trước, kiểm tra dữ liệu AI điền, rồi bấm \"Run runbook\". Nếu kết quả chưa rõ, bạn kiểm tra hệ thống đích và xác nhận kèm ghi chú.\n\nPhiếu không có runbook thì không có mục này.",
+          "Some tickets (an account unlock, say) come with a runbook: an automated action on a real system. A person runs it, unless a live plan already did: approve the proposal first, check the data the AI filled in, then press \"Run runbook\". If the outcome is unclear, check the target system and confirm with a note.\n\nTickets without a runbook have no such section.",
         ),
       },
       {
@@ -976,8 +976,8 @@ export const TOURS: Tour[] = [
         target: "main",
         side: "top",
         body: w(
-          "• Turn off: chỉ cần MỘT người (kể cả nhóm bảo mật) và có hiệu lực ngay lập tức.\n• Turn on…: một quản lý bật lại kèm lý do; nhánh được kiểm tra theo cổng P3 (ví dụ tỷ lệ chuyển lại reroute rate < 15 % trong 14 ngày trên quyết định shadow) — nếu cổng chưa đạt thì phải nhập lý do vượt cổng.\n• Runbook không có cờ: luôn bắt buộc người duyệt.",
-          "• Turn off: takes ONE person (including security) and takes effect immediately.\n• Turn on…: one manager turns it back on with a reason; the P3 gate checks shadow quality (e.g. reroute rate < 15 % over 14 days) — turning on with an unmet gate requires an override reason.\n• Runbooks have no flag: they always require a human.",
+          "• Turn off: chỉ cần MỘT người (kể cả nhóm bảo mật) và có hiệu lực ngay lập tức.\n• Turn on…: một quản lý bật lại kèm lý do; nhánh được kiểm tra theo cổng P3 (ví dụ tỷ lệ chuyển lại reroute rate < 15 % trong 14 ngày trên quyết định shadow) — nếu cổng chưa đạt thì phải nhập lý do vượt cổng.\n• runbook_auto bật hoặc tắt các kế hoạch tự chạy runbook; mọi runbook khác cần người chạy.",
+          "• Turn off: takes ONE person (including security) and takes effect immediately.\n• Turn on…: one manager turns it back on with a reason; the P3 gate checks shadow quality (e.g. reroute rate < 15 % over 14 days) — turning on with an unmet gate requires an override reason.\n• runbook_auto turns automatic runbook plans on or off; every other runbook needs a person.",
         ),
       },
       {
@@ -1149,8 +1149,8 @@ export const TOURS: Tour[] = [
         href: "/admin/settings/runbooks",
         target: HEADER,
         body: w(
-          "Runbook là thao tác tự động trên hệ thống thật (ví dụ mở khoá tài khoản Keycloak hoặc gọi bộ thực thi nội bộ). Trên từng phiếu, runbook luôn cần người duyệt và xác nhận; không có cấu hình nào bỏ qua được.",
-          "A runbook is an automated action on a real system (such as unlocking a Keycloak account or invoking an internal executor). On every ticket, it always needs a person to approve and run it; no setting can skip that.",
+          "Runbook là thao tác tự động trên hệ thống thật (ví dụ mở khoá tài khoản Keycloak hoặc gọi bộ thực thi nội bộ). Trên từng phiếu, người duyệt và chạy runbook, trừ khi một kế hoạch đang bật tự chạy nó (xem mục Plans).",
+          "A runbook is an automated action on a real system (such as unlocking a Keycloak account or invoking an internal executor). A person approves and runs it on each ticket, unless a live plan runs it automatically (see Plans).",
         ),
       },
       {
@@ -1177,6 +1177,77 @@ export const TOURS: Tour[] = [
         body: w(
           "Khi AI đề xuất một runbook, phiếu luôn vào hàng chờ duyệt. Người duyệt kiểm tra dữ liệu AI điền, rồi chạy. Xem hướng dẫn \"Xử lý phiếu được giao\".",
           "When the AI proposes a runbook, the ticket always goes to review. The reviewer checks the data the AI filled in and runs it. See the \"Work an assigned ticket\" guide.",
+        ),
+      },
+    ],
+  },
+
+  {
+    id: "plans",
+    title: w("Kế hoạch tự động", "Runbook plans"),
+    summary: w(
+      "Theo một kế hoạch mẫu từ lúc viết đến lúc tự bật máy chủ cho khách.",
+      "Follow a sample plan from written to starting customers' servers by itself.",
+    ),
+    audience: (u) => can(u, P.runbooksRead),
+    steps: [
+      {
+        title: w("Kế hoạch làm gì?", "What does a plan do?"),
+        href: "/admin/settings/plans",
+        mockPhase: "plan-draft",
+        body: w(
+          "Khách báo máy chủ bị tắt. Kế hoạch bật lại giúp bạn, nhưng chỉ khi khách đã cho phép và mọi điều kiện đều đúng.\n\nĐây là dữ liệu mẫu. Cứ bấm thử, không có gì thật bị thay đổi.",
+          "A customer says their server is stopped. The plan starts it for you, but only when the customer allowed it and every condition is true.\n\nThis is sample data. Press anything, nothing real changes.",
+        ),
+      },
+      {
+        title: w("Bốn bước", "Four steps"),
+        target: '[data-tour="plan-track"]',
+        side: "bottom",
+        mockPhase: "plan-draft",
+        body: w(
+          "Mỗi kế hoạch đi qua bốn bước. Dòng bên dưới luôn cho biết bạn cần làm gì tiếp.",
+          "Every plan goes through four steps. The line below it always says what to do next.",
+        ),
+      },
+      {
+        title: w("Thử trên đơn cũ", "Test it on past tickets"),
+        target: '[data-tour="plan-next"]',
+        side: "bottom",
+        mockPhase: "plan-draft",
+        body: w(
+          "\"Thử\" kiểm tra kế hoạch trên các đơn đã xong. Không máy chủ nào được bật.",
+          "\"Test it\" checks the plan against finished tickets. No server is started.",
+        ),
+      },
+      {
+        title: w("Theo dõi", "It watches"),
+        target: '[data-tour="plan-next"]',
+        side: "bottom",
+        mockPhase: "plan-watching",
+        body: w(
+          "Kế hoạch so sánh với việc kỹ thuật viên làm, và chưa tự làm gì. Bạn chỉ cần chờ; hệ thống sẽ báo khi xong.",
+          "It compares itself with what your technicians do, and does nothing itself. Just wait; you get a notice when it is done.",
+        ),
+      },
+      {
+        title: w("Bật chạy", "Turn it live"),
+        target: '[data-tour="plan"]',
+        side: "bottom",
+        mockPhase: "plan-ready",
+        body: w(
+          "Đã đủ bằng chứng. Từ lúc bạn bấm \"Bật chạy thật\", kế hoạch tự bật máy chủ dưới tên bạn.",
+          "It has proved itself. Once you press \"Turn live\", it starts servers by itself, in your name.",
+        ),
+      },
+      {
+        title: w("Dừng bất cứ lúc nào", "Stop it any time"),
+        target: '[data-tour="plan"]',
+        side: "bottom",
+        mockPhase: "plan-live",
+        body: w(
+          "Ở đây bạn thấy kết quả. Bấm \"Dừng\" để dừng ngay. Nếu nhiều lần liên tiếp thất bại, kế hoạch tự dừng và báo cho bạn.",
+          "Results show here. Press \"Stop\" to stop it at once. If it keeps failing, it stops itself and tells you.",
         ),
       },
     ],

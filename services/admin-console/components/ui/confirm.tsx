@@ -13,6 +13,7 @@ export function ConfirmDialog({
   children,
   confirmLabel,
   destructive = false,
+  confirmDisabled = false,
   onConfirm,
   onClose,
 }: {
@@ -21,6 +22,9 @@ export function ConfirmDialog({
   children?: ReactNode;
   confirmLabel: string;
   destructive?: boolean;
+  /** Something the dialog asks for is still missing. */
+  confirmDisabled?: boolean;
+  /** Answers false to keep the dialog open, for a refusal it shows. */
   onConfirm: () => Promise<unknown> | void;
   onClose: () => void;
 }) {
@@ -29,8 +33,7 @@ export function ConfirmDialog({
   const run = async () => {
     setBusy(true);
     try {
-      await onConfirm();
-      onClose();
+      if ((await onConfirm()) !== false) onClose();
     } finally {
       setBusy(false);
     }
@@ -46,7 +49,7 @@ export function ConfirmDialog({
           <Button variant="outline" onClick={onClose} disabled={busy}>
             {t("confirm.cancel")}
           </Button>
-          <Button variant={destructive ? "destructive" : "default"} onClick={() => void run()} disabled={busy}>
+          <Button variant={destructive ? "destructive" : "default"} onClick={() => void run()} disabled={busy || confirmDisabled}>
             {busy ? t("confirm.working") : confirmLabel}
           </Button>
         </>
