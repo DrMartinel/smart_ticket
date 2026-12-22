@@ -88,6 +88,85 @@ ADR-0075), intentions (`runbook_executions`) and a hand-off to people.
 10. **Flag on by default** (`runbook_auto`, ADR-0051, the owner's choice). Plans themselves start in `draft`, so the
     flag being on runs nothing until a person has approved, watched and turned live a plan.
 
+## Amendment, 2026-12-22: seven gaps closed
+
+A conformance check found cases the decision above allowed and should not. It changes points 4, 6 and 7:
+
+1. **Fixed guards on the resource, not only on the ticket** (`selection.may_act_on`): the reporter picked it, filed
+   about it or named it in the ticket, never a server linked only because the ticket named nothing; no recorded
+   fault; its host up. An unread fault or host blocks. They were context predicates, which the loop prunes when
+   history holds too few such cases: a history without faults produced a plan that would start a faulted server.
+   Replay applies the same guards.
+2. **Cues older than `plans.max_cue_age_minutes` start nothing.** A queue that falls behind must not act on a cloud
+   that has moved on.
+3. **The holdout needs counterexamples**: at least `plans.min_counterexamples` cases a plan with no context would
+   have got wrong. Without them an empty context has precision 1.0.
+4. **The shadow period needs evidence, not only days**: at least `plans.min_shadow_results` picks on resolved real
+   tickets that staff also made, and none that they did not. Staff's own record judges, so nobody has to mark each
+   pick. The refusal is `plan_shadow_unproven`.
+5. **A false fire on the holdout stays with its conditions**: a later version with the same context, in any order,
+   keeps that result instead of a second read. A refusal only for too few cases may be read again as a new
+   version, since more tickets are what it lacked.
+6. **One live intention per resource at a time**: `Intentions.record` takes a lock on the resource and reads recent
+   runs again under it, so two tickets handed off together start a server once.
+
+The cost is reach: tickets that name no server wait for a person, and approval needs a larger history. The owner's
+floors (precision 1.0, 5 true fires, 14 days) are unchanged.
+
+The same day, point 7 changed once more: the drafter is also sent the train cases the context got right, each
+distinct set of beliefs once with its count (at most `plans.max_successes_shown`), still never a validation or
+holdout case and never ticket text. Shown only failures, it refused a trait every correct start had too, and drafted
+a plan that never fires (`plan_draft.v2`).
+
+## Amendment, 2026-12-22 (2): the customer's own tick, and only familiar cases
+
+Running every stage of the eval plan found two ways an approved plan could still act wrongly. Decided by the
+agent during the owner's overnight run; **the owner has not reviewed these four points yet**.
+
+1. **A plan starts a server only when the person asked for it.** The simulator's live plan started servers for
+   people who wrote "make sure nobody starts it", or only asked why it had stopped: every cue looked the same as
+   for someone who wanted it back. When the chat has prepared a start of the server and it is still open, the ticket
+   form offers "Let support start <name> for me. It may start automatically.", unticked. The tick is kept
+   on the turn (`AgentTurn.support_may_start`), only for servers with such a start, and `GoalSpec.requested` makes
+   `may_act_on` require it, live and in replay. It ends when the ticket is reopened. The tick only narrows: guards,
+   context and coverage still decide.
+   - *Not taken:* reading the wish from the text (a model's output would gate a change, against hard rule 7), and
+     the prepared start alone (a person who then changes their mind leaves it open; 1 of 3 such chats still
+     started the server).
+2. **A plan acts only on kinds of value it was approved on.** Approval stores in `Plan.covered`, for each belief,
+   the kinds of value at least `plans.min_covered_starts` correct starts had. A resource with any other value
+   starts nothing. Without it a danger absent from history was acted on.
+3. **Approval also refuses a version that would have been wrong on a training ticket.** The holdout alone can miss
+   a rare case the history does hold.
+4. **The loop ranks a context by "acts at all", then fewest false fires, then most true fires**, since the
+   approval floor accepts no false fire.
+
+The cost is reach. History from before the tick holds no usable start, so a first approval needs new tickets
+with the tick. Coverage reads each belief alone, not combinations.
+
+## Amendment, 2026-12-23: a plan looks after itself
+
+Asked by the owner to fill the gaps left in the feature; **the owner has not reviewed these points yet**.
+
+1. **A live plan that keeps failing goes back to watching.** When its newest `plans.max_failures_in_a_row` starts since
+   it was turned live all failed, or had their ticket reopened, core-api moves it to `shadow` (`runbook_plan_paused`,
+   audited `plan_paused`) and tells the people behind it and the managers (`plan.paused`). A new shadow period starts and
+   only picks from it count, so a person turns it live again on new evidence. Before this, a plan whose cloud
+   account broke went on failing on every ticket until someone noticed.
+   - *Not taken:* `retired`, which can't be undone and would throw away conditions that may be right.
+2. **A test that only lacked tickets can be run again on the same version** (`PlanEvaluation.needs_tickets`). It
+   made no false fire, so running it again teaches nobody how to pass; before, the final test's result stayed
+   and the only way on was an identical new version. A final test with a false fire still stands for good.
+3. **People are told when watching ends** (`plan.progress`): once when the version is ready to turn live, once when
+   it would have made a mistake.
+4. **An edit is tried while it is written.** `POST /api/plans/preview` replays the conditions on train and validation
+   tickets, stores nothing and never reads the holdout, so editing against it can't tune a plan to its final test.
+5. **A live plan can change hands.** When the person it acts for has left or may no longer start servers, every start
+   failed and only a new version with its own 14 days could fix it. Another person with both permissions may take it over
+   (`POST …/take-over`, audited `plan_taken_over`); while the first person can still act, nobody else can.
+6. **A second live plan for the same goal is refused** (`plan_rival_live`). Two that match one ticket already stopped
+   each other (`plan_ambiguous`), so turning the second live silently switched both off.
+
 ## Consequences
 
 - Hard rule 7 changes from "a runbook never runs by itself" to "a runbook runs by itself only through a live plan

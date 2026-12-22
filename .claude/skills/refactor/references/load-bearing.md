@@ -1241,6 +1241,17 @@ guard and that comment is later trimmed, the entry is the record.
 - **The safety guards live in `selection.guard`, not in plan rows.** The loop prunes predicates that
   change few historical tickets; a guard against a rare case (a mass incident, a recent run) would
   be pruned for having no effect. *`test_a_failed_guard_selects_nothing_even_in_shadow`.*
+- **`may_act_on` holds the fault, host and link-source checks, not plan contexts.** As predicates the loop pruned
+  them whenever history held too few such cases, and an approved plan would have started a faulted server, or one
+  the ticket never mentioned. Replay uses the same function, so a score never counts a fire live would refuse.
+  *`test_evidence_that_never_starts_a_server`, `test_a_safety_cue_nobody_could_read_starts_nothing`.*
+- **`Intentions.record` locks the resource and reads recent runs again.** The guards read them before the row
+  exists, so two tickets handed off together would both start the server.
+  *`test_two_tickets_overlapping_on_one_server_start_it_once`.*
+- **Approval needs `min_counterexamples`, and turning live needs shadow picks that matched staff.** Without the
+  first an empty context replays at precision 1.0; without the second a plan that did nothing, or the wrong thing,
+  for 14 days turns live. *`test_a_history_where_starting_was_never_wrong_approves_nothing`,
+  `test_one_wrong_shadow_pick_keeps_a_plan_from_turning_live`.*
 - **Two applicable picks select none** (`select`). Choosing one would tie-break on order, which no
   person approved. *`test_two_applicable_plans_select_none`, `test_two_stopped_servers_start_neither`.*
 - **The intention row is written before the change is sent**, unique per run, plan and resource. Sending
@@ -1248,10 +1259,14 @@ guard and that comment is later trimmed, the entry is the record.
 - **Only `cleared` reaches the goal** (`Intentions.judge`). `unknown` means the re-read failed, not
   that the server runs. *`test_an_unknown_recheck_is_not_success`.*
 - **The holdout is replayed once per version** (`uq_plan_holdout_once`). Re-reading it after each edit
-  turns it into a validation set the author tunes against. *`test_the_holdout_is_replayed_once_per_version`.*
-- **The drafter sees training failures as beliefs only.** Validation or holdout cases in its prompt would
+  turns it into a validation set the author tunes against. A false
+  fire found there also stays with the same conditions saved as a new version (`Plans.refuted`).
+  *`test_the_holdout_is_replayed_once_per_version`,
+  `test_the_same_conditions_do_not_get_a_second_holdout_read_after_a_false_fire`.*
+- **The drafter sees training cases, right and wrong, as beliefs only.** Without the correct starts it
+  refuses a trait they share with the false fires, and the plan never fires (2026-12-22 (2), `evals/HISTORY.md`). Validation or holdout cases in its prompt would
   make the gates measure memory; ticket text would send masked customer words to a model for no use.
-  *`test_the_drafter_sees_only_training_failures_and_no_ticket`.*
+  *`test_the_drafter_sees_only_training_cases_and_no_ticket`.*
 - **History counts a start as the fix only from a person, or from a live plan whose goal check read
   `cleared` and that no person changed again** (`History.started`), and replay still needs the ticket never reopened. Counting a plan's
   bare `system` start, or one whose goal was not reached, would let a plan's fires label themselves
@@ -1274,6 +1289,24 @@ guard and that comment is later trimmed, the entry is the record.
   holds every predicate to. Without it a context that replays perfectly but carries one idle predicate can
   never be approved, and the loop stops at `no_gain` without drafting the fix.
   *`test_the_loop_prunes_a_predicate_that_changes_too_few_cases`.*
+- **A plan needs the reporter's tick** (`GoalSpec.requested`, `starts_allowed`). A server stopped on purpose
+  reads exactly like one that stopped by itself, so without it the plan starts servers people asked to be left alone.
+  `open_ticket` keeps only servers in `prepared_starts()`, so a client cannot tick another one.
+  *`apps/agent/tests/test_support_may_start.py`, `apps/plans/tests/test_safety.py`.*
+- **The chat's ticket form passes what was typed and ticked** (`onOpenTicket(id, sent)` in `services/chat/app/page.tsx`).
+  Dropping `sent` type-checks and still opens a ticket, with the person's edits and tick silently gone.
+- **`Plan.covered` holds a plan to values it was approved on** (`is_covered`). The holdout cannot refuse a danger
+  history never showed; without coverage the plan acts on it. *`apps/plans/tests/test_safety.py`, `test_plan_loop.py`.*
+- **`Plans.known_false_fires` refuses on training tickets too.** A rare danger can fall only in training, and the
+  holdout then reads clean. *`apps/plans/tests/test_plans.py`.*
+- **A plan that stopped itself starts its shadow period over** (`Plans.pause_if_failing`, `shadow_started_at`; `shadow_on_real_closed_tickets`
+  reads only picks since then). Keep the old picks and it is ready to turn live the moment it stopped.
+  *`test_a_plan_that_stopped_itself_proves_itself_again_from_the_start`.*
+- **Only a test with no false fire may be run again** (`Plans.lacks_tickets`), and `Plans.preview` leaves the holdout out.
+  Either way in, edits get tuned to the final test. *`apps/plans/tests/test_upkeep.py`.*
 - **`runbook_auto` gates only the live act.** Gating shadow with it would let a plan turn live
   after a shadow period in which nothing was watched.
   *`test_the_flag_off_still_watches_shadow_plans`.*
+- **A plan's ticket notes start with `AUTOMATIC_FIX`** (core-api `apps/infra/domain/changes.py`), and the console's
+  `isAutomaticFix` (`components/ticket/Activity.tsx`) matches the same words. Change one alone and a failed automatic
+  start is folded into "N automatic updates" again. *`test_a_plan_s_note_names_the_server_and_what_to_do_next`.*
