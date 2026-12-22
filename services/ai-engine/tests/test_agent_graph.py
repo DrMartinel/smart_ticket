@@ -974,6 +974,18 @@ def test_agent_request_carries_no_access():
     assert not {f for f in fields if "perm" in f or "role" in f or "grant" in f or "scope" in f}
 
 
+def test_a_turn_past_its_deadline_asks_no_model_again(model, core_api):
+    asked = model(call("get_my_ticket", public_id="TK-1"), reply("It is with the network team."))
+    core_api(Reply(200, {"public_id": "TK-1", "thread": []}))
+    body = _request()
+    body["limits"]["max_seconds"] = 1e-9
+
+    resp = TestClient(app, raise_server_exceptions=False).post("/v1/agent/turn", json=body)
+
+    assert resp.status_code == 500
+    assert not asked.prompts
+
+
 def test_token_never_logged(model, core_api, caplog):
     model(call("get_my_ticket", public_id="TK-1"), reply("It is with the network team."))
     core_api(Reply(200, {"public_id": "TK-1", "thread": []}))

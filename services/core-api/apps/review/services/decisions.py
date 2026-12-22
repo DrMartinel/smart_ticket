@@ -14,6 +14,7 @@ from apps.categories.models import Category, Tag
 from apps.lifecycle.services.engine import lifecycle
 from apps.review.models import (
     SECURITY_QUEUES,
+    AlreadyDecidedError,
     EvalCandidate,
     ReviewAction,
     ReviewDecision,
@@ -58,7 +59,7 @@ class ReviewDecisions:
             raise ReviewError(f"unknown action {action!r}")
         locked = ReviewItem.objects.select_for_update().get(pk=item.pk)
         if not locked.is_open:
-            raise ReviewError("this review is already decided")
+            raise AlreadyDecidedError()
         if action != ReviewAction.APPROVE.value and not (
             choice.override_reason and choice.override_reason.strip()
         ):

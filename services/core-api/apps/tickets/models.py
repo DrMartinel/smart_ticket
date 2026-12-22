@@ -306,6 +306,17 @@ class TicketManager(models.Manager["Ticket"]):
             return tickets
         return tickets.filter(reporter__department_id__in=departments).distinct()
 
+    def hidden_from(self, user: User, public_ids: set[str]) -> set[str]:
+        """The tickets in `public_ids` that `user`'s `tickets:read` does not reach (ADR-0068)."""
+        from apps.accounts.domain.access import Access
+        from apps.accounts.domain.catalog import Permission
+
+        named = self.filter(public_id__in=public_ids)
+        readable = named.filter(Access.of(user).ticket_filter(Permission.TICKETS_READ))
+        return set(named.values_list("public_id", flat=True)) - set(
+            readable.values_list("public_id", flat=True)
+        )
+
     def for_requester(self, user: User) -> QuerySet[Ticket]:
         """Tickets `user` reported, form and chat, with when each last changed (BR-F3-04)."""
         return (

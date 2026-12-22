@@ -9,6 +9,7 @@ from typing import Any
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.accounts.models import User
 from apps.categories.models import Category, CategoryEvalRun, CategoryEvalStatus
 from apps.categories.response_schema import TagHealthRowOut, TagPairOverlapOut, TagsReportOut
 from apps.review.models import ReviewDecision
@@ -20,7 +21,8 @@ from apps.tickets.models import Ticket
 class TagsReportService:
     """Computes live tag health, override friction, and pairwise border overlap over a window."""
 
-    def build(self, *, window_days: int = 14) -> TagsReportOut:
+    def build(self, reader: User, *, window_days: int = 14) -> TagsReportOut:
+        """The report over the window, its sample tickets only those `reader` may read."""
         days = max(1, min(90, int(window_days)))
         now = timezone.now()
         cutoff = now - timedelta(days=days)
@@ -249,6 +251,9 @@ class TagsReportService:
             )
 
         all_pairs = set(pair_cofire) | set(pair_a_to_b) | set(pair_b_to_a)
+        hidden = Ticket.objects.hidden_from(
+            reader, {public_id for ids in pair_samples.values() for public_id in ids}
+        )
         overlap_rows: list[TagPairOverlapOut] = []
         for a, b in all_pairs:
             cf_c = pair_cofire[(a, b)]
@@ -265,7 +270,7 @@ class TagsReportService:
                     override_a_to_b=ab_c,
                     override_b_to_a=ba_c,
                     total_friction=total_friction,
-                    sample_ticket_ids=pair_samples[(a, b)],
+                    sample_ticket_ids=[i for i in pair_samples[(a, b)] if i not in hidden],
                 )
             )
         overlap_rows.sort(key=lambda r: (-r.total_friction, r.tag_a, r.tag_b))

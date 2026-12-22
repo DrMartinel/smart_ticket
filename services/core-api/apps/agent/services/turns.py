@@ -34,7 +34,7 @@ from apps.agent.models import (
     AgentTurn,
     AgentTurnState,
 )
-from apps.agent.services.actions import AgentOrigin, sync_pending_actions
+from apps.agent.services.actions import AgentOrigin, agent_actions, sync_pending_actions
 from apps.agent.services.steps import agent_steps
 from apps.agent.domain.vocabulary import (
     HANDOFF_TEXT,
@@ -103,6 +103,7 @@ _ENDS_CONVERSATION = {
 @dataclass(frozen=True)
 class SweepResult:
     actions_expired: int
+    actions_superseded: int
     conversations_ended: int
     turns_failed: int
 
@@ -273,6 +274,7 @@ class AgentTurns:
                 min_choice_confidence=th.min_choice_confidence,
                 max_guard_refusals=th.max_guard_refusals,
                 max_actions=th.max_actions_per_turn,
+                max_seconds=settings.AI_ENGINE_AGENT_READ_TIMEOUT_SEC,
             ),
             chat_conversation_id=chat_conversation.id if chat_conversation else None,
             actor_id=user.id,
@@ -702,8 +704,8 @@ class AgentTurns:
     # ── agent.sweep (FR-F15-019) ──
 
     def sweep(self, now: datetime | None = None) -> SweepResult:
-        """Expires pending actions past their time, ends idle conversations, and hands off turns
-        queued or running longer than their token lives."""
+        """Expires pending actions past their time, supersedes stale ones, ends idle
+        conversations, and hands off turns queued or running longer than their token lives."""
         now = now or timezone.now()
         th = settings.THRESHOLDS.agent
         expired_qs = AgentAction.objects.filter(
@@ -713,6 +715,7 @@ class AgentTurns:
         expired = expired_qs.update(state=AgentActionState.EXPIRED.value, resolved_at=now)
         for turn_id in expired_turn_ids:
             sync_pending_actions(turn_id)
+        superseded = agent_actions.supersede_stale(now)
         idle_before = now - timedelta(minutes=th.conversation_idle_minutes)
         ended = (
             AgentConversation.objects.active()
@@ -743,7 +746,7 @@ class AgentTurns:
             self._hand_off(
                 turn_id, _UNREAD.get(PIILevel(pii_level), ReasonCode.AGENT_ENGINE_UNAVAILABLE)
             )
-        return SweepResult(expired, ended_count, len(stuck))
+        return SweepResult(expired, superseded, ended_count, len(stuck))
 
 
 agent_turns = AgentTurns()

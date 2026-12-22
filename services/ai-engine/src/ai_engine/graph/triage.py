@@ -20,7 +20,7 @@ Triage topology, load-bearing properties:
 3. The graph is acyclic: every node runs at most once per ticket. A proposal
    that fails schema validation goes to a human, not back to the model.
    `Graph.validate()` rejects any cycle.
-4. A `mask_failed` ticket goes from the injection guard straight to
+4. A `mask_failed` or `critical` ticket goes from the injection guard straight to
    `EmitSignalsNode`: only the regex tier masked its text, so no model
    past the guard sees it.
 """
@@ -46,7 +46,7 @@ _triage = GraphBuilder(entry=injection)
 _triage.route(injection, InjectionOutcome.INJECTION_DETECTED, emit_signals)
 # An injected ticket never reaches the drafting model.
 _triage.route(injection, InjectionOutcome.INJECTION_CLEAR, mask_guard)
-# A mask-failed ticket reaches no model at all.
+# A ticket only the regex tier masked reaches no model at all.
 _triage.route(mask_guard, MaskGuardOutcome.MASK_FAILED, emit_signals)
 _triage.route(mask_guard, MaskGuardOutcome.MASKED, draft_answer)
 _triage.route(draft_answer, SingleExit.DONE, hybrid_retrieve)

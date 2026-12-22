@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -33,6 +33,8 @@ from apps.agent.models import (
 from apps.audit.context import audit_context
 from apps.audit.models import AuditLog
 from apps.core.errors import CodedError, OutcomeUnknownError
+from apps.review.models import ReviewItem
+from apps.tickets.models import Ticket
 
 # The header a client sends with a call to apply the agent action it names.
 AGENT_ACTION_HEADER = "X-Agent-Action"
@@ -49,12 +51,12 @@ class AgentActionRefusal(StrEnum):
     CONFLICTS = "agent_action_conflicts"
 
 
-def _has_expected_version(arguments: dict[str, Any]) -> bool:
-    """Whether `arguments` carries a non-null `expected_version` at top level or in `payload`."""
+def _expected_version(arguments: dict[str, Any]) -> int | None:
+    """The `expected_version` in `arguments`, at top level or in `payload`."""
     if arguments.get("expected_version") is not None:
-        return True
+        return arguments["expected_version"]
     payload = arguments.get("payload")
-    return isinstance(payload, dict) and payload.get("expected_version") is not None
+    return payload.get("expected_version") if isinstance(payload, dict) else None
 
 
 def sync_pending_actions(turn_id: uuid.UUID) -> None:
@@ -201,12 +203,12 @@ class AgentActions:
                         AgentActionRefusal.ACTION_LIMIT,
                         "this turn has proposed all the changes it can",
                     )
-                if target is not None and _has_expected_version(call.arguments):
+                if target is not None and _expected_version(call.arguments) is not None:
                     same_target = existing.filter(
                         target_kind=target.value,
                         target_ref=call.path_value[:64],
                     )
-                    if any(_has_expected_version(row.arguments) for row in same_target):
+                    if any(_expected_version(row.arguments) is not None for row in same_target):
                         self.refuse(user, call, origin, AgentActionRefusal.CONFLICTS)
                         raise AgentActionError(
                             409,
@@ -366,6 +368,41 @@ class AgentActions:
                 )
         finally:
             _applying.reset(token)
+
+    def supersede_stale(self, now: datetime) -> int:
+        """Ends the pending actions whose review was decided or whose ticket moved past the version
+        they were proposed on, and returns how many."""
+        pending = AgentAction.objects.filter(state=AgentActionState.PENDING.value)
+        reviews = {
+            str(action.id): action.target_ref
+            for action in pending.filter(
+                target_kind=AgentTargetKind.REVIEW_ITEM.value, path__startswith="/api/review/items/"
+            )
+        }
+        decided = {
+            str(pk)
+            for pk in ReviewItem.objects.filter(id__in=reviews.values())
+            .exclude(state__in=ReviewItem.OPEN_STATES)
+            .values_list("id", flat=True)
+        }
+        stale = {pk for pk, item in reviews.items() if item in decided}
+        on_tickets = [
+            (str(action.id), action.target_ref, version)
+            for action in pending.filter(target_kind=AgentTargetKind.TICKET.value)
+            if (version := _expected_version(action.arguments)) is not None
+        ]
+        versions = dict(
+            Ticket.objects.filter(public_id__in=[ref for _, ref, _ in on_tickets]).values_list(
+                "public_id", "version"
+            )
+        )
+        stale |= {pk for pk, ref, version in on_tickets if versions.get(ref, version) != version}
+        rows = pending.filter(id__in=stale)
+        turn_ids = list(rows.values_list("turn_id", flat=True).distinct())
+        ended = rows.update(state=AgentActionState.SUPERSEDED.value, resolved_at=now)
+        for turn_id in turn_ids:
+            sync_pending_actions(turn_id)
+        return ended
 
     def draft_being_applied(self) -> uuid.UUID | None:
         """The agent draft the current request is applying, if any."""

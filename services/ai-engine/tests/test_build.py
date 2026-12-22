@@ -49,14 +49,13 @@ def test_no_injection_decides_clear(make_state):
     assert injection.decide(state) is InjectionOutcome.INJECTION_CLEAR
 
 
-def test_mask_failed_decides_mask_failed(make_state, make_ticket):
-    ticket = make_ticket().model_copy(update={"pii_level": PIILevel.MASK_FAILED})
+@pytest.mark.parametrize("level", [PIILevel.MASK_FAILED, PIILevel.CRITICAL])
+def test_a_regex_only_level_decides_mask_failed(level, make_state, make_ticket):
+    ticket = make_ticket().model_copy(update={"pii_level": level})
     assert mask_guard.decide(make_state(ticket=ticket)) is MaskGuardOutcome.MASK_FAILED
 
 
-@pytest.mark.parametrize(
-    "level", [level for level in PIILevel if level is not PIILevel.MASK_FAILED]
-)
+@pytest.mark.parametrize("level", [PIILevel.ROUTINE, PIILevel.SENSITIVE])
 def test_every_other_level_decides_masked(level, make_state, make_ticket):
     ticket = make_ticket().model_copy(update={"pii_level": level})
     assert mask_guard.decide(make_state(ticket=ticket)) is MaskGuardOutcome.MASKED

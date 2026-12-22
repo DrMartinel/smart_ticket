@@ -14,7 +14,8 @@ from apps.audit.models import AuditLog
 from apps.categories.models import Category, CategoryEvalRun, CategoryEvalStatus
 from apps.categories.services.eval_runs import _build_hybrid_dataset, category_eval_runs
 from apps.review.models import ReviewDecision, ReviewItem
-from apps.teams.models import Reassignment
+from apps.teams.models import Department, Reassignment
+from apps.teams.testing import join
 from apps.tickets.domain.masking import MaskResult
 from apps.tickets.models import AiRun, Ticket
 from infrastructure.dtos import (
@@ -901,3 +902,80 @@ def test_hybrid_dataset_excludes_tickets_created_before_target_category():
     assert "TKT-NEW-PLAT-1" in all_ids
     assert "TKT-NEW-DB-1" in all_ids
     assert counts["cutoff_at"] == db_cat.created_at.isoformat()
+
+
+@pytest.mark.django_db
+def test_eval_run_samples_show_only_tickets_the_reader_may_read(api_as):
+    """ADR-0068: a run's misclassified samples follow the reader's `tickets:read`."""
+    network, compute = (Department.objects.get(slug=slug) for slug in ("network", "compute"))
+    reporter = _person("lan.nt", UserRole.EMPLOYEE)
+    tech = _person("khoa.lv", UserRole.TECHNICIAN)
+    join(network, tech)
+    manager = _person("huy.pq", UserRole.MANAGER)
+    for public_id, team in (("TKT-EV-1", network), ("TKT-EV-2", compute)):
+        Ticket.objects.create(
+            public_id=public_id,
+            reporter=reporter,
+            subject_masked="s",
+            body_masked="b",
+            pii_level=PIILevel.ROUTINE.value,
+            team=team,
+            category="access",
+        )
+    sample = {"truth": "access", "predicted": "network", "confidence": 0.5, "subject_masked": "s"}
+    metrics = _sample_metrics(target_slug="access", target_f1=0.9).model_dump(mode="json")
+    metrics["sample_misclassifications"] = [
+        {"id": i, **sample} for i in ("TKT-EV-1", "TKT-EV-2", "seed-1")
+    ]
+    category = Category.objects.get(slug="access")
+    run = CategoryEvalRun.objects.create(
+        category=category,
+        initial_description="d",
+        baseline_metrics=metrics,
+        suggested_metrics=metrics,
+        rounds=[
+            {
+                "round_index": 0,
+                "best_val_score": 0.9,
+                "candidates": [
+                    {
+                        "round_index": 0,
+                        "candidate_index": 0,
+                        "diagnosis": "TKT-EV-2 reads like networking",
+                        "description": "d",
+                        "accepted": False,
+                        "val_metrics": metrics,
+                    }
+                ],
+            }
+        ],
+    )
+
+    def diagnosis(user: User) -> str:
+        out = api_as(user).get(f"/api/categories/access/eval-runs/{run.id}").json()
+        return out["rounds"][0]["candidates"][0]["diagnosis"]
+
+    assert diagnosis(tech) == ""
+    assert diagnosis(manager) == ""
+
+    def shown(user: User) -> list[list[str]]:
+        client = api_as(user)
+        one = client.get(f"/api/categories/access/eval-runs/{run.id}").json()
+        (listed,) = client.get("/api/categories/access/eval-runs").json()
+        return [
+            [s["id"] for s in part["sample_misclassifications"]]
+            for out in (one, listed)
+            for part in (
+                out["baseline_metrics"],
+                out["suggested_metrics"],
+                out["rounds"][0]["candidates"][0]["val_metrics"],
+            )
+        ]
+
+    assert shown(tech) == [["TKT-EV-1", "seed-1"]] * 6
+    assert shown(manager) == [["TKT-EV-1", "TKT-EV-2", "seed-1"]] * 6
+
+    Category.objects.filter(slug="access").update(is_private=True)
+    assert shown(manager) == [["seed-1"]] * 6
+    run.refresh_from_db()
+    assert run.baseline_metrics == metrics

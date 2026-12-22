@@ -253,3 +253,17 @@ def test_a_review_cannot_be_decided_twice(employee_user, technician_user, manage
         decide_as(item, manager_user, ReviewAction.APPROVE, None, corrected=None)
 
     assert ReviewDecision.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_deciding_a_decided_review_over_the_api_is_a_coded_409(
+    employee_user, technician_user, api_as
+):
+    item = review_item(employee_user)
+    path = f"/api/review/items/{item.id}/decide"
+    body = {"action_taken": "approve", "time_spent_sec": 10}
+    decide_as(item, technician_user, ReviewAction.APPROVE, None, corrected=None)
+
+    response = api_as(technician_user).post(path, body, content_type="application/json")
+
+    assert (response.status_code, response.json()["code"]) == (409, "review_already_decided")

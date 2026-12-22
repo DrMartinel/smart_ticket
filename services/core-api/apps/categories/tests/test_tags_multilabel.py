@@ -10,6 +10,7 @@ from apps.infra.domain.cues import OVERVIEW_GROUP, CueTemplate
 from apps.infra.services.cue_profiles import cue_profiles
 from apps.review.models import ReviewDecision, ReviewItem
 from apps.teams.models import Reassignment
+from apps.teams.testing import join
 from apps.tickets.domain.patterns import PIILevel
 from apps.tickets.domain.router import Branch, ReasonCode, RoutingDecision
 from apps.tickets.models import Ticket, TicketTag
@@ -218,3 +219,30 @@ def test_tags_list_and_report_endpoints_aggregate_overlap_and_overrides(api_as):
     assert pair["co_fire_count"] >= 1
     assert pair["override_b_to_a"] >= 1
     assert pair["total_friction"] >= 2
+
+
+def test_the_report_names_only_sample_tickets_the_reader_may_read(api_as):
+    reporter = _user("lan.rep", UserRole.EMPLOYEE)
+    tech = _user("khoa.rep", UserRole.TECHNICIAN)
+    manager = _user("huy.rep", UserRole.MANAGER)
+    join(Department.objects.get(slug="network"), tech)
+    for public_id, team in (("TKT-REP-1", "network"), ("TKT-REP-2", "compute")):
+        Ticket.objects.create(
+            public_id=public_id,
+            reporter=reporter,
+            subject_masked="s",
+            body_masked="b",
+            pii_level=PIILevel.ROUTINE.value,
+            team=Department.objects.get(slug=team),
+        ).set_tags([("network", 0.9), ("access", 0.7)], source="ai")
+
+    def samples(user: User) -> set[str]:
+        (pair,) = api_as(user).get("/api/categories/report").json()["overlap_pairs"]
+        assert pair["co_fire_count"] == 2
+        return set(pair["sample_ticket_ids"])
+
+    assert samples(tech) == {"TKT-REP-1"}
+    assert samples(manager) == {"TKT-REP-1", "TKT-REP-2"}
+
+    Category.objects.filter(slug="network").update(is_private=True)
+    assert samples(manager) == set()
