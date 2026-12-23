@@ -30,9 +30,8 @@ class TagScoreOut(BaseModel):
 
 
 class ClassificationSignals(BaseModel):
-    """Jev's answer to the tag scoring questions (ADR-0017 / multi-label tags).
-    `category_choice` and `category_confidence` stay populated from `tags[0]`
-    for backwards compatibility."""
+    """Jev's chosen category (ADR-0017), and the ticket's tags: that choice first, then the
+    extra tags its yes/no questions scored high enough (ADR-0080)."""
 
     category_choice: str | None
     category_confidence: float = Field(ge=0, le=1)

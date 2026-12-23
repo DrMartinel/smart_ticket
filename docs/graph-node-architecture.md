@@ -384,7 +384,9 @@ class ClassifyCategoryNode(BaseNode):
     def __call__(self, state: TriageState) -> dict[str, Any]:
         title = ...  # the top page's title, or None below the floor or on `none`
         choice = classifier.classify(..., title)  # Jev, the module singleton
-        return {"category_choice": choice.category, "category_confidence": choice.confidence}
+        scores = classifier.score_tags(..., title)  # yes/no per category, extra tags only (ADR-0080)
+        tags = ticket_tags(choice, scores, ...)  # the choice first
+        return {"category_choice": choice.category, "category_confidence": choice.confidence, "tag_scores": ...}
 
     def decide(self, state: TriageState) -> ClassifyCategoryOutcome:
         if self._evidence_above_floor(state):  # Jev chose a passage, total >= floor

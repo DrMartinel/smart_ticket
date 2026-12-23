@@ -305,40 +305,19 @@ class Router:
     thresholds: Thresholds
 
     def _raw_tag_slugs(self, signals: TrustSignals) -> list[str]:
-        """All tag slugs reported in `signals.classification`, in descending score order."""
+        """The category Jev chose, then its extra tags."""
         c = signals.classification
-        if c.tags:
-            return [t.slug for t in c.tags]
-        if c.category_choice is not None:
-            return [c.category_choice]
-        return []
+        if c.category_choice is None:
+            return []
+        return [c.category_choice, *(t.slug for t in c.tags if t.slug != c.category_choice)]
 
     def matched_tags(self, signals: TrustSignals, categories: CategorySet) -> list[str]:
-        """Matched active tag slugs (`score >= min_confidence`, max 3), with any security tag
-        ordered first so security handling takes precedence."""
-        if not categories.is_usable():
+        """The ticket's tags, Jev's choice first (ADR-0080); none when the set is unusable or
+        lacks one of them."""
+        slugs = self._raw_tag_slugs(signals)
+        if not categories.is_usable() or any(categories.get(s) is None for s in slugs):
             return []
-        min_conf = self.thresholds.classification.min_confidence
-        c = signals.classification
-        if c.tags:
-            scored = sorted(
-                (t for t in c.tags if t.score >= min_conf),
-                key=lambda item: (-item.score, item.slug),
-            )
-            slugs = [t.slug for t in scored[:3]]
-        elif c.category_choice is not None and c.category_confidence >= min_conf:
-            slugs = [c.category_choice]
-        else:
-            slugs = []
-
-        metas = [categories.get(s) for s in slugs]
-        if any(m is None for m in metas):
-            return []
-        valid_metas = [m for m in metas if m is not None]
-        # Security tag takes precedence as primary tag.
-        security = [m.slug for m in valid_metas if m.is_security]
-        non_security = [m.slug for m in valid_metas if not m.is_security]
-        return [*security, *non_security][:3]
+        return slugs
 
     def route(
         self,
@@ -422,11 +401,12 @@ class Router:
         if isinstance(proposal.root, InsufficientContext):
             return ReasonCode.INSUFFICIENT_CONTEXT
         matched = self.matched_tags(signals, categories)
-        if not matched:
-            return ReasonCode.TAG_LOW_CONFIDENCE
         metas = [categories.get(slug) for slug in matched]
         if any(m is not None and not m.is_routable for m in metas):
             return ReasonCode.TAG_NOT_ROUTABLE
+        confidence = signals.classification.category_confidence
+        if not matched or confidence < self.thresholds.classification.min_confidence:
+            return ReasonCode.TAG_LOW_CONFIDENCE
         return None
 
     def team_category(self, signals: TrustSignals, categories: CategorySet) -> str | None:

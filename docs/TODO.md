@@ -337,6 +337,8 @@ The ADR is accepted. Ambiguous tickets reach `clarify` in the evals without lowe
 - Choose `classification.min_confidence` on shadow data, not the probe's 83 tickets.
 - ~~Re-decide `category_consistent`~~ Removed 2026-10-04: it was true for every proposal that parsed, so its route gate never fired and its trust weight moved into the intercept.
 
+- ~~The category gate failed on 2026-12-23 (platform 0.02, other 0.00): the multi-tag change had replaced the choice question with yes/no questions.~~ Fixed by [ADR-0080](adr/0080-one-question-chooses-the-category-yes-no-scores-add-tags.md). Left: accept it, first of all that an extra security tag no longer takes the ticket to security's team; re-run the classification suite on the fixed pipeline; golden cases for `billing` and `storage`; tickets labelled with several tags, to calibrate `classification.min_tag_score`.
+
 ### Done when
 
 The ADR is accepted or superseded on a full run and a held-out measurement.

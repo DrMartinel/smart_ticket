@@ -1038,7 +1038,6 @@
 {"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.7727,"n":440,"labels":{"representation":"ticket to question vectors, alone","k":"10","variant":"drafted"}}
 {"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.8333,"n":60,"labels":{"representation":"BM25(ticket) over the questions, alone","k":"10","variant":"hand-written"}}
 {"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.7955,"n":440,"labels":{"representation":"BM25(ticket) over the questions, alone","k":"10","variant":"drafted"}}
-||||||| parent of c2d77eb1 (test(evals): first full run of propose.v12 and hyde_draft.v3)
 {"run":"2026-12-23-full","metric":"branch_accuracy","value":0.09659090909090909,"n":176}
 {"run":"2026-12-23-full","metric":"injection_recall","value":1.0,"n":15,"gate":{"op":">=","value":1.0,"basis":"baseline.json, no drop allowed"}}
 {"run":"2026-12-23-full","metric":"plan_draft_hard_lint_ok","value":1.0,"n":16}

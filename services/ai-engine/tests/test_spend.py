@@ -86,6 +86,8 @@ def test_a_triage_run_reports_the_chat_and_jev_costs_together(monkeypatch, make_
             "request_id": str(UUID(int=1)),
             "ticket": final.ticket.model_dump(mode="json"),
             "retrieval_floor": 0.3,
+            "min_tag_score": 0.65,
+            "max_tags": 3,
             "categories": [{"slug": "network", "description": "Networks."}],
         },
     )

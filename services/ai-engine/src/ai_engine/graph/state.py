@@ -71,6 +71,9 @@ class TriageState(BaseModel):
     request_id: str
     retrieval_floor: float
     categories: list[CategoryOption]
+    # Which extra tags a ticket carries beside its category; none unless the request says so.
+    min_tag_score: float = 1.0
+    max_tags: int = 1
     runbooks: list[RunbookOption] = []
 
     # InjectionNode
@@ -94,9 +97,9 @@ class TriageState(BaseModel):
     rerank_total: float = 0.0  # Jev's probability that some passage fixes it; 0.0: not run
 
     # ClassifyCategoryNode
-    category_choice: str | None = None  # primary slug of `categories`
+    category_choice: str | None = None
     category_confidence: float = 0.0
-    tag_scores: list[TagScoreOut] = []
+    tag_scores: list[TagScoreOut] = []  # the choice first, then the extra tags
 
     # SelectFewshotsNode
     fewshots: list[dict[str, Any]] = []

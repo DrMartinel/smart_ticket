@@ -20,7 +20,7 @@ from typing import Any
 
 from ai_engine.graph.build.node import BaseNode
 from ai_engine.graph.nodes.candidate_pool.links import article_titles
-from ai_engine.graph.nodes.classify_category.classifier import classifier
+from ai_engine.graph.nodes.classify_category.classifier import classifier, ticket_tags
 from ai_engine.graph.nodes.emit_signals.signals import TagScoreOut
 from ai_engine.graph.state import TriageState
 
@@ -42,16 +42,24 @@ class ClassifyCategoryNode(BaseNode[TriageState]):
         if self._evidence_above_floor(state):
             top = state.reranked[0]
             title = article_titles([top.article_id]).get(top.article_id)
-        matched, _all_scores = classifier.classify_tags(
-            subject=state.ticket.subject_masked,
-            body=state.ticket.body_masked,
+        ticket = state.ticket
+        choice = classifier.classify(
+            subject=ticket.subject_masked,
+            body=ticket.body_masked,
             page_title=title,
             categories=state.categories,
         )
+        scores = classifier.score_tags(
+            subject=ticket.subject_masked,
+            body=ticket.body_masked,
+            page_title=title,
+            categories=state.categories,
+        )
+        tags = ticket_tags(choice, scores, min_score=state.min_tag_score, max_tags=state.max_tags)
         return {
-            "category_choice": matched[0].slug if matched else None,
-            "category_confidence": matched[0].score if matched else 0.0,
-            "tag_scores": [TagScoreOut(slug=t.slug, score=t.score) for t in matched],
+            "category_choice": choice.category,
+            "category_confidence": choice.confidence,
+            "tag_scores": [TagScoreOut(slug=t.slug, score=t.score) for t in tags],
         }
 
     def decide(self, state: TriageState) -> ClassifyCategoryOutcome:

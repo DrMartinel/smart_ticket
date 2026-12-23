@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ai_engine.core.providers import clients
-from ai_engine.core.providers.clients import LLMResult
+from ai_engine.core.providers.clients import JevChoice, LLMResult
 from ai_engine.main import app
 
 
@@ -17,6 +17,18 @@ def _patch_client(monkeypatch, name: str, attr: str, fake) -> None:
     clone = copy.copy(getattr(clients, name))
     monkeypatch.setattr(clone, attr, fake)
     monkeypatch.setattr(clients, name, clone)
+
+
+def _choose_from(ask_many):
+    """A choice question answered with the category `ask_many` scores highest."""
+
+    def choose(state, question_id, question):
+        criteria = question["criteria"]
+        scores = ask_many(state, {slug: {"criteria": c} for slug, c in criteria.items()})
+        best = max(sorted(scores), key=lambda slug: scores[slug])
+        return JevChoice(choice=best, confidence=scores[best], probabilities=scores)
+
+    return choose
 
 
 @pytest.fixture
@@ -48,6 +60,7 @@ def test_classify_batch_returns_ordered_results(client, monkeypatch):
         return {"access": 0.9, "security": 0.1}
 
     _patch_client(monkeypatch, "jev", "ask_many", fake_ask_many)
+    _patch_client(monkeypatch, "jev", "choose", _choose_from(fake_ask_many))
 
     resp = client.post(
         "/v1/classify-batch",
@@ -103,6 +116,7 @@ def test_optimize_improves_description_and_skips_overlong(client, monkeypatch):
         )
 
     _patch_client(monkeypatch, "jev", "ask_many", fake_ask_many)
+    _patch_client(monkeypatch, "jev", "choose", _choose_from(fake_ask_many))
     _patch_client(monkeypatch, "chat", "complete", fake_complete)
 
     train = [
@@ -139,6 +153,9 @@ def test_optimize_improves_description_and_skips_overlong(client, monkeypatch):
             "train_cases": train,
             "val_cases": val,
             "test_cases": test,
+            "min_confidence": 0.65,
+            "min_tag_score": 0.65,
+            "max_tags": 3,
             "mode": "eval_and_improve",
             "rounds": 1,
             "candidates_per_round": 2,
@@ -174,6 +191,7 @@ def test_optimize_regression_only_skips_llm_when_no_stolen_tickets(client, monke
         return LLMResult(text="{}", tokens_in=1, tokens_out=1, model="m", cost_usd=0.0)
 
     _patch_client(monkeypatch, "jev", "ask_many", fake_ask_many)
+    _patch_client(monkeypatch, "jev", "choose", _choose_from(fake_ask_many))
     _patch_client(monkeypatch, "chat", "complete", fake_complete)
 
     existing_only = [
@@ -193,6 +211,9 @@ def test_optimize_regression_only_skips_llm_when_no_stolen_tickets(client, monke
             "train_cases": existing_only,
             "val_cases": existing_only,
             "test_cases": existing_only,
+            "min_confidence": 0.65,
+            "min_tag_score": 0.65,
+            "max_tags": 3,
             "mode": "eval_and_improve",
             "rounds": 2,
             "candidates_per_round": 2,
@@ -230,6 +251,7 @@ def test_optimize_regression_only_refines_when_stealing_existing_tickets(client,
         )
 
     _patch_client(monkeypatch, "jev", "ask_many", fake_ask_many)
+    _patch_client(monkeypatch, "jev", "choose", _choose_from(fake_ask_many))
     _patch_client(monkeypatch, "chat", "complete", fake_complete)
 
     existing_only = [
@@ -249,6 +271,9 @@ def test_optimize_regression_only_refines_when_stealing_existing_tickets(client,
             "train_cases": existing_only,
             "val_cases": existing_only,
             "test_cases": existing_only,
+            "min_confidence": 0.65,
+            "min_tag_score": 0.65,
+            "max_tags": 3,
             "mode": "eval_and_improve",
             "rounds": 1,
             "candidates_per_round": 1,

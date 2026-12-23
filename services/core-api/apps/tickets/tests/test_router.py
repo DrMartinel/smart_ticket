@@ -97,7 +97,9 @@ def make_thresholds(**overrides) -> Thresholds:
             reviewer_median_time_min_sec=10,
             override_rate_delta_max=0.05,
         ),
-        classification=ClassificationThresholds(min_confidence=0.65),
+        classification=ClassificationThresholds(
+            min_confidence=0.65, min_tag_score=0.65, max_tags=3
+        ),
         masking=MaskingThresholds(ner_max_share=0.5, batch_max_texts=10, batch_max_chars=4000),
         lifecycle=LifecycleThresholds(
             max_chain_depth=5, action_max_attempts=3, idle_sweep_minutes=5
@@ -586,10 +588,10 @@ def test_auto_route_without_a_jev_category_goes_to_the_fallback_team():
     assert d.reason_code is ReasonCode.TAG_LOW_CONFIDENCE
 
 
-def test_auto_route_below_min_confidence_goes_to_fallback_team():
+def test_auto_route_below_min_confidence_still_routes():
     signals = good_signals(**{"classification.category_confidence": 0.64})
     d = Router(TH).route(signals, route_proposal(), CATEGORIES)
-    assert (d.branch, d.category, d.tags) == (Branch.AUTO_ROUTE, None, [])
+    assert (d.branch, d.category, d.tags) == (Branch.AUTO_ROUTE, "network", ["network"])
     assert d.reason_code is ReasonCode.TAG_LOW_CONFIDENCE
 
 
@@ -632,7 +634,7 @@ def test_a_degraded_run_keeps_a_failed_handoffs_reason_and_jevs_category():
 @pytest.mark.parametrize(
     ("doubt", "reason", "expected_cat"),
     [
-        ({"classification.category_confidence": 0.0}, ReasonCode.TAG_LOW_CONFIDENCE, None),
+        ({"classification.category_confidence": 0.0}, ReasonCode.TAG_LOW_CONFIDENCE, "network"),
         ({"retrieval.rerank_total": 0.0}, ReasonCode.RETRIEVAL_FLOOR, "network"),
         (
             {"policy.agent_handoff_reason": "agent_tool_failed"},
@@ -642,7 +644,7 @@ def test_a_degraded_run_keeps_a_failed_handoffs_reason_and_jevs_category():
     ],
 )
 def test_a_doubt_on_a_runbook_proposal_is_recorded_like_any_other(doubt, reason, expected_cat):
-    """ADR-0066, ADR-0072: the doubt is the reason, and the team is still the primary tag's (or fallback when none)."""
+    """ADR-0066, ADR-0072: the doubt is the reason, and the team is still the category's."""
     d = Router(TH).route(good_signals(**doubt), runbook_proposal(), CATEGORIES)
     assert (d.branch, d.reason_code, d.category) == (Branch.AUTO_ROUTE, reason, expected_cat)
 
@@ -745,14 +747,14 @@ def test_a_route_into_a_category_not_routable_goes_to_hitl_review():
     )
 
 
-def test_multitag_auto_route_picks_highest_confidence_as_primary():
+def test_the_category_is_jevs_choice_not_the_highest_score():
     signals = good_signals()
     signals.classification = ClassificationSignals(
         category_choice="network",
         category_confidence=0.91,
         tags=[
             TagScoreOut(slug="network", score=0.91),
-            TagScoreOut(slug="platform", score=0.72),
+            TagScoreOut(slug="platform", score=0.97),
             TagScoreOut(slug="access", score=0.68),
         ],
     )
@@ -762,7 +764,7 @@ def test_multitag_auto_route_picks_highest_confidence_as_primary():
     assert d.tags == ["network", "platform", "access"]
 
 
-def test_multitag_security_takes_precedence_as_primary():
+def test_an_extra_security_tag_does_not_replace_the_category():
     signals = good_signals()
     signals.classification = ClassificationSignals(
         category_choice="network",
@@ -774,8 +776,8 @@ def test_multitag_security_takes_precedence_as_primary():
     )
     d = Router(TH).route(signals, route_proposal(), CATEGORIES)
     assert d.branch is Branch.AUTO_ROUTE
-    assert d.category == "security"
-    assert d.tags == ["security", "network"]
+    assert d.category == "network"
+    assert d.tags == ["network", "security"]
 
 
 def test_multitag_shadow_tag_sends_all_matched_tags_to_hitl():

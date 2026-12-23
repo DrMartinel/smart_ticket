@@ -178,7 +178,8 @@ injection ──► InjectionDetected ──► emit_signals   (zero tokens spen
    classify_category Jev chooses the category (ADR-0017) among the active
                      categories core-api sends, each with its description
                      (ADR-0049): masked ticket + the top page's title if
-                     above the floor, else no page
+                     above the floor, else no page. A yes/no score per
+                     category adds extra tags beside it (ADR-0080)
        │
        ├─ EvidenceBelowFloor (Jev chose none, or its passages' total < retrieval.floor) ──► emit_signals   ← REFUSE BEFORE LLM
        │ EvidenceAboveFloor
@@ -274,8 +275,9 @@ TrustSignals ──► Router(thresholds).route(signals, proposal, kb, categorie
    a proposal kind with no branch ──► HITL (schema_invalid)
 
    EVERYTHING ELSE        ──► AUTO_ROUTE to Jev's category (ADR-0017); to the
-                              fallback team when there is none to use, or it
-                              is not is_routable
+                              fallback team when there is none to use, or to
+                              a person (tag_not_routable) when it or an extra
+                              tag is not is_routable
 
    The first doubt that applies is recorded as the reason and changes
    nothing else (ADR-0066):
@@ -286,8 +288,7 @@ TrustSignals ──► Router(thresholds).route(signals, proposal, kb, categorie
                                     check: no LLM ran)
      no/invalid proposal            schema_invalid
      insufficient_context           insufficient_context (ADR-0071)
-     category not is_routable       category_not_routable
-     Jev's confidence < min         category_low_confidence
+     Jev's confidence < min         tag_low_confidence
      none                           all_checks_passed
 ```
 

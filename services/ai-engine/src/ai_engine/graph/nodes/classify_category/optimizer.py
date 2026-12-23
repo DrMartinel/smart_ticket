@@ -20,9 +20,10 @@ from ai_engine.core.prompts import (
 from ai_engine.core.providers import clients, spend
 from ai_engine.core.providers.clients import AllLLMDownError, JevChoice, LLMResult
 from ai_engine.graph.nodes.classify_category.classifier import (
-    MAX_TAGS_PER_TICKET,
-    TAG_SCORE_THRESHOLD,
-    tag_noul_questions,
+    CategoryChoice,
+    category_question,
+    classifier,
+    ticket_tags,
 )
 from ai_engine.graph.ticket import CategoryOption
 from ai_engine.graph.nodes.classify_category.schemas import (
@@ -43,8 +44,8 @@ from ai_engine.graph.nodes.classify_category.schemas import (
 )
 
 _QUESTION_ID = "category"
-_CONFIDENCE_THRESHOLD = TAG_SCORE_THRESHOLD
-_MAX_TAGS = MAX_TAGS_PER_TICKET
+# The choice question and the tag questions, as triage asks them.
+_JEV_CALLS_PER_CASE = 2
 _F1_FLOOR = 0.85
 _SOFT_MAX_CHARS = 750
 _FOCUS_HINTS = (
@@ -64,7 +65,7 @@ class _RefinementReply(BaseModel):
     improved_description: str = Field(min_length=1)
 
 
-def _default_predict(
+def _choose_category(
     subject_masked: str,
     body_masked: str,
     page_title: str | None,
@@ -73,14 +74,21 @@ def _default_predict(
     state: dict[str, Any] = {"ticket": {"subject": subject_masked, "body": body_masked}}
     if page_title is not None:
         state["page"] = {"title": page_title}
-    scores = clients.jev.ask_many(state, tag_noul_questions(categories))
-    ranked = sorted(scores.items(), key=lambda item: (-float(item[1]), item[0]))
-    top_slug, top_score = ranked[0] if ranked else ("", 0.0)
-    return JevChoice(
-        choice=top_slug,
-        confidence=float(top_score),
-        probabilities={k: float(v) for k, v in scores.items()},
+    return clients.jev.choose(state, _QUESTION_ID, category_question(categories))
+
+
+def _default_predict(
+    subject_masked: str,
+    body_masked: str,
+    page_title: str | None,
+    categories: Sequence[CategoryOption],
+) -> JevChoice:
+    """Jev's chosen category, with each category's yes/no tag score as its probability."""
+    choice = _choose_category(subject_masked, body_masked, page_title, categories)
+    scores = classifier.score_tags(
+        subject=subject_masked, body=body_masked, page_title=page_title, categories=categories
     )
+    return choice._replace(probabilities=scores)
 
 
 def _default_propose(system_prompt: str, user_prompt: str) -> LLMResult:
@@ -140,9 +148,9 @@ def classify_batch(
     max_workers: int = 8,
 ) -> tuple[list[ClassifyBatchResult], int]:
     """Run Jev classification over a batch of masked items concurrently."""
-    fn = predict_fn or _default_predict
+    fn = predict_fn or _choose_category
     ordered_cats = sorted(categories, key=lambda c: c.slug)
-    if fn is _default_predict:
+    if fn is _choose_category:
         _ = clients.jev._http
 
     results_by_id: dict[str, ClassifyBatchResult] = {}
@@ -175,8 +183,19 @@ def classify_batch(
 
 
 class _CachedEvaluator:
-    def __init__(self, predict_fn: JevBatchPredictFn, *, max_workers: int = 8) -> None:
+    def __init__(
+        self,
+        predict_fn: JevBatchPredictFn,
+        *,
+        min_confidence: float,
+        min_tag_score: float,
+        max_tags: int,
+        max_workers: int = 8,
+    ) -> None:
         self._predict_fn = predict_fn
+        self._min_confidence = min_confidence
+        self._min_tag_score = min_tag_score
+        self._max_tags = max_tags
         self._max_workers = max(1, max_workers)
         self._cache: dict[tuple[str, str], JevChoice] = {}
         self._lock = threading.Lock()
@@ -207,7 +226,7 @@ class _CachedEvaluator:
             )
             with self._lock:
                 self._cache[key] = choice
-                self.jev_calls += 1
+                self.jev_calls += _JEV_CALLS_PER_CASE
             return case.id, choice
 
         if self._max_workers <= 1 or len(cases) <= 1:
@@ -219,22 +238,29 @@ class _CachedEvaluator:
                 for cid, ch in pool.map(spend.carried(_predict_one), cases):
                     choices[cid] = ch
 
-        return _summarize_metrics(cases, choices, target_slug=target_slug)
-
-
-def _predicted_tags(choice: JevChoice) -> list[str]:
-    ranked = sorted(
-        ((slug, float(score)) for slug, score in choice.probabilities.items()),
-        key=lambda item: (-item[1], item[0]),
-    )
-    matched = [slug for slug, score in ranked if score >= _CONFIDENCE_THRESHOLD][:_MAX_TAGS]
-    return matched
+        predicted = {
+            cid: [
+                tag.slug
+                for tag in ticket_tags(
+                    CategoryChoice(choice.choice, choice.confidence),
+                    choice.probabilities,
+                    min_score=self._min_tag_score,
+                    max_tags=self._max_tags,
+                )
+            ]
+            for cid, choice in choices.items()
+        }
+        return _summarize_metrics(
+            cases, choices, predicted, min_confidence=self._min_confidence, target_slug=target_slug
+        )
 
 
 def _summarize_metrics(
     cases: Sequence[LabeledMaskedCase],
     choices: dict[str, JevChoice],
+    predicted: dict[str, list[str]],
     *,
+    min_confidence: float,
     target_slug: str,
 ) -> tuple[EvalMetricsOut, list[dict[str, Any]]]:
     tp: dict[str, int] = defaultdict(int)
@@ -257,7 +283,7 @@ def _summarize_metrics(
             support[slug] += 1
 
         choice = choices[case.id]
-        pred_tags = _predicted_tags(choice)
+        pred_tags = predicted[case.id]
         pred_set = set(pred_tags)
 
         if truth_set:
@@ -265,7 +291,7 @@ def _summarize_metrics(
                 sum(float(choice.probabilities.get(slug, 0.0)) for slug in truth_set)
                 / len(truth_set)
             )
-        if pred_tags:
+        if choice.confidence >= min_confidence:
             above_threshold += 1
 
         for slug in truth_set & pred_set:
@@ -499,7 +525,13 @@ def optimize_category_description(
     """Evaluate and optionally refine `req.target_slug`'s description against Jev."""
     p_fn = predict_fn or _default_predict
     llm_fn = propose_fn or _default_propose
-    evaluator = _CachedEvaluator(p_fn, max_workers=max_workers)
+    evaluator = _CachedEvaluator(
+        p_fn,
+        min_confidence=req.min_confidence,
+        min_tag_score=req.min_tag_score,
+        max_tags=req.max_tags,
+        max_workers=max_workers,
+    )
 
     initial_desc = req.initial_description.strip()
     base_cats = sorted(req.categories, key=lambda c: c.slug)

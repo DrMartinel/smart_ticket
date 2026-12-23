@@ -240,7 +240,7 @@ read it before adding a module, class or helper in core-api.
 | How a branch is chosen | `router.py` (and add branch tests) |
 | What a degraded ticket run records, or a new `degraded_reason` from ai-engine | `apps/tickets/services/pipeline.py` — not `tasks.py`, which is only the entry point |
 | What the model is asked | `ai-engine/core/prompts/*.md` — bump the version in filename and `PROMPT_VERSION` in `.env.example` (and your `.env`) |
-| What Jev is asked | `ai-engine/core/prompts/*.json` — bump the version in filename and `RERANK_PROMPT_VERSION` or `CATEGORY_QUESTION_VERSION` the same way |
+| What Jev is asked | `ai-engine/core/prompts/*.json` — bump the version in filename and `RERANK_PROMPT_VERSION`, `CATEGORY_QUESTION_VERSION` or `CATEGORY_TAG_QUESTION_VERSION` the same way |
 | What counts as PII | `patterns.py` (regex) or the NER prompt `ai-engine/core/prompts/pii_ner.v*.md` |
 | What is in the demo KB | `demo_kb/sources.json` (then `fetch.py`), approvals and risk tiers in `demo_kb/curation.json` — never by editing fetched pages |
 | The entity-graph edges link expansion follows | ai-engine `core/associations/build.py`, which writes them; after `load-demo-kb`, its `--rescore-only` (`demo_kb/README.md`). An edit marks them stale and `graph-builder`'s `--pending` rebuilds them; an editor's correction is a `kb_association_overrides` row (`KbGraph`), never an edit of an edge |
@@ -355,7 +355,8 @@ copies that directory — a new SQL file that isn't copied fails at container st
   asks it one choice question after reranking; the router routes to that
   choice's team whatever its confidence, recording a doubt as the reason
   (`classification.min_confidence` only labels, ADR-0066).
-  The LLM no longer proposes a category (`propose.v8`). A Jev failure, reranking or
+  Its yes/no question per category (`category_tag.v1`) only adds extra tags, never the
+  category (ADR-0080). The LLM no longer proposes a category (`propose.v8`). A Jev failure, reranking or
   category, is a 500 → the fallback team, `ai_engine_unavailable`, never another classifier.
 - **Triage routes; the agent answers** (ADR-0060): the router has four
   branches (`block`, `escalate`, `hitl`, `auto_route`) and the LLM proposes
@@ -459,6 +460,6 @@ that it is a visible decision, not a quiet one.
 this early, the codebase is dense with it) · [development.md](docs/development.md) ·
 [testing.md](docs/testing.md) · [status.md](docs/status.md) (what is *verified
 working* vs. merely has code) · [TODO.md](docs/TODO.md) ·
-[runbooks/on-call.md](docs/runbooks/on-call.md) · [adr/](docs/adr/) (seventy-nine
+[runbooks/on-call.md](docs/runbooks/on-call.md) · [adr/](docs/adr/) (eighty
 decisions, each written to survive being re-litigated — 0001 and 0003 at minimum;
 0030–0038 come from the phase 2 pack, all accepted).

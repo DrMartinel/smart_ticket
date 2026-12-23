@@ -1187,6 +1187,12 @@ guard and that comment is later trimmed, the entry is the record.
   `test_an_agent_handoff_ticket_never_waits_whatever_its_decision`,
   `test_a_live_handoff_ticket_is_never_held_for_the_employee`.*
 
+### The category and its extra tags (ADR-0080)
+
+- **The category comes from the choice question, never from the yes/no tag scores** (`ticket_tags`, `Router.matched_tags`).
+  Each yes/no question sees one category, so neighbours all say yes: right 55% of the time against 90%, and nothing fails.
+  *`test_a_higher_tag_score_never_replaces_the_choice`, `test_the_category_is_jevs_choice_not_the_highest_score`.*
+
 ### Entity graph as a KB feature (F11, ADR-0037)
 
 - **`ArticleIndexer.ingest` marking `entity_graph` edges stale instead of

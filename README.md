@@ -386,7 +386,7 @@ Every setting is in [`.env.example`](.env.example), with its value and the reaso
 | `CHAT_CLIENT_PROVIDER` · `DRAFT_…` · `NER_…` · `AGENT_…` | `deepseek` | Which model runs each chat job; `vllm` for self-hosted (CI pins `vllm`) |
 | `EMBEDDING_PROVIDER` · `SHORTLIST_PROVIDER` | `vllm` | `stub` / `lexical` run with no model (CI) |
 | `PROMPT_VERSION` · `DRAFT_PROMPT_VERSION` · `PII_NER_PROMPT_VERSION` · `AGENT_PROMPT_VERSION` | `propose.v10` · `hyde_draft.v3` · `pii_ner.v2` · `agent.v2` | Which prompt files run |
-| `RERANK_PROMPT_VERSION` · `CATEGORY_QUESTION_VERSION` | `rerank_choice.v1` · `category.v2` | Which Jev question files run |
+| `RERANK_PROMPT_VERSION` · `CATEGORY_QUESTION_VERSION` · `CATEGORY_TAG_QUESTION_VERSION` | `rerank_choice.v1` · `category.v3` · `category_tag.v1` | Which Jev question files run |
 | `RERANK_POOL` · `RERANK_TOP_N` | 15 · 5 | Jev's shortlist · pages the proposal is shown |
 | `MODEL_TIMEOUT_SEC` | 120 | Ceiling for one model call; connect timeouts are separate (3 s) |
 | `PII_QUARANTINE_TTL_HOURS` | 72 | Hard TTL on encrypted raw PII |

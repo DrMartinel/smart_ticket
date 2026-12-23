@@ -108,6 +108,8 @@ def analyze(req: AIRunRequest) -> AIRunResponse:
         request_id=req.request_id,
         retrieval_floor=req.retrieval_floor,
         categories=req.categories,
+        min_tag_score=req.min_tag_score,
+        max_tags=req.max_tags,
         runbooks=req.runbooks,
     )
 
