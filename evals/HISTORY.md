@@ -95,6 +95,33 @@ tail -1 evals/history/runs.jsonl | python3 -m json.tool
 
 ---
 
+## 2026-12-23 (2): classification on the fixed pipeline (ADR-0080)
+
+**Verdict:** the gate still fails, narrowly: compute 0.83 and storage 0.82 against 0.85. Every
+other gated category passes. 0.891 of the tickets are right.
+
+| Configuration | |
+|---|---|
+| Code | `61267aad` (`claude/eval-full-run-2026-12-23`), clean |
+| Questions | `category.v3` chooses the category, `category_tag.v1` adds extra tags |
+| Everything else | as (1) below: same models, KB copy, eight categories and golden set |
+
+| Category (cases) | Precision | Recall | F1 | Gate >= 0.85 | (1) |
+|---|---|---|---|---|---|
+| access (132) | 0.98 | 0.85 | 0.91 | ✅ | 0.80 |
+| compute (104) | 0.95 | 0.73 | **0.83** | ❌ | 0.56 |
+| network (67) | 0.94 | 0.87 | 0.90 | ✅ | 0.90 |
+| other (23) | 0.96 | 1.00 | 0.98 | ✅ | 0.00 |
+| platform (98) | 0.80 | 1.00 | 0.89 | ✅ | 0.02 |
+| security (89) | 0.91 | 0.99 | 0.95 | ✅ | 0.77 |
+| storage (7) | 0.70 | 1.00 | **0.82** | ❌ | 0.52 |
+| billing (3) | 0.25 | 1.00 | 0.40 | not gated | 0.40 |
+
+523 cases, 0 errors, 46 minutes, off-peak. DeepSeek $0.22 by its balance; Jev's was not read.
+`storage` finds all 7 of its tickets and takes 3 of other categories; 2 would pass.
+
+---
+
 ## 2026-12-23 (1): first full run of propose.v12 and hyde_draft.v3; per-tag yes/no questions break the category
 
 **Verdict:** the category gate fails badly (platform 0.02, other 0.00). Triage no
