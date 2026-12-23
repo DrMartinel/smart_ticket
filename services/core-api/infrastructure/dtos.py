@@ -182,9 +182,8 @@ class TagScoreOut(BaseModel):
 
 
 class ClassificationSignals(BaseModel):
-    """Jev's answer to the tag scoring questions (ADR-0017 / multi-label tags).
-    `category_choice` and `category_confidence` stay populated from `tags[0]`
-    for backwards compatibility."""
+    """Jev's chosen category (ADR-0017), and the ticket's tags: that choice first, then the
+    extra tags its yes/no questions scored high enough (ADR-0080)."""
 
     category_choice: str | None
     category_confidence: float = Field(ge=0, le=1)
@@ -223,6 +222,9 @@ class AIRunRequest(BaseModel):
     retrieval_floor: float = Field(ge=0, le=1)
     # The active categories Jev chooses among (ADR-0049).
     categories: list[CategoryOption] = Field(min_length=1)
+    # thresholds.yaml `classification`: the extra tags beside Jev's choice (ADR-0080).
+    min_tag_score: float = Field(ge=0, le=1)
+    max_tags: int = Field(ge=1)
     # The active, approved catalog runbooks the LLM may propose (F12).
     runbooks: list[RunbookOption] = Field(default_factory=list)
     prompt_version: str = "propose.v12"
@@ -642,6 +644,9 @@ class CategoryOptimizeRequest(BaseModel):
     target_slug: str = Field(min_length=1, max_length=20)
     initial_description: str = Field(min_length=1, max_length=2000)
     categories: list[CategoryOption] = Field(min_length=1)
+    min_confidence: float = Field(ge=0, le=1)
+    min_tag_score: float = Field(ge=0, le=1)
+    max_tags: int = Field(ge=1)
     train_cases: list[LabeledMaskedCase] = Field(default_factory=list)
     val_cases: list[LabeledMaskedCase] = Field(min_length=1)
     test_cases: list[LabeledMaskedCase] = Field(default_factory=list)

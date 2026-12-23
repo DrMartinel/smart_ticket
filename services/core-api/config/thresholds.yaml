@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-041"
+version: "CR-2026-042"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 retrieval:
@@ -82,6 +82,13 @@ classification:
   # below 0.65 held 4 tickets, 2 of them misclassified. Chosen from that one
   # probe: re-choose on shadow data before P3.
   min_confidence: 0.65
+  # 🔧 On Jev's yes/no score per category (ADR-0080), a different question from
+  # the choice above: a category scored at least this is an extra tag beside
+  # the ticket's category, never the category itself. `category_tag.v*` names
+  # the same number to Jev, so change both. Not calibrated.
+  min_tag_score: 0.65
+  # The category and its extra tags, at most (3 is the most a ticket holds).
+  max_tags: 3
 
 masking:
   # 🔧 Share of a ticket's text (subject + body) that tier-2 NER's free-form

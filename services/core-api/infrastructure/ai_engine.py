@@ -91,6 +91,8 @@ class AIEngineClient:
                 ticket=ticket,
                 retrieval_floor=th.retrieval_floor,
                 categories=categories,
+                min_tag_score=th.classification.min_tag_score,
+                max_tags=th.classification.max_tags,
                 runbooks=runbooks or [],
             )
             return AIRunResponse(**self._post("/v1/analyze", req, read_timeout=read))

@@ -86,6 +86,8 @@ RERANK_QUESTION = load_question(settings.rerank_prompt_version)
 # The instructions of the choice question Jev answers once per ticket: its
 # category (ADR-0017); the options are the categories core-api sends (ADR-0049).
 CATEGORY_QUESTION = load_question(settings.category_question_version)
+# The yes/no question Jev answers per category for a ticket's extra tags (ADR-0080).
+CATEGORY_TAG_QUESTION = load_question(settings.category_tag_question_version)
 # ChooseActionNode's system prompt: the F15 agent picks a tool or replies.
 AGENT_PROMPT = load_system_prompt(settings.agent_prompt_version)
 # Under AGENT_DECIDER=jev, the choice question Jev answers per step, and the agent
@@ -99,7 +101,7 @@ TICKET_BRIEF_PROMPT = load_system_prompt(settings.brief_prompt_version)
 REPLY_DRAFT_PROMPT = load_system_prompt(settings.reply_draft_prompt_version)
 PLAN_DRAFT_PROMPT = load_system_prompt(settings.plan_draft_prompt_version)
 # Reflective tag-description refiner for POST /v1/optimize-category-description.
-TAG_REFINE_PROMPT = load_system_prompt("tag_refine.v1")
+TAG_REFINE_PROMPT = load_system_prompt("tag_refine.v2")
 # Synthetic seed ticket generator for POST /v1/generate-category-seeds.
 TAG_SEEDS_PROMPT = load_system_prompt("tag_seeds.v1")
 # Independent QA critic for reviewing generated synthetic tickets.

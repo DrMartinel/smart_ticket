@@ -234,6 +234,8 @@ export interface AIRunRequest {
   ticket: TicketMasked;
   retrieval_floor: number;
   categories: CategoryOption[];
+  min_tag_score: number;
+  max_tags: number;
   runbooks?: RunbookOption[];
   prompt_version?: string;
 }

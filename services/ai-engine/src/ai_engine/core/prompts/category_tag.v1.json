@@ -1,0 +1,4 @@
+{
+  "type": "noul",
+  "instructions": "Does this support ticket require actionable work or handling specifically within the `{tag}` tag? Score high (>= 0.65) only when `{tag}` has direct actionable involvement; score low when `{tag}` is absent or mentioned only incidentally. `page`, if present, is the title of the knowledge-base page that answers the ticket."
+}

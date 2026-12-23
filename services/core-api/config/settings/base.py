@@ -390,6 +390,9 @@ class AlertThresholds(BaseModel):
 class ClassificationThresholds(BaseModel):
     # On Jev's choice confidence, the category's classifier (ADR-0017).
     min_confidence: float = Field(ge=0, le=1)
+    # The extra tags beside that choice (ADR-0080).
+    min_tag_score: float = Field(ge=0, le=1)
+    max_tags: int = Field(ge=1, le=3)
 
 
 class MaskingThresholds(BaseModel):

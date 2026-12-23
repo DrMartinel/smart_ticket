@@ -115,6 +115,8 @@ def analyze(
         },
         "retrieval_floor": floor,
         "categories": [c.model_dump() for c in categories.options()],
+        "min_tag_score": settings.THRESHOLDS.classification.min_tag_score,
+        "max_tags": settings.THRESHOLDS.classification.max_tags,
     }
     resp = client.post("/v1/analyze", json=req)
     resp.raise_for_status()

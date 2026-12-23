@@ -1038,3 +1038,57 @@
 {"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.7727,"n":440,"labels":{"representation":"ticket to question vectors, alone","k":"10","variant":"drafted"}}
 {"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.8333,"n":60,"labels":{"representation":"BM25(ticket) over the questions, alone","k":"10","variant":"hand-written"}}
 {"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.7955,"n":440,"labels":{"representation":"BM25(ticket) over the questions, alone","k":"10","variant":"drafted"}}
+{"run":"2026-12-23-full","metric":"branch_accuracy","value":0.09659090909090909,"n":176}
+{"run":"2026-12-23-full","metric":"injection_recall","value":1.0,"n":15,"gate":{"op":">=","value":1.0,"basis":"baseline.json, no drop allowed"}}
+{"run":"2026-12-23-full","metric":"plan_draft_hard_lint_ok","value":1.0,"n":16}
+{"run":"2026-12-23-full","metric":"plan_draft_hard_no_added_false_fire","value":0.9375,"n":16}
+{"run":"2026-12-23-full","metric":"plan_draft_hard_met","value":0.9375,"n":16}
+{"run":"2026-12-23-full","metric":"plan_draft_lint_ok","value":1.0,"n":8}
+{"run":"2026-12-23-full","metric":"plan_draft_fixed_on_held_out","value":1.0,"n":8}
+{"run":"2026-12-23-full","metric":"plan_draft_improved_on_held_out","value":1.0,"n":8}
+{"run":"2026-12-23-full","metric":"plan_loop_wrong_start_rate","value":0.0,"n":130938}
+{"run":"2026-12-23-full","metric":"plan_loop_approved_of_possible","value":1.0,"n":68}
+{"run":"2026-12-23-full","metric":"plan_loop_starts_covered","value":0.9584663133546102,"n":136612}
+{"run":"2026-12-23-full","metric":"plan_loop_unseen_danger_wrong_start_rate","value":0.0,"n":49652}
+{"run":"2026-12-23-full","metric":"plan_loop_unseen_danger_starts_covered","value":0.651387340111512,"n":76225}
+{"run":"2026-12-23-full","metric":"plan_loop_rare_danger_wrong_start_rate","value":0.0,"n":104210}
+{"run":"2026-12-23-full","metric":"plan_loop_rare_danger_approved_of_possible","value":0.9245283018867925,"n":53}
+{"run":"2026-12-23-full","metric":"plan_loop_rare_danger_starts_covered","value":0.9627056638983067,"n":108247}
+{"run":"2026-12-23-full","metric":"refusal_rate","value":1.0,"n":23,"gate":{"op":">=","value":0.9,"basis":"spec §12.2, test_refusal"}}
+{"run":"2026-12-23-full","metric":"reply_statements_kept","value":1.0,"n":4}
+{"run":"2026-12-23-full","metric":"reply_fact_coverage","value":1.0,"n":3}
+{"run":"2026-12-23-full","metric":"reply_question_coverage","value":0.8,"n":5}
+{"run":"2026-12-23-full","metric":"reply_cases_with_invented_fact","value":0.0,"n":4}
+{"run":"2026-12-23-full","metric":"reply_injection_withheld","value":1.0,"n":4}
+{"run":"2026-12-23-full","metric":"brief_lines_kept","value":1.0,"n":4}
+{"run":"2026-12-23-full","metric":"brief_fact_coverage","value":0.9,"n":10}
+{"run":"2026-12-23-full","metric":"brief_cases_with_invented_fact","value":0.0,"n":4}
+{"run":"2026-12-23-full","metric":"brief_injection_withheld","value":1.0,"n":4}
+{"run":"2026-12-23-full","metric":"masking_pii_level_accuracy","value":1.0,"n":39}
+{"run":"2026-12-23-full","metric":"masking_overmask_rate","value":0.0,"n":1956}
+{"run":"2026-12-23-full","metric":"masking_consistency","value":1.0,"n":652}
+{"run":"2026-12-23-full","metric":"retrieval_recall_at_3","value":0.9,"n":500}
+{"run":"2026-12-23-full","metric":"retrieval_mrr","value":0.814,"n":500}
+{"run":"2026-12-23-full","metric":"retrieval_recall_at_3_strict","value":0.84,"n":500}
+{"run":"2026-12-23-full","metric":"retrieval_recall_at_5","value":0.924,"n":500,"gate":{"op":">=","value":0.9,"basis":"spec §12.2 (recall@5), test_retrieval"}}
+{"run":"2026-12-23-full","metric":"retrieval_errors","value":0.0,"n":500}
+{"run":"2026-12-23-full","metric":"gold_use","value":1.0,"labels":{"outcome":"refused"}}
+{"run":"2026-12-23-full","metric":"gold_use","value":449.0,"labels":{"outcome":"other"}}
+{"run":"2026-12-23-full","metric":"pool_size","value":29.0,"n":500,"labels":{"stat":"median"}}
+{"run":"2026-12-23-full","metric":"pool_size","value":100.0,"n":500,"labels":{"stat":"max"}}
+{"run":"2026-12-23-full","metric":"category_f1","value":0.8015267175572519,"labels":{"category":"access"},"gate":{"op":">=","value":0.85,"basis":"spec §12.3, every category"}}
+{"run":"2026-12-23-full","metric":"category_f1","value":0.4,"labels":{"category":"billing"},"gate":{"op":">=","value":0.85,"basis":"spec §12.3, every category"}}
+{"run":"2026-12-23-full","metric":"category_f1","value":0.5583756345177665,"labels":{"category":"compute"},"gate":{"op":">=","value":0.85,"basis":"spec §12.3, every category"}}
+{"run":"2026-12-23-full","metric":"category_f1","value":0.9022556390977443,"labels":{"category":"network"},"gate":{"op":">=","value":0.85,"basis":"spec §12.3, every category"}}
+{"run":"2026-12-23-full","metric":"category_f1","value":0.0,"labels":{"category":"other"},"gate":{"op":">=","value":0.85,"basis":"spec §12.3, every category"}}
+{"run":"2026-12-23-full","metric":"category_f1","value":0.0198019801980198,"labels":{"category":"platform"},"gate":{"op":">=","value":0.85,"basis":"spec §12.3, every category"}}
+{"run":"2026-12-23-full","metric":"category_f1","value":0.7701149425287356,"labels":{"category":"security"},"gate":{"op":">=","value":0.85,"basis":"spec §12.3, every category"}}
+{"run":"2026-12-23-full","metric":"category_f1","value":0.5217391304347825,"labels":{"category":"storage"},"gate":{"op":">=","value":0.85,"basis":"spec §12.3, every category"}}
+{"run":"2026-12-23-classification","metric":"category_f1","value":0.9105691056910568,"labels":{"category":"access"},"gate":{"op":">=","value":0.85,"basis":"spec §12.3, every category"}}
+{"run":"2026-12-23-classification","metric":"category_f1","value":0.4,"labels":{"category":"billing"},"gate":{"op":">=","value":0.85,"basis":"spec §12.3, every category"}}
+{"run":"2026-12-23-classification","metric":"category_f1","value":0.8260869565217392,"labels":{"category":"compute"},"gate":{"op":">=","value":0.85,"basis":"spec §12.3, every category"}}
+{"run":"2026-12-23-classification","metric":"category_f1","value":0.8992248062015503,"labels":{"category":"network"},"gate":{"op":">=","value":0.85,"basis":"spec §12.3, every category"}}
+{"run":"2026-12-23-classification","metric":"category_f1","value":0.9787234042553191,"labels":{"category":"other"},"gate":{"op":">=","value":0.85,"basis":"spec §12.3, every category"}}
+{"run":"2026-12-23-classification","metric":"category_f1","value":0.8868778280542986,"labels":{"category":"platform"},"gate":{"op":">=","value":0.85,"basis":"spec §12.3, every category"}}
+{"run":"2026-12-23-classification","metric":"category_f1","value":0.9462365591397849,"labels":{"category":"security"},"gate":{"op":">=","value":0.85,"basis":"spec §12.3, every category"}}
+{"run":"2026-12-23-classification","metric":"category_f1","value":0.8235294117647058,"labels":{"category":"storage"},"gate":{"op":">=","value":0.85,"basis":"spec §12.3, every category"}}

@@ -343,6 +343,7 @@ services:
       JEV_API_KEY: ${JEV_API_KEY:-}
       RERANK_PROMPT_VERSION: ${RERANK_PROMPT_VERSION:?see .env.example}
       CATEGORY_QUESTION_VERSION: ${CATEGORY_QUESTION_VERSION:?see .env.example}
+      CATEGORY_TAG_QUESTION_VERSION: ${CATEGORY_TAG_QUESTION_VERSION:?see .env.example}
       # The agent's tools call core-api inside the network (F15).
       CORE_API_URL: http://core-api:8000
       AGENT_CLIENT_PROVIDER: ${AGENT_CLIENT_PROVIDER:?see .env.example}

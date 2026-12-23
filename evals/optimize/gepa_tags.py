@@ -9,16 +9,21 @@ from pathlib import Path
 from typing import Any
 
 import dspy
+import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from ai_engine.core.providers import clients
 from ai_engine.graph.nodes.classify_category.classifier import (
-    MAX_TAGS_PER_TICKET,
-    TAG_SCORE_THRESHOLD,
-    tag_noul_questions,
+    tag_questions,
 )
 from ai_engine.graph.ticket import CategoryOption
 from optimize.optimizer import build_proposer_lm
+
+_CLASSIFICATION = yaml.safe_load(
+    (Path(__file__).resolve().parents[2] / "services/core-api/config/thresholds.yaml").read_text()
+)["classification"]
+TAG_SCORE_THRESHOLD: float = _CLASSIFICATION["min_tag_score"]
+MAX_TAGS_PER_TICKET: int = _CLASSIFICATION["max_tags"]
 
 TagScoreFn = Callable[[str, str, str | None, Sequence[CategoryOption]], dict[str, float]]
 
@@ -78,7 +83,7 @@ def default_tag_score_fn(
     state: dict[str, Any] = {"ticket": {"subject": subject, "body": body}}
     if page_title is not None:
         state["page"] = {"title": page_title}
-    return clients.jev.ask_many(state, tag_noul_questions(tags))
+    return clients.jev.ask_many(state, tag_questions(tags))
 
 
 class _TagRuleSignature(dspy.Signature):

@@ -365,7 +365,7 @@ It changes only by pull request, with a new `version` (ADR-0044). Some of the va
 | `routing.quote_match` | 0.95 | Minimum verbatim-quote match ratio |
 | `retrieval.floor` | 0.6 🔧 | Jev's passages' total below which the proposal LLM is never called (ADR-0005, ADR-0015) |
 | `retrieval.min_rerank_confidence` | 0.9 🔧 | Jev's confidence an auto-reply's cited page needs |
-| `classification.min_confidence` | 0.65 🔧 | Jev's category confidence below which a route or clarify goes to a person |
+| `classification.min_confidence` | 0.65 🔧 | Jev's category confidence below which a routed ticket is labelled `tag_low_confidence`; its team is the same |
 | `clarification.max_rounds` · `wait_minutes` | 1 · 60 🔧 | Questions a chat ticket may ask · how long one stays open |
 | `masking.ner_max_share` | 0.7 🔧 | Share of a ticket NER may mask before it is `mask_failed` |
 | `incident.similarity` · `min_count` | 0.85 · 5 | Joining an open incident · proposing a new one |
@@ -386,7 +386,7 @@ Every setting is in [`.env.example`](.env.example), with its value and the reaso
 | `CHAT_CLIENT_PROVIDER` · `DRAFT_…` · `NER_…` · `AGENT_…` | `deepseek` | Which model runs each chat job; `vllm` for self-hosted (CI pins `vllm`) |
 | `EMBEDDING_PROVIDER` · `SHORTLIST_PROVIDER` | `vllm` | `stub` / `lexical` run with no model (CI) |
 | `PROMPT_VERSION` · `DRAFT_PROMPT_VERSION` · `PII_NER_PROMPT_VERSION` · `AGENT_PROMPT_VERSION` | `propose.v10` · `hyde_draft.v3` · `pii_ner.v2` · `agent.v2` | Which prompt files run |
-| `RERANK_PROMPT_VERSION` · `CATEGORY_QUESTION_VERSION` | `rerank_choice.v1` · `category.v2` | Which Jev question files run |
+| `RERANK_PROMPT_VERSION` · `CATEGORY_QUESTION_VERSION` · `CATEGORY_TAG_QUESTION_VERSION` | `rerank_choice.v1` · `category.v3` · `category_tag.v1` | Which Jev question files run |
 | `RERANK_POOL` · `RERANK_TOP_N` | 15 · 5 | Jev's shortlist · pages the proposal is shown |
 | `MODEL_TIMEOUT_SEC` | 120 | Ceiling for one model call; connect timeouts are separate (3 s) |
 | `PII_QUARANTINE_TTL_HOURS` | 72 | Hard TTL on encrypted raw PII |
