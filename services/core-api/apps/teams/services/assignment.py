@@ -864,6 +864,10 @@ class Assignment:
             return Category.objects.require(asked).slug
         if asked is None and choices is not None and len(choices) == 1:
             return choices[0]
+        if choices == []:
+            raise TeamError(
+                422, TeamRefusal.NO_ACTIVE_CATEGORY, f"{target.slug} owns no active category"
+            )
         raise TeamError(
             422,
             TeamRefusal.CATEGORY_REQUIRED,

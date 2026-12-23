@@ -1205,6 +1205,7 @@ class PiiQuarantineManager(models.Manager["PiiQuarantine"]):
                     ciphertext=entry.ciphertext,
                     nonce=entry.nonce,
                     expires_at=entry.expires_at,
+                    value_hash=entry.value_hash,
                 )
                 for entry in entries.values()
             ]
@@ -1259,6 +1260,8 @@ class PiiQuarantine(models.Model):
     )
     ciphertext = models.BinaryField()
     nonce = models.BinaryField()
+    # Custom field values only; empty on every other row.
+    value_hash = models.CharField(max_length=64, blank=True, default="")
     expires_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
 

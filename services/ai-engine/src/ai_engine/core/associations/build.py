@@ -14,6 +14,7 @@ import sys
 import time
 import uuid
 from collections import Counter, defaultdict
+from collections.abc import Set as AbstractSet
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -134,10 +135,12 @@ class KbSnapshot:
         rows: list[AssociationRow],
         *,
         pages: set[uuid.UUID] | None = None,
+        moved: AbstractSet[str] = frozenset(),
         closing: RebuildRequests | None = None,
     ) -> tuple[int, int]:
-        """Replaces the `entity_graph` rows with `rows`, or only the rows touching `pages`, keeps
-        each surviving pair's `reviewed`, and closes `closing` in the same transaction."""
+        """Replaces the `entity_graph` rows with `rows`, or only the rows touching `pages` or
+        leaving a `moved` page, keeps each surviving pair's `reviewed`, and closes `closing` in the same
+        transaction."""
 
         article_id = {a.slug: a.id for a in self.articles}
         known = [r for r in rows if r.source_slug in article_id and r.target_slug in article_id]
@@ -146,11 +149,15 @@ class KbSnapshot:
             known = [
                 r
                 for r in known
-                if article_id[r.source_slug] in pages or article_id[r.target_slug] in pages
+                if article_id[r.source_slug] in pages
+                or article_id[r.target_slug] in pages
+                or r.source_slug in moved
             ]
             replaced = replaced.where(
                 or_(
-                    KbArticleAssociation.source_article_id.in_(pages),
+                    KbArticleAssociation.source_article_id.in_(
+                        pages | {article_id[slug] for slug in moved if slug in article_id}
+                    ),
                     KbArticleAssociation.target_article_id.in_(pages),
                 )
             )
@@ -347,6 +354,24 @@ class BuildFiles:
             if line
         ]
 
+    def moved_pages(self, resolutions: list[ResolutionRow]) -> set[str]:
+        """The pages naming a page that resolves elsewhere since the last build's
+        `entity_graph_resolutions.jsonl`; none when there is no such file."""
+
+        path = self.out / self.RESOLUTIONS
+        if not path.exists():
+            print(f"no {path}: pointers that moved are not looked for", file=sys.stderr)
+            return set()
+        before = {
+            (r["source_slug"], r["name"]): r["target_slug"]
+            for r in map(json.loads, path.read_text(encoding="utf-8").splitlines())
+        }
+        return {
+            r.source_slug
+            for r in resolutions
+            if before.get((r.source_slug, r.name), r.target_slug) != r.target_slug
+        }
+
     def write(self, name: str, rows: list[Any]) -> None:
         """Writes `rows` to the file `name`, one JSON object per line."""
 
@@ -448,11 +473,14 @@ class EntityGraphBuild:
             pairs = sorted(set(kept) | set(extracted), key=PagePair.order)
             rows, resolutions = EdgeScorer(policy=policy).score(pairs, every_page)
             files.write(BuildFiles.PAIRS, pairs)
-            files.write(BuildFiles.RESOLUTIONS, resolutions)
             files.write(BuildFiles.GRAPH, rows)
             written, _ = every_page.replace_entity_graph(
-                rows, pages=set(requests.article_ids), closing=requests
+                rows,
+                pages=set(requests.article_ids),
+                moved=files.moved_pages(resolutions),
+                closing=requests,
             )
+            files.write(BuildFiles.RESOLUTIONS, resolutions)
         except (BuildFailed, OSError, SQLAlchemyError) as e:
             print(f"pending build failed: {e}", file=sys.stderr)
             try:
@@ -491,7 +519,6 @@ class EntityGraphBuild:
 
         scorer = EdgeScorer(policy=policy)
         rows, resolutions = scorer.score(pairs, every_page)
-        files.write(BuildFiles.RESOLUTIONS, resolutions)
         files.write(BuildFiles.GRAPH, rows)
         written = skipped = 0
         if args.sample is None:
@@ -500,6 +527,7 @@ class EntityGraphBuild:
             except SQLAlchemyError as e:
                 print(f"build failed writing kb_article_associations: {e}", file=sys.stderr)
                 return 1
+        files.write(BuildFiles.RESOLUTIONS, resolutions)
 
         methods = Counter(r.method for r in resolutions)
         named = sum(p.page is not None for p in pairs)

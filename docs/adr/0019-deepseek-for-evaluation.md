@@ -60,8 +60,9 @@ DeepSeek build never reuses a Qwen build's cached replies.
   changed, so every gate must be re-measured before comparing.
 - No GPU is needed for chat or NER; `vllm-embed` and `vllm-rerank` stay.
 - Cost per ticket and per build is now real money (DeepSeek's off-peak rates
-  are half its peak rates); `DEEPSEEK_COST_PER_1K_TOKENS` feeds the daily
-  cost ceiling at the peak output rate.
+  are half its peak rates). `CLOUD_INPUT_COST_PER_1M_USD` and
+  `CLOUD_OUTPUT_COST_PER_1M_USD` feed the daily cost ceiling at the peak rates
+  (until 2026-12-23 every token was counted at the output rate).
 - **Before production**, either revert to a self-hosted chat model or write
   a new ADR that keeps raw ticket text on infrastructure the operator
   controls. This ADR does not authorise sending real tickets to DeepSeek.

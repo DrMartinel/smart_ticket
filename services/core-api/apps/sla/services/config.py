@@ -57,8 +57,6 @@ class SlaConfig:
     def draft(self, actor: User, data: dict[str, Any]) -> Policy:
         """A new draft; with `replaces_id`, the active policy it takes over from on activation."""
         self.check_targets(data["response_minutes"], data["resolution_minutes"])
-        if data.get("category"):
-            Category.objects.require(data["category"])
         with transaction.atomic():
             policy = Policy(created_by=actor, state=PolicyState.DRAFT.value)
             for name in _POLICY_FIELDS:
@@ -67,13 +65,14 @@ class SlaConfig:
                 self.calendar(data["calendar_id"]) if data.get("calendar_id") else None
             )
             policy.replaces = self.policy(data["replaces_id"]) if data.get("replaces_id") else None
+            replaced = policy.replaces.category if policy.replaces else None
+            if policy.category and policy.category != replaced:
+                Category.objects.require(policy.category)
             policy.save()
             _audit("sla_policy_drafted", actor, self.snapshot(policy))
         return policy
 
     def edit(self, actor: User, policy_id: uuid.UUID, data: dict[str, Any]) -> Policy:
-        if data.get("category"):
-            Category.objects.require(data["category"])
         with transaction.atomic():
             policy = self.policy(policy_id, lock=True)
             if policy.state != PolicyState.DRAFT.value:
@@ -82,6 +81,8 @@ class SlaConfig:
                     SlaConfigRefusal.NOT_A_DRAFT,
                     "only a draft can change; draft a replacement instead",
                 )
+            if data.get("category") and data["category"] != policy.category:
+                Category.objects.require(data["category"])
             for name in _POLICY_FIELDS:
                 if name in data:
                     setattr(policy, name, data[name])

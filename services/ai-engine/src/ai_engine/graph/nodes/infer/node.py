@@ -84,9 +84,9 @@ class InferNode(BaseNode[TriageState]):
             return {"proposal": None, "degraded_reason": "all_llm_down"}
 
         update: dict[str, Any] = {
-            "tokens_in": result.tokens_in,
-            "tokens_out": result.tokens_out,
-            "cost_usd": result.cost_usd,
+            "tokens_in": state.tokens_in + result.tokens_in,
+            "tokens_out": state.tokens_out + result.tokens_out,
+            "cost_usd": state.cost_usd + result.cost_usd,
             "model_used": result.model,
         }
 

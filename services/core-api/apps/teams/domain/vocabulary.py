@@ -51,6 +51,7 @@ class TeamRefusal(StrEnum):
     CATEGORY_TAKEN = "category_taken"
     CATEGORY_UNOWNED = "category_unowned"
     CATEGORY_REQUIRED = "category_required"
+    NO_ACTIVE_CATEGORY = "no_active_category"
     BAD_DATES = "bad_dates"
     TEAM_NOT_FOUND = "team_not_found"
     USER_NOT_IN_TEAM = "user_not_in_team"

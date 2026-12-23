@@ -104,6 +104,9 @@ need every chunk in one request and has no per-chunk score to threshold.
   auto-reply in the 2026-10-02 (5) run. P3 waits on this.
 - **Cost and latency.** About $0.042 per million input tokens, ~700 tokens
   per request; ~0.23 s per request at p50, all of a ticket's in parallel.
+  Each reply's `usage.input_tokens` is priced into the run's `cost_usd`
+  (2026-12-23); a reply without it is logged and counted as free, since a
+  billing field must not fail a ticket.
 - **Refusal moved scale.** `retrieval.floor` 0.30 refuses no KB-covered
   ticket and admits no out-of-KB one on the golden set, but it was chosen
   from that set. It must be re-chosen on shadow pairs.

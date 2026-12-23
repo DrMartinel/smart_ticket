@@ -11,12 +11,12 @@ from pydantic import SecretStr, ValidationError
 
 from ai_engine.core.config import Settings, settings
 from ai_engine.core.providers.clients import (
-    DEEPSEEK_COST_PER_1K_TOKENS,
-    OPENAI_COST_PER_1K_TOKENS,
-    VLLM_COST_PER_1K_TOKENS,
+    SELF_HOSTED,
+    TokenRate,
     AllLLMDownError,
     BlankReplyError,
     ChatClient,
+    cloud_rate,
 )
 from ai_engine.core.db import client as db_client
 from ai_engine.core.db.client import SqlAlchemySessionSource
@@ -150,14 +150,14 @@ def test_default_chat_runs_on_deepseek(env_template, monkeypatch, reload_clients
     assert default == "deepseek"
     _chat_on(monkeypatch, default, env_template["CLOUD_BASE_URL"])
     m = reload_clients()
-    assert m.chat.cost_per_1k_tokens == DEEPSEEK_COST_PER_1K_TOKENS
+    assert m.chat.rate == cloud_rate()
 
 
 @pytest.mark.parametrize(
     ("provider", "model", "cost"),
     [
-        ("vllm", lambda: settings.chat_model, VLLM_COST_PER_1K_TOKENS),
-        ("openai", lambda: "test-model", OPENAI_COST_PER_1K_TOKENS),
+        ("vllm", lambda: settings.chat_model, SELF_HOSTED),
+        ("openai", lambda: "test-model", cloud_rate()),
     ],
 )
 def test_chat_client_provider_selects_the_chat_model(
@@ -166,7 +166,7 @@ def test_chat_client_provider_selects_the_chat_model(
     _chat_on(monkeypatch, provider)
     m = reload_clients()
 
-    assert (m.chat.model, m.chat.cost_per_1k_tokens) == (model(), cost)
+    assert (m.chat.model, m.chat.rate) == (model(), cost)
 
 
 @pytest.mark.parametrize("removed", ["anthropic", "gemini", "vLLM"])
@@ -235,7 +235,7 @@ def test_openai_asks_for_json_without_sdk_retries_and_capped_output(cloud_key):
 
 
 def test_provider_attributes_are_resolved_at_construction(cloud_key):
-    """`model` and `cost_per_1k_tokens` are resolved in __init__, not
+    """`model` and `rate` are resolved in __init__, not
     lazily. They feed `ai_runs.model_used` / `cost_usd` whether or not the
     call succeeds.
     """
@@ -244,9 +244,9 @@ def test_provider_attributes_are_resolved_at_construction(cloud_key):
     openai = ChatClient.on_openai()
 
     assert vllm.model == "Qwen/Qwen3-8B-AWQ"
-    assert vllm.cost_per_1k_tokens == VLLM_COST_PER_1K_TOKENS
+    assert vllm.rate == SELF_HOSTED
     assert openai.model == "test-model"
-    assert openai.cost_per_1k_tokens == OPENAI_COST_PER_1K_TOKENS
+    assert openai.rate == cloud_rate()
 
 
 # --- Self-hosted LLM (ADR-0009) --------------------------------------------
@@ -265,7 +265,7 @@ def test_vllm_llm_asks_for_json_without_thinking_or_sdk_retries():
     assert chat.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
     assert chat.max_retries == 0
     assert llm.model == "Qwen/Qwen3-8B-AWQ"
-    assert llm.cost_per_1k_tokens == VLLM_COST_PER_1K_TOKENS
+    assert llm.rate == SELF_HOSTED
     assert llm.constrains_schema is True
 
 
@@ -309,7 +309,7 @@ def test_deepseek_is_selected_and_billed_at_its_rate(monkeypatch, reload_clients
     _chat_on(monkeypatch, "deepseek", "https://api.deepseek.com")
     m = reload_clients()
 
-    assert (m.chat.model, m.chat.cost_per_1k_tokens) == ("test-model", DEEPSEEK_COST_PER_1K_TOKENS)
+    assert (m.chat.model, m.chat.rate) == ("test-model", cloud_rate())
     assert str(m.chat.chat_model.root_client.base_url).startswith("https://api.deepseek.com")
 
 
@@ -340,9 +340,9 @@ def test_the_draft_and_the_proposal_each_follow_their_own_provider(monkeypatch, 
     monkeypatch.setattr(settings, "draft_client_provider", "vllm")
     m = reload_clients()
 
-    assert m.chat.cost_per_1k_tokens == OPENAI_COST_PER_1K_TOKENS
+    assert m.chat.rate == cloud_rate()
     assert m.draft.model == settings.chat_model
-    assert m.draft.cost_per_1k_tokens == VLLM_COST_PER_1K_TOKENS
+    assert m.draft.rate == SELF_HOSTED
 
 
 @pytest.mark.parametrize(
@@ -372,7 +372,10 @@ class _BlankModel:
 
 def test_a_blank_reply_raises_blank_reply_error_with_its_usage():
     client = ChatClient(
-        model="m", chat_model=_BlankModel(), cost_per_1k_tokens=1.0, constrains_schema=False
+        model="m",
+        chat_model=_BlankModel(),
+        rate=TokenRate(1_000.0, 1_000.0),
+        constrains_schema=False,
     )
 
     with pytest.raises(BlankReplyError) as raised:
@@ -385,7 +388,10 @@ def test_a_blank_reply_raises_blank_reply_error_with_its_usage():
 
 def test_a_blank_reply_is_still_an_all_llm_down_error_for_triage():
     client = ChatClient(
-        model="m", chat_model=_BlankModel(), cost_per_1k_tokens=1.0, constrains_schema=False
+        model="m",
+        chat_model=_BlankModel(),
+        rate=TokenRate(1_000.0, 1_000.0),
+        constrains_schema=False,
     )
 
     with pytest.raises(AllLLMDownError):
