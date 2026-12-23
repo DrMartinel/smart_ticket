@@ -21,7 +21,14 @@ from apps.plans.services.history import history
 from apps.plans.services.intentions import Intentions, intentions
 from apps.plans.services.loop import plan_loops
 from apps.plans.services.plans import plans
-from apps.plans.tests.conftest import COVERS_ALL, chat_turn, handed_off, handoff_run, shadowed
+from apps.plans.tests.conftest import (
+    COVERS_ALL,
+    chat_turn,
+    handed_off,
+    handoff_run,
+    power_change,
+    shadowed,
+)
 from apps.plans.tests.test_plans import HEALTHY, cases, good_history  # noqa: F401
 from apps.tickets.models import Incident, PIILevel, Ticket
 
@@ -65,7 +72,9 @@ def test_evidence_that_never_starts_a_server(employee_user, make_plan, cloud, ev
 
 
 @pytest.mark.parametrize("status", ["unavailable", "refused", "cut", None])
-@pytest.mark.parametrize("template", ["server.state", "server.fault", "server.placement"])
+@pytest.mark.parametrize(
+    "template", ["server.state", "server.fault", "server.placement", "context.changes"]
+)
 def test_a_safety_cue_nobody_could_read_starts_nothing(
     employee_user, make_plan, cloud, template, status
 ):
@@ -367,6 +376,46 @@ def test_what_the_reporter_allowed_ends_when_the_ticket_is_reopened(
     intentions.consider(handoff_run(ticket).id)
 
     assert cloud.started == []
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        [("stop", 30)],
+        [("start", 60), ("stop", 30)],
+        [("stop", 30), ("start", 10, "failure")],
+        [("stop", 30), ("resize", 10)],
+    ],
+    ids=str,
+)
+def test_a_server_someone_turned_off_is_not_started(employee_user, make_plan, cloud, changes):
+    make_plan(context=ANYTHING)
+    recorded = [power_change(*c) for c in changes]
+
+    intentions.consider(handoff_run(handed_off(employee_user), changes=recorded).id)
+
+    assert cloud.started == []
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        [("start", 10), ("stop", 30)],
+        [("stop", 30), ("hard_reboot", 10)],
+        [("stop", 30, "failure")],
+        [("resize", 10)],
+    ],
+    ids=str,
+)
+def test_a_server_that_went_off_by_itself_is_still_started(
+    employee_user, make_plan, cloud, changes
+):
+    make_plan(context=ANYTHING)
+    recorded = [power_change(*c) for c in changes]
+
+    intentions.consider(handoff_run(handed_off(employee_user), changes=recorded).id)
+
+    assert len(cloud.started) == 1
 
 
 def test_leave_to_start_one_server_is_not_leave_to_start_another(employee_user, make_plan, cloud):

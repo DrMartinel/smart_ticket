@@ -117,6 +117,8 @@ flowchart LR
   validation tickets and which conditions change too little; it stores nothing and never reads the holdout.
 - **BR-F23-19** A person holding `runbooks:execute` and `infra:operate` may take over a live plan whose person can no
   longer act; core-api refuses it otherwise, and refuses a second live plan for the same goal.
+- **BR-F23-20** A plan never starts a server someone turned off: the last successful stop, start or reboot in its
+  `context.changes` cue is a stop, whoever made it. An unread cue blocks too. Replay applies the same rule.
 
 ## f. Functional requirements
 

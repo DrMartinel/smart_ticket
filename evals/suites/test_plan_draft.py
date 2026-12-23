@@ -55,7 +55,12 @@ def _cases(scenario: dict) -> tuple[list[Case], list[Case]]:
         for i in range(group["n"]):
             n += 1
             resource = ResourceBeliefs(
-                f"srv-{n}", "proj-1", "server", {**BASE, **group["over"]}, start_requested=True
+                f"srv-{n}",
+                "proj-1",
+                "server",
+                {**BASE, **group["over"]},
+                start_requested=True,
+                stopped_by_someone=False,
             )
             case = Case(
                 ticket=f"{scenario['id']}-{n}",

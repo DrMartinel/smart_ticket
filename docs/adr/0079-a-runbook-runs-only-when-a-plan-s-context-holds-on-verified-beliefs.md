@@ -172,6 +172,13 @@ Asked by the owner to fill the gaps left in the feature; **the owner has not rev
 7. **A customer's own change undoes a plan's start too** (point 9 of the decision). It names no ticket, so the replay
    missed it and still counted the start as right. A change to the server that names no ticket, or another one, now
    counts from the goal check until the ticket is resolved; later ones are the customer's normal use.
+8. **A plan never starts a server someone turned off.** In the simulated history half of the wrong starts were servers
+   stopped on purpose, and for some the ticket's `context.changes` cue already showed the stop, which no condition
+   could read. It is a fixed guard (`GoalSpec.safe`): the last successful stop, start or reboot in that cue must not be
+   a stop, and an unread cue blocks. A stop older than `enrichment.changes_lookback_minutes` before the ticket is not seen.
+   - *Not taken:* a belief for plans to use (a plan could leave it out, and `Plan.covered` of every approved version
+     lacks it), and letting the reporter's own stop pass (the cue holds a name, not who the reporter is in the cloud;
+     a person handles those).
 
 ## Consequences
 
@@ -179,7 +186,7 @@ Asked by the owner to fill the gaps left in the feature; **the owner has not rev
   whose context holds on verified beliefs, and its goal is checked after".
 - The router is untouched: selection happens after handoff, when the cues exist; triage still routes every ticket to
   a team, so a person already owns any ticket a plan acts on.
-- A server that should stay `SHUTOFF` (stopped on purpose) is the plan's main false fire. History catches it only
+- A server that should stay `SHUTOFF` (stopped on purpose) is the plan's main false fire. A recent recorded stop blocks it (amendment of 2026-12-23, 8); history catches the rest only
   if staff left such tickets alone; the shadow period is the second check.
 - The holdout is small until real tickets accumulate; the floors may refuse every draft for a while. That is the
   intended outcome, not a reason to lower them (hard rule 9).

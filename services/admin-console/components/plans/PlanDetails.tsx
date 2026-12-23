@@ -78,6 +78,7 @@ function When({ plan }: { plan: PlanOut }) {
         <h3 className="mb-1.5 text-sm font-medium">Always checked</h3>
         <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
           <li>The server is stopped, with no fault</li>
+          <li>Nobody turned it off on purpose just before</li>
           <li>The customer named it and allowed the start</li>
           <li>No security hold or mass incident</li>
           <li>It was not started in the last hour</li>

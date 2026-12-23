@@ -34,7 +34,9 @@ def server(
         "run.servers_linked": 1.0,
     }
     values.update(over or {})
-    return ResourceBeliefs(rid, "proj", "server", values, start_requested=requested)
+    return ResourceBeliefs(
+        rid, "proj", "server", values, start_requested=requested, stopped_by_someone=False
+    )
 
 
 def plan(
@@ -178,6 +180,7 @@ def test_beliefs_from_a_shutoff_state_cue_confirm_the_goal() -> None:
             ("server.state", "ok", {"status": "SHUTOFF"}),
             ("server.fault", "empty", {}),
             ("server.placement", "ok", {"host_up": True}),
+            ("context.changes", "empty", {"changes": []}),
         ],
         [("context.health", "ok", {})],
         1,

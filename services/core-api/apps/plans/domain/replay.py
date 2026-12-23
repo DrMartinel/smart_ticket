@@ -64,6 +64,7 @@ class Case:
                     r["kind"],
                     r["values"],
                     start_requested=bool(r.get("start_requested")),
+                    stopped_by_someone=r.get("stopped_by_someone"),
                 )
                 for r in raw["resources"]
             ),
