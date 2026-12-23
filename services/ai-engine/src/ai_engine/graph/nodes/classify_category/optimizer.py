@@ -279,7 +279,7 @@ def _summarize_metrics(
         truth_tags = list(dict.fromkeys(case.tags or ([case.category] if case.category else [])))
         truth_set = set(truth_tags)
         choice = choices[case.id]
-        # F1 is the chosen category's; the extra tags count as stolen, missed or overlapping.
+        # F1 is the chosen category's; stolen and missed count wrong choices and wrong tags.
         support[case.category] += 1
         if choice.choice == case.category:
             tp[case.category] += 1
@@ -307,21 +307,26 @@ def _summarize_metrics(
                     pair_key = "<->".join(sorted((sole_truth, extra)))
                     border_overlap_pairs[pair_key] += 1
 
-        if target_slug in (pred_set - truth_set):
-            stolen_count += 1
-        if target_slug in (truth_set - pred_set):
-            missed_count += 1
+        chosen_wrongly = choice.choice != case.category
+        is_stolen = target_slug in (pred_set - truth_set) or (
+            chosen_wrongly and choice.choice == target_slug
+        )
+        is_missed = target_slug in (truth_set - pred_set) or (
+            chosen_wrongly and case.category == target_slug
+        )
+        stolen_count += is_stolen
+        missed_count += is_missed
 
-        if pred_set != truth_set or choice.choice != case.category:
+        if pred_set != truth_set or chosen_wrongly:
             raw_errors.append(
                 {
                     "id": case.id,
                     "subject_masked": case.subject_masked,
                     "body_masked": case.body_masked,
                     "truth": ",".join(truth_tags),
-                    "truth_set": truth_set,
                     "predicted": ",".join(pred_tags) if pred_tags else "(none)",
-                    "pred_set": pred_set,
+                    "is_stolen": is_stolen,
+                    "is_missed": is_missed,
                     "is_border_overlap": is_border_overlap,
                     "confidence": choice.confidence,
                     "target_prob": float(choice.probabilities.get(target_slug, 0.0)),
@@ -437,18 +442,8 @@ def _format_refiner_prompt(
         or "(none)"
     )
 
-    stolen = [
-        e
-        for e in raw_errors
-        if target_slug in (e.get("pred_set") or set())
-        and target_slug not in (e.get("truth_set") or set())
-    ]
-    missed = [
-        e
-        for e in raw_errors
-        if target_slug in (e.get("truth_set") or set())
-        and target_slug not in (e.get("pred_set") or set())
-    ]
+    stolen = [e for e in raw_errors if e["is_stolen"]]
+    missed = [e for e in raw_errors if e["is_missed"]]
 
     def _fmt_err(items: list[dict[str, Any]], empty_msg: str) -> str:
         if not items:

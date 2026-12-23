@@ -322,7 +322,7 @@ copies that directory — a new SQL file that isn't copied fails at container st
   are in `evals/HISTORY-archive.md`, read-only.
 - **No trust score** (ADR-0071): a doubt is the first failed plain comparison
   (the retrieval floor, the category bar, a non-routable category, the LLM's
-  `insufficient_context`), recorded as the `auto_route` decision's reason.
+  `insufficient_context`), recorded as the decision's reason.
   ADR-0051 makes every branch live before the floor and the category bar are
   calibrated, a guardrail the owner relaxed for the R&D stage (TODO 28).
 - **Retrieval drafts first** (HyDE, ADR-0021): `draft_answer` has

@@ -769,6 +769,7 @@ def test_a_degraded_run_does_not_route_a_category_held_back_from_routing():
     )
     d = Router(TH).degraded(good_signals(), ReasonCode.ALL_LLM_DOWN, categories)
     assert (d.branch, d.reason_code) == (Branch.HITL, ReasonCode.ALL_LLM_DOWN)
+    assert d.queue == "low_confidence"
 
 
 def test_the_category_is_jevs_choice_not_the_highest_score():

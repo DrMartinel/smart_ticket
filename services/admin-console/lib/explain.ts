@@ -22,7 +22,7 @@ export const REASON_TEXT: Record<ReasonCode, string> = {
   category_low_confidence: "The AI was not sure which category this belongs to.",
   category_set_invalid: "The tag list has no security tag, or the AI chose a tag not on it.",
   category_not_routable: "Its category is not yet routed automatically; a person routes it.",
-  tag_low_confidence: "The AI was not sure of the category. The ticket still went to that category's team.",
+  tag_low_confidence: "The AI was not sure of the category.",
   tag_not_routable: "At least one matched tag is in shadow mode; a person routes it.",
   ai_engine_unavailable: "The AI service was unavailable, so it went straight to a person.",
   embedding_unavailable: "The search service was unavailable, so it went straight to a person.",

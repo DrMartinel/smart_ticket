@@ -37,7 +37,7 @@ The chat agent answers from the KB and asks its own questions; triage only route
 
 **Shadow mode** — a branch whose rollout flag is off (ADR-0051): the router decides and records, but a person handles the ticket. Every flag starts on, so nothing is in shadow until a manager or security turns a flag off (Admin → Rollout, or `POST /api/rollout/off` for every flag). `RoutingDecision.was_held_back()` says whether a decision was. The same `route()` function runs either way, so a held-back decision describes exactly what would have happened live. `SHADOW_MODE`, the env switch that once held every branch back, is gone.
 
-**Doubt** — the first plain comparison that failed on an auto-routed ticket (the retrieval floor, the category bar, a non-routable category, the LLM's `insufficient_context`), recorded as the decision's reason. It changes nothing else (ADR-0066). The trust score that once combined these is gone (ADR-0071).
+**Doubt** — the first plain comparison that failed on a ticket routed to a team, or held for a person because a tag is not routable (the retrieval floor, the category bar, a non-routable category, the LLM's `insufficient_context`), recorded as the decision's reason. It changes nothing else (ADR-0066). The trust score that once combined these is gone (ADR-0071).
 
 ---
 

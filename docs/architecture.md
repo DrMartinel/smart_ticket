@@ -276,8 +276,9 @@ TrustSignals ──► Router(thresholds).route(signals, proposal, kb, categorie
 
    EVERYTHING ELSE        ──► AUTO_ROUTE to Jev's category (ADR-0017); to the
                               fallback team when there is none to use, or to
-                              a person (tag_not_routable) when it or an extra
-                              tag is not is_routable
+                              a person when it or an extra tag is not
+                              is_routable (tag_not_routable, or the first
+                              doubt below)
 
    The first doubt that applies is recorded as the reason and changes
    nothing else (ADR-0066):

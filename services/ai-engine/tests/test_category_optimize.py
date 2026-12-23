@@ -316,6 +316,7 @@ def test_a_wrong_choice_lowers_f1_when_both_tags_fire(client, monkeypatch):
     assert resp.status_code == 200
     metrics = resp.json()["baseline_metrics"]
     assert (metrics["target_f1"], metrics["min_f1"]) == (0.0, 0.0)
+    assert metrics["missed_count"] == 3
 
 
 def test_generate_category_seeds(client, monkeypatch):

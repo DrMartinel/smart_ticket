@@ -3,7 +3,8 @@
 **Status:** Accepted (2026-12-23), by the owner
 **Date:** 2026-12-23
 **Keeps:** ADR-0017 (Jev chooses the category), ADR-0066 (a doubt never changes the team), ADR-0049
-**Changes:** the router's "security tag first" rule, which came with the tags (b4949790) and had no ADR
+**Changes:** the router's "security tag first" rule, which came with the tags (b4949790) and had no ADR; ADR-0066 decision 2, for a
+non-routable category, which now waits for a person instead of going to the fallback team
 
 ## Context
 
