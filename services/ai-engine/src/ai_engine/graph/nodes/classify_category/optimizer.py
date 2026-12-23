@@ -23,6 +23,7 @@ from ai_engine.graph.nodes.classify_category.classifier import (
     CategoryChoice,
     category_question,
     classifier,
+    jev_state,
     ticket_tags,
 )
 from ai_engine.graph.ticket import CategoryOption
@@ -71,9 +72,7 @@ def _choose_category(
     page_title: str | None,
     categories: Sequence[CategoryOption],
 ) -> JevChoice:
-    state: dict[str, Any] = {"ticket": {"subject": subject_masked, "body": body_masked}}
-    if page_title is not None:
-        state["page"] = {"title": page_title}
+    state = jev_state(subject_masked, body_masked, page_title)
     return clients.jev.choose(state, _QUESTION_ID, category_question(categories))
 
 
@@ -279,10 +278,15 @@ def _summarize_metrics(
     for case in cases:
         truth_tags = list(dict.fromkeys(case.tags or ([case.category] if case.category else [])))
         truth_set = set(truth_tags)
-        for slug in truth_set:
-            support[slug] += 1
-
         choice = choices[case.id]
+        # F1 is the chosen category's; the extra tags count as stolen, missed or overlapping.
+        support[case.category] += 1
+        if choice.choice == case.category:
+            tp[case.category] += 1
+        else:
+            fp[choice.choice] += 1
+            fn[case.category] += 1
+
         pred_tags = predicted[case.id]
         pred_set = set(pred_tags)
 
@@ -293,13 +297,6 @@ def _summarize_metrics(
             )
         if choice.confidence >= min_confidence:
             above_threshold += 1
-
-        for slug in truth_set & pred_set:
-            tp[slug] += 1
-        for slug in pred_set - truth_set:
-            fp[slug] += 1
-        for slug in truth_set - pred_set:
-            fn[slug] += 1
 
         is_border_overlap = len(truth_set) == 1 and len(pred_tags) >= 2
         if is_border_overlap:
@@ -315,7 +312,7 @@ def _summarize_metrics(
         if target_slug in (truth_set - pred_set):
             missed_count += 1
 
-        if pred_set != truth_set:
+        if pred_set != truth_set or choice.choice != case.category:
             raw_errors.append(
                 {
                     "id": case.id,

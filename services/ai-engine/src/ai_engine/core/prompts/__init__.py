@@ -101,7 +101,7 @@ TICKET_BRIEF_PROMPT = load_system_prompt(settings.brief_prompt_version)
 REPLY_DRAFT_PROMPT = load_system_prompt(settings.reply_draft_prompt_version)
 PLAN_DRAFT_PROMPT = load_system_prompt(settings.plan_draft_prompt_version)
 # Reflective tag-description refiner for POST /v1/optimize-category-description.
-TAG_REFINE_PROMPT = load_system_prompt("tag_refine.v1")
+TAG_REFINE_PROMPT = load_system_prompt("tag_refine.v2")
 # Synthetic seed ticket generator for POST /v1/generate-category-seeds.
 TAG_SEEDS_PROMPT = load_system_prompt("tag_seeds.v1")
 # Independent QA critic for reviewing generated synthetic tickets.

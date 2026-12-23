@@ -365,7 +365,7 @@ It changes only by pull request, with a new `version` (ADR-0044). Some of the va
 | `routing.quote_match` | 0.95 | Minimum verbatim-quote match ratio |
 | `retrieval.floor` | 0.6 🔧 | Jev's passages' total below which the proposal LLM is never called (ADR-0005, ADR-0015) |
 | `retrieval.min_rerank_confidence` | 0.9 🔧 | Jev's confidence an auto-reply's cited page needs |
-| `classification.min_confidence` | 0.65 🔧 | Jev's category confidence below which a route or clarify goes to a person |
+| `classification.min_confidence` | 0.65 🔧 | Jev's category confidence below which a routed ticket is labelled `tag_low_confidence`; its team is the same |
 | `clarification.max_rounds` · `wait_minutes` | 1 · 60 🔧 | Questions a chat ticket may ask · how long one stays open |
 | `masking.ner_max_share` | 0.7 🔧 | Share of a ticket NER may mask before it is `mask_failed` |
 | `incident.similarity` · `min_count` | 0.85 · 5 | Joining an open incident · proposing a new one |

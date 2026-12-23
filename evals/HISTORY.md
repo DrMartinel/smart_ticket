@@ -104,7 +104,7 @@ Retrieval, refusal, injection and masking hold.
 
 | Configuration | |
 |---|---|
-| Code | `3a1b921a` (main), clean |
+| Code | `3a1b921a` (main); 2 uncommitted files when recorded |
 | Prompts | `propose.v12`, `hyde_draft.v3`, `rerank_choice.v1`, `pii_ner.v2`; `category.v3` is configured and not used by triage |
 | Models | proposal, draft and NER DeepSeek (`deepseek-flash`), embed bge-m3, shortlister bge-reranker-v2-m3, Jev `jev-1.13.0`, `RERANK_POOL` 15, `RERANK_TOP_N` 5 |
 | KB | a copy of the dev database: 3,560 pages, 28,533 chunks |

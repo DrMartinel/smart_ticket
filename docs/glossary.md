@@ -82,7 +82,7 @@ The chat agent answers from the KB and asks its own questions; triage only route
 
 **Team** — a department that handles tickets (ADR-0067). Its active support staff take its tickets, and its head leads it. It gets a ticket when it owns the ticket's category, or when it is the fallback. A parent department does not get its children's tickets.
 
-**Category confidence** — Jev's confidence in its category choice, low when its probability is spread over several categories. Below `classification.min_confidence` (0.65) the ticket still goes to that category's team, with `category_low_confidence` recorded as the reason (ADR-0066).
+**Category confidence** — Jev's confidence in its category choice, low when its probability is spread over several categories. Below `classification.min_confidence` (0.65) the ticket still goes to that category's team, with `tag_low_confidence` recorded as the reason (ADR-0066).
 
 **Retrieval floor** — if Jev chose no passage, or the probability it gives the shortlisted passages together is below `retrieval.floor` (0.6, on Jev's scale), the LLM is **never called**. Never compared with the cross-encoder's score, which only orders the pool. This is both the largest cost saving and a safety property: a model with no source material has nothing to do but fabricate one.
 

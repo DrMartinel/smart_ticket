@@ -34,7 +34,9 @@ times. With the rule kept, those 19 would still go to security's team.
    extra tag, security's included, never becomes the category.
 4. An unsure choice still goes to its category's team, with `tag_low_confidence` as the reason, as
    ADR-0066 says. The tags change had sent it to the fallback team.
-5. A tag that is not routable still sends the ticket to a person, an extra tag included.
+5. A tag that is not routable sends the ticket to a person, an extra tag included, whatever other
+   doubt came first; that doubt stays the reason. Before, an earlier doubt routed it to the
+   held-back category's team.
 6. The description tuner predicts with both questions, as triage does.
 
 ## Consequences

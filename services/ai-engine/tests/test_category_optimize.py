@@ -290,6 +290,34 @@ def test_optimize_regression_only_refines_when_stealing_existing_tickets(client,
     assert data["suggested_metrics"]["border_overlap_count"] == 0
 
 
+def test_a_wrong_choice_lowers_f1_when_both_tags_fire(client, monkeypatch):
+    _patch_client(
+        monkeypatch, "jev", "ask_many", lambda state, questions: dict.fromkeys(questions, 0.9)
+    )
+    _patch_client(
+        monkeypatch,
+        "jev",
+        "choose",
+        lambda *_: JevChoice(choice="access", confidence=0.9, probabilities={}),
+    )
+    resp = client.post(
+        "/v1/optimize-category-description",
+        json={
+            "target_slug": "security",
+            "initial_description": "Security issues.",
+            "categories": _base_categories(),
+            "val_cases": [_case(f"s{i}", "GuardDuty", "Malware", "security") for i in range(3)],
+            "mode": "eval_only",
+            "min_confidence": 0.65,
+            "min_tag_score": 0.65,
+            "max_tags": 3,
+        },
+    )
+    assert resp.status_code == 200
+    metrics = resp.json()["baseline_metrics"]
+    assert (metrics["target_f1"], metrics["min_f1"]) == (0.0, 0.0)
+
+
 def test_generate_category_seeds(client, monkeypatch):
     prompts_seen: list[str] = []
 

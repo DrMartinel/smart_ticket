@@ -747,6 +747,30 @@ def test_a_route_into_a_category_not_routable_goes_to_hitl_review():
     )
 
 
+@pytest.mark.parametrize(
+    ("doubt", "reason"),
+    [
+        ({"retrieval.rerank_total": 0.0}, ReasonCode.RETRIEVAL_FLOOR),
+        ({"classification.category_confidence": 0.1}, ReasonCode.TAG_NOT_ROUTABLE),
+        ({"policy.agent_handoff_reason": "agent_tool_failed"}, ReasonCode.AGENT_TOOL_FAILED),
+    ],
+)
+def test_a_doubt_does_not_route_a_category_held_back_from_routing(doubt, reason):
+    categories = CategorySet(
+        categories=tuple(category(s, is_routable=s != "network") for s in SEEDED)
+    )
+    d = Router(TH).route(good_signals(**doubt), route_proposal(), categories)
+    assert (d.branch, d.reason_code, d.tags) == (Branch.HITL, reason, ["network"])
+
+
+def test_a_degraded_run_does_not_route_a_category_held_back_from_routing():
+    categories = CategorySet(
+        categories=tuple(category(s, is_routable=s != "network") for s in SEEDED)
+    )
+    d = Router(TH).degraded(good_signals(), ReasonCode.ALL_LLM_DOWN, categories)
+    assert (d.branch, d.reason_code) == (Branch.HITL, ReasonCode.ALL_LLM_DOWN)
+
+
 def test_the_category_is_jevs_choice_not_the_highest_score():
     signals = good_signals()
     signals.classification = ClassificationSignals(

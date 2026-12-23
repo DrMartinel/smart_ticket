@@ -68,7 +68,8 @@ def ticket_tags(
     return [TagScore(choice.category, choice.confidence), *kept][:max_tags]
 
 
-def _jev_state(subject: str, body: str, page_title: str | None) -> dict[str, Any]:
+def jev_state(subject: str, body: str, page_title: str | None) -> dict[str, Any]:
+    """What Jev reads about a ticket."""
     state: dict[str, Any] = {"ticket": {"subject": subject, "body": body}}
     if page_title is not None:
         state["page"] = {"title": page_title}
@@ -90,7 +91,7 @@ class JevCategoryClassifier:
         """Raises on any failure, and on a choice that is not one of `categories`."""
 
         answer = clients.jev.choose(
-            _jev_state(subject, body, page_title), _QUESTION_ID, category_question(categories)
+            jev_state(subject, body, page_title), _QUESTION_ID, category_question(categories)
         )
         return CategoryChoice(answer.choice, answer.confidence)
 
@@ -104,9 +105,7 @@ class JevCategoryClassifier:
     ) -> dict[str, float]:
         """Each category's yes/no score, from one request. Raises on any failure."""
 
-        return clients.jev.ask_many(
-            _jev_state(subject, body, page_title), tag_questions(categories)
-        )
+        return clients.jev.ask_many(jev_state(subject, body, page_title), tag_questions(categories))
 
 
 # --- The classifier, built once when this module is imported (no I/O) --------
