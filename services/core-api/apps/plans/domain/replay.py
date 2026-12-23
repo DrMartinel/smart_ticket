@@ -10,8 +10,9 @@ from datetime import datetime
 from typing import Any
 
 from apps.plans.domain.beliefs import ResourceBeliefs
+from apps.plans.domain.coverage import coverage_of
 from apps.plans.domain.goals import GOALS
-from apps.plans.domain.selection import PlanSpec
+from apps.plans.domain.selection import PlanSpec, may_act_on
 from apps.plans.domain.vocabulary import Split
 
 
@@ -57,12 +58,22 @@ class Case:
             simulated=bool(raw.get("simulated")),
             held_by_security=bool(raw.get("held_by_security")),
             resources=tuple(
-                ResourceBeliefs(r["resource_id"], r["project_id"], r["kind"], r["values"])
+                ResourceBeliefs(
+                    r["resource_id"],
+                    r["project_id"],
+                    r["kind"],
+                    r["values"],
+                    start_requested=bool(r.get("start_requested")),
+                )
                 for r in raw["resources"]
             ),
             started=frozenset(raw.get("started", ())),
             solved=bool(raw.get("solved")),
         )
+
+    def is_fixed_by(self, resource_id: str) -> bool:
+        """Whether staff fixed the ticket by starting the resource."""
+        return self.solved and resource_id in self.started
 
     def is_positive(self, plan: PlanSpec) -> bool:
         """Whether staff fixed it by doing what the plan's goal does to a resource the goal is
@@ -71,6 +82,13 @@ class Case:
         return self.solved and any(
             r.resource_id in self.started and r.kind == goal.kind.value and goal.confirmed(r)
             for r in self.resources
+        )
+
+    def is_reachable(self, plan: PlanSpec) -> bool:
+        """Whether staff did what the plan's goal does to a resource the fixed guards let a plan
+        act on."""
+        return self.solved and any(
+            r.resource_id in self.started and may_act_on(plan.goal, r) for r in self.resources
         )
 
 
@@ -93,6 +111,8 @@ class Score:
     misses: int = 0
     false_fire_tickets: tuple[str, ...] = ()
     miss_tickets: tuple[str, ...] = ()
+    # Cases a plan with no context would have got wrong.
+    counterexamples: int = 0
 
     @property
     def precision(self) -> float | None:
@@ -102,9 +122,10 @@ class Score:
     def recall(self) -> float | None:
         return self.true_fires / self.positives if self.positives else None
 
-    def key(self) -> tuple[int, int]:
-        """Order for keeping a revision: fewer false fires first, then more true fires."""
-        return (-self.false_fires, self.true_fires)
+    def key(self) -> tuple[bool, int, int]:
+        """Order for keeping a revision: one that fires rightly at all, then fewer false fires,
+        then more true fires."""
+        return (self.true_fires > 0, -self.false_fires, self.true_fires)
 
     def as_json(self) -> dict[str, Any]:
         out = asdict(self)
@@ -116,14 +137,17 @@ class Score:
 
 def score(plan: PlanSpec, cases: Sequence[Case], bounds: Mapping[str, float]) -> Score:
     """How the plan's fires on `cases` compare with what staff did."""
-    true_fires = false_fires = misses = positives = 0
+    bare = replace(plan, context=())
+    true_fires = false_fires = misses = positives = counterexamples = 0
     false_tickets: list[str] = []
     miss_tickets: list[str] = []
     for case in cases:
         hit = fire(plan, case, bounds)
         positive = case.is_positive(plan)
         positives += positive
-        if hit is not None and case.solved and hit in case.started:
+        unguarded = fire(bare, case, bounds)
+        counterexamples += unguarded is not None and not case.is_fixed_by(unguarded)
+        if hit is not None and case.is_fixed_by(hit):
             true_fires += 1
         elif hit is not None:
             false_fires += 1
@@ -140,6 +164,7 @@ def score(plan: PlanSpec, cases: Sequence[Case], bounds: Mapping[str, float]) ->
         misses,
         tuple(false_tickets),
         tuple(miss_tickets),
+        counterexamples,
     )
 
 
@@ -151,6 +176,18 @@ def impacts(plan: PlanSpec, cases: Sequence[Case], bounds: Mapping[str, float]) 
         without = replace(plan, context=plan.context[:i] + plan.context[i + 1 :])
         out.append(sum(fire(without, c, bounds) != f for c, f in zip(cases, full, strict=True)))
     return out
+
+
+def covered_by(
+    plan: PlanSpec, cases: Sequence[Case], bounds: Mapping[str, float], floor: int
+) -> dict[str, list[str]]:
+    """What the plan's correct fires on `cases` cover, each kind of value seen `floor` times."""
+    fixed = []
+    for case in cases:
+        hit = fire(plan, case, bounds)
+        if hit is not None and case.is_fixed_by(hit):
+            fixed += [r for r in case.resources if r.resource_id == hit]
+    return coverage_of(fixed, bounds, floor)
 
 
 @dataclass

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import StrEnum
 
 from apps.core.errors import CodedError
@@ -39,6 +40,16 @@ class IntentionState(StrEnum):
     OUTCOME_UNKNOWN = "outcome_unknown"
 
 
+# The states that end with a person having to look.
+FAILED_STATES = frozenset(
+    {
+        IntentionState.GOAL_NOT_REACHED,
+        IntentionState.SEND_FAILED,
+        IntentionState.OUTCOME_UNKNOWN,
+    }
+)
+
+
 class Skip(StrEnum):
     """Why a ticket's handoff cues started no live intention."""
 
@@ -47,6 +58,7 @@ class Skip(StrEnum):
     SECURITY_HOLD = "security_hold"
     MASS_INCIDENT = "mass_incident"
     CUES_NOT_DONE = "cues_not_done"
+    CUES_STALE = "cues_stale"
     NO_PLAN_APPLIES = "no_plan_applies"
     PLAN_AMBIGUOUS = "plan_ambiguous"
 
@@ -74,6 +86,67 @@ class LoopStop(StrEnum):
     DRAFTER_FAILED = "drafter_failed"
 
 
+class TestOutcome(StrEnum):
+    """How a version's newest test on past tickets came out."""
+
+    __test__ = False
+
+    NONE = "none"
+    PASSED = "passed"
+    # It made no mistake; there are too few past tickets to prove it.
+    MORE_TICKETS = "more_tickets"
+    FAILED = "failed"
+
+
+class Told(StrEnum):
+    """What the people behind a watching version were last told about it."""
+
+    READY = "ready"
+    WRONG = "wrong"
+
+
+class LiveBlocker(StrEnum):
+    """What still keeps a shadow version from being turned live."""
+
+    SHADOW_DAYS = "shadow_days"
+    FEW_MATCHES = "few_matches"
+    WRONG_PICKS = "wrong_picks"
+    RUNBOOK_OFF = "runbook_off"
+
+
+@dataclass(frozen=True)
+class ShadowRecord:
+    """A shadow version's picks on resolved real tickets against what staff did."""
+
+    right: int
+    wrong_tickets: list[str]
+    needed: int
+
+
+@dataclass(frozen=True)
+class Preview:
+    """What a context would have done on past tickets, the final test's left out."""
+
+    problems: list[str]
+    tickets: int = 0
+    right: int = 0
+    wrong: int = 0
+    missed: int = 0
+    wrong_tickets: tuple[str, ...] = ()
+    # Conditions, by position, that change the answer on too few tickets to be kept.
+    idle: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class LiveResults:
+    """How a version's live runs ended."""
+
+    started: int
+    worked: int
+    needs_person: int
+    running: int
+
+
 class PlanRefusal(StrEnum):
     NOT_FOUND = "plan_not_found"
     EXISTS = "plan_exists"
@@ -82,11 +155,14 @@ class PlanRefusal(StrEnum):
     NOT_SHADOW = "plan_not_shadow"
     NOT_RETIRABLE = "plan_not_retirable"
     SHADOW_TOO_SHORT = "plan_shadow_too_short"
+    SHADOW_UNPROVEN = "plan_shadow_unproven"
     REPLAY_FAILED = "plan_replay_failed"
     REASON_REQUIRED = "plan_reason_required"
     RUNBOOK_INVALID = "plan_runbook_invalid"
     LOOP_RUNNING = "plan_loop_running"
     CANNOT_OPERATE = "plan_cannot_operate"
+    RIVAL_LIVE = "plan_rival_live"
+    NOT_TAKEABLE = "plan_not_takeable"
 
 
 class PlanError(CodedError):

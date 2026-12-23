@@ -49,10 +49,11 @@ export const REASON_TEXT: Record<ReasonCode, string> = {
   agent_guard_unmet: "The assistant could not back its answer with what it had checked, so it stopped and passed the request to a person.",
   agent_decision_low_confidence: "The assistant was not sure enough of its next step, so it stopped and passed the request to a person.",
   agent_unresolved: "The assistant could not resolve the problem with its tools and the knowledge base, so it offered the person a ticket.",
-  runbook_goal_not_reached: "A runbook plan acted on its own, but checking again showed the problem was not fixed, so a person must look.",
-  runbook_send_failed: "A runbook plan tried to act on its own, but the cloud refused or could not be reached, so a person must look.",
-  runbook_outcome_unknown: "A runbook plan acted on its own, but the cloud's answer was lost, so a person must check what happened.",
-  plan_ambiguous: "More than one runbook plan or resource matched, so none acted on its own.",
+  runbook_goal_not_reached: "An automatic fix was sent, but the server could not be confirmed running, so a person must look.",
+  runbook_send_failed: "An automatic fix could not be sent, so a person must look.",
+  runbook_outcome_unknown: "An automatic fix may have been sent, but its result is unknown, so a person must check what happened.",
+  runbook_plan_paused: "An automatic fix failed several times in a row, so its plan stopped itself.",
+  plan_ambiguous: "More than one automatic fix or server matched, so nothing was started.",
 };
 
 export const INTENT_LABEL: Record<string, string> = {

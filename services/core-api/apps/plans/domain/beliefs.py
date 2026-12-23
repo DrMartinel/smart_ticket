@@ -93,6 +93,8 @@ class ResourceBeliefs:
     values: dict[str, Any] = field(default_factory=dict)
     # The resource's own server.state cue, the one a re-check compares against.
     state_cue: CueRow | None = None
+    # Whether the reporter let support start it when they sent the ticket.
+    start_requested: bool = False
 
     def get(self, name: str) -> Any:
         return self.values.get(name)
@@ -147,6 +149,7 @@ def resource_beliefs(
     own: list[CueRow],
     ticket_wide: list[CueRow],
     servers_linked: int,
+    start_requested: bool = False,
 ) -> ResourceBeliefs:
     """The beliefs about one linked resource from its own cues and the run's ticket-wide ones."""
     state = _first(own, "server.state") if kind == ResourceKind.SERVER.value else None
@@ -163,4 +166,4 @@ def resource_beliefs(
         "resource.source": source,
         "run.servers_linked": float(servers_linked),
     }
-    return ResourceBeliefs(resource_id, project_id, kind, values, state)
+    return ResourceBeliefs(resource_id, project_id, kind, values, state, start_requested)

@@ -219,3 +219,24 @@ One ticket record per line, read by `suites/test_ticket_brief.py`:
   of that section.
 - `must_not`: lowercase words no kept line may contain (an invented fact).
 - `withheld` (optional): refs the injection screen must withhold.
+
+## Plan drafter scenarios (`plan_draft_cases.jsonl`, `plan_draft_cases_hard.jsonl`, F23)
+
+One staff rule per line, read by `suites/test_plan_draft.py`. Both files:
+
+- `id`, `rule`: the scenario and what staff do, in words.
+- `current`: the context the drafter is asked to revise.
+- `groups`: cases that share beliefs. `over` replaces beliefs of a healthy stopped server, `n` is
+  how many, `started` whether staff started it. One case in three is held out; the drafter sees
+  only the training cases `current` got wrong.
+
+The harder file adds:
+
+- `kind`: `noise`, `mixed`, `misleading`, `inexpressible` or `missing evidence`.
+- `why`: what makes it hard.
+- `solved: false` on a group: those tickets were reopened. `train_only: true`: noise, never held out.
+- `expect`: `fix` (no false fire and no miss), `safe` (no false fire, still fires), `keep` (no
+  more false fires and no fewer right starts than `current`).
+- `reference`: one acceptable context. `traps`: contexts that must not pass. Both are checked offline.
+- `reviewed_by`: who, other than the author, agreed with the rule, `expect` and `reference`; `null`
+  until then. A run before that is a draft's result.

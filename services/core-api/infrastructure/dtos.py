@@ -771,6 +771,13 @@ class PlanFailure(BaseModel):
     resources: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class PlanSuccess(BaseModel):
+    """Training cases the current context got right, as the beliefs about the resource it chose."""
+
+    cases: int = Field(ge=1)
+    beliefs: dict[str, Any] = Field(default_factory=dict)
+
+
 class PlanDraftRequest(BaseModel):
     goal: str
     goal_meaning: str
@@ -780,6 +787,7 @@ class PlanDraftRequest(BaseModel):
     current_context: list[dict[str, Any]] = Field(default_factory=list)
     train_score: dict[str, Any] = Field(default_factory=dict)
     failures: list[PlanFailure] = Field(default_factory=list)
+    successes: list[PlanSuccess] = Field(default_factory=list)
     lint_problems: list[str] = Field(default_factory=list)
 
 

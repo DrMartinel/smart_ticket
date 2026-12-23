@@ -1,5 +1,6 @@
 "use client";
 
+import { SectionTabs } from "@/components/TabNav";
 import { Page, PageHeader } from "@/components/ui/page-header";
 import { LoadingState } from "@/components/ui/states";
 
@@ -146,12 +147,13 @@ export default function RunbooksPage() {
 
   return (
     <Page width="record" className="flex flex-col gap-4">
+      <SectionTabs className="mb-1" />
       <PageHeader
         className="mb-2"
         eyebrow="Admin / Settings"
         vi="Danh mục runbook"
         title="Runbook catalog"
-        description={<>A runbook always needs a person's approval on each ticket. A change here is live as soon as you save it; runs already queued won't use the old version.</>}
+        description={<>A person runs each runbook, except where a live plan runs it automatically (see Plans). Changes apply as soon as you save; runs already queued won't use the old version.</>}
         actions={
       <>
       {admin && (

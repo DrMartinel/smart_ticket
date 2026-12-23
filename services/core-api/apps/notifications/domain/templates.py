@@ -264,6 +264,18 @@ DEFAULTS |= {
         VI: ("Bạn đã chuyển sang {{notice.detail}}", "{{notice.actor}}: {{notice.reason}}"),
         EN: ("You moved to {{notice.detail}}", "{{notice.actor}}: {{notice.reason}}"),
     },
+    E.PLAN_PAUSED: {
+        VI: ("Kế hoạch tự động đã tự dừng", "{{notice.message}}"),
+        EN: ("An automatic plan stopped itself", "{{notice.message}}"),
+    },
+    E.PLAN_PROGRESS: {
+        VI: ("Kế hoạch tự động cần bạn quyết định", "{{notice.message}}"),
+        EN: ("An automatic plan needs your decision", "{{notice.message}}"),
+    },
+    E.PLAN_NEEDS_PERSON: {
+        VI: ("Tự động khắc phục cần người xử lý: {{ticket.id}}", "{{notice.message}}"),
+        EN: ("Automatic fix needs a person: {{ticket.id}}", "{{notice.message}}"),
+    },
     E.INFRA_CHANGE_ON_YOUR_RESOURCE: {
         VI: (
             "Bộ phận hỗ trợ đã thay đổi {{notice.message}} ({{ticket.id}})",

@@ -687,12 +687,17 @@ class PlansThresholds(BaseModel):
     # Runbook plans (F23, ADR-0079): when a live plan may act again, when its goal is checked,
     # the shadow period, the approval floors and the offline loop's limits.
     recent_run_minutes: int = Field(ge=1)
+    max_cue_age_minutes: int = Field(ge=1)
     recheck_delay_seconds: int = Field(ge=0)
     shadow_days: int = Field(ge=0)
     goal_check_timeout_minutes: int = Field(ge=1)
+    max_failures_in_a_row: int = Field(ge=1)
     min_precision: float = Field(gt=0, le=1)
     min_true_fires: int = Field(ge=1)
+    min_counterexamples: int = Field(ge=1)
+    min_shadow_results: int = Field(ge=1)
     min_predicate_impact: int = Field(ge=1)
+    min_covered_starts: int = Field(ge=1)
     max_predicates: int = Field(ge=1)
     max_rounds: int = Field(ge=1)
     holdout_fraction: float = Field(gt=0, lt=1)
@@ -700,6 +705,7 @@ class PlansThresholds(BaseModel):
     history_days: int = Field(ge=1)
     max_cases: int = Field(ge=1)
     max_failures_shown: int = Field(ge=1)
+    max_successes_shown: int = Field(ge=1)
     loop_timeout_minutes: int = Field(ge=1)
     # The only numbers a context may compare a number belief with (BR-F23-03).
     bounds: dict[str, float]

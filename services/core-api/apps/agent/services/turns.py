@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from typing import Any, cast
@@ -501,11 +502,15 @@ class AgentTurns:
             ticket_intake.queue(ticket)
 
     def open_ticket(
-        self, user: User, turn_id: uuid.UUID, ticket_in: TicketIn | None = None
+        self,
+        user: User,
+        turn_id: uuid.UUID,
+        ticket_in: TicketIn | None = None,
+        support_may_start: Sequence[str] = (),
     ) -> AgentTurn:
         """Opens the ticket a turn offers its person, once however often it is asked
         (FR-F15-016): with the subject and body they sent, else the model's draft, else the
-        turn's message (ADR-0059)."""
+        turn's message (ADR-0059); keeps which prepared starts they let support carry out."""
         with transaction.atomic():
             turn = (
                 AgentTurn.objects.of_user(user)
@@ -527,6 +532,8 @@ class AgentTurns:
             if ticket_in is None and turn.has_ticket_draft():
                 subject, body = turn.ticket_draft()
                 ticket_in = TicketIn(subject=subject, body=body)
+            turn.support_may_start = [s for s in turn.prepared_starts() if s in support_may_start]
+            turn.save(update_fields=["support_may_start"])
             ticket = self._open_ticket(turn, reason, origin, ticket_in)
             AuditLog.objects.record(
                 "agent_handoff_ticket_requested",
@@ -538,6 +545,7 @@ class AgentTurns:
                     "drafted": turn.has_ticket_draft(),
                     "edited": ticket_in is not None
                     and (ticket_in.subject, ticket_in.body) != turn.ticket_draft(),
+                    "support_may_start": turn.support_may_start,
                     **origin,
                 },
             )

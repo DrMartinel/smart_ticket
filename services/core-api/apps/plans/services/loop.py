@@ -1,11 +1,14 @@
 """The offline loop: harvest resolved tickets, split them, have ai-engine draft a context from
-training failures, lint and replay it, keep a revision only when validation improves, and stop
-at the round cap or the first round without gain; the result is a draft version (BR-F23-12)."""
+training cases, lint and replay it, keep a revision only when validation improves, or ties while
+training improves, and stop at the round cap or the first round without gain; the result is a
+draft version (BR-F23-12)."""
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
+from collections import Counter
 from datetime import timedelta
 from typing import Any
 
@@ -31,15 +34,16 @@ from apps.plans.models import Plan, PlanLoopRun
 from apps.plans.services.history import history
 from apps.plans.services.plans import plans
 from infrastructure.ai_engine import AIEngineUnavailable, ai_engine
-from infrastructure.dtos import PlanBeliefOption, PlanDraftRequest, PlanFailure
+from infrastructure.dtos import PlanBeliefOption, PlanDraftRequest, PlanFailure, PlanSuccess
 
 logger = logging.getLogger(__name__)
 
 GOAL_MEANING = {
     Goal.SERVER_RUNNING: (
         "A server the requester's ticket is about is SHUTOFF and should be running; the plan "
-        "starts it. Code already requires server.status SHUTOFF and a danger verdict, so the "
-        "context only adds what must also hold for starting it to be the right fix."
+        "starts it. Code already requires server.status SHUTOFF, a danger verdict, no fault, the "
+        "host up and a server the reporter named or picked, so the context only adds what must "
+        "also hold for starting it to be the right fix."
     ),
 }
 
@@ -66,7 +70,11 @@ class PlanLoops:
                 state=LoopState.FAILED.value, error="timed out", finished_at=timezone.now()
             )
             if unfinished.exists():
-                raise PlanError(409, PlanRefusal.LOOP_RUNNING, "a loop is already running")
+                raise PlanError(
+                    409,
+                    PlanRefusal.LOOP_RUNNING,
+                    "this plan is already being improved: wait for it to finish",
+                )
             run = PlanLoopRun.objects.create(
                 code=code,
                 goal=goal.value,
@@ -116,7 +124,7 @@ class PlanLoops:
             spec = self.spec(run, pruned)
             s_train, s_val = score(spec, train, bounds), score(spec, validation, bounds)
             run.rounds.append({**self.round_row(0, pruned, s_train, s_val), "pruned": True})
-            if s_val.key() >= best_val.key():
+            if (s_val.key(), s_train.key()) >= (best_val.key(), best_train.key()):
                 best, best_train, best_val = pruned, s_train, s_val
             spec = self.spec(run, best)
         problems: list[str] = []
@@ -146,11 +154,11 @@ class PlanLoops:
                 }
             )
             current, current_train = proposed, s_train
-            if s_val.key() <= best_val.key():
+            if (s_val.key(), s_train.key()) <= (best_val.key(), best_train.key()):
                 stop = LoopStop.NO_GAIN
                 break
-            best, best_val = proposed, s_val
-            if s_val.false_fires == 0 and s_val.misses == 0:
+            best, best_train, best_val = proposed, s_train, s_val
+            if s_val.false_fires == s_val.misses == s_train.false_fires == 0:
                 stop = LoopStop.PERFECT
                 break
         self.finish(run, stop, best)
@@ -168,7 +176,7 @@ class PlanLoops:
                 return
             run.stop, run.best_context, run.state = stop.value, best, LoopState.DONE.value
             run.finished_at = timezone.now()
-            reason = f"offline loop {run.id}: {stop.value}"
+            reason = "Suggested from past tickets"
             exists = Plan.objects.filter(code=run.code).exists()
             if exists and best != list(run.base_context):
                 run.result_plan = plans.new_version(
@@ -222,15 +230,13 @@ class PlanLoops:
         spec: PlanSpec,
         problems: list[str],
     ) -> PlanDraftRequest:
-        """What the drafter reads: the belief catalog, the current context, and training failures
-        as beliefs only (never ticket text)."""
+        """What the drafter reads: the belief catalog, the current context, and the training
+        cases it got right and wrong as beliefs only (never ticket text)."""
         caps = settings.THRESHOLDS.plans
         failures: list[PlanFailure] = []
         for case in train:
             hit = fire(spec, case, caps.bounds)
-            wrong = (hit is not None and not (case.solved and hit in case.started)) or (
-                hit is None and case.is_positive(spec)
-            )
+            wrong = not case.is_fixed_by(hit) if hit is not None else case.is_reachable(spec)
             if not wrong:
                 continue
             failures.append(
@@ -259,8 +265,25 @@ class PlanLoops:
             current_context=context,
             train_score=train_score.as_json(),
             failures=failures,
+            successes=self.successes(spec, train),
             lint_problems=problems,
         )
+
+    @staticmethod
+    def successes(spec: PlanSpec, train: list[Case]) -> list[PlanSuccess]:
+        """The distinct beliefs `spec` fired on correctly in `train`, the most common first."""
+        caps = settings.THRESHOLDS.plans
+        found: Counter[str] = Counter()
+        for case in train:
+            hit = fire(spec, case, caps.bounds)
+            if hit is None or not case.is_fixed_by(hit):
+                continue
+            values = next(r.values for r in case.resources if r.resource_id == hit)
+            found[json.dumps(values, sort_keys=True)] += 1
+        return [
+            PlanSuccess(cases=n, beliefs=json.loads(values))
+            for values, n in found.most_common(caps.max_successes_shown)
+        ]
 
 
 plan_loops = PlanLoops()

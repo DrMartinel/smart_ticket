@@ -21,8 +21,15 @@ from apps.plans.models import PlanIntention
 from apps.tickets.models import Ticket
 
 
-def beliefs_of(run: CueRun) -> list[ResourceBeliefs]:
-    """The verified beliefs about each resource `run` linked, in link order."""
+def starts_allowed(ticket: Ticket) -> frozenset[str]:
+    """The servers the reporter let support start when they sent the ticket from the chat."""
+    turn = ticket.agent_turn
+    return frozenset(turn.support_may_start) if turn is not None else frozenset()
+
+
+def beliefs_of(run: CueRun, requested: frozenset[str]) -> list[ResourceBeliefs]:
+    """The verified beliefs about each resource `run` linked, in link order; the reporter let
+    support start the `requested` ones."""
     resources = sorted(run.resources.all(), key=lambda r: r.seq)
     cues = sorted(run.cues.all(), key=lambda c: c.seq)
     ticket_wide: list[CueRow] = [
@@ -38,6 +45,7 @@ def beliefs_of(run: CueRun) -> list[ResourceBeliefs]:
             [(c.template, c.status, c.evidence) for c in cues if c.resource_id == r.id],
             ticket_wide,
             servers,
+            r.resource_id in requested,
         )
         for r in resources
     ]
@@ -59,7 +67,8 @@ class History:
     def started(self, ticket_ids: list[uuid.UUID]) -> dict[uuid.UUID, frozenset[str]]:
         """The servers started for each ticket that count as the right fix: a person's start by
         the audit trail, or a live plan's start whose goal check read `cleared` and that no
-        person changed again afterwards."""
+        person changed again afterwards: for the ticket at any time, or without it or for
+        another one until the ticket was resolved."""
         rows = AuditLog.objects.filter(
             ticket_id__in=ticket_ids, event="infra_change", actor_type="human"
         ).values_list("ticket_id", "payload", "occurred_at")
@@ -72,18 +81,25 @@ class History:
             changed[(ticket_id, target)].append(at)
             if p.get("change") == "start" and p.get("outcome") == "done":
                 found[ticket_id].add(target)
-        verified = PlanIntention.objects.filter(
-            ticket_id__in=ticket_ids,
-            mode=IntentionMode.LIVE.value,
-            state=IntentionState.SUCCEEDED.value,
-        ).values_list("ticket_id", "resource_id", "checked_at")
-        for ticket_id, resource_id, checked_at in verified:
-            later = [
-                at
-                for at in changed[(ticket_id, resource_id)]
-                if checked_at is None or at > checked_at
+        verified = list(
+            PlanIntention.objects.filter(
+                ticket_id__in=ticket_ids,
+                mode=IntentionMode.LIVE.value,
+                state=IntentionState.SUCCEEDED.value,
+            ).values_list("ticket_id", "resource_id", "checked_at", "ticket__resolved_at")
+        )
+        # A customer's own change names no ticket.
+        anywhere: dict[str, list[datetime]] = defaultdict(list)
+        servers = {resource_id for _, resource_id, _, _ in verified}
+        for target, at in AuditLog.objects.filter(
+            event="infra_change", actor_type="human", payload__target_id__in=servers
+        ).values_list("payload__target_id", "occurred_at"):
+            anywhere[target].append(at)
+        for ticket_id, resource_id, checked_at, resolved_at in verified:
+            times = changed[(ticket_id, resource_id)] + [
+                at for at in anywhere[resource_id] if resolved_at is None or at <= resolved_at
             ]
-            if not later:
+            if not any(checked_at is None or at > checked_at for at in times):
                 found[ticket_id].add(resource_id)
         return {t: frozenset(found.get(t, ())) for t in ticket_ids}
 
@@ -101,6 +117,7 @@ class History:
         )
         tickets = list(
             Ticket.objects.filter(resolved_at__isnull=False, created_at__gte=since)
+            .select_related("agent_turn")
             .annotate(handoff_run=Subquery(latest_run))
             .filter(handoff_run__isnull=False)
             .order_by("-created_at")[: caps.max_cases]
@@ -123,7 +140,7 @@ class History:
                 incident=str(t.incident_id) if t.incident_id else None,
                 simulated=t.is_simulated,
                 held_by_security=t.id in held,
-                resources=tuple(beliefs_of(runs[t.handoff_run])),
+                resources=tuple(beliefs_of(runs[t.handoff_run], starts_allowed(t))),
                 started=started[t.id],
                 solved=t.reopened_count == 0,
             )

@@ -194,7 +194,7 @@ class AIEngineClient:
             raise AIEngineUnavailable(str(e)) from e
 
     def plan_draft(self, request: PlanDraftRequest) -> PlanDraftResponse:
-        """A drafted plan context from training failures (F23). Raises `AIEngineUnavailable` on
+        """A drafted plan context from training cases (F23). Raises `AIEngineUnavailable` on
         any failure; `AIEngineModelFailed` when the model wrote no valid draft."""
         try:
             return PlanDraftResponse.model_validate(

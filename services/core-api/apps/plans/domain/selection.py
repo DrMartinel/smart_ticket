@@ -1,15 +1,36 @@
-"""Plan selection: the fixed safety guards, then the one plan whose goal and whole context hold on
-one resource's verified beliefs (F23 BR-F23-04, BR-F23-05). Pure: no I/O."""
+"""Plan selection: the fixed safety guards on the ticket and on each resource, then the one plan
+whose goal and whole context hold on one resource's verified beliefs (F23 BR-F23-04, BR-F23-05).
+Pure: no I/O."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from apps.infra.domain.vocabulary import ResourceSource
 from apps.plans.domain.beliefs import ResourceBeliefs
+from apps.plans.domain.coverage import Coverage, is_covered
 from apps.plans.domain.goals import GOALS
 from apps.plans.domain.predicates import Predicate
 from apps.plans.domain.vocabulary import Goal, PlanState, Skip
+
+# The ways a run links a resource because the ticket is about it.
+ASKED_ABOUT = frozenset(
+    {ResourceSource.PICKED.value, ResourceSource.NAMED.value, ResourceSource.HELP_BOX.value}
+)
+
+
+def may_act_on(goal: Goal, beliefs: ResourceBeliefs) -> bool:
+    """The fixed safety guards on one resource: the ticket is about it, its reporter let
+    support make the goal's change on it, the goal is confirmed on it and it is verified safe to act on."""
+    spec = GOALS[goal]
+    return (
+        beliefs.kind == spec.kind.value
+        and beliefs.get("resource.source") in ASKED_ABOUT
+        and spec.requested(beliefs)
+        and spec.confirmed(beliefs)
+        and spec.safe(beliefs)
+    )
 
 
 @dataclass(frozen=True)
@@ -22,14 +43,17 @@ class PlanSpec:
     state: PlanState
     context: tuple[Predicate, ...]
     runbook_runnable: bool
+    # What the plan's correct starts covered when it was approved; None for a version nobody
+    # approved, which replays without it.
+    covered: Coverage | None = None
 
     def applies_to(self, beliefs: ResourceBeliefs, bounds: Mapping[str, float]) -> bool:
-        """Whether the goal is confirmed and every predicate holds on `beliefs`."""
-        goal = GOALS[self.goal]
+        """Whether the plan may act on the resource, every predicate holds on `beliefs`, and its
+        history covers them."""
         return (
-            beliefs.kind == goal.kind.value
-            and goal.confirmed(beliefs)
+            may_act_on(self.goal, beliefs)
             and all(p.holds(beliefs, bounds) for p in self.context)
+            and (self.covered is None or is_covered(beliefs, self.covered, bounds))
         )
 
 
@@ -42,6 +66,8 @@ class Guards:
     held_by_security: bool
     in_incident: bool
     cues_done: bool
+    # The cues were read within `plans.max_cue_age_minutes`.
+    cues_fresh: bool
     # Resources with a plan intention within `plans.recent_run_minutes`.
     recently_run: frozenset[str] = frozenset()
 
@@ -62,7 +88,7 @@ class Selection:
 
 
 def guard(guards: Guards) -> Skip | None:
-    """The first fixed safety guard that fails, or None; the flag is not one of them."""
+    """The first fixed safety guard on the ticket that fails, or None; the flag is not one of them."""
     if not guards.ticket_open:
         return Skip.TICKET_NOT_OPEN
     if guards.held_by_security:
@@ -71,6 +97,8 @@ def guard(guards: Guards) -> Skip | None:
         return Skip.MASS_INCIDENT
     if not guards.cues_done:
         return Skip.CUES_NOT_DONE
+    if not guards.cues_fresh:
+        return Skip.CUES_STALE
     return None
 
 

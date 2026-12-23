@@ -24,6 +24,12 @@ class PlanVersionIn(Schema):
     reason: str = Field(max_length=2000)
 
 
+class PlanPreviewIn(Schema):
+    goal: Goal
+    runbook: str = Field(min_length=1, max_length=64)
+    context: list[dict[str, Any]]
+
+
 class PlanReasonIn(Schema):
     reason: str = Field(max_length=2000)
 

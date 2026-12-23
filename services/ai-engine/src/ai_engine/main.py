@@ -301,7 +301,7 @@ def classify_batch_endpoint(req: ClassifyBatchRequest) -> ClassifyBatchResponse:
 
 @app.post("/v1/plans/draft", response_model=PlanDraftResponse)
 def plan_draft(req: PlanDraftRequest) -> PlanDraftResponse:
-    """A proposed context for a runbook plan from its training failures (F23, ADR-0079); a 502
+    """A proposed context for a runbook plan from its training cases (F23, ADR-0079); a 502
     when the model wrote no valid draft."""
     try:
         return plan_drafter.draft(req)

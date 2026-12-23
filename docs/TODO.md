@@ -1038,6 +1038,14 @@ AC-F22-01..07 pass, the draft has been checked in a browser, and the eval suite 
 6. ~~Run `plan_draft.v1` through an eval.~~ First run 2026-12-18 (`evals/HISTORY.md`): 8/8 on lint, improvement and exact fix, 3 runs of 3. Its follow-ups (noisy and inexpressible scenarios, a run on real history) are open.
 7. ~~A predicate builder.~~ Done: New version edits the context as rows from `/api/plans/catalog`.
 8. Approve `RB-START-SERVER` in the catalog on the dev database (Admin → Runbooks) and run the loop there once resolved tickets with handoff cues exist; until then no plan can be approved there.
+9. ~~Close the seven gaps the 2026-12-22 check found, with the safety suite (eval plan stage 1).~~ Done 2026-12-22 (ADR-0079's amendment, `apps/plans/tests/test_safety.py`). Four drafter scenarios (pd01, pd03, pd06, pd08) tested rules code now fixes and were replaced; `plan_draft.v1` scored 8/8 on the new set and the changed goal text (2026-12-22, `evals/HISTORY.md`). Decide whether `plans.min_true_fires` should rise from 5: five clean fires still allow a 45% error rate, 60 about 5%.
+10. ~~Eval plan stages 2–6.~~ Run 2026-12-22 (`evals/HISTORY.md`), on synthetic desks and the simulator. Left: someone other than their author reviews `evals/golden/plan_draft_cases_hard.jsonl`, and scenarios `plan_draft.v2` was not written against.
+11. The owner reviews ADR-0079's second amendment, first of all the reporter's tick (BR-F23-15).
+12. Real evidence: about 100 resolved tickets with the tick, then 14 real shadow days with 20 matching picks. No approval is possible on the dev database before that; older tickets carry no tick.
+13. Inconsistent staff block approval: with 1% stray starts about 4 of 43 synthetic desks could approve a plan, with 5% about 1 of 54. Keep `plans.min_precision` at 1.0 or say how stray starts get corrected in history.
+14. Coverage reads each belief alone: a new combination of familiar values is still acted on.
+15. ~~A plan that keeps failing, a test short of tickets, no news when watching ends, edits tried blind.~~ Done 2026-12-23 (ADR-0079's 2026-12-23 amendment). The owner reviews it, and `plans.max_failures_in_a_row` (3).
+16. A stray start by staff can't be marked as one, so it keeps counting against every later plan (point 13). Letting a manager leave a ticket out of the history needs a second person's approval, or it is a way round the floors: the owner decides.
 
 ### Done when
 

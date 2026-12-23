@@ -250,8 +250,7 @@ export default function RolloutPage() {
       </Card>
 
       <p className="text-xs text-muted-foreground">
-        No flag exists for runbooks: they always go to a person (ADR-0006, BR-F9-10). One manager turns a branch on; one manager or
-        security turns it off. Both are instant.
+        runbook_auto lets live runbook plans act without a person; turn it off to stop them all. Every other runbook needs a person. One manager turns a branch on; one manager or security turns it off. Both are instant.
       </p>
 
       <Modal

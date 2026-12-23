@@ -80,6 +80,8 @@ class AgentTicketDraftOut(Schema):
     drafted: bool
     # Whether the chat may still ask for a draft (`POST /turns/{id}/ticket-draft`, ADR-0073).
     draftable: bool = False
+    # The servers the person may let support start with this ticket, by id (F23 BR-F23-15).
+    startable: list[str] = []
 
     @classmethod
     def of(cls, turn: AgentTurn) -> AgentTicketDraftOut:
@@ -89,6 +91,7 @@ class AgentTicketDraftOut(Schema):
             body=body,
             drafted=turn.has_ticket_draft(),
             draftable=turn.ticket_draftable(),
+            startable=turn.prepared_starts(),
         )
 
 

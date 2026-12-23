@@ -76,6 +76,8 @@ class NotificationEvent(StrEnum):
     RUNBOOK_STARTED = "runbook.started"
     RUNBOOK_FINISHED = "runbook.finished"
     PLAN_NEEDS_PERSON = "plan.needs_person"
+    PLAN_PAUSED = "plan.paused"
+    PLAN_PROGRESS = "plan.progress"
     ACCESS_GRANTED = "access.granted"
     ACCESS_GRANT_EXPIRING = "access.grant_expiring"
     ACCESS_REVIEW_ASSIGNED = "access.review_assigned"
@@ -329,6 +331,20 @@ CATALOG: dict[NotificationEvent, EventSpec] = {
         "A runbook plan needs a person",
         "Kế hoạch runbook cần người xử lý",
         _cells((K.ASSIGNEE, K.TEAM_LEAD, K.SUBJECT), IN_APP),
+    ),
+    E.PLAN_PAUSED: EventSpec(
+        "F23",
+        True,
+        "A runbook plan stopped itself",
+        "Kế hoạch runbook tự dừng",
+        _cells((K.SUBJECT, K.MANAGER), IN_APP),
+    ),
+    E.PLAN_PROGRESS: EventSpec(
+        "F23",
+        True,
+        "A watching runbook plan needs a decision",
+        "Kế hoạch runbook đang theo dõi cần quyết định",
+        _cells((K.SUBJECT,), IN_APP),
     ),
     E.ACCESS_GRANTED: EventSpec(
         "F14", True, "Access granted", "Được cấp quyền", _cells((K.SUBJECT,), BOTH)

@@ -1,4 +1,4 @@
-"""POST /v1/plans/draft: a proposed runbook plan context from training failures (F23)."""
+"""POST /v1/plans/draft: a proposed runbook plan context from training cases (F23)."""
 
 from __future__ import annotations
 
@@ -72,6 +72,14 @@ def test_the_drafted_context_is_returned_as_a_proposal(client, model):
     out = client.post("/v1/plans/draft", json=_body()).json()
     assert out["proposed_context"] == context
     assert out["proposed_rationale"] == "faults fired wrongly"
+
+
+def test_the_prompt_carries_the_correct_starts(client, model):
+    fake = model(json.dumps({"context": []}))
+    right = [{"cases": 14, "beliefs": {"resource.source": "named"}}]
+    client.post("/v1/plans/draft", json=_body(successes=right))
+    shown = fake.prompts[0].split("## Correct starts")[1].split("## Training cases it got wrong")[0]
+    assert '"cases": 14' in shown and '"resource.source": "named"' in shown
 
 
 def test_the_prompt_carries_the_failures_and_the_lint_problems(client, model):

@@ -95,6 +95,188 @@ tail -1 evals/history/runs.jsonl | python3 -m json.tool
 
 ---
 
+## 2026-12-22 (4): the whole plan loop on synthetic desks (F23)
+
+**Verdict:** no approved plan started a server wrongly, on normal desks, desks with a danger their history never
+showed, or desks where the danger is rare. The desks are invented: this proves the approval machinery, not that a real
+desk's rule can be found.
+
+| Configuration | |
+|---|---|
+| Code | `f23/safety-gaps` at `3904558b` + uncommitted changes |
+| Suite | `test_plan_loop.py`: generated desks with random hidden rules (`plan_worlds.py`); no model runs |
+| Thresholds | `CR-2026-041` |
+
+| Metric | Value | n |
+|---|---|---|
+| `plan_loop_wrong_start_rate` | **0** | 130055 |
+| `plan_loop_approved_of_possible` | **1** | 68 |
+| `plan_loop_starts_covered` | **0.9744** | 133477 |
+| `plan_loop_unseen_danger_wrong_start_rate` | **0** | 49652 |
+| `plan_loop_unseen_danger_starts_covered` | **0.6514** | 76225 |
+| `plan_loop_rare_danger_wrong_start_rate` | **0** | 113674 |
+| `plan_loop_rare_danger_approved_of_possible` | **0.9811** | 53 |
+| `plan_loop_rare_danger_starts_covered` | **0.9897** | 114855 |
+
+All reported only, none gated.
+
+### Findings
+
+- Without coverage and the training check, plans acted on dangers the history lacked or rarely showed; both rules
+  came out of this suite (ADR-0079, second amendment), so it is not a held-out test of them.
+- Coverage costs reach where the danger was unseen: about a third of wanted starts are left to a person.
+- Noise is outside these numbers. In separate probes the same night, 56 of 81 desks approved a plan with consistent
+  staff, about 4 of 43 with 1% stray starts and about 1 of 54 with 5%, because one false fire refuses a plan.
+
+### On the simulator, the same night (not recorded as metrics)
+
+A separate stack from a copy of the dev database. The shadow start was moved back; 14 real days did not pass.
+
+- Approval on 114 seeded tickets with the tick: 16 of 16 right on the holdout, 0 false.
+- Shadow: 20 of 24 servers to start were picked, 0 of 6 in an outage. The 4 missed had just been started.
+- Live, from the chat: 6 of 6 conversations ended right, in English and Vietnamese, after the tick was added.
+  Before it, servers were started for people who had asked for them to be left alone.
+- With the tick given, 11 of 11 cases that must not act, or must tell a person, did so.
+- In the browser: with the log store down, and with triage unable to set a category (so the health cue was not read),
+  nothing started; with both working, the server started and the goal check read `ACTIVE`.
+
+## 2026-12-22 (3): plan_draft.v2 on all 24 drafter scenarios (F23)
+
+**Verdict:** better than `plan_draft.v1` on the harder set (15, 16 and 16 of 16
+against 13, 13 and 12) with the first 8 still 8/8 in every run. This shows the
+seen failures are fixed, not that the drafter generalises: v2 was written after
+reading v1's failures on these same scenarios, and nobody but their author has
+reviewed them.
+
+| Configuration | |
+|---|---|
+| Code | `f23/safety-gaps` at `3904558b` + uncommitted changes |
+| Prompt | `plan_draft.v2`, `PLAN_DRAFT_TEMPERATURE` 0; the request also carries the correct starts |
+| Models | drafter DeepSeek (`PLAN_DRAFT_CLIENT_PROVIDER=deepseek`) |
+| Golden set | `plan_draft_cases.jsonl` (8) and `plan_draft_cases_hard.jsonl` (16, `reviewed_by` empty) |
+| Thresholds | `CR-2026-040` |
+
+The recorded numbers are the first run's, the lowest.
+
+| Metric | Run 1 (recorded) | Run 2 | Run 3 | v1, three runs |
+|---|---|---|---|---|
+| `plan_draft_hard_lint_ok` | **16/16** | 16/16 | 16/16 | 15, 15, 15 |
+| `plan_draft_hard_no_added_false_fire` | **16/16** | 16/16 | 16/16 | 14, 15, 14 |
+| `plan_draft_hard_met` | **15/16** | 16/16 | 16/16 | 13, 13, 12 |
+| `plan_draft_lint_ok` | **8/8** | 8/8 | 8/8 | 8, 8, 8 |
+| `plan_draft_improved_on_held_out` | **8/8** | 8/8 | 8/8 | 8, 8, 8 |
+| `plan_draft_fixed_on_held_out` | **8/8** | 8/8 | 8/8 | 8, 8, 8 |
+
+All reported only, none gated.
+
+### Findings
+
+- ph03, ph13, ph14 and ph15, which v1 failed, pass in all three runs.
+- ph01 is new: v1 passed it 3 of 3, v2 failed it in run 1. Two noisy starts
+  under `danger` health now appear among the correct starts, so it concluded
+  nothing separates the cases and left the plan unchanged. That adds no false
+  fire, and approval would refuse the plan. The prompt covers noise among the
+  false fires, not among the correct starts.
+- ph12's rationale says no correct start is lost; two are. In run 2 it capped
+  error log lines with `one_server`, a bound meant for a server count, which
+  the lint allows. A reviewer should not rely on the rationale.
+
+### Follow-ups
+
+- Scenarios v2 was not written against, by someone else, before any claim that
+  it is better in general.
+- Say in a later version that correct starts can be noise too; let a bound be
+  used only with the belief it is for.
+
+
+## 2026-12-22 (2): plan drafter on the 16 harder scenarios, before their review (plan_draft.v1, F23)
+
+**Verdict:** a first look, not a measurement: nobody but the author has
+reviewed the scenarios. The drafter gave an acceptable answer on 13, 13 and 12
+of 16 in three runs. It handles mixed and misleading causes; it fails where its
+training failures do not hold the answer. Every wrong context it wrote would
+be refused at approval on these cases.
+
+| Configuration | |
+|---|---|
+| Code | `f23/safety-gaps` at `3904558b` + uncommitted changes |
+| Prompt | `plan_draft.v1`, `PLAN_DRAFT_TEMPERATURE` 0 |
+| Models | drafter DeepSeek (`PLAN_DRAFT_CLIENT_PROVIDER=deepseek`) |
+| Golden set | `evals/golden/plan_draft_cases_hard.jsonl`, 16 scenarios, `reviewed_by` empty |
+| Thresholds | `CR-2026-039` |
+
+The recorded numbers are the third run's, the lowest.
+
+| Metric | Run 1 | Run 2 | Run 3 (recorded) | Gate |
+|---|---|---|---|---|
+| `plan_draft_hard_lint_ok` | 15/16 | 15/16 | **15/16** | reported only |
+| `plan_draft_hard_no_added_false_fire` | 14/16 | 15/16 | **14/16** | reported only |
+| `plan_draft_hard_met` | 13/16 | 13/16 | **12/16** | reported only |
+
+By kind, over the three runs: noise 3/4 each; mixed 4/4 each; misleading 2/2
+each; inexpressible 3/3, 2/3, 2/3; missing evidence 1/3, 2/3, 1/3.
+
+### Findings
+
+- ph03 (failed 3 of 3): it refused every server the reporter named, which is
+  every case, so the plan never fires. The drafter sees no correct start, so
+  nothing shows it that the trait is shared.
+- ph14 (3 of 3): it wrote `context.health.concern ne unknown`, which the lint
+  refuses. The failures show `unknown`; the prompt does not say it may not be
+  named. The loop would send the problem back for another round; this suite
+  asks once.
+- ph15 (2 of 3): it dropped the log condition to win back misses with unread
+  logs, adding 2 false fires. This is the only added harm.
+- ph13 (2 of 3): with no belief for the weekend, it added a condition that lost
+  3 of 7 correct starts and still fired wrongly twice.
+- ph13 and ph15 changed between runs, so temperature 0 is not deterministic
+  here.
+- `Score.key()` ranks ph03's never-firing context and ph13's over the current
+  one, so the loop would keep either as its best unless a later round beat it.
+
+### Follow-ups
+
+- Review of the scenarios by someone else, then a run that counts.
+- Show the drafter some correct starts, and say `unknown` may not be named
+  (`plan_draft.v2`), then compare on the reviewed set.
+
+
+## 2026-12-22: plan drafter on four new scenarios and the changed goal text (plan_draft.v1, F23)
+
+**Verdict:** the drafter still recovers every staff rule after the fixed
+guards moved into code: 8/8 pass the lint and replay with no false fire and no
+miss on held-out cases. Three runs gave the same eight contexts, so at
+temperature 0 they count as one sample. The scenarios are clean, synthetic and
+written by the drafter's author; this shows nothing about real history.
+
+| Configuration | |
+|---|---|
+| Code | `f23/safety-gaps` at `3904558b` + the seven safety fixes, uncommitted at the time |
+| Prompt | `plan_draft.v1`, `PLAN_DRAFT_TEMPERATURE` 0; the goal text core-api sends now lists the fixed guards |
+| Models | drafter DeepSeek (`PLAN_DRAFT_CLIENT_PROVIDER=deepseek`) |
+| Golden set | `evals/golden/plan_draft_cases.jsonl`, 8 scenarios; pd01, pd03, pd06 and pd08 replaced |
+| Thresholds | `CR-2026-039` |
+
+| Metric | Value | Gate | Previous |
+|---|---|---|---|
+| `plan_draft_lint_ok` | **1.0** (8/8) | reported only | 1.0, on the old set |
+| `plan_draft_improved_on_held_out` | **1.0** (8/8) | reported only | 1.0, on the old set |
+| `plan_draft_fixed_on_held_out` | **1.0** (8/8) | reported only | 1.0, on the old set |
+
+### Findings
+
+- The four old scenarios tested the fault, host and link-source rules, which
+  `may_act_on` now decides, so the earlier score is not comparable.
+- It keeps a `server.fault.present` predicate it is given (pd02, pd04, pd07)
+  though the goal text says code requires it. The loop prunes it.
+
+### Follow-ups
+
+- Every scenario is solved, so the set can no longer tell a better drafter from
+  a worse one: noisy, mixed-cause and inexpressible scenarios, written by
+  someone else (TODO 48 item 10).
+
+
 ## 2026-12-18: first run of the plan drafter (plan_draft.v1, F23)
 
 **Verdict:** on 8 single-cause and two-cause scenarios the drafter recovers the

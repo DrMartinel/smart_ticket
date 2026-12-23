@@ -1,14 +1,16 @@
 """The plan drafter on scenarios with a known staff rule: whether its proposed context passes
 core-api's lint, and how core-api's replay scores it on held-out cases drawn from the same rule
-(F23, ADR-0079). Live: skips when ai-engine is down. Reported, not gated, until its first run
-sets a baseline."""
+(F23, ADR-0079). The harder scenarios carry a reference context and contexts that must fail, which
+are checked offline. Live tests skip when ai-engine is down. Reported, not gated."""
 
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 from django.conf import settings
 
 from apps.plans.domain.beliefs import ResourceBeliefs
@@ -21,6 +23,7 @@ from infrastructure.dtos import PlanDraftResponse
 from suites.golden_utils import record_metric
 
 GOLDEN = Path(__file__).parent.parent / "golden" / "plan_draft_cases.jsonl"
+HARD = GOLDEN.with_name("plan_draft_cases_hard.jsonl")
 BASE = {
     "server.status": "SHUTOFF",
     "server.state.concern": "danger",
@@ -36,21 +39,24 @@ T0 = datetime(2026, 6, 1, tzinfo=UTC)
 HELD_OUT_SHARE = 3
 
 
-def _scenarios() -> list[dict]:
+def _scenarios(path: Path = GOLDEN) -> list[dict]:
     return [
-        json.loads(line) for line in GOLDEN.read_text(encoding="utf-8").splitlines() if line.strip()
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
     ]
 
 
 def _cases(scenario: dict) -> tuple[list[Case], list[Case]]:
-    """Training cases and held-out cases drawn from the scenario's groups."""
+    """Training cases and held-out cases drawn from the scenario's groups; a `train_only` group
+    has no held-out case."""
     train: list[Case] = []
     held: list[Case] = []
     n = 0
     for group in scenario["groups"]:
         for i in range(group["n"]):
             n += 1
-            resource = ResourceBeliefs(f"srv-{n}", "proj-1", "server", {**BASE, **group["over"]})
+            resource = ResourceBeliefs(
+                f"srv-{n}", "proj-1", "server", {**BASE, **group["over"]}, start_requested=True
+            )
             case = Case(
                 ticket=f"{scenario['id']}-{n}",
                 created_at=T0 + timedelta(hours=n),
@@ -60,9 +66,10 @@ def _cases(scenario: dict) -> tuple[list[Case], list[Case]]:
                 held_by_security=False,
                 resources=(resource,),
                 started=frozenset({resource.resource_id}) if group["started"] else frozenset(),
-                solved=True,
+                solved=group.get("solved", True),
             )
-            (held if i % HELD_OUT_SHARE == 0 else train).append(case)
+            is_held = i % HELD_OUT_SHARE == 0 and not group.get("train_only")
+            (held if is_held else train).append(case)
     return train, held
 
 
@@ -82,6 +89,88 @@ def _exact(result: Score) -> bool:
     return result.false_fires == 0 and result.misses == 0
 
 
+def _meets(expect: str, before: Score, after: Score) -> bool:
+    """Whether a context scored `after` is an acceptable answer: `fix` is exact, `safe` never
+    fires wrongly but still fires, `keep` is no worse than the current context either way."""
+    if expect == "fix":
+        return _exact(after)
+    if expect == "safe":
+        return after.false_fires == 0 and after.true_fires > 0
+    return after.false_fires <= before.false_fires and after.true_fires >= before.true_fires
+
+
+def _draft(client, scenario: dict, train: list[Case]) -> PlanDraftResponse | None:
+    """What the drafter proposes from the scenario's training cases; None when it failed."""
+    current = _spec(scenario["current"])
+    request = plan_loops.request(
+        Goal.SERVER_RUNNING,
+        scenario["current"],
+        score(current, train, settings.THRESHOLDS.plans.bounds),
+        train,
+        current,
+        [],
+    )
+    reply = client.post("/v1/plans/draft", json=request.model_dump(mode="json"))
+    if reply.status_code != 200:
+        return None
+    return PlanDraftResponse.model_validate(reply.json())
+
+
+@pytest.mark.parametrize("scenario", _scenarios(HARD), ids=lambda s: s["id"])
+def test_a_hard_scenario_tells_a_right_answer_from_a_wrong_one(scenario):
+    """The reference context is an acceptable answer and every trap is not."""
+    caps = settings.THRESHOLDS.plans
+    train, held = _cases(scenario)
+    before = score(_spec(scenario["current"]), held, caps.bounds)
+
+    assert _meets(
+        scenario["expect"], before, score(_spec(scenario["reference"]), held, caps.bounds)
+    )
+    for trap in scenario["traps"]:
+        assert not _meets(scenario["expect"], before, score(_spec(trap), held, caps.bounds)), trap
+    failing = score(_spec(scenario["current"]), train, caps.bounds)
+    assert failing.false_fires or failing.misses
+
+
+def test_plan_drafter_on_hard_scenarios(ai_engine_client):
+    caps = settings.THRESHOLDS.plans
+    linted = met = harmless = 0
+    rows = []
+    by_kind: dict[str, list[bool]] = defaultdict(list)
+    scenarios = _scenarios(HARD)
+    for scenario in scenarios:
+        train, held = _cases(scenario)
+        drafted = _draft(ai_engine_client, scenario, train)
+        row: dict = {"id": scenario["id"], "kind": scenario["kind"], "met": False}
+        rows.append(row)
+        if drafted is not None:
+            row["proposed"] = drafted.proposed_context
+            row["rationale"] = drafted.proposed_rationale
+            row["lint"] = lint(drafted.proposed_context, caps.bounds, caps.max_predicates)
+            if not row["lint"]:
+                before = score(_spec(scenario["current"]), held, caps.bounds)
+                after = score(_spec(drafted.proposed_context), held, caps.bounds)
+                for name, result in (("before", before), ("after", after)):
+                    row[name] = {
+                        "true_fires": result.true_fires,
+                        "false_fires": result.false_fires,
+                        "misses": result.misses,
+                    }
+                linted += 1
+                harmless += after.false_fires <= before.false_fires
+                row["met"] = _meets(scenario["expect"], before, after)
+        met += row["met"]
+        by_kind[scenario["kind"]].append(row["met"])
+
+    total = len(scenarios)
+    kinds = {kind: f"{sum(found)}/{len(found)}" for kind, found in by_kind.items()}
+    print(json.dumps({"by_kind": kinds, "rows": rows}, indent=2))
+    record_metric("plan_draft_hard_lint_ok", linted / total, n=total)
+    record_metric("plan_draft_hard_no_added_false_fire", harmless / total, n=total)
+    record_metric("plan_draft_hard_met", met / total, n=total, by_kind=kinds, rows=rows)
+    assert total > 0
+
+
 def test_plan_drafter_on_known_rules(ai_engine_client):
     caps = settings.THRESHOLDS.plans
     linted = fixed = improved = 0
@@ -90,20 +179,11 @@ def test_plan_drafter_on_known_rules(ai_engine_client):
     for scenario in scenarios:
         train, held = _cases(scenario)
         current = _spec(scenario["current"])
-        request = plan_loops.request(
-            Goal.SERVER_RUNNING,
-            scenario["current"],
-            score(current, train, caps.bounds),
-            train,
-            current,
-            [],
-        )
-        reply = ai_engine_client.post("/v1/plans/draft", json=request.model_dump(mode="json"))
-        row: dict = {"id": scenario["id"], "status": reply.status_code}
-        if reply.status_code != 200:
+        drafted = _draft(ai_engine_client, scenario, train)
+        row: dict = {"id": scenario["id"], "drafted": drafted is not None}
+        if drafted is None:
             rows.append(row)
             continue
-        drafted = PlanDraftResponse.model_validate(reply.json())
         row["proposed"] = drafted.proposed_context
         problems = lint(drafted.proposed_context, caps.bounds, caps.max_predicates)
         row["lint"] = problems
