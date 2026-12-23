@@ -39,7 +39,13 @@ class DraftAnswerNode(BaseNode[TriageState]):
         draft = str(reply.get("draft", "")).strip() if isinstance(reply, dict) else ""
         if not draft:
             raise ValueError("the drafted answer is empty")
-        return {"draft_text": draft, "draft_embedding": embedder.embed(draft)}
+        return {
+            "draft_text": draft,
+            "draft_embedding": embedder.embed(draft),
+            "tokens_in": result.tokens_in,
+            "tokens_out": result.tokens_out,
+            "cost_usd": result.cost_usd,
+        }
 
 
 draft_answer = DraftAnswerNode()

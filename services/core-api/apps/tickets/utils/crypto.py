@@ -8,6 +8,8 @@ to read raw PII (spec §0: "Lưu PII raw — Được, có mã hóa + TTL").
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import os
 import uuid
 from dataclasses import dataclass
@@ -40,12 +42,20 @@ def decrypt(ciphertext: bytes, nonce: bytes) -> str:
     return aesgcm.decrypt(bytes(nonce), bytes(ciphertext), associated_data=None).decode("utf-8")
 
 
+def value_hash(ticket_id: uuid.UUID, plaintext: str) -> str:
+    """A keyed hash that tells whether two values quarantined for one ticket are the same."""
+    key = hmac.new(_key(), b"pii-equality", hashlib.sha256).digest()
+    return hmac.new(key, ticket_id.bytes + plaintext.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 @dataclass(frozen=True)
 class QuarantineEntry:
     ref: uuid.UUID
     ciphertext: bytes
     nonce: bytes
     expires_at: datetime
+    # Set for custom field values only.
+    value_hash: str = ""
 
 
 def build_quarantine_entries(placeholder_map: dict[str, str]) -> dict[str, QuarantineEntry]:
@@ -60,6 +70,9 @@ def build_quarantine_entries(placeholder_map: dict[str, str]) -> dict[str, Quara
     for placeholder, real_value in placeholder_map.items():
         ciphertext, nonce = encrypt(real_value)
         out[placeholder] = QuarantineEntry(
-            ref=uuid.uuid4(), ciphertext=ciphertext, nonce=nonce, expires_at=expires_at
+            ref=uuid.uuid4(),
+            ciphertext=ciphertext,
+            nonce=nonce,
+            expires_at=expires_at,
         )
     return out

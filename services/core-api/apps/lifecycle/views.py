@@ -369,7 +369,7 @@ def update_transition(
 @router.delete("/transitions/{transition_id}", auth=SessionAuth(), response={204: None})
 @require(Permission.WORKFLOWS_MANAGE, agent=AgentTier.NONE)
 def delete_transition(request: AuthedRequest, transition_id: uuid.UUID) -> Status[None]:
-    _transition(transition_id).delete()
+    workflow_config.delete_transition(_transition(transition_id))
     return Status(204, None)
 
 

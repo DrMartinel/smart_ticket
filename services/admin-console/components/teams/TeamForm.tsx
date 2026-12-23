@@ -46,10 +46,13 @@ export function bodyOf(d: TeamDraft, move = false) {
 
 export function TeamForm({
   draft: d,
+  owned,
   disabled = false,
   onChange,
 }: {
   draft: TeamDraft;
+  // The categories the saved team owns.
+  owned: string[];
   disabled?: boolean;
   onChange: (patch: Partial<TeamDraft>) => void;
 }) {
@@ -57,7 +60,7 @@ export function TeamForm({
   const known = categories.length > 0 || categoriesError !== null;
   const options = [
     ...categories.map((c) => ({ slug: c.slug, label: c.name })),
-    ...(known ? d.categories : [])
+    ...(known ? [...new Set([...owned, ...d.categories])] : [])
       .filter((slug) => !categories.some((c) => c.slug === slug))
       .map((slug) => ({ slug, label: categoriesError ? slug : `${slug} (inactive)` })),
   ];

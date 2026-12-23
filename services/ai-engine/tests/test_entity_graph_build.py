@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from ai_engine.core.associations import build
 from ai_engine.core.associations.extract import Pair, ReplyCache, ReplyParser
@@ -473,6 +474,41 @@ def test_pending_rebuilds_only_requested_pages_and_closes_them(pending, tmp_path
         ("gd.findings", "backdoor finding"),
         ("gd.findings-copy", "backdoor finding"),
     }
+
+
+def test_an_unrequested_page_whose_pointer_moved_gets_its_new_edge(pending, tmp_path, run):
+    kb = pending()
+    write, statements = kb.write, []
+    kb.write = lambda steps: (statements.extend(s for s, _ in steps), write(steps))
+    files = build.BuildFiles(tmp_path / "out")
+    files.write(
+        files.RESOLUTIONS,
+        [
+            build.ResolutionRow(
+                "gd.findings-copy", "Fixing instances", "ses.sandbox", "embedding", 0.9
+            )
+        ],
+    )
+
+    assert run(ScriptedChat(), "--pending") == 0
+
+    cleared = statements[0].compile().params
+    assert COPY in cleared["source_article_id_1"] and COPY not in cleared["target_article_id_1"]
+    [_, (_, rows), _] = kb.writes[0]
+    assert (COPY, FIX) in {(r["source_article_id"], r["target_article_id"]) for r in rows}
+    resolved = {r["source_slug"]: r["target_slug"] for r in _lines(files.out / files.RESOLUTIONS)}
+    assert resolved["gd.findings-copy"] != "ses.sandbox"
+
+
+@pytest.mark.parametrize("mode", ["--pending", "--rescore-only"])
+def test_a_failed_write_keeps_the_resolutions_the_next_build_compares_with(
+    pending, tmp_path, run, mode
+):
+    pending(write_error=OperationalError("down", {}, Exception()))
+
+    assert run(ScriptedChat(), mode) == 1
+
+    assert not (tmp_path / "out" / build.BuildFiles.RESOLUTIONS).exists()
 
 
 def test_a_confirmed_edge_stays_confirmed_after_a_rebuild(pending, run):

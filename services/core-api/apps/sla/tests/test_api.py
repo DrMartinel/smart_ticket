@@ -45,6 +45,24 @@ def test_a_workflow_admin_activates_their_own_draft(people, api_as):
     assert AuditLog.objects.get(event="sla_policy_activated").payload["reason"] == "Q4"
 
 
+def test_a_policy_keeps_its_own_category_once_that_is_inactive(people, api_as):
+    client = api_as(admin(people["tu"]))
+    body = {**P3_FASTER, "category": "network"}
+    policy = send(client, "post", "/api/sla/policies", body).json()
+    Category.objects.filter(slug="network").update(is_active=False)
+
+    edited = send(
+        client,
+        "patch",
+        f"/api/sla/policies/{policy['id']}",
+        {"category": "network", "response_minutes": 45},
+    )
+    replacement = send(client, "post", "/api/sla/policies", {**body, "replaces_id": policy["id"]})
+
+    assert (edited.status_code, replacement.status_code) == (200, 201)
+    assert edited.json()["response_minutes"] == 45
+
+
 def test_a_policy_for_an_inactive_category_is_refused(people, api_as):
     Category.objects.filter(slug="network").update(is_active=False)
     tu = admin(people["tu"])

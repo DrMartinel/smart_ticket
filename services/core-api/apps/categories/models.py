@@ -34,10 +34,6 @@ class CategoryQuerySet(QuerySet["Category"]):
         """The slugs of the private tags, active or not (ADR-0068)."""
         return self.filter(is_private=True).values_list("slug", flat=True)  # type: ignore[return-value]
 
-    def is_private(self, slug: str | None) -> bool:
-        """Whether `slug` names a private tag, active or not (ADR-0068)."""
-        return slug is not None and self.filter(slug=slug, is_private=True).exists()
-
     def any_private(self, slugs: Iterable[str]) -> bool:
         """Whether any slug in `slugs` names a private tag, active or not."""
         cleaned = [s for s in slugs if s]

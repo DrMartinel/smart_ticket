@@ -171,7 +171,7 @@ class Access:
         scope = self.scopes.get(permission)
         if scope is None:
             return False
-        if Category.objects.is_private(ticket.category):
+        if Category.objects.any_private([ticket.category or "", *ticket.tag_slugs]):
             return ticket.team_id is not None and ticket.team_id in scope.team_ids
         if scope.everywhere:
             return True
@@ -185,15 +185,18 @@ class Access:
 
     def ticket_filter(self, permission: Permission, prefix: str = "") -> Q:
         """The tickets `permission` reaches as a filter."""
+        from apps.tickets.models import TicketTag
+
         scope = self.scopes.get(permission)
         if scope is None:
             return Q(pk__in=[])
+        tagged = TicketTag.objects.filter(tag__is_private=True).values("ticket_id")
+        private = Q(**{f"{prefix}category__in": Category.objects.private_slugs()}) | Q(
+            **{f"{prefix}pk__in": tagged}
+        )
         handled = Q(**{f"{prefix}team_id__in": scope.team_ids})
         if scope.teamless:
-            handled |= Q(**{f"{prefix}team_id__isnull": True}) & ~Q(
-                **{f"{prefix}category__in": Category.objects.private_slugs()}
-            )
-        private = Q(**{f"{prefix}category__in": Category.objects.private_slugs()})
+            handled |= Q(**{f"{prefix}team_id__isnull": True}) & ~private
         if scope.everywhere:
             return ~private | handled
         asked = Q(**{f"{prefix}reporter__department_id__in": scope.department_ids})

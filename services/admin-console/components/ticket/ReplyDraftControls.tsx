@@ -104,7 +104,9 @@ export default function ReplyDraftControls({
       {result?.state === "ready" && (
         <p className="text-xs text-muted-foreground">
           An AI draft: check every line before you send it. It is never sent by itself.
-          {result.withheld_count > 0 && ` ${result.withheld_count} item(s) were left out because they looked like instructions.`}
+          {result.withheld_count > 0 && (
+            <span>{` ${result.withheld_count} item(s) were left out because they looked like instructions.`}</span>
+          )}
         </p>
       )}
       {notes.length > 0 && (
