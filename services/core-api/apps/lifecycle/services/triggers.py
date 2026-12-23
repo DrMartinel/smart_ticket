@@ -7,7 +7,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from django.db import connection, transaction
+from django.db import transaction
 
 from apps.accounts.models import User
 from apps.audit.models import AuditLog
@@ -18,8 +18,6 @@ from apps.lifecycle.domain.vocabulary import TriggerRefusal
 from apps.lifecycle.models import Workflow, WorkflowTrigger
 from apps.lifecycle.services.config import workflow_config
 from apps.lifecycle.services.engine import lifecycle
-
-_LOCK = "workflow_triggers"
 
 
 @dataclass(frozen=True)
@@ -41,7 +39,7 @@ class WorkflowTriggers:
         """Adds a trigger to `workflow`."""
         reason = self.reason_of(data.get("reason"))
         with transaction.atomic():
-            self.lock()
+            workflow_config.lock_triggers()
             self.check_way_out(workflow)
             trigger = WorkflowTrigger(workflow=workflow)
             self.apply(trigger, data)
@@ -60,7 +58,7 @@ class WorkflowTriggers:
         """Applies the given keys and `is_active`; a key sent as null matches any."""
         reason = self.reason_of(data.get("reason"))
         with transaction.atomic():
-            self.lock()
+            workflow_config.lock_triggers()
             trigger = self.locked(workflow, trigger_id)
             before = self.snapshot(trigger)
             self.apply(trigger, data)
@@ -82,7 +80,7 @@ class WorkflowTriggers:
         """Deletes a trigger."""
         reason = self.reason_of(reason)
         with transaction.atomic():
-            self.lock()
+            workflow_config.lock_triggers()
             trigger = self.locked(workflow, trigger_id)
             self.audit(
                 "workflow_trigger_deleted", actor, reason, trigger, before=self.snapshot(trigger)
@@ -137,7 +135,7 @@ class WorkflowTriggers:
 
     def check_way_out(self, workflow: Workflow) -> None:
         """Refuses a strict workflow a handed-off ticket could be stuck in."""
-        dead_ends = workflow_config.category_dead_ends(workflow)
+        dead_ends = workflow_config.category_dead_ends(Workflow.objects.get(pk=workflow.pk))
         if dead_ends:
             raise WorkflowTriggerError(
                 422,
@@ -177,11 +175,6 @@ class WorkflowTriggers:
         return reason
 
     # ── rows ──
-
-    def lock(self) -> None:
-        """Serialises the changes the tie check reads."""
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [_LOCK])
 
     def locked(self, workflow: Workflow, trigger_id: uuid.UUID) -> WorkflowTrigger:
         trigger = (

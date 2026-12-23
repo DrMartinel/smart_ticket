@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from asgiref.sync import async_to_sync
@@ -39,7 +39,7 @@ from apps.lifecycle.domain.rules import (
 from apps.lifecycle.domain.vocabulary import FailureCode, Phase
 from apps.notifications.services.ticket_events import ticket_events
 from apps.tickets.models import PiiQuarantine, Ticket
-from apps.tickets.utils.crypto import QuarantineEntry, build_quarantine_entries
+from apps.tickets.utils.crypto import QuarantineEntry, build_quarantine_entries, value_hash
 from apps.tickets.domain.masking import mask_reply
 from apps.tickets.domain.patterns import PIILevel
 
@@ -102,7 +102,10 @@ class FieldValues:
             masked = async_to_sync(mask_reply)(
                 value, settings.THRESHOLDS.masking.ner_max_share, taken
             )
-            entries = build_quarantine_entries(masked.placeholder_map)
+            entries = {
+                ph: replace(entry, value_hash=value_hash(ticket.id, masked.placeholder_map[ph]))
+                for ph, entry in build_quarantine_entries(masked.placeholder_map).items()
+            }
             quarantine.update(entries)
             taken += list(entries)
             level = level.worse(masked.pii_level)
@@ -170,6 +173,7 @@ class FieldValues:
         with transaction.atomic():
             ticket = Ticket.objects.select_for_update().get(id=ticket_id)
             current = self.of(ticket)
+            changes, quarantine = self.keeping_unchanged(ticket, changes, current, quarantine)
             proposed = {**current, **{str(f.id): v for f, v in changes.items()}}
             rules = [
                 ConfiguredRule(str(r.id), RuleCode(r.rule), r.params, str(f.id), f.name)
@@ -221,6 +225,45 @@ class FieldValues:
 
                 ids = [str(r.id) for r in runs]
                 transaction.on_commit(lambda: tasks.run_event_actions.delay(ids))
+
+    def keeping_unchanged(
+        self,
+        ticket: Ticket,
+        changes: Mapping[CustomField, Any],
+        current: Mapping[str, Any],
+        quarantine: dict[str, QuarantineEntry],
+    ) -> tuple[dict[CustomField, Any], dict[str, QuarantineEntry]]:
+        """`changes` with each text that only got new placeholders for the same personal data put
+        back as stored, and the quarantine entries still needed."""
+        kept = dict(changes)
+        if not quarantine:
+            return kept, quarantine
+        refs = {str(ref): ph for ph, ref in ticket.pii_map.items()}
+        rows = PiiQuarantine.objects.filter(ticket=ticket).exclude(value_hash="")
+        before = {
+            refs[str(ref)]: digest
+            for ref, digest in rows.values_list("ref", "value_hash")
+            if str(ref) in refs
+        }
+        after = {**before, **{ph: entry.value_hash for ph, entry in quarantine.items()}}
+        needed = dict(quarantine)
+        for field, value in changes.items():
+            old = current.get(str(field.id))
+            fresh = [ph for ph in quarantine if isinstance(value, str) and ph in value]
+            if not fresh or not isinstance(old, str):
+                continue
+            if self.with_hashes(old, before) == self.with_hashes(value, after):
+                kept[field] = old
+                for ph in fresh:
+                    needed.pop(ph, None)
+        return kept, needed
+
+    @staticmethod
+    def with_hashes(text: str, hashes: Mapping[str, str]) -> str:
+        """`text` with each placeholder replaced by its value's hash."""
+        for placeholder, digest in hashes.items():
+            text = text.replace(placeholder, digest)
+        return text
 
     def plan_event_runs(
         self,

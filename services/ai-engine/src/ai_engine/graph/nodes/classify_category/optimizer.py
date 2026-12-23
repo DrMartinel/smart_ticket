@@ -17,7 +17,7 @@ from ai_engine.core.prompts import (
     TAG_SEEDS_PROMPT,
     TAG_SEEDS_REVIEW_PROMPT,
 )
-from ai_engine.core.providers import clients
+from ai_engine.core.providers import clients, spend
 from ai_engine.core.providers.clients import AllLLMDownError, JevChoice, LLMResult
 from ai_engine.graph.nodes.classify_category.classifier import (
     MAX_TAGS_PER_TICKET,
@@ -216,7 +216,7 @@ class _CachedEvaluator:
                 choices[cid] = ch
         else:
             with ThreadPoolExecutor(max_workers=self._max_workers) as pool:
-                for cid, ch in pool.map(_predict_one, cases):
+                for cid, ch in pool.map(spend.carried(_predict_one), cases):
                     choices[cid] = ch
 
         return _summarize_metrics(cases, choices, target_slug=target_slug)

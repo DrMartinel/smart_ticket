@@ -37,6 +37,8 @@ function refusal(err: unknown, noteMin: number): string {
       return "That person isn't an active member of the team.";
     case "category_required":
       return "Pick which of the team's categories the ticket moves to.";
+    case "no_active_category":
+      return "That team has no active category, so it can't take this ticket. Pick another team.";
     default:
       return err.message;
   }

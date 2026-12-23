@@ -628,7 +628,7 @@ def test_the_lead_moves_a_ticket_to_another_team_and_category(network, api_as):
 
 
 @pytest.mark.parametrize(
-    "asked, code", [("access", "unknown_category"), (None, "category_required")]
+    "asked, code", [("access", "unknown_category"), (None, "no_active_category")]
 )
 def test_a_ticket_cannot_be_moved_into_an_inactive_category(network, api_as, asked, code):
     ticket = assigned(network)

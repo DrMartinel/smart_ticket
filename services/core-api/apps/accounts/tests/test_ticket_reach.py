@@ -10,7 +10,8 @@ from apps.accounts.models import Department, User
 from apps.accounts.services.departments import DepartmentDraft, departments
 from apps.categories.models import Category
 from apps.lifecycle.tests.conftest import make_ticket
-from apps.tickets.models import Ticket
+from apps.review.models import ReviewItem
+from apps.tickets.models import Ticket, TicketTag
 
 
 def person(username: str, role: str, department: Department) -> User:
@@ -124,8 +125,6 @@ def test_a_private_ticket_with_no_team_is_hidden_from_technicians(org):
 
 
 def in_review(ticket: Ticket, queue: str = "low_confidence"):
-    from apps.review.models import ReviewItem
-
     return ReviewItem.objects.create(ticket=ticket, queue=queue, priority=2)
 
 
@@ -153,3 +152,41 @@ def test_a_private_ticket_in_review_stays_with_its_department(org):
     ticket = ticket_for(org, org["hr"], "hr-case")
     in_review(ticket)
     assert not reads(org["it_tech"], ticket)
+
+
+def test_a_private_second_tag_hides_the_ticket_outside_the_handling_department(org):
+    ticket = ticket_for(org, org["net"])
+    TicketTag.objects.create(ticket=ticket, tag=Category.objects.get(slug="hr-case"))
+    head = person("sales.head", "manager", org["sales"])
+    departments.move_headship(org["boss"], org["sales"], head)
+
+    assert not reads(org["boss"], ticket)
+    assert not reads(head, ticket)
+    assert reads(org["net_tech"], ticket)
+
+
+def test_a_second_tag_that_is_not_private_hides_nothing(org):
+    ticket = ticket_for(org, org["net"])
+    TicketTag.objects.create(ticket=ticket, tag=Category.objects.get(slug="access"))
+
+    assert reads(org["boss"], ticket)
+
+
+def test_a_private_second_tag_hides_a_ticket_with_no_team(org):
+    ticket = ticket_for(org, None)
+    TicketTag.objects.create(ticket=ticket, tag=Category.objects.get(slug="hr-case"))
+
+    assert not reads(org["it_tech"], ticket)
+
+
+def test_a_private_second_tag_hides_the_ticket_s_related_rows(org):
+    ticket = ticket_for(org, org["net"])
+    in_review(ticket)
+    TicketTag.objects.create(ticket=ticket, tag=Category.objects.get(slug="hr-case"))
+
+    def reached(user: User) -> bool:
+        scope = Access.of(user).ticket_filter(Permission.TICKETS_READ, prefix="ticket__")
+        return ReviewItem.objects.filter(scope).exists()
+
+    assert not reached(org["boss"])
+    assert reached(org["net_tech"])

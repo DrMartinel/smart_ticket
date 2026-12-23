@@ -111,7 +111,7 @@ class KbDrafts:
         body = data.get("body") or (article.body if article else "")
         if not title or not body.strip():
             raise KbError(422, KbRefusal.EMPTY, "write a title and a body")
-        if data.get("category"):
+        if data.get("category") and (article is None or data["category"] != article.category):
             Category.objects.require(data["category"])
         cluster = None
         if data.get("gap_cluster_id"):
@@ -146,7 +146,7 @@ class KbDrafts:
                 raise KbError(403, KbRefusal.NOT_ALLOWED, "only the author edits a draft")
             if not draft.is_editable():
                 raise KbError(409, KbRefusal.NOT_EDITABLE, f"the draft is {draft.state}")
-            if fields.get("category") is not None:
+            if fields.get("category") not in (None, draft.category):
                 Category.objects.require(fields["category"])
             for name in ("title", "body", "category", "proposed_risk_tier", "change_note"):
                 if fields.get(name) is not None:
@@ -263,6 +263,9 @@ class KbDrafts:
         from apps.kb.tasks import publish_draft
 
         kind = DraftKind(draft.kind)
+        live = draft.article.category if draft.article else None
+        if kind is not DraftKind.RETIRE and draft.category != live:
+            Category.objects.require(draft.category)
         if kind is DraftKind.CREATE:
             article = KbArticle.objects.create(
                 slug=draft.slug,

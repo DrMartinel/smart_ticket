@@ -210,6 +210,7 @@ class FailureCode(StrEnum):
     VERSION_CONFLICT = "version_conflict"
     STATUS_IN_USE = "status_in_use"
     WORKFLOW_IN_USE = "workflow_in_use"
+    WORKFLOW_HAS_NO_WAY_OUT = "workflow_has_no_way_out"
     FIELD_IN_USE = "field_in_use"
     UNMAPPED_STATUSES = "unmapped_statuses"
     INVALID_CONFIG = "invalid_config"

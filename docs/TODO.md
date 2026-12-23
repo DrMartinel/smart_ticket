@@ -244,15 +244,18 @@ Two things to decide before starting, not during:
 
 - **Golden set is synthetic.** Per spec §12.4, promote real cases into `evals/golden/tickets.jsonl` over time from the three free label sources already being captured: human overrides, technician reroutes, and reopens after auto-reply. `eval_candidates` rows are accumulating for exactly this — they just need a periodic review-and-promote pass.
 
-- **The OpenAI cost rate is a placeholder.** `OPENAI_COST_PER_1K_TOKENS` in
-  ai-engine's `core/providers/clients.py` is illustrative. Replace it with the real rate card for
-  `CLOUD_MODEL` before `cost_per_ticket` dashboards are trusted — the number
-  is currently plausible-looking and wrong.
-
-- **Jev's spend is not counted.** `ai_runs.cost_usd` is the chat model's
-  cost only; the 2 Jev requests per ticket (1 rerank over the shortlist, 1 category,
-  about $0.042 per million input tokens) are not in it, so
-  `budget.daily_cost_ceiling_usd` does not see them.
+- ~~**The OpenAI cost rate is a placeholder; Jev's and the draft's spend are
+  not counted.**~~ Done 2026-12-23: `CLOUD_INPUT_COST_PER_1M_USD` and
+  `CLOUD_OUTPUT_COST_PER_1M_USD` price `CLOUD_MODEL`, `JEV_INPUT_COST_PER_1M_USD`
+  prices the tokens each Jev reply reports, and for the triage and agent runs `ai_runs.cost_usd` and
+  `agent_turns.cost_usd` hold the sum.
+- **The daily ceiling reads `ai_runs` only.** Agent turns, catch-up briefs and
+  reply drafts record their cost but don't count toward
+  `budget.daily_cost_ceiling_usd`, and nothing stops them when it is reached.
+  Decide whether the chat's spend may stop triage. PII NER (billed when
+  `NER_CLIENT_PROVIDER=deepseek`, the shipped value), the agent's KB searches,
+  ticket drafts and category checks report no cost at all: counting them needs
+  a cost field on their replies in both services.
 
 ---
 
@@ -488,17 +491,15 @@ department, so the linked-ticket list shows usernames only.
   17-1912 once the Figma connector is re-authorised.
 - **One `--pending` run through DeepSeek** on the stack (`graph-builder`):
   only the write path has run live.
-- **A rename can move another page's pointer**: `--pending` replaces the
-  edges touching the requested pages, so a pair on an unrequested page that
-  used to resolve to a requested page and now resolves elsewhere keeps its
-  old row until a full build.
+- ~~**A rename can move another page's pointer.**~~ Done 2026-12-23:
+  `--pending` compares what each name resolves to with the last build's
+  `entity_graph_resolutions.jsonl` and replaces the edges that moved.
 
 ## 20. Runbook executor follow-ups (F12)
 
 **Priority:** Medium · **Spec:** F12 v0.6.14 · **ADR:** 0038
 
-- **Drop `runbook_executions.status`.** F12 stopped writing it (`state`
-  replaced it, backfilled by `itsm_mock.0003`); nothing reads it.
+- ~~**Drop `runbook_executions.status`.**~~ Done 2026-12-23 (`itsm_mock.0007`).
 - **Check the runbook panel and the catalog against Figma** 20-2041 and
   20-2142 once the Figma connector is re-authorised.
 - **Give the dev realm an SMTP server** (a mail catcher in compose): without
@@ -617,12 +618,11 @@ each file is clean.
 - ~~**A `critical` ticket still reaches triage's models.**~~ Done 2026-12-23:
   ai-engine's `mask_guard` stops it like a `mask_failed` one.
 
-- **The chat's assistant page and the console's panel and draft banner are
-  English only** (FR-F15-021 asks for vi and en, following
-  `accounts_user.language`); the hand-off reply already comes from core-api
-  in the user's language, so a vi user sees both. The rest of both apps
-  outside the guides is English too. Neither app's in-app guides has an
-  assistant guide yet.
+- ~~**The chat's assistant page and the console's panel and draft banner are
+  English only.**~~ Done 2026-12-23: both apps' phrase dictionaries cover the
+  assistant's screens. They follow the header's language toggle, not
+  `accounts_user.language`, and the wording needs a Vietnamese reader's check.
+  Neither app's in-app guides has an assistant guide yet.
 
 - **Ticket on click has been checked only in unit tests and the chat build**
   (2026-11-26), not yet in the browser. Hand-off tickets opened before it
@@ -704,13 +704,13 @@ Part 1 (the `ticket_categories` table, its foreign keys, the read and rename rou
 2. ~~**Part 3, a workflow per category.**~~ Superseded 2026-11-29 by [ADR-0058](adr/0058-a-workflow-s-triggers-choose-it.md): the category's workflow is gone, and a trigger on the category carries it (item 29). Built 2026-11-26 as open question 3 proposes: a nullable `workflow` on the category, set on the Categories page with a reason (`categories:manage`); at an automatic route and at a review handoff a ticket at a handoff status moves into it (none means the default workflow; a handoff with no category leaves it where it is) at the same status, carrying same-named field values, and a ticket that can't move is audited `category_workflow_skipped`. A reviewer's correction decides the workflow; a reopen or a reassign doesn't move the ticket, which the owner confirmed on 2026-11-28 (open question 3).
 3. ~~**Part 4, the agent.**~~ Built 2026-11-26: `GET /api/categories` at `AgentTier.READ` (06-F15 §h.3), a console `list_categories` tool, and the console tools take any slug instead of the six. Employees keep no `categories:read`: the chat surface has no category tool (confirmed 2026-11-28). The agent's trace suite has never run (item 23), so no eval covers the new tool; a trace case is owed there: `list_categories`, then `draft_reassign` to a category added as a row.
 4. ~~**Settle ADR-0049's open questions.**~~ Answered 2026-11-28. A manager may make an unmeasured category routable; the Categories page warns that its routing accuracy is measured only by the next full eval run, and `evals/report.py` lists a routable category with no golden cases as unmeasured. Still owed: golden cases for any category made routable without them, so the next full run gates it.
-5. **Before anything can deactivate a category** (no route does in part 1), fix what an inactive category breaks:
+5. ~~**Before anything can deactivate a category** (no route does in part 1), fix what an inactive category breaks:~~ Done 2026-12-23, all four; the refusal is `no_active_category`.
    - `SlaConfig.draft` / `edit` and `KbDrafts.update` refuse a policy's or draft's own category even when it isn't changing, so a policy can't be replaced and a draft's title and body can't be saved. Check only a changed category, as `TeamConfig.set_categories` does.
    - `Assignment.category_for` refuses a team that owns no active category with `category_required` and an empty list, which the reassign dialog can't act on. Give it its own refusal.
    - `TeamForm` builds its "(inactive)" options from the form's draft, so an unticked one disappears until a reload. Build them from the saved team.
    - Publishing a draft copies its category without checking that it is still active.
 
-6. **Before a category is made private** (none is), decide whether a private *secondary* tag hides a ticket (ADR-0068). `Access.ticket_filter` and `covers_ticket` read only the primary category; a department head's view (`in_department_of`) also leaves out a ticket with any private tag.
+6. ~~**Before a category is made private** (none is), decide whether a private *secondary* tag hides a ticket (ADR-0068).~~ Done 2026-12-23: it does, for every reader (ADR-0068 decision 5).
 
 ### Done when
 
@@ -766,7 +766,7 @@ an ADR that amends or supersedes 0051.
 2. Open a workflow's diagram in the browser: add, edit, turn off and delete a trigger, and see a tie refused with its tickets. Only unit tests and a console build have run.
 3. Route a ticket through the full stack with a trigger on, at both handoffs, and check the transfer's audit row (`selected_by`, branch, priority).
 4. If ADR-0050 removes `clarify`, a trigger on that branch never matches again: refuse new ones and list the old ones for a workflow admin.
-5. The way-out check runs when a trigger is added or turned on: a later edit that makes its workflow strict with no way out is not checked again.
+5. ~~The way-out check runs only when a trigger is added or turned on.~~ Done 2026-12-23: a triggered workflow also refuses a change that closes a handoff status's last way out (`workflow_has_no_way_out`).
 
 ### Done when
 
@@ -821,7 +821,7 @@ Each scenario has been routed on the live stack and the canvas shows the four wo
 
 **Priority:** Closed · **ADR:** [0062](adr/0062-n8n-is-the-automation-engine.md) (Superseded 2026-12-01 by [0063](adr/0063-an-event-bus-and-auto-transitions.md)) · **Spec:** [F18](requirements/phase-2/06-F18-automation.md)
 
-The event catalog and webhook payload v1 from item 1 remain; `apps/automation`, `infra/n8n/`, the `automation` compose profile, and `/admin/settings/automation` were retired in F19, and business-time idle timers moved into `apps/lifecycle`. Left open from item 1: re-saving the same free text with PII re-masks it under new placeholder numbers, so `ticket.field_changed` fires for an unchanged value (telling them apart needs a keyed hash on quarantine entries).
+The event catalog and webhook payload v1 from item 1 remain; `apps/automation`, `infra/n8n/`, the `automation` compose profile, and `/admin/settings/automation` were retired in F19, and business-time idle timers moved into `apps/lifecycle`. Re-saving the same free text with PII no longer fires `ticket.field_changed` (2026-12-23, `pii_quarantine.value_hash`).
 
 ## 34. F19 event bus and event-driven workflow rules (ADR-0063)
 
@@ -1018,7 +1018,7 @@ AC-F21-01..09 pass, the card has been checked in a browser, and the eval suite h
 3. Run `evals/suites/test_reply_draft.py` once against a live ai-engine, record it in `evals/HISTORY.md`, and decide which of its numbers join the gate (hard rule 9 applies from then on). Grow `evals/golden/reply_threads.jsonl` beyond four threads.
 4. A report of edit distance, then reopens and low ratings of resolutions whose reply came from a draft (F22 §k, still open); revisit `reply_draft.max_per_person_per_hour` and `link_window_minutes` (🔧).
 5. A reply held for a mask check links to no draft, even once released; link on release if the numbers need it.
-6. The move route's `reply_draft_id` link has no route-level test (the comment route's has); add one with a workflow fixture.
+6. ~~The move route's `reply_draft_id` link has no route-level test.~~ Done 2026-12-23.
 
 ### Done when
 

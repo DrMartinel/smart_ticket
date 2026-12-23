@@ -179,8 +179,6 @@ class RunbookExecution(BaseModel):
     )
     resolved_at = models.DateTimeField(null=True, blank=True)
     resolution_note = models.TextField(blank=True, default="")
-    # Superseded by `state` (F12); no longer written. TODO: drop.
-    status = models.CharField(max_length=20, null=True, blank=True, default=None)
     executed_at = models.DateTimeField(auto_now_add=True)
 
     objects = RunbookExecutionQuerySet.as_manager()

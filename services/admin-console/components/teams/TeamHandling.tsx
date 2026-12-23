@@ -72,7 +72,7 @@ export function TeamHandling({ slug, canEdit, onSaved }: { slug: string; canEdit
         )}
       </div>
       {error && <p className="text-sm text-danger">{error}</p>}
-      {draft && <TeamForm draft={draft} disabled={!canEdit} onChange={(patch) => setDraft({ ...draft, ...patch })} />}
+      {draft && team && <TeamForm draft={draft} owned={team.categories} disabled={!canEdit} onChange={(patch) => setDraft({ ...draft, ...patch })} />}
       {taken && (
         <div className="flex flex-wrap items-center gap-3 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn">
           <span>

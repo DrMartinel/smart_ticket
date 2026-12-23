@@ -130,7 +130,7 @@ export function ServerChange({ action }: { action: AgentActionOut }) {
       <p>
         {server ? (
           <>
-            <span className="font-medium">{server.name}</span>, {serverState(server.status)} now
+            <span className="font-medium">{server.name}</span>, <span>{`${serverState(server.status)} now`}</span>
           </>
         ) : (
           <span className="num">{action.target_ref}</span>

@@ -102,7 +102,8 @@ python -m ai_engine.core.associations.build --pending --watch \
 every `GRAPH_BUILD_INTERVAL_MIN` minutes: it re-extracts only the requested
 pages, re-scores every stored pair, replaces the edges touching those pages
 and closes the requests, keeping each surviving pair's `reviewed` flag. Its
-`graph_build` volume starts from this directory's `entity_graph_pairs.jsonl`.
+`graph_build` volume starts from this directory's `entity_graph_pairs.jsonl` and
+`entity_graph_resolutions.jsonl`.
 KB editors' hides and adds live in `kb_association_overrides`, which no
 build touches.
 

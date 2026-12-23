@@ -25,7 +25,7 @@ from ai_engine.agent.tools.infra import CATALOG_TOOLS
 from ai_engine.agent.tools.tool import Tool, ToolInput
 from ai_engine.core.config import settings
 from ai_engine.core.prompts import AGENT_DECIDE_QUESTION, AGENT_PROMPT, AGENT_WRITE_PROMPTS
-from ai_engine.core.providers import clients
+from ai_engine.core.providers import clients, spend
 from ai_engine.core.providers.clients import AllLLMDownError, BlankReplyError
 from ai_engine.graph.agent_state import AgentDecision, AgentState, AgentStopReason, PendingCall
 from ai_engine.graph.build.node import BaseNode
@@ -310,15 +310,13 @@ class ChooseActionNode(BaseNode[AgentState]):
         situation = self._situation(state)
         question = AGENT_DECIDE_QUESTION["offer"]
         refs = list(state.refs.items())
+
+        def ask(item: dict[str, Any]) -> float:
+            return clients.jev.ask({**situation, "item": item}, "offer", question)
+
+        items = [ref.model_dump(mode="json") for _, ref in refs]
         with ThreadPoolExecutor(max_workers=len(refs)) as pool:
-            scores = list(
-                pool.map(
-                    lambda pair: clients.jev.ask(
-                        {**situation, "item": pair[1].model_dump(mode="json")}, "offer", question
-                    ),
-                    refs,
-                )
-            )
+            scores = list(pool.map(spend.carried(ask), items))
         return {ref: score for (ref, _), score in zip(refs, scores, strict=True)}
 
     @staticmethod

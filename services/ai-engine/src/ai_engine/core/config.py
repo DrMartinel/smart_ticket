@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     cloud_base_url: str | None = None
     cloud_model: str | None = None
     cloud_max_output_tokens: int
+    cloud_input_cost_per_1m_usd: float
+    cloud_output_cost_per_1m_usd: float
 
     # --- Versions ---
     graph_version: str
@@ -103,6 +105,7 @@ class Settings(BaseSettings):
     rerank_pool: int
     jev_base_url: str
     jev_model: str
+    jev_input_cost_per_1m_usd: float
     jev_api_key: SecretStr | None = None
     rerank_prompt_version: str
     category_question_version: str

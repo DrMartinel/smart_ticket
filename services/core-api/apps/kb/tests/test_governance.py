@@ -650,3 +650,38 @@ def test_draft_reports_via_agent_from_creating_audit_row(clients):
         ).json()
     assert agent_made["via_agent"] is True
     assert clients["mai"].get(f"/api/kb/drafts/{agent_made['id']}").json()["via_agent"] is True
+
+
+def test_a_draft_keeps_its_page_s_category_once_that_is_inactive(clients, live):
+    Category.objects.filter(slug=live.category).update(is_active=False)
+    body = {"kind": "edit", "slug": live.slug, "category": live.category, "body": "New text."}
+
+    created = draft(clients["mai"], **body)
+    saved = clients["mai"].patch(
+        f"/api/kb/drafts/{created.json()['id']}",
+        {"category": live.category, "body": "Newer text."},
+        content_type="application/json",
+    )
+
+    assert (created.status_code, saved.status_code) == (201, 200)
+
+
+def test_a_new_page_is_not_published_into_a_category_turned_off_since(
+    clients, django_capture_on_commit_callbacks
+):
+    draft_id = write_and_submit(
+        clients["mai"],
+        kind="create",
+        slug="new-page",
+        title="VPN",
+        body="Turn the VPN off and on.",
+        category="network",
+    )
+    Category.objects.filter(slug="network").update(is_active=False)
+
+    response = approve(clients["ha"], draft_id, django_capture_on_commit_callbacks)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "unknown_category"
+    assert not KbArticle.objects.filter(slug="new-page").exists()
+    assert KbDraft.objects.get(pk=draft_id).state == "in_review"

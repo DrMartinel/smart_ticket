@@ -34,7 +34,11 @@ the complaint. Today a head reads every ticket their people raise.
    request, like `is_security`). Only the department that handles a private
    ticket reads it, along with the person who raised it and the person who owns
    it. "Everywhere" doesn't reach a private ticket, and neither does a
-   department head's reach over their people's tickets, nor review (4).
+   department head's reach over their people's tickets, nor review (4). A
+   ticket is private when **any** of its tags is, the primary or another
+   (2026-12-23): a second tag says what else the ticket is about, and showing
+   it to everyone would show that too. The handling department is still the
+   primary tag's.
 
 ## Consequences
 
