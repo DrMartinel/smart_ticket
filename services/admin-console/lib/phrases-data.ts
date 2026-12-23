@@ -1479,6 +1479,7 @@ export const PHRASES_VI: Record<string, string> = {
   "Your conditions": "Điều kiện của bạn",
   "Always checked": "Luôn kiểm tra",
   "The server is stopped, with no fault": "Máy chủ đã tắt và không có lỗi",
+  "Nobody turned it off on purpose just before": "Không có ai vừa chủ động tắt máy chủ",
   "The customer named it and allowed the start": "Khách đã nêu tên máy chủ và cho phép bật",
   "No security hold or mass incident": "Không bị giữ vì bảo mật, không thuộc sự cố diện rộng",
   "It was not started in the last hour": "Chưa được bật trong một giờ qua",

@@ -4,6 +4,7 @@ context may read (F23 BR-F23-01)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
@@ -95,6 +96,8 @@ class ResourceBeliefs:
     state_cue: CueRow | None = None
     # Whether the reporter let support start it when they sent the ticket.
     start_requested: bool = False
+    # Whether the audit log's last power change on it is a stop someone made; None when unread.
+    stopped_by_someone: bool | None = None
 
     def get(self, name: str) -> Any:
         return self.values.get(name)
@@ -137,6 +140,21 @@ def _total(row: CueRow | None) -> float | None:
     return float(value) if isinstance(value, (int, float)) else None
 
 
+# The audit log's actions that turn a server on or off.
+_POWER = frozenset({"start", "stop", "reboot", "hard_reboot"})
+
+
+def _stopped_by_someone(row: CueRow | None) -> bool | None:
+    if row is None or unread(row[1]):
+        return None
+    power = [
+        c["action"]
+        for c in sorted(row[2].get("changes", ()), key=lambda c: datetime.fromisoformat(c["at"]))
+        if c["outcome"] == "success" and c["action"] in _POWER
+    ]
+    return bool(power) and power[-1] == "stop"
+
+
 def _first(rows: list[CueRow], template: str) -> CueRow | None:
     return next((r for r in rows if r[0] == template), None)
 
@@ -166,4 +184,12 @@ def resource_beliefs(
         "resource.source": source,
         "run.servers_linked": float(servers_linked),
     }
-    return ResourceBeliefs(resource_id, project_id, kind, values, state, start_requested)
+    return ResourceBeliefs(
+        resource_id,
+        project_id,
+        kind,
+        values,
+        state,
+        start_requested,
+        _stopped_by_someone(_first(own, "context.changes")),
+    )

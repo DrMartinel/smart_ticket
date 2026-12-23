@@ -57,6 +57,7 @@ def server(unhealthy: bool = False, status: str = "SHUTOFF") -> ResourceBeliefs:
             "run.servers_linked": 1.0,
         },
         start_requested=True,
+        stopped_by_someone=False,
     )
 
 

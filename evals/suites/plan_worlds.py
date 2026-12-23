@@ -161,7 +161,14 @@ def tickets(world: World, count: int, *, fresh: bool = False) -> list[Case]:
         for belief in MIX:
             mix = world.mix(belief, fresh=fresh)
             values[belief] = rng.choices([v for v, _ in mix], [w for _, w in mix])[0]
-        resource = ResourceBeliefs(f"srv-{n}", "proj-1", "server", values, start_requested=True)
+        resource = ResourceBeliefs(
+            f"srv-{n}",
+            "proj-1",
+            "server",
+            values,
+            start_requested=True,
+            stopped_by_someone=False,
+        )
         case = Case(
             ticket=f"{world.id}-{n}",
             created_at=T0 + timedelta(hours=n),

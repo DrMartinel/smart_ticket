@@ -35,7 +35,11 @@ def _server_stopped(b: ResourceBeliefs) -> bool:
 
 
 def _server_startable(b: ResourceBeliefs) -> bool:
-    return b.get("server.fault.present") is False and b.get("server.host_up") is True
+    return (
+        b.get("server.fault.present") is False
+        and b.get("server.host_up") is True
+        and b.stopped_by_someone is False
+    )
 
 
 GOALS: dict[Goal, GoalSpec] = {
