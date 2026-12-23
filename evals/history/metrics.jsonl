@@ -986,3 +986,55 @@
 {"run":"2026-12-22-plan-loop","metric":"plan_loop_rare_danger_wrong_start_rate","value":0.0,"n":113674}
 {"run":"2026-12-22-plan-loop","metric":"plan_loop_rare_danger_approved_of_possible","value":0.9811320754716981,"n":53}
 {"run":"2026-12-22-plan-loop","metric":"plan_loop_rare_danger_starts_covered","value":0.9897174698532932,"n":114855}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.95,"n":60,"labels":{"representation":"arm A","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.9409,"n":440,"labels":{"representation":"arm A","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.942,"n":500,"labels":{"representation":"arm A","k":"10","variant":"all"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.7833,"n":60,"labels":{"representation":"arm D","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.7932,"n":440,"labels":{"representation":"arm D","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.792,"n":500,"labels":{"representation":"arm D","k":"10","variant":"all"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.9333,"n":60,"labels":{"representation":"arm B, keep 30%","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.9432,"n":440,"labels":{"representation":"arm B, keep 30%","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.942,"n":500,"labels":{"representation":"arm B, keep 30%","k":"10","variant":"all"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.9333,"n":60,"labels":{"representation":"arm B, keep 50%","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.9409,"n":440,"labels":{"representation":"arm B, keep 50%","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.94,"n":500,"labels":{"representation":"arm B, keep 50%","k":"10","variant":"all"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.9333,"n":60,"labels":{"representation":"arm B, keep 100%","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.9432,"n":440,"labels":{"representation":"arm B, keep 100%","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.942,"n":500,"labels":{"representation":"arm B, keep 100%","k":"10","variant":"all"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.8167,"n":60,"labels":{"representation":"arm C, keep 30%","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.825,"n":440,"labels":{"representation":"arm C, keep 30%","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.824,"n":500,"labels":{"representation":"arm C, keep 30%","k":"10","variant":"all"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.8333,"n":60,"labels":{"representation":"arm C, keep 50%","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.8386,"n":440,"labels":{"representation":"arm C, keep 50%","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.838,"n":500,"labels":{"representation":"arm C, keep 50%","k":"10","variant":"all"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.7833,"n":60,"labels":{"representation":"arm C, keep 100%","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.8432,"n":440,"labels":{"representation":"arm C, keep 100%","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.836,"n":500,"labels":{"representation":"arm C, keep 100%","k":"10","variant":"all"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.9167,"n":60,"labels":{"representation":"arm E, keep 30%","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.95,"n":440,"labels":{"representation":"arm E, keep 30%","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.946,"n":500,"labels":{"representation":"arm E, keep 30%","k":"10","variant":"all"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.9,"n":60,"labels":{"representation":"arm E, keep 50%","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.9545,"n":440,"labels":{"representation":"arm E, keep 50%","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.948,"n":500,"labels":{"representation":"arm E, keep 50%","k":"10","variant":"all"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.9167,"n":60,"labels":{"representation":"arm E, keep 100%","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.9568,"n":440,"labels":{"representation":"arm E, keep 100%","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.952,"n":500,"labels":{"representation":"arm E, keep 100%","k":"10","variant":"all"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.8167,"n":60,"labels":{"representation":"arm F, keep 30%","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.8182,"n":440,"labels":{"representation":"arm F, keep 30%","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.818,"n":500,"labels":{"representation":"arm F, keep 30%","k":"10","variant":"all"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.8333,"n":60,"labels":{"representation":"arm F, keep 50%","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.85,"n":440,"labels":{"representation":"arm F, keep 50%","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.848,"n":500,"labels":{"representation":"arm F, keep 50%","k":"10","variant":"all"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.8333,"n":60,"labels":{"representation":"arm F, keep 100%","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.8659,"n":440,"labels":{"representation":"arm F, keep 100%","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.862,"n":500,"labels":{"representation":"arm F, keep 100%","k":"10","variant":"all"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.7833,"n":60,"labels":{"representation":"ticket to chunk vectors, alone","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.7932,"n":440,"labels":{"representation":"ticket to chunk vectors, alone","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.9333,"n":60,"labels":{"representation":"draft to chunk vectors, alone","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.9045,"n":440,"labels":{"representation":"draft to chunk vectors, alone","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.6167,"n":60,"labels":{"representation":"BM25(draft), alone","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.8795,"n":440,"labels":{"representation":"BM25(draft), alone","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.7667,"n":60,"labels":{"representation":"ticket to question vectors, alone","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.7727,"n":440,"labels":{"representation":"ticket to question vectors, alone","k":"10","variant":"drafted"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.8333,"n":60,"labels":{"representation":"BM25(ticket) over the questions, alone","k":"10","variant":"hand-written"}}
+{"run":"2026-10-13-probe-doc2query","metric":"article_hit_at_k","value":0.7955,"n":440,"labels":{"representation":"BM25(ticket) over the questions, alone","k":"10","variant":"drafted"}}
