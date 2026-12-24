@@ -76,6 +76,7 @@ def test_per_category_f1_meets_threshold(ai_engine_client, categories):
     fp: dict[str, int] = defaultdict(int)
     fn: dict[str, int] = defaultdict(int)
     errors: list[str] = []
+    misses: list[tuple[str, str, str | None]] = []
 
     for case in cases:
         truth = case["truth"]["category"]
@@ -93,6 +94,7 @@ def test_per_category_f1_meets_threshold(ai_engine_client, categories):
             tp[truth] += 1
         else:
             fn[truth] += 1
+            misses.append((case["id"], truth, predicted))
             if predicted is not None:
                 fp[predicted] += 1
 
@@ -121,6 +123,7 @@ def test_per_category_f1_meets_threshold(ai_engine_client, categories):
             failing[category] = f1
 
     print(f"  errors (5xx, counted as misses): {errors}")
+    print(f"  misses (id, label, chosen): {misses}")
     record_metric(
         "per_category_f1",
         min(per_category_f1.values()) if per_category_f1 else 0.0,
