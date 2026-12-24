@@ -132,6 +132,10 @@ flowchart LR
   started nothing because no past ticket let a plan start a server is short of tickets, not failed, so the version
   can be tested again (BR-F23-17's rule for more tickets). The offline loop stops with `too_few_cases` when no train
   ticket allows a start, and saves no draft.
+- **BR-F23-22** A finished loop run saves no version of a plan that exists. A person holding `runbooks:catalog:manage` uses its
+  suggestion, once, as a new draft, or keeps their own conditions; the run records who chose what. It can't be used
+  before it finishes (`plan_loop_not_done`), without a suggestion (`plan_no_suggestion`), or once the plan has a newer
+  version (`plan_changed`). No run reads or shows a holdout score (ADR-0082).
 
 ## f. Functional requirements
 
@@ -140,7 +144,7 @@ flowchart LR
 - **FR-F23-003** Admin routes to list, create, change, approve, turn live and retire plans, and list intentions.
 - **FR-F23-004** `PlanLoops.start` / `execute`: a `plan_loop_runs` row run on a worker, like a category eval run;
   ai-engine's `POST /v1/plans/draft` proposes each revision from the train cases the context got right and wrong, sent as beliefs only.
-- **FR-F23-005** The loop's best context becomes the plan's next draft version; it never changes a state.
+- **FR-F23-005** The loop's best context becomes the plan's next draft version when a person uses it (`PlanLoops.choose`); it never changes a state.
 
 ## g. Data changes
 
@@ -151,7 +155,8 @@ flowchart LR
 - `plan_intentions`: `ticket`, `plan`, `cue_run`, `resource_id`, `project_id`, `mode`, `state`, `beliefs` JSON,
   `recheck_run` FK null, `reason_code`, `detail`, timestamps.
 - `plan_loop_runs`: `code`, `goal`, `runbook`, `base_context`, `requested_by`, `state`, `stop`, `dataset_counts`,
-  `rounds`, `best_context`, `result_plan`, `error`, timestamps.
+  `rounds` (stored as they are made), `best_context`, `base_plan` FK null, `result_plan`, `choice` (`used`, `kept` or empty),
+  `chosen_by`, `chosen_at`, `error`, timestamps.
 - `agent_turns.support_may_start` JSON: the servers the person let support start with the turn's ticket.
 - `tickets.is_simulated`, set by `shift_sim_time` on the tickets a simulated day wrote.
 - `ExecutorKind.INFRA`; seed runbook `RB-START-SERVER` (`{"change": "start"}`, unapproved) and plan
@@ -173,6 +178,7 @@ flowchart LR
 | `GET /api/plans/catalog` | `runbooks:catalog:read` | NONE |
 | `GET /api/plans/readiness` | `runbooks:catalog:read` | NONE |
 | `POST /api/plans/loops` | `runbooks:catalog:manage` | NONE |
+| `POST /api/plans/loops/{run_id}/choose` | `runbooks:catalog:manage` | NONE |
 | `GET /api/plans/loops`, `GET /api/plans/loops/{run_id}` | `runbooks:catalog:read` | NONE |
 
 `GET /api/plans` also carries, for the console, a watching version's `record` (tickets it matched staff on, tickets
@@ -195,17 +201,20 @@ shows one card per plan, for its live version and the one furthest along to live
 is watching). It leads with what the plan is doing now, why, and at most one main button; then the stage bar the tags'
 Eval & Improve tab uses (`StageBar`): Collect tickets, Test, Watch, Live, and how far it is in counts; then the rule in
 words, as When, Only if and Then, with Change conditions. A live plan shows how its starts went and Stop. Other
-versions, Test results, Suggest improvements and the guide are at the bottom of the card. A condition's value says what
+versions, Test history and the guide are at the bottom of the card. In the Test stage the main button is Test and improve: one run
+scores the conditions and looks for better ones, then the card shows only what changed and both scores, with Use it and run
+final test, or Keep mine. The final test is the approve route; without the right to it the card says to ask a technician
+(ADR-0082). Off the Test stage, Test and improve is at the bottom of the card. A condition's value says what
 it means for its fact ("all running, no open incident"), never a bare verdict, and only values core-api can give are
 offered; the form says which period a fact covers and whether only some tickets read it, from the catalog's
 `lookback_minutes` and `on_demand`. The conditions form shows, while it is edited, what the conditions would have done on past
-tickets and which change nothing; saving it goes straight to the test once there are enough tickets. The guide "Runbook plans" (`lib/tours.ts`) plays
+tickets and which change nothing; saving it leaves the card ready for Test and improve. The guide "Runbook plans" (`lib/tours.ts`) plays
 one sample plan from draft to live on sample data; the page offers it to anyone who has not taken it.
 
 ### h.2 Refusal codes
 
 `plan_not_found`, `plan_context_invalid`, `plan_not_draft`, `plan_not_shadow`, `plan_shadow_too_short`,
-`plan_shadow_unproven`, `plan_replay_failed`, `plan_reason_required`.
+`plan_shadow_unproven`, `plan_replay_failed`, `plan_reason_required`, `plan_loop_not_done`, `plan_no_suggestion`, `plan_changed`.
 
 ### h.3 Celery, events, notifications
 

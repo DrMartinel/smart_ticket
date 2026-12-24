@@ -95,7 +95,7 @@ code{font-size:.9em}
 </section>
 <section class="card step" role="tabpanel" id="s1" aria-labelledby="t1" hidden>
   <h3>Test</h3><span class="pill ok">Starts no servers</span>
-  <dl><dt>You do</dt><dd>Press <strong>Test it</strong>.</dd>
+  <dl><dt>You do</dt><dd>Press <strong>Test and improve</strong>, choose the conditions, then run the final test.</dd>
   <dt>System does</dt><dd>Replays the plan on resolved tickets and compares it with what your staff did.</dd>
   <dt>Move on when</dt><dd>It made no wrong starts, and at least 5 right ones on the newest tickets.</dd></dl>
 </section>
@@ -137,12 +137,12 @@ code{font-size:.9em}
 <h2 id="drafts">How solved tickets become a draft</h2>
 <p class="sub">This starts only when someone asks. Nothing does it on a schedule.</p>
 <ol class="flow">
-  <li><span class="n">1</span><h3>A workflow admin asks</h3><p>On the plan, press <strong>Suggest improvements</strong>. It is grey while there are no solved tickets to learn from.</p></li>
+  <li><span class="n">1</span><h3>A workflow admin asks</h3><p>On the plan, press <strong>Test and improve</strong>. It is offered once there are solved tickets to learn from.</p></li>
   <li><span class="n">2</span><h3>The system gathers solved tickets</h3><p>From the last 180 days: what the server looked like, and whether staff started it.</p></li>
   <li><span class="n">3</span><h3>It keeps the newest ones aside</h3><p>The AI never sees them. They are saved for the final test.</p></li>
   <li><span class="n">4</span><h3>The AI proposes conditions</h3><p>It learns from right and wrong starts on the older tickets. It sees server facts, never ticket text. It never writes or changes a number you typed.</p></li>
   <li><span class="n">5</span><h3>Code scores the proposal</h3><p>Better than before? It is kept, and the AI may try again, up to 3 times. No better? It stops.</p></li>
-  <li><span class="n">6</span><h3>The best one is saved as a draft</h3><p>If the conditions changed, it becomes the plan's next version. You then test it like any other.</p></li>
+  <li><span class="n">6</span><h3>You choose</h3><p>The plan shows both scores and what changed. Use the suggestion and it becomes the plan's next version, or keep yours. The final test comes after.</p></li>
 </ol>
 <div class="card" style="margin-top:20px"><h3>What it doesn't do yet</h3><ul>
 <li>Start by itself when enough new tickets are solved.</li>
@@ -156,7 +156,7 @@ code{font-size:.9em}
   <li><span><span class="pill ok">Done</span></span><div><strong>Automation is switched on</strong><p>The main switch is on. With no live plan, it starts nothing.</p></div></li>
   <li><span><span class="pill warn">To do</span></span><div><strong>Turn on the “Start a stopped server” runbook</strong><p>Until then, a plan can't even watch with it. A workflow admin opens it in Admin → Settings → Runbooks and presses <strong>Turn on</strong>.</p></div></li>
   <li><span><span class="pill warn">To do</span></span><div><strong>Collect tickets with the customer's tick</strong><p>You have 66 resolved tickets to test on. Staff started a server on 47, but none has the tick, which is newer. Expect to need about 100 with it.</p></div></li>
-  <li><span><span class="pill plain">Later</span></span><div><strong>Press “Test it”</strong><p>The button appears once there are enough tickets.</p></div></li>
+  <li><span><span class="pill plain">Later</span></span><div><strong>Press “Test and improve”</strong><p>The button appears once there are enough tickets.</p></div></li>
 </ul>
 </div>
 
@@ -164,8 +164,8 @@ code{font-size:.9em}
 <p>Open the console, then Admin → Settings → Runbooks, and press <strong>Details</strong> on “Start a stopped server”. <strong>Show me how</strong> gives a one-minute tour on sample data.</p>
 <div class="scroll"><table>
 <tr><th>To do this</th><th>Use</th><th>Who can</th></tr>
-<tr><td>Change conditions, get suggestions</td><td>The buttons at the bottom of the plan</td><td>Workflow admins</td></tr>
-<tr><td>Test or stop a plan</td><td>The buttons on the plan</td><td>Anyone who may run runbooks, such as technicians</td></tr>
+<tr><td>Change conditions, test and improve</td><td>The buttons on the plan</td><td>Workflow admins</td></tr>
+<tr><td>Run the final test, or stop a plan</td><td>The buttons on the plan</td><td>Anyone who may run runbooks, such as technicians</td></tr>
 <tr><td>Turn a plan live</td><td><strong>Turn live</strong></td><td>As above, if they may also change cloud servers</td></tr>
 <tr><td>Stop everything at once</td><td><strong>Stop all plans</strong>, shown when a plan is live</td><td>Anyone who may switch off automation, such as security</td></tr>
 </table></div>
