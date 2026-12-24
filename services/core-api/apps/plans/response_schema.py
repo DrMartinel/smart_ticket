@@ -8,6 +8,8 @@ from typing import Any
 
 from ninja import Schema
 
+from apps.plans.domain.vocabulary import FAILED_STATES
+
 
 class PlanEvaluationOut(Schema):
     split: str
@@ -79,11 +81,17 @@ class PlanOut(Schema):
     paused_at: datetime | None = None
     cannot_act: str = ""
     test_outcome: str = "none"
+    # Whether a test found a server it would have started wrongly.
+    made_mistake: bool = False
     runbook_on: bool = True
 
     @staticmethod
     def resolve_runbook_on(obj: Any) -> bool:
         return bool(obj.runbook.is_runnable())
+
+    @staticmethod
+    def resolve_made_mistake(obj: Any) -> bool:
+        return bool(obj.would_have_been_wrong())
 
     @staticmethod
     def resolve_test_outcome(obj: Any) -> str:
@@ -135,6 +143,12 @@ class PlanIntentionOut(Schema):
     sent_at: datetime | None
     checked_at: datetime | None
     ticket_done: bool = False
+    # Whether the start did not work and nobody has acted on it since.
+    needs_person: bool = False
+
+    @staticmethod
+    def resolve_needs_person(obj: Any) -> bool:
+        return obj.state in FAILED_STATES and obj.ticket.resolved_at is None and not obj.followed
 
     @staticmethod
     def resolve_ticket_done(obj: Any) -> bool:
@@ -167,6 +181,12 @@ class PlanLoopRunOut(Schema):
     requested_by: str
     created_at: datetime
     finished_at: datetime | None
+    # Whether it still waits for a worker long after it was asked for.
+    late: bool = False
+
+    @staticmethod
+    def resolve_late(obj: Any) -> bool:
+        return bool(obj.is_late())
 
     @staticmethod
     def resolve_result_version(obj: Any) -> int | None:

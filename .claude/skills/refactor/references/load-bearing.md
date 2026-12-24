@@ -1322,6 +1322,14 @@ guard and that comment is later trimmed, the entry is the record.
   Dropping `sent` type-checks and still opens a ticket, with the person's edits and tick silently gone.
 - **`Plan.covered` holds a plan to values it was approved on** (`is_covered`). The holdout cannot refuse a danger
   history never showed; without coverage the plan acts on it. *`apps/plans/tests/test_safety.py`, `test_plan_loop.py`.*
+- **`None` and `unknown` differ for an on-demand verdict** (`beliefs._on_demand`, `coverage.kind_of`): nobody asked for the
+  cue, or it could not be read. Merge them and a failed security read counts as no problem, and a live plan starts the server.
+  *`test_a_security_check_that_failed_starts_nothing`.*
+- **`by_hand` and `lint(drafted=True)`** (`beliefs.py`, `predicates.py`, ADR-0081) keep the drafter from typing a limit or naming
+  a fact it was never evaluated on. A person's lint accepts both, so without the flag a draft passes unseen.
+  *`test_a_drafted_context_holds_no_typed_limit_and_no_by_hand_belief`.*
+- **`PlanLoops.prune` removes one condition at a time.** Two that say the same each change nothing while the other is there;
+  removed together, a person's limit is gone. *`test_of_two_conditions_that_say_the_same_one_is_kept`.*
 - **`Plans.known_false_fires` refuses on training tickets too.** A rare danger can fall only in training, and the
   holdout then reads clean. *`apps/plans/tests/test_plans.py`.*
 - **A plan that stopped itself starts its shadow period over** (`Plans.pause_if_failing`, `shadow_started_at`; `shadow_on_real_closed_tickets`

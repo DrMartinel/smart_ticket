@@ -11,7 +11,7 @@ import pytest
 
 from apps.plans.domain.beliefs import BELIEFS, ResourceBeliefs, resource_beliefs
 from apps.plans.domain.coverage import coverage_of, is_covered
-from apps.plans.domain.predicates import lint, parse
+from apps.plans.domain.predicates import is_by_hand, lint, meaning_of, parse
 from apps.plans.domain.replay import Case, impacts, score, split
 from apps.plans.domain.selection import Guards, PlanSpec, select
 from apps.plans.domain.vocabulary import Goal, PlanState, Skip, Split
@@ -284,7 +284,10 @@ def test_a_cue_that_was_not_read_in_full_gives_no_number_and_no_verdict(status: 
     b = beliefs(own + wide, wide)
 
     assert [b.get(n) for n in NUMBERS] == [None] * 7
-    assert [b.get(n) for n in VERDICTS] == ["unknown"] * 6
+    never_asked = {n for n in VERDICTS if BELIEFS[n].on_demand and status is None}
+    assert {n: b.get(n) for n in VERDICTS} == {
+        n: None if n in never_asked else "unknown" for n in VERDICTS
+    }
 
 
 def test_the_numbers_come_from_what_the_cues_stored() -> None:
@@ -341,6 +344,41 @@ def test_an_on_demand_verdict_nobody_read_is_familiar_but_a_problem_is_not() -> 
     covered = coverage_of([server()] * 5, BOUNDS, 5)
     assert is_covered(server(over={"context.quota.concern": "none"}), covered, BOUNDS)
     assert not is_covered(server(over={"context.quota.concern": "warn"}), covered, BOUNDS)
+
+
+@pytest.mark.parametrize("status", ["unavailable", "refused", "cut"])
+@pytest.mark.parametrize(
+    "template", ["context.quota", "context.access", "context.security", "context.request"]
+)
+def test_an_on_demand_check_that_could_not_be_read_is_not_taken_for_no_problem(
+    template: str, status: str
+) -> None:
+    row: tuple[str, str, dict[str, object]] = (template, status, {})
+    own, wide = ([row], []) if template == "context.quota" else ([], [row])
+    failed = resource_beliefs("srv-1", "p", "server", "named", own, wide, 1)
+    never_asked = resource_beliefs("srv-1", "p", "server", "named", [], [], 1)
+    covered = {f"{template}.concern": ["none"]}
+    assert is_covered(never_asked, covered, BOUNDS)
+    assert not is_covered(failed, covered, BOUNDS)
+
+
+def test_a_belief_that_is_not_a_name_is_refused_not_a_crash() -> None:
+    assert lint([{"belief": ["server.status"], "op": "eq", "value": "SHUTOFF"}], BOUNDS, 8)
+
+
+def test_exactly_with_a_preset_is_a_person_s_condition() -> None:
+    raw = {"belief": "server.error_logs.total", "op": "eq", "value": {"threshold": "error_lines"}}
+    assert not lint([raw], BOUNDS, 8) and is_by_hand(raw)
+    assert lint([raw], BOUNDS, 8, drafted=True)
+
+
+def test_two_ways_to_say_none_are_one_condition() -> None:
+    def said(op: str, number: float, belief: str = "server.alerts.count") -> str:
+        return meaning_of({"belief": belief, "op": op, "value": {"number": number}}, BOUNDS)
+
+    assert said("lte", 0) == said("eq", 0) != said("gte", 0)
+    assert said("lte", 1) != said("eq", 1)
+    assert said("lte", 0, "server.cpu.peak") != said("gte", 0, "server.cpu.peak")
 
 
 def test_a_measured_number_is_familiar_whatever_it_reads_but_not_when_unread() -> None:

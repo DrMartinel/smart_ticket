@@ -3044,6 +3044,7 @@ export interface PlanOut {
   paused_at?: string | null;
   cannot_act?: string;
   test_outcome?: string;
+  made_mistake?: boolean;
   runbook_on?: boolean;
 }
 
@@ -3064,6 +3065,7 @@ export interface PlanIntentionOut {
   sent_at: string | null;
   checked_at: string | null;
   ticket_done?: boolean;
+  needs_person?: boolean;
 }
 
 export interface PlanLoopRunOut {
@@ -3080,6 +3082,7 @@ export interface PlanLoopRunOut {
   requested_by: string;
   created_at: string;
   finished_at: string | null;
+  late?: boolean;
 }
 
 export interface BeliefOut {

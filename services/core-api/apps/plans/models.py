@@ -3,7 +3,6 @@ ADR-0079)."""
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -11,11 +10,14 @@ from typing import Any
 
 from django.conf import settings
 from django.db import models
+from django.db.models.fields.json import KeyTextTransform
+from django.utils import timezone
 
+from apps.audit.models import AuditLog
 from apps.core.models import BaseModel
 from apps.infra.models import TicketResource
 from apps.itsm_mock.models import Runbook
-from apps.plans.domain.predicates import parse
+from apps.plans.domain.predicates import meaning_of, parse
 from apps.plans.domain.selection import PlanSpec
 from apps.plans.domain.vocabulary import (
     FAILED_STATES,
@@ -123,34 +125,34 @@ class Plan(BaseModel):
         )
 
     def conditions(self) -> frozenset[str]:
-        """The context as a set, equal for versions that differ only in order or in whether a
-        limit is a preset or the same number typed."""
+        """The context as a set, equal for versions whose conditions mean the same."""
         bounds = settings.THRESHOLDS.plans.bounds
+        return frozenset(meaning_of(p, bounds) for p in self.context)
 
-        def plain(value: Any) -> Any:
-            if isinstance(value, list):
-                return sorted(value)
-            if isinstance(value, dict):
-                limit = value["number"] if "number" in value else bounds.get(value["threshold"])
-                return value if limit is None else float(limit)
-            return value
-
-        return frozenset(
-            json.dumps({k: plain(v) for k, v in p.items()}, sort_keys=True) for p in self.context
-        )
-
-    def test_outcome(self) -> TestOutcome:
-        """How the newest replay of each split came out, taken together."""
+    def newest_evaluations(self) -> list[PlanEvaluation]:
+        """The newest replay of each split."""
         newest: dict[str, PlanEvaluation] = {}
         for e in sorted(self.evaluations.all(), key=lambda e: e.created_at):
             newest[e.split] = e
-        failed = [e for e in newest.values() if not e.passed]
+        return list(newest.values())
+
+    def test_outcome(self) -> TestOutcome:
+        """How the newest replay of each split came out, taken together."""
+        newest = self.newest_evaluations()
+        failed = [e for e in newest if not e.passed]
         if not newest:
             return TestOutcome.NONE
         if not failed:
             return TestOutcome.PASSED
         return (
             TestOutcome.MORE_TICKETS if all(e.needs_tickets for e in failed) else TestOutcome.FAILED
+        )
+
+    def would_have_been_wrong(self) -> bool:
+        """Whether a newest replay started a server staff left alone, on the older tickets too."""
+        return any(
+            not e.passed and (e.score.get("false_fires") or e.score.get("older_false_fires"))
+            for e in self.newest_evaluations()
         )
 
     def goal_enum(self) -> Goal:
@@ -200,6 +202,38 @@ class PlanIntentionQuerySet(models.QuerySet["PlanIntention"]):
                 mode=IntentionMode.LIVE.value,
                 created_at__gte=since,
             ).values_list("resource_id", flat=True)
+        )
+
+    @staticmethod
+    def followed() -> models.Q:
+        """Whether, after an intention, a live plan or a person's finished change acted on the
+        same server for the same ticket."""
+        again = PlanIntention.objects.filter(
+            ticket=models.OuterRef("ticket"),
+            resource_id=models.OuterRef("resource_id"),
+            mode=IntentionMode.LIVE.value,
+            created_at__gt=models.OuterRef("created_at"),
+        )
+        by_hand = AuditLog.objects.alias(target=KeyTextTransform("target_id", "payload")).filter(
+            event="infra_change",
+            actor_type="human",
+            ticket_id=models.OuterRef("ticket_id"),
+            payload__outcome="done",
+            target=models.OuterRef("resource_id"),
+            occurred_at__gt=models.OuterRef("created_at"),
+        )
+        return models.Exists(again) | models.Exists(by_hand)
+
+    def with_followed(self) -> PlanIntentionQuerySet:
+        """Each intention with whether anything was done about its server since."""
+        return self.annotate(followed=self.followed())
+
+    def waiting(self) -> PlanIntentionQuerySet:
+        """Starts that did not work, on open tickets, with nothing done about them since."""
+        return self.filter(
+            ~self.followed(),
+            state__in=[s.value for s in FAILED_STATES],
+            ticket__resolved_at__isnull=True,
         )
 
     def with_resource_name(self) -> PlanIntentionQuerySet:
@@ -294,6 +328,17 @@ class PlanIntention(BaseModel):
         ]
 
 
+class PlanLoopRunQuerySet(models.QuerySet["PlanLoopRun"]):
+    def fail_overdue(self) -> int:
+        """Fails the runs still queued or running after `plans.loop_timeout_minutes`; how many."""
+        minutes = settings.THRESHOLDS.plans.loop_timeout_minutes
+        now = timezone.now()
+        return self.filter(
+            state__in=[LoopState.QUEUED.value, LoopState.RUNNING.value],
+            created_at__lt=now - timedelta(minutes=minutes),
+        ).update(state=LoopState.FAILED.value, error="timed out", finished_at=now)
+
+
 class PlanLoopRun(BaseModel):
     """One run of the offline loop: harvest, split, draft, lint, replay, revise (BR-F23-12)."""
 
@@ -318,9 +363,19 @@ class PlanLoopRun(BaseModel):
     created_at = models.DateTimeField(auto_now_add=True)
     finished_at = models.DateTimeField(null=True, blank=True)
 
+    objects = PlanLoopRunQuerySet.as_manager()
+
     class Meta(BaseModel.Meta):
         db_table = "plan_loop_runs"
         ordering = ["-created_at"]
+
+    def is_late(self) -> bool:
+        """Whether no worker has picked it up within `plans.loop_late_minutes`."""
+        minutes = settings.THRESHOLDS.plans.loop_late_minutes
+        return (
+            self.state == LoopState.QUEUED.value
+            and self.created_at < timezone.now() - timedelta(minutes=minutes)
+        )
 
     def summary(self) -> dict[str, Any]:
         return {"state": self.state, "stop": self.stop, "rounds": len(self.rounds)}

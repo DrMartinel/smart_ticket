@@ -172,6 +172,11 @@ export function RunbookWorkspace({
     return () => window.removeEventListener("focus", refresh);
   }, [user, load, loadReadiness]);
 
+  const reload = () => {
+    void load();
+    void loadReadiness();
+  };
+
   const working = loops.some((l) => l.state === "queued" || l.state === "running");
   useEffect(() => {
     if (!working) return;
@@ -253,7 +258,7 @@ export function RunbookWorkspace({
 
   if (plans === null)
     return loadFailed ? (
-      <ErrorState title="Couldn't load this runbook's plan" onRetry={() => void load()} />
+      <ErrorState title="Couldn't load this runbook's plan" onRetry={reload} />
     ) : (
       <LoadingState rows={4} label="Loading the plan" />
     );
@@ -276,7 +281,7 @@ export function RunbookWorkspace({
       {tab === "plan" && (
         <div className="flex flex-col gap-4">
           {loadFailed && (
-            <ErrorState compact title="Couldn't refresh this page, so it may be out of date" onRetry={() => void load()} />
+            <ErrorState compact title="Couldn't refresh this page, so it may be out of date" onRetry={reload} />
           )}
           {!asking?.open && !editing?.open && !stopping.open && <Refused reasons={refused} />}
 

@@ -65,14 +65,18 @@ def _choices(enum: type[StrEnum]) -> list[tuple[str, str]]:
 class RunbookQuerySet(models.QuerySet["Runbook"]):
     def last_runs(self) -> dict[str, datetime | None]:
         """Each runbook's latest run, by staff or by a live plan, by code."""
-        rows = self.annotate(
-            by_staff=models.Max("executions__executed_at"),
-            by_itself=models.Max(
+        by_staff = self.annotate(at=models.Max("executions__executed_at"))
+        by_itself = self.annotate(
+            at=models.Max(
                 "plans__intentions__created_at",
                 filter=models.Q(plans__intentions__mode=IntentionMode.LIVE.value),
-            ),
-        ).values_list("code", "by_staff", "by_itself")
-        return {code: max((at for at in runs if at), default=None) for code, *runs in rows}
+            )
+        )
+        staff, itself = (dict(q.values_list("code", "at")) for q in (by_staff, by_itself))
+        return {
+            code: max((at for at in (at, itself.get(code)) if at), default=None)
+            for code, at in staff.items()
+        }
 
 
 class Runbook(BaseModel):

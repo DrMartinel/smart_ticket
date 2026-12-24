@@ -23,10 +23,12 @@ def check_goal(intention_id: str) -> None:
 
 @shared_task(name="plans.goal_sweep", max_retries=0)
 def goal_sweep() -> int:
+    from apps.plans.models import PlanLoopRun
     from apps.plans.services.intentions import intentions
     from apps.plans.services.plans import plans
 
-    return intentions.sweep() + plans.pause_failing() + plans.tell_progress()
+    late = PlanLoopRun.objects.fail_overdue()
+    return late + intentions.sweep() + plans.pause_failing() + plans.tell_progress()
 
 
 @shared_task(name="plans.run_loop", max_retries=0)

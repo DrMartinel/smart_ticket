@@ -84,6 +84,8 @@ class LoopStop(StrEnum):
     PERFECT = "perfect"
     TOO_FEW_CASES = "too_few_cases"
     DRAFTER_FAILED = "drafter_failed"
+    # The conditions only a person may change leave no room for another.
+    NO_ROOM = "no_room"
 
 
 class TestOutcome(StrEnum):

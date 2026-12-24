@@ -1052,6 +1052,7 @@ AC-F22-01..07 pass, the draft has been checked in a browser, and the eval suite 
 17. ~~A plan starts servers someone turned off on purpose.~~ Fixed 2026-12-23 for stops the ticket's changes cue shows (BR-F23-20). An older stop is still not seen: `enrichment.changes_lookback_minutes` is 120.
 18. ~~A plan with no usable past tickets is tested, fails for good, and drafts come out empty.~~ Fixed 2026-12-23 (BR-F23-21): the console shows how many tickets are missing and offers the test once they are there.
 19. Let "Suggest improvements" use the facts ADR-0081 added. They are `by_hand` in `beliefs.py` because showing them changes what the drafter reads: run its eval first.
+20. ~~The review of ADR-0081's branch: a failed on-demand check read as no problem, a person's condition lost to a draft, a queued suggestion run after its time.~~ Fixed 2026-12-24.
 
 ### Done when
 

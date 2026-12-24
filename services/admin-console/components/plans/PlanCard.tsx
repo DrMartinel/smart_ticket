@@ -13,8 +13,10 @@ import { Disclosure } from "@/components/ui/motion";
 import {
   STAGES,
   STATE,
+  canAct,
   failedTest,
   madeMistake,
+  neverSeen,
   nextVersion,
   planName,
   progressOf,
@@ -77,6 +79,7 @@ function Problem({ text, action }: { text: string; action?: ReactNode }) {
 function lastRun(run: PlanLoopRunOut): string {
   if (run.state === "failed" || run.stop === "drafter_failed") return "The last suggestion run failed";
   if (run.result_version != null) return `Version ${run.result_version} was suggested from past tickets`;
+  if (run.stop === "no_room") return "No suggestion: your own conditions leave no room for more";
   if (run.stop === "too_few_cases") return "No suggestion: there are no solved tickets to learn from yet";
   return "No suggestion: nothing beat the current conditions";
 }
@@ -161,8 +164,9 @@ export function PlanCard({
   const shown = live ?? next ?? group.latest;
   const others = group.next.filter((p) => p !== next);
   const working = loops.some((l) => l.state === "queued" || l.state === "running");
+  const late = loops.some((l) => l.late);
   const newest = [...loops].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  const acting = automationOn && runbookOn && !live?.cannot_act;
+  const acting = live !== null && canAct(live, automationOn, runbookOn);
 
   const press = (label: string, onClick: () => void, variant: "default" | "outline" | "ghost" = "default") => (
     <Button size="sm" variant={variant} disabled={busy} onClick={onClick}>
@@ -217,6 +221,14 @@ export function PlanCard({
           title: "It would have made a mistake",
           detail: "While watching, it picked a server your staff left alone.",
           action: <>{why}{fix}</>,
+        };
+      if (neverSeen(plan).length > 0)
+        return {
+          icon: CircleAlert,
+          tone: "warn",
+          title: "It can't act on any ticket",
+          detail: "Its past starts were too different to say when acting is safe. Test a new version.",
+          action: <>{press("See why", () => onDetails("when", plan.version), "ghost")}{fix}</>,
         };
       return runbookOn
         ? {
@@ -384,7 +396,9 @@ export function PlanCard({
             </div>
           )}
           <p className="min-w-0 text-sm text-muted-foreground" role="status">
-            {working ? (
+            {late ? (
+              "Suggestions haven't started. Background jobs may be off."
+            ) : working ? (
               "Looking for improvements…"
             ) : newest ? (
               <>

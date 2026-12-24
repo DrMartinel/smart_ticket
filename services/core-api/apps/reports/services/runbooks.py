@@ -11,6 +11,8 @@ from enum import StrEnum
 
 from django.utils import timezone
 
+from apps.accounts.domain.access import Access
+from apps.accounts.domain.catalog import Permission
 from apps.accounts.models import User
 from apps.audit.models import AuditLog
 from apps.itsm_mock.models import ExecutionState, ExecutorKind, Runbook, RunbookExecution
@@ -184,11 +186,11 @@ class RunbookReports:
 
     def waiting(self, viewer: User) -> list[WaitingFix]:
         """The runs that did not work on open tickets `viewer` may read, oldest first."""
-        tickets = Ticket.objects.filter(Ticket.objects.reach(viewer), resolved_at__isnull=True)
-        staff = RunbookExecution.objects.unsettled().filter(ticket__in=tickets)
-        itself = PlanIntention.objects.filter(
-            state__in=[s.value for s in FAILED_STATES], ticket__in=tickets
+        tickets = Ticket.objects.filter(
+            Access.of(viewer).ticket_filter(Permission.TICKETS_READ), resolved_at__isnull=True
         )
+        staff = RunbookExecution.objects.unsettled().filter(ticket__in=tickets)
+        itself = PlanIntention.objects.waiting().filter(ticket__in=tickets)
         found = [
             *staff.values_list("ticket__public_id", "runbook__code", "state", "executed_at"),
             *itself.values_list("ticket__public_id", "plan__runbook__code", "state", "created_at"),

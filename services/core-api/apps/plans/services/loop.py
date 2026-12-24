@@ -9,7 +9,6 @@ import json
 import logging
 import uuid
 from collections import Counter
-from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
@@ -18,7 +17,7 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.plans.domain.beliefs import BELIEFS, ResourceBeliefs
-from apps.plans.domain.predicates import OPS, is_by_hand, lint, parse
+from apps.plans.domain.predicates import OPS, is_by_hand, lint, meaning_of, parse
 from apps.plans.domain.replay import Case, Score, fire, impacts, score, split
 from apps.plans.domain.selection import PlanSpec
 from apps.plans.domain.vocabulary import (
@@ -63,12 +62,7 @@ class PlanLoops:
             unfinished = PlanLoopRun.objects.select_for_update().filter(
                 code=code, state__in=[LoopState.QUEUED.value, LoopState.RUNNING.value]
             )
-            cutoff = timezone.now() - timedelta(
-                minutes=settings.THRESHOLDS.plans.loop_timeout_minutes
-            )
-            unfinished.filter(created_at__lt=cutoff).update(
-                state=LoopState.FAILED.value, error="timed out", finished_at=timezone.now()
-            )
+            unfinished.fail_overdue()
             if unfinished.exists():
                 raise PlanError(
                     409,
@@ -89,7 +83,9 @@ class PlanLoops:
         return run
 
     def execute(self, run_id: uuid.UUID) -> None:
-        """Runs a queued loop once; a run that raises is failed, never left running."""
+        """Runs a queued loop once, unless it waited too long; a run that raises is failed, never
+        left running."""
+        PlanLoopRun.objects.filter(pk=run_id).fail_overdue()
         updated = PlanLoopRun.objects.filter(pk=run_id, state=LoopState.QUEUED.value).update(
             state=LoopState.RUNNING.value
         )
@@ -133,6 +129,10 @@ class PlanLoops:
         for n in range(1, caps.max_rounds + 1):
             # What only a person may write is neither shown to the drafter nor changed by it.
             fixed = [p for p in current if is_by_hand(p)]
+            room = caps.max_predicates - len(fixed)
+            if not room:
+                stop = LoopStop.NO_ROOM
+                break
             try:
                 drafted = ai_engine.plan_draft(
                     self.request(goal, current, current_train, train, spec, problems)
@@ -142,11 +142,13 @@ class PlanLoops:
                 stop = LoopStop.DRAFTER_FAILED
                 break
             proposed = drafted.proposed_context
-            problems = lint(proposed, bounds, caps.max_predicates - len(fixed), drafted=True)
+            problems = lint(proposed, bounds, room, drafted=True)
             if problems:
                 run.rounds.append({"round": n, "context": proposed, "lint": problems})
                 continue
-            proposed = self.prune(run, fixed + proposed, developed)
+            said = {meaning_of(p, bounds) for p in fixed}
+            added = [p for p in proposed if meaning_of(p, bounds) not in said]
+            proposed = self.prune(run, fixed + added, developed)
             spec = self.spec(run, proposed)
             s_train, s_val = score(spec, train, bounds), score(spec, validation, bounds)
             run.rounds.append(
@@ -195,10 +197,17 @@ class PlanLoops:
         self, run: PlanLoopRun, context: list[dict[str, Any]], cases: list[Case]
     ) -> list[dict[str, Any]]:
         """`context` without the predicates that change fewer than `plans.min_predicate_impact`
-        of `cases`, the floor approval holds every predicate to."""
+        of `cases`, the floor approval holds every predicate to: one at a time, the one that
+        changes least first, and a person's own last among equals."""
         caps = settings.THRESHOLDS.plans
-        changed = impacts(self.spec(run, context), cases, caps.bounds)
-        return [p for p, n in zip(context, changed, strict=True) if n >= caps.min_predicate_impact]
+        kept = list(context)
+        while kept:
+            changed = impacts(self.spec(run, kept), cases, caps.bounds)
+            least = min(range(len(kept)), key=lambda i: (changed[i], is_by_hand(kept[i]), -i))
+            if changed[least] >= caps.min_predicate_impact:
+                break
+            del kept[least]
+        return kept
 
     @staticmethod
     def spec(run: PlanLoopRun, context: list[dict[str, Any]]) -> PlanSpec:
@@ -265,7 +274,7 @@ class PlanLoops:
                 if not spec_.by_hand
             ],
             bounds=sorted(caps.bounds),
-            max_predicates=max(1, caps.max_predicates - len(context) + len(changeable)),
+            max_predicates=caps.max_predicates - len(context) + len(changeable),
             current_context=changeable,
             train_score=train_score.as_json(),
             failures=failures,

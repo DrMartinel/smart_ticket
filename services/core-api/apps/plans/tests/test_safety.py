@@ -15,7 +15,13 @@ from apps.infra.models import CueRun, TicketCue
 from apps.infra.services.changes import InfraChanges
 from apps.infra.tests.conftest import LAN_SUBJECT, cloud_sim  # noqa: F401
 from apps.plans.domain.replay import Case
-from apps.plans.domain.vocabulary import IntentionState, PlanError, PlanRefusal, PlanState
+from apps.plans.domain.vocabulary import (
+    IntentionState,
+    PlanError,
+    PlanRefusal,
+    PlanState,
+    TestOutcome,
+)
 from apps.plans.models import PlanIntention
 from apps.plans.services.history import history
 from apps.plans.services.intentions import Intentions, intentions
@@ -100,6 +106,20 @@ def test_a_verdict_no_correct_start_ever_had_starts_nothing(employee_user, make_
 
     intentions.consider(handoff_run(handed_off(employee_user)).id)
     assert len(cloud.started) == 1
+
+
+@pytest.mark.parametrize("status", ["unavailable", "refused", "cut"])
+def test_a_security_check_that_failed_starts_nothing(employee_user, make_plan, cloud, status):
+    seen = {**COVERS_ALL, "context.security.concern": ["none"]}
+    make_plan(context=ANYTHING, covered=seen)
+    run = handoff_run(handed_off(employee_user))
+    TicketCue.objects.create(
+        run=run, template="context.security", status=status, evidence={}, seq=99
+    )
+
+    intentions.consider(run.id)
+
+    assert cloud.started == []
 
 
 def test_a_live_plan_with_no_recorded_coverage_starts_nothing(employee_user, make_plan, cloud):
@@ -252,6 +272,42 @@ def test_approval_records_only_what_enough_correct_starts_covered(
 
     assert len(few) == 4 and approved.covered["context.changes.concern"] == ["none"]
     assert approved.covered["server.error_logs.total"] == ["up to 0"]
+
+
+def test_a_version_its_history_would_never_let_act_is_not_approved(
+    manager_user,
+    make_plan,
+    cases,  # noqa: F811
+    floors,
+):
+    history = good_history()
+    right = [c for c in history if c.started]
+    read = {c.ticket for c in right[: len(right) // 2]}
+    floors(min_covered_starts=len(right) // 2 + 1)
+    cases([_with(c, {"server.cpu.peak": 0.2}) if c.ticket in read else c for c in history])
+    plan = make_plan(PlanState.DRAFT, context=[HEALTHY], covered={})
+
+    details = refused_approval(plan, manager_user)
+
+    assert any("highest CPU use" in p for p in details["validation"])
+    plan.refresh_from_db()
+    assert plan.state == PlanState.DRAFT and plan.test_outcome() == TestOutcome.MORE_TICKETS
+
+
+def test_too_few_right_starts_are_said_once_not_once_per_fact(
+    manager_user,
+    make_plan,
+    cases,  # noqa: F811
+    floors,
+):
+    floors(min_covered_starts=1000)
+    cases(good_history())
+
+    details = refused_approval(
+        make_plan(PlanState.DRAFT, context=[HEALTHY], covered={}), manager_user
+    )
+
+    assert details["validation"] == ["it was right on 60 past tickets; it needs 1000 to act"]
 
 
 def test_the_same_conditions_do_not_get_a_second_holdout_read_after_a_false_fire(

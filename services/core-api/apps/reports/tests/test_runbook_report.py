@@ -10,7 +10,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.audit.models import AuditLog
 from apps.itsm_mock.models import Runbook, RunbookExecution
-from apps.plans.domain.vocabulary import IntentionMode, IntentionState
+from apps.plans.domain.vocabulary import IntentionMode, IntentionState, PlanState
 from apps.plans.models import Plan, PlanIntention
 from apps.plans.tests.conftest import (  # noqa: F401
     handed_off,
@@ -146,6 +146,48 @@ def test_a_failed_run_waits_until_it_is_settled_run_again_or_its_ticket_closes(
     waiting = runbook_reports.report(manager_user, 30).waiting
 
     assert [w.ticket for w in waiting] == [waits.public_id, planned.public_id]
+
+
+def test_a_failed_automatic_start_stops_waiting_once_someone_acted(
+    make_plan,  # noqa: F811
+    api_as,
+    employee_user,
+    manager_user,
+):
+    plan = make_plan()
+    by_hand, again, other_server, before = (handed_off(employee_user) for _ in range(4))
+    staff_started(before, "srv-1")
+    for ticket in (by_hand, again, other_server, before):
+        run_by_plan(plan, ticket, IntentionState.SEND_FAILED)
+    staff_started(by_hand, "srv-1")
+    staff_started(other_server, "srv-2")
+    first = PlanIntention.objects.get(ticket=again)
+    PlanIntention.objects.create(
+        ticket=again,
+        plan=make_plan(version=3, state=PlanState.RETIRED),
+        cue_run=first.cue_run,
+        resource_id="srv-1",
+        project_id="proj-1",
+        mode=IntentionMode.LIVE.value,
+        state=IntentionState.SUCCEEDED.value,
+    )
+
+    waiting = {w.ticket for w in runbook_reports.report(manager_user, 30).waiting}
+    shown = api_as(manager_user).get("/api/plans/intentions").json()
+
+    left = {other_server.public_id, before.public_id}
+    assert waiting == left == {i["ticket"] for i in shown if i["needs_person"]}
+    assert not next(i for i in shown if i["id"] == str(first.id))["needs_person"]
+
+
+def test_a_ticket_assigned_to_someone_who_may_not_open_it_is_not_listed(
+    employee_user, manager_user
+):
+    ticket = handed_off(employee_user)
+    run_by_staff(manager_user, ticket, "failed")
+    Ticket.objects.filter(pk=ticket.pk).update(assigned_to=employee_user)
+
+    assert runbook_reports.report(employee_user, 30).waiting == []
 
 
 def test_a_ticket_the_reader_may_not_open_is_not_listed(employee_user, manager_user):

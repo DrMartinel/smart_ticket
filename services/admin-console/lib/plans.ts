@@ -34,10 +34,16 @@ export const RESULT: Record<string, { label: string; tone: Tone }> = {
   outcome_unknown: { label: "Result unknown", tone: "warn" },
 };
 
-const FAILED = new Set(["goal_not_reached", "send_failed", "outcome_unknown"]);
+/** Whether a failed start is still waiting for someone. */
+export const needsPerson = (i: PlanIntentionOut) => Boolean(i.needs_person);
 
-/** Whether a failed start's ticket is still waiting for someone. */
-export const needsPerson = (i: PlanIntentionOut) => FAILED.has(i.state) && !i.ticket_done;
+/** Whether a live version can start servers now. */
+export const canAct = (live: PlanOut, automationOn: boolean, runbookOn: boolean) =>
+  automationOn && runbookOn && !live.cannot_act;
+
+/** The facts its past starts never agreed on, each of which keeps a tested version from acting. */
+export const neverSeen = (plan: PlanOut): string[] =>
+  plan.state === "draft" ? [] : Object.keys(plan.covered ?? {}).filter((belief) => plan.covered[belief].length === 0);
 
 /** What a person does about each failed start. */
 export const TODO: Record<string, string> = {
@@ -262,6 +268,7 @@ export const LOOP_STOP: Record<string, string> = {
   no_gain: "The last attempt was no better, so it stopped.",
   round_cap: "It used all its attempts.",
   too_few_cases: "There are no solved tickets to learn from yet.",
+  no_room: "The conditions you typed fill the plan, so there is no room for a suggestion.",
   drafter_failed: "The AI did not answer. Your plan is unchanged; try again later.",
 };
 
@@ -363,10 +370,8 @@ export function progressOf(plan: PlanOut, stage: PlanStage, readiness: PlanReadi
   return [];
 }
 
-/** Whether the newest test started a server it should not have. */
-export function madeMistake(plan: PlanOut): boolean {
-  return failedTest(plan) && plan.evaluations.some((e) => Number((e.score as { false_fires?: number }).false_fires ?? 0) > 0);
-}
+/** Whether the newest test would have started a server it should not have. */
+export const madeMistake = (plan: PlanOut): boolean => failedTest(plan) && Boolean(plan.made_mistake);
 
 /** Where a version stands on `STAGES`. */
 export function stageOf(plan: PlanOut, readiness: PlanReadinessOut | null): PlanStage {

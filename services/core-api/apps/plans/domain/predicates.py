@@ -3,6 +3,7 @@ anything else, and whether a predicate holds (F23 BR-F23-03)."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -114,11 +115,26 @@ def _limit(value: Any, unit: Unit | None, bounds: Mapping[str, float]) -> tuple[
 
 
 def is_by_hand(raw: dict[str, Any]) -> bool:
-    """Whether only a person may write or change the predicate: it holds a typed limit, or a
-    belief the drafter is not shown."""
+    """Whether only a person may write or change the predicate: it holds a typed limit, a
+    belief the drafter is not shown, or an op it may not use."""
     value = raw.get("value")
+    spec = BELIEFS[raw["belief"]]
     typed = isinstance(value, dict) and "number" in value
-    return typed or BELIEFS[raw["belief"]].by_hand
+    return typed or spec.by_hand or raw["op"] in ops_of(spec) - OPS[spec.kind]
+
+
+def meaning_of(raw: dict[str, Any], bounds: Mapping[str, float]) -> str:
+    """What the predicate says, equal for two that always hold together: a preset and its number
+    typed, one list in another order, a count that is 0 and one that is at most 0."""
+    op, value = raw["op"], raw.get("value")
+    if isinstance(value, list):
+        value = sorted(set(value))
+    elif isinstance(value, dict):
+        limit = value["number"] if "number" in value else bounds.get(value["threshold"])
+        value = value if limit is None else float(limit)
+        if value == 0 and op == Op.LTE and BELIEFS[raw["belief"]].unit is Unit.COUNT:
+            op = Op.EQ.value
+    return json.dumps({"belief": raw["belief"], "op": op, "value": value}, sort_keys=True)
 
 
 def _one(
@@ -129,10 +145,10 @@ def _one(
     extra = set(raw) - {"belief", "op", "value"}
     if extra:
         return None, [_problem(index, f"has unknown keys {sorted(extra)}")]
-    spec = BELIEFS.get(raw.get("belief"))  # type: ignore[arg-type]
+    belief = str(raw.get("belief"))
+    spec = BELIEFS.get(belief)
     if spec is None:
-        return None, [_problem(index, f"belief {raw.get('belief')!r} is not a verified belief")]
-    belief = str(raw["belief"])
+        return None, [_problem(index, f"belief {belief!r} is not a verified belief")]
     try:
         op = Op(str(raw.get("op")))
     except ValueError:

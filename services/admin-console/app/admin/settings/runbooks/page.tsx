@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ExportButton, Field } from "@/components/reports/shared";
 import { RunbookForm } from "@/components/runbooks/RunbookForm";
 import { FixesChart, RunbookHeadline, RunbookStats, WaitingFixes } from "@/components/runbooks/RunbookReport";
@@ -23,9 +23,9 @@ import { api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import { P, can } from "@/lib/permissions";
 import { dateTime, relativeTime } from "@/lib/format";
-import { STAGES, groupPlans, nextVersion, stageOf } from "@/lib/plans";
+import { STAGES, canAct, groupPlans, nextVersion, stageOf } from "@/lib/plans";
 import { catalogRefusal } from "@/lib/runbooks";
-import type { FixCountsOut, PlanOut, PlanReadinessOut, RunbookOut, RunbookReportOut } from "@/lib/types/generated";
+import type { FixCountsOut, PlanCatalogOut, PlanOut, PlanReadinessOut, RunbookOut, RunbookReportOut } from "@/lib/types/generated";
 import { cn } from "@/lib/utils";
 
 const LIST = "/admin/settings/runbooks";
@@ -33,14 +33,24 @@ const WINDOWS = [7, 30, 90];
 const COLUMNS = "md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,.8fr)_minmax(0,.9fr)_minmax(0,1.4fr)_auto] md:items-center md:gap-5";
 
 /** Who runs a runbook, or how far its plan is from running it. */
-function Automation({ runbook, plans, readiness }: { runbook: RunbookOut; plans: PlanOut[]; readiness: PlanReadinessOut[] }) {
+function Automation({
+  runbook,
+  plans,
+  readiness,
+  automationOn,
+}: {
+  runbook: RunbookOut;
+  plans: PlanOut[];
+  readiness: PlanReadinessOut[];
+  automationOn: boolean;
+}) {
   const [group] = groupPlans(plans);
   if (!group) return <span className="text-muted-foreground">Staff run it</span>;
   if (group.live)
-    return runbook.runnable ? (
+    return canAct(group.live, automationOn, runbook.runnable) ? (
       <Badge variant="info">Runs by itself</Badge>
     ) : (
-      <span className="text-muted-foreground">Can&apos;t run while off</span>
+      <span className="text-muted-foreground">{runbook.runnable ? "Live, but starts nothing now" : "Can't run while off"}</span>
     );
   const next = nextVersion(group);
   if (!next) return <span className="text-muted-foreground">Stopped</span>;
@@ -133,26 +143,34 @@ function Runbooks() {
   const [report, setReport] = useState<RunbookReportOut | null>(null);
   const [days, setDays] = useState(30);
   const [readiness, setReadiness] = useState<PlanReadinessOut[]>([]);
+  const [automationOn, setAutomationOn] = useState(true);
   const [failed, setFailed] = useState(false);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
 
+  // The newest load; an older one that answers later is dropped.
+  const asked = useRef(0);
+
   const load = useCallback(async () => {
+    const mine = ++asked.current;
     try {
-      const [r, p, figures, ready] = await Promise.all([
+      const [r, p, figures, ready, catalog] = await Promise.all([
         api.get<RunbookOut[]>("/api/itsm/runbooks"),
         api.get<PlanOut[]>("/api/plans"),
         api.get<RunbookReportOut>(`/api/reports/runbooks?days=${days}`),
         api.get<PlanReadinessOut[]>("/api/plans/readiness"),
+        api.get<PlanCatalogOut>("/api/plans/catalog"),
       ]);
+      if (mine !== asked.current) return;
       setRows(r);
       setPlans(p);
       setReport(figures);
       setReadiness(ready);
+      setAutomationOn(catalog.automation_on);
       setFailed(false);
     } catch {
-      setFailed(true);
+      if (mine === asked.current) setFailed(true);
     }
   }, [days]);
 
@@ -300,7 +318,7 @@ function Runbooks() {
                         <LastRun at={figuresOf(r)?.last_run_at ?? null} />
                       </Cell>
                       <Cell label="Automation">
-                        <Automation runbook={r} plans={plansOf(r)} readiness={readiness} />
+                        <Automation automationOn={automationOn} runbook={r} plans={plansOf(r)} readiness={readiness} />
                       </Cell>
                       <Button asChild size="sm" variant="outline" className="self-end md:self-auto">
                         <Link href={`${LIST}/${r.code}`} data-runbook={r.code} onClick={(e) => follow(e, r.code)}>

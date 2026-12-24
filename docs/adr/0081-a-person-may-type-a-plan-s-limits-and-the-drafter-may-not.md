@@ -6,7 +6,7 @@ reviewed them one by one
 **Changes:** ADR-0079 decision 3 ("never a literal number") and its amendment's coverage rule, for facts added after an approval
 **Keeps:** ADR-0079's verified beliefs, fixed guards, replay floors, holdout, shadow period and goal check; ADR-0001
 **Touches:** core-api `apps/plans` (`beliefs.py`, `predicates.py`, `coverage.py`, `loop.py`, `Plan.conditions`), `BeliefOut.unit`,
-the console's conditions form. No setting, threshold, prompt or ai-engine wire field changes.
+the console's conditions form. One new threshold, `plans.loop_late_minutes`; no setting, prompt or ai-engine wire field changes.
 **Spec:** [F23](../requirements/phase-2/06-F23-runbook-plans.md) BR-F23-01, BR-F23-03, BR-F23-12, BR-F23-14
 
 ## Context
@@ -39,10 +39,16 @@ and the version must still pass the replay, the holdout and the shadow period.
 - **Coverage.** A version approved before a fact existed is not held back by it: its record has no entry. An empty record
   still covers nothing. For the new numbers coverage asks only whether they were read; the ranges between `plans.bounds`
   mean nothing for a percentage. The quota, access, security and request cues are read only on tickets that call for
-  them, so an unread one counts as "no problem" there; a problem no correct start had still stops the plan.
+  them, so one nobody asked for counts as "no problem" there. One that was asked for and could not be read is unread like any
+  other, and a problem no correct start had still stops the plan.
+- **A version that could never act is not approved.** When fewer than `plans.min_covered_starts` right starts agree on a fact,
+  nothing about it is covered and the plan would stay silent for good, so approval refuses it as short of tickets.
+- **Pruning removes one condition at a time**, the one that changes least first and a person's own last among equals. A drafted
+  condition that says what a person's already says is dropped, so the two can't hide each other's effect. When a person's
+  conditions fill the plan, no draft is asked for (`no_room`).
 - **Minutes since the change** run from the server's `updated` time to the end of the cue run. A change dated after the run
   (simulated history has some) is unread.
-- **A preset and the same number typed are the same condition**, so retyping one doesn't earn a second read of the holdout.
+- **A preset and the same number typed are the same condition**, and so are "at most 0" and "exactly 0" of a count, so retyping one doesn't earn a second read of the holdout.
 
 ## Consequences
 

@@ -18,10 +18,12 @@ Coverage = Mapping[str, Sequence[str]]
 
 def kind_of(belief: str, value: Any, bounds: Mapping[str, float]) -> str:
     """The value itself, or the range between two bounds a number falls in; a number only a
-    person sets a limit for is just read, and an on-demand verdict nobody read is no problem."""
+    person sets a limit for is just read, and an on-demand verdict nobody asked for is no problem."""
     spec = BELIEFS[belief]
+    if value is None and spec.on_demand:
+        return "none"
     if value is None or value == UNKNOWN:
-        return "none" if spec.on_demand else UNREAD
+        return UNREAD
     if spec.by_hand and spec.kind is BeliefKind.NUMBER:
         return READ
     if isinstance(value, bool):

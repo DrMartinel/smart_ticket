@@ -3,6 +3,7 @@
 **Status:** Accepted (2026-12-18; the owner chose the design 2026-12-17..18, F23 §k, and asked for TODO 48 to be
 completed before merge, its acceptance included)
 **Date:** 2026-12-18
+**Changed by:** [ADR-0081](0081-a-person-may-type-a-plan-s-limits-and-the-drafter-may-not.md) (decision 3: a person may type a limit; coverage of facts added later)
 **Supersedes:** ADR-0072 decision "a runbook never runs by itself", and hard rule 7 as worded in CLAUDE.md
 **Builds on:** ADR-0001 (the LLM proposes, code decides), ADR-0003 and ADR-0071 (no self-confidence decides),
 ADR-0038 (the runbook catalog), ADR-0048 (the cloud as one caller sees it), ADR-0051 (flags on by default),

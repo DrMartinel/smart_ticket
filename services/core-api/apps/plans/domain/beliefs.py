@@ -221,6 +221,11 @@ def _verdict(row: CueRow | None) -> str:
     return found.value if found is not None else "none"
 
 
+def _on_demand(row: CueRow | None) -> str | None:
+    """The verdict of a cue only some tickets call for; None when this one did not."""
+    return None if row is None else _verdict(row)
+
+
 def _status(row: CueRow | None) -> str:
     if row is None or unread(row[1]):
         return UNKNOWN
@@ -329,10 +334,10 @@ def resource_beliefs(
         "context.history.tickets": _count(_first(own, "context.history"), "tickets"),
         "server.alerts.concern": _verdict(alerts),
         "context.account.concern": _verdict(_first(ticket_wide, "context.account")),
-        "context.quota.concern": _verdict(_first(own, "context.quota")),
-        "context.access.concern": _verdict(_first(ticket_wide, "context.access")),
-        "context.security.concern": _verdict(_first(ticket_wide, "context.security")),
-        "context.request.concern": _verdict(_first(ticket_wide, "context.request")),
+        "context.quota.concern": _on_demand(_first(own, "context.quota")),
+        "context.access.concern": _on_demand(_first(ticket_wide, "context.access")),
+        "context.security.concern": _on_demand(_first(ticket_wide, "context.security")),
+        "context.request.concern": _on_demand(_first(ticket_wide, "context.request")),
     }
     return ResourceBeliefs(
         resource_id,

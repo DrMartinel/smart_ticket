@@ -30,6 +30,7 @@ from apps.plans.services import plans as plans_module
 from apps.plans.services.history import history
 from apps.plans.services.loop import plan_loops
 from apps.plans.services.plans import plans
+from apps.plans.tasks import goal_sweep
 from apps.rollout.domain.vocabulary import FlagBranch
 from apps.rollout.testing import flags_off
 from apps.plans.tests.conftest import FAULT_FREE, handed_off, handoff_run, shadowed
@@ -410,6 +411,62 @@ def test_the_drafter_neither_sees_nor_changes_what_a_person_limited(manager_user
     assert "server.cpu" not in json.dumps(seen) and 'number": 0.9' not in json.dumps(seen)
 
 
+LOGS = {"belief": "server.error_logs.total", "op": "lte"}
+TYPED = {**LOGS, "value": {"number": 0}}
+PRESET = {**LOGS, "value": {"threshold": "no_error_lines"}}
+
+
+def with_logs(cases: list[Case]) -> list[Case]:
+    """`cases` where a server staff left alone wrote error lines, and nothing else tells."""
+    return [
+        replace(
+            c,
+            resources=(
+                replace(
+                    c.resources[0],
+                    values={
+                        **c.resources[0].values,
+                        "server.error_logs.total": 0.0 if c.started else 9.0,
+                        "context.health.concern": "none",
+                    },
+                ),
+            ),
+        )
+        for c in cases
+    ]
+
+
+def test_a_draft_that_repeats_a_person_s_limit_does_not_remove_it(manager_user, runbook, drafter):
+    drafter([PRESET])
+    run = loop_run(manager_user, base=[TYPED])
+
+    plan_loops.rounds(run, with_logs(good_history()))
+
+    assert run.best_context == [TYPED]
+    assert run.rounds[-1]["context"] == [TYPED]
+
+
+def test_of_two_conditions_that_say_the_same_one_is_kept(manager_user, runbook, drafter):
+    drafter([])
+    run = loop_run(manager_user, base=[PRESET, TYPED])
+
+    plan_loops.rounds(run, with_logs(good_history()))
+
+    assert run.best_context == [TYPED]
+
+
+def test_a_plan_full_of_a_person_s_conditions_asks_for_no_draft(
+    manager_user, runbook, drafter, floors
+):
+    seen = drafter([HEALTHY])
+    floors(max_predicates=1)
+    run = loop_run(manager_user, base=[CPU])
+
+    plan_loops.rounds(run, with_cpu(good_history(), busy=20))
+
+    assert run.stop == LoopStop.NO_ROOM and seen == [] and run.best_context == [CPU]
+
+
 def test_a_limit_the_drafter_typed_is_refused(manager_user, runbook, drafter):
     drafter(*[[CPU]] * 5)
     run = loop_run(manager_user)
@@ -505,6 +562,59 @@ def test_tickets_nobody_allowed_a_start_on_draft_nothing(manager_user, runbook, 
 
     assert run.stop == LoopStop.TOO_FEW_CASES and seen == []
     assert Plan.objects.count() == before and run.best_context == [HEALTHY]
+
+
+def waited(run: PlanLoopRun, minutes: int) -> PlanLoopRun:
+    PlanLoopRun.objects.filter(pk=run.pk).update(
+        state=LoopState.QUEUED.value, created_at=datetime.now(UTC) - timedelta(minutes=minutes)
+    )
+    run.refresh_from_db()
+    return run
+
+
+def test_a_run_that_waited_too_long_is_failed_not_run(manager_user, runbook, drafter, settings):
+    seen = drafter([HEALTHY])
+    run = waited(loop_run(manager_user), settings.THRESHOLDS.plans.loop_timeout_minutes + 1)
+
+    plan_loops.execute(run.id)
+
+    run.refresh_from_db()
+    assert (run.state, run.error) == (LoopState.FAILED, "timed out") and seen == []
+
+
+def test_the_sweep_fails_a_run_nobody_ever_picked_up(manager_user, runbook, settings):
+    old = waited(loop_run(manager_user), settings.THRESHOLDS.plans.loop_timeout_minutes + 1)
+    new = waited(loop_run(manager_user), 1)
+
+    goal_sweep()
+
+    old.refresh_from_db()
+    new.refresh_from_db()
+    assert (old.state, new.state) == (LoopState.FAILED, LoopState.QUEUED)
+
+
+def test_a_run_no_worker_picks_up_shows_as_late(api_as, manager_user, runbook, settings):
+    minutes = settings.THRESHOLDS.plans.loop_late_minutes
+    waited(loop_run(manager_user), minutes + 1)
+    assert [r["late"] for r in api_as(manager_user).get("/api/plans/loops").json()] == [True]
+    PlanLoopRun.objects.update(state=LoopState.RUNNING.value)
+    assert [r["late"] for r in api_as(manager_user).get("/api/plans/loops").json()] == [False]
+
+
+def test_a_wrong_start_on_an_older_ticket_is_reported_as_a_mistake(
+    api_as, manager_user, make_plan, cases
+):
+    history_cases = good_history()
+    history_cases[0] = replace(history_cases[0], started=frozenset())
+    cases(history_cases)
+    plan = make_plan(PlanState.DRAFT, context=[HEALTHY], covered={})
+    with pytest.raises(plans_module.PlanError):
+        plans.approve(plan.code, plan.version, manager_user, "try")
+
+    shown = api_as(manager_user).get("/api/plans").json()
+
+    assert all(e["score"]["false_fires"] == 0 for e in shown[0]["evaluations"])
+    assert shown[0]["made_mistake"] is True
 
 
 def test_a_stale_loop_run_does_not_block_the_next(manager_user, runbook, settings):

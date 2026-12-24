@@ -13,6 +13,7 @@ import {
   LOOP_STOP,
   SPLIT,
   STATE,
+  neverSeen,
   planName,
   valueLabel,
   type PlanGroup,
@@ -31,7 +32,7 @@ export type DetailTab = "when" | "tests" | "ideas";
 const SUMMARY =
   "inline-flex min-h-8 items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground";
 
-// The coverage worth reading; the rest repeats the fixed rules.
+// The coverage worth reading beside any fact that keeps the plan from acting.
 const FAMILIAR = ["context.health.concern", "context.changes.concern", "server.error_logs.total", "resource.source"];
 
 function Tickets({ ids }: { ids: string[] }) {
@@ -47,7 +48,10 @@ function Tickets({ ids }: { ids: string[] }) {
 }
 
 function When({ plan, catalog }: { plan: PlanOut; catalog: PlanCatalogOut | null }) {
-  const familiar = Object.entries(plan.covered ?? {}).filter(([belief]) => FAMILIAR.includes(belief));
+  const missing = neverSeen(plan);
+  const familiar = Object.entries(plan.covered ?? {}).filter(
+    ([belief]) => FAMILIAR.includes(belief) || missing.includes(belief),
+  );
   return (
     <div className="flex flex-col gap-4">
       <section>
@@ -132,6 +136,7 @@ function LoopRun({ run }: { run: PlanLoopRunOut }) {
         <Badge variant={state.tone}>{state.label}</Badge>
         <span className="text-xs text-muted-foreground">{`${run.requested_by} · ${dateTime(run.created_at)}`}</span>
       </p>
+      {run.late && <p className="mt-1">Nothing has picked it up yet. Background jobs may be off.</p>}
       {run.state === "failed" && <p className="mt-1">No suggestion was made. Your plan is unchanged; try again.</p>}
       {run.result_version != null && (
         <p className="mt-1">{`Suggested version ${run.result_version}, saved as a draft. Nothing runs until you test it.`}</p>

@@ -103,14 +103,17 @@ flowchart LR
 - **BR-F23-12** The offline loop splits by time (newest `holdout_fraction` → holdout), keeps a mass incident's or a
   requester's cases in one split, puts simulated cases only in train/validation, feeds the reviser train cases
   only, stops at `plans.max_rounds` or the first round without validation gain. The drafter types no limit and is
-  not shown the facts marked `by_hand`; conditions holding either stay as the person wrote them (ADR-0081).
+  not shown the facts marked `by_hand`; conditions holding either, or "exactly", stay as the person wrote them (ADR-0081). When they fill the plan it stops with
+  `no_room`. A run no worker picked up within `plans.loop_late_minutes` shows as late; one older than
+  `plans.loop_timeout_minutes` is failed, by the sweep or when a worker reaches it, and never run.
 - **BR-F23-13** In replay a start is the right fix when a person made it, or a live plan made it and its goal
   check read `cleared` and no person changed that server afterwards (the customer's own change, which names no
   ticket, counts until the ticket is resolved), on a ticket never reopened; a plan's start that failed or missed its goal is a false fire.
 - **BR-F23-14** A plan acts only on a resource whose every belief has a kind of value (the value, or the range between
   two `plans` bounds) that at least `plans.min_covered_starts` correct starts had when the version was approved
   (`runbook_plans.covered`). A belief added after the approval is not checked; a `by_hand` number need only be read;
-  an on-demand cue nobody read counts as no problem (ADR-0081). Approval is also refused when the version would have been wrong on a training ticket.
+  an on-demand cue nobody asked for counts as no problem, one that failed does not (ADR-0081). Approval is also refused when
+  the version would have been wrong on a training ticket, or when its right starts agree too rarely on a fact for it ever to act.
 - **BR-F23-15** A plan starts a server only when the reporter ticked "Let support start <name> for me" while sending
   the ticket. The chat offers it, unticked, only for a server whose latest prepared start in the conversation is
   still open; core-api keeps only such servers. Reopening the ticket ends it. Replay applies the same rule.
@@ -183,7 +186,7 @@ before (runs, share that worked, fixes by hand, waiting for you), the waiting ru
 who fixes the tickets: by hand, staff running a runbook, or a runbook by itself. A row per runbook follows, with its
 state, runs, fixes by hand, last run and automation stage, and one Details button. A fix by hand is a person's finished
 cloud change on a ticket that a cloud runbook also makes (`infra_change` audit rows); the other runbooks' are not
-tracked, and the page says so. A run waits when it failed or lost its answer, nobody settled it, nothing ran after it and
+tracked, and the page says so. A run waits when it failed or lost its answer, nobody settled it, nothing ran after it (for a plan's start, no person's change on that server either) and
 its ticket is open; only tickets the reader may open are listed. Details opens the runbook in a panel on the right, as a ticket opens from Work (`SidePanel`,
 `?runbook={code}`), with the list still there to switch between runbooks; the panel opens as a page too. Runs are staff's executions plus live plans' starts, never what a plan only watched. The panel and
 the page (`/admin/settings/runbooks/{code}`) are one view (`RunbookView`): it turns the runbook on and holds its settings, with the technical ones folded; a runbook with

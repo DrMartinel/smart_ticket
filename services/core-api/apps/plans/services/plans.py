@@ -75,7 +75,11 @@ class Plans:
 
     def intentions(self, limit: int) -> list[PlanIntention]:
         """The newest failures, live runs and shadow picks, up to `limit` of each."""
-        found = PlanIntention.objects.select_related("plan", "ticket").with_resource_name()
+        found = (
+            PlanIntention.objects.select_related("plan", "ticket")
+            .with_resource_name()
+            .with_followed()
+        )
         return found.newest_of_each_kind(limit)
 
     def loop_runs(self, limit: int) -> list[PlanLoopRun]:
@@ -213,13 +217,14 @@ class Plans:
         problems = self.floor_problems(validation, [] if unproven else weak, is_holdout=False)
         if unproven:
             problems.append(self.too_few_counterexamples(shown, caps.min_predicate_impact))
-        known = self.known_false_fires(score(spec, parts[Split.TRAIN], bounds))
-        problems += known
+        older = score(spec, parts[Split.TRAIN], bounds)
+        known = self.known_false_fires(older)
+        problems += known + self.coverage_gaps(spec, cases)
         out.append(
             PlanEvaluation.objects.create(
                 plan=plan,
                 split=Split.VALIDATION.value,
-                score=validation.as_json(),
+                score={**validation.as_json(), "older_false_fires": older.false_fires},
                 impacts=changed,
                 passed=not problems,
                 problems=problems,
@@ -334,6 +339,25 @@ class Plans:
             return []
         shown = ", ".join(train.false_fire_tickets[:5])
         return [f"it would have been wrong on {train.false_fires} older tickets: {shown}"]
+
+    @staticmethod
+    def coverage_gaps(spec: PlanSpec, cases: list[Case]) -> list[str]:
+        """The facts too few of the version's right starts agree on, each of which would keep it
+        from ever acting."""
+        caps = settings.THRESHOLDS.plans
+        right = score(spec, cases, caps.bounds).true_fires
+        if right < caps.min_covered_starts:
+            too_few = (
+                f"it was right on {right} past tickets; it needs {caps.min_covered_starts} to act"
+            )
+            return [too_few] if right else []
+        covered = covered_by(spec, cases, caps.bounds, caps.min_covered_starts)
+        return [
+            f"fewer than {caps.min_covered_starts} of its right starts agree on "
+            f"{BELIEFS[belief].meaning}, so it would never act"
+            for belief, kinds in covered.items()
+            if not kinds
+        ]
 
     @staticmethod
     def floor_problems(result: Score, weak: list[int], *, is_holdout: bool) -> list[str]:

@@ -710,7 +710,8 @@ class PlansThresholds(BaseModel):
     max_failures_shown: int = Field(ge=1)
     max_successes_shown: int = Field(ge=1)
     loop_timeout_minutes: int = Field(ge=1)
-    # The only numbers a context may compare a number belief with (BR-F23-03).
+    loop_late_minutes: int = Field(ge=1)
+    # The presets a context may compare a number belief with, beside a typed limit (BR-F23-03).
     bounds: dict[str, float]
 
     @model_validator(mode="after")
