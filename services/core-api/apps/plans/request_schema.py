@@ -39,3 +39,9 @@ class PlanLoopIn(Schema):
     goal: Goal
     runbook: str = Field(min_length=1, max_length=64)
     base_context: list[dict[str, Any]] = Field(default_factory=list)
+    # The version to start from; its conditions and runbook replace the ones above.
+    version: int | None = None
+
+
+class PlanLoopChoiceIn(Schema):
+    use_suggested: bool

@@ -3068,6 +3068,12 @@ export interface PlanIntentionOut {
   needs_person?: boolean;
 }
 
+export interface LoopScoreOut {
+  right: number;
+  wrong: number;
+  missed: number;
+}
+
 export interface PlanLoopRunOut {
   id: string;
   code: string;
@@ -3078,6 +3084,14 @@ export interface PlanLoopRunOut {
   rounds: Record<string, unknown>[];
   best_context: Record<string, unknown>[] | null;
   result_version: number | null;
+  base_version?: number | null;
+  yours?: LoopScoreOut | null;
+  suggested?: LoopScoreOut | null;
+  added?: Record<string, unknown>[];
+  removed?: Record<string, unknown>[];
+  choice?: string;
+  attempt?: number;
+  max_attempts?: number;
   error: string;
   requested_by: string;
   created_at: string;
@@ -3128,6 +3142,7 @@ export interface PlanLoopIn {
   goal: Goal;
   runbook: string;
   base_context?: Record<string, unknown>[];
+  version?: number | null;
 }
 
 export interface ResourcePickIn {

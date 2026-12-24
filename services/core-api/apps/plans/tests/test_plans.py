@@ -13,17 +13,19 @@ import pytest
 from apps.itsm_mock.clients.executors import EXECUTORS, RunbookError, RunbookRefusal
 from apps.itsm_mock.models import ExecutorKind
 from apps.plans.domain.beliefs import ResourceBeliefs
-from apps.plans.domain.replay import Case
+from apps.plans.domain.replay import Case, split
 from apps.plans.domain.selection import PlanSpec
 from apps.plans.domain.vocabulary import (
     Goal,
     IntentionMode,
     IntentionState,
     LiveBlocker,
+    LoopChoice,
     LoopState,
     LoopStop,
     PlanRefusal,
     PlanState,
+    Split,
 )
 from apps.plans.models import Plan, PlanEvaluation, PlanIntention, PlanLoopRun
 from apps.plans.services import plans as plans_module
@@ -299,7 +301,6 @@ def test_the_loop_keeps_a_revision_that_improves_validation(manager_user, runboo
 
     assert run.best_context == [HEALTHY]
     assert run.stop in (LoopStop.PERFECT, LoopStop.NO_GAIN)
-    assert run.result_plan is not None and run.result_plan.state == PlanState.DRAFT
     assert seen[0]["failures"] and all(f["kind"] == "false_fire" for f in seen[0]["failures"])
 
 
@@ -354,9 +355,6 @@ def test_the_loop_never_runs_past_its_round_cap(manager_user, runbook, drafter, 
 
 
 def test_the_drafter_sees_only_training_cases_and_no_ticket(manager_user, runbook, drafter):
-    from apps.plans.domain.replay import split
-    from apps.plans.domain.vocabulary import Split
-
     seen = drafter([])
     history_cases = good_history()
     caps = plans_module.settings.THRESHOLDS.plans
@@ -644,6 +642,158 @@ def test_a_second_loop_while_one_runs_is_refused(manager_user, runbook):
     assert refused.value.code is PlanRefusal.LOOP_RUNNING
 
 
+# ── choosing a suggestion ──
+
+
+def finished(manager_user, version: int | None = None) -> PlanLoopRun:
+    run = loop_run(manager_user)
+    if version is not None:
+        run.base_plan = Plan.objects.get(code=run.code, version=version)
+        run.save()
+    plan_loops.rounds(run, good_history())
+    run.refresh_from_db()
+    return run
+
+
+def test_a_finished_run_saves_no_version_until_someone_chooses(manager_user, runbook, drafter):
+    drafter([HEALTHY])
+    before = Plan.objects.count()
+
+    run = finished(manager_user)
+
+    assert run.has_suggestion() and run.result_plan is None
+    assert Plan.objects.count() == before
+
+
+def test_using_a_suggestion_saves_a_draft_and_never_more_than_a_draft(
+    manager_user, runbook, drafter
+):
+    drafter([HEALTHY])
+    run = plan_loops.choose(finished(manager_user).id, True, manager_user)
+
+    plan = run.result_plan
+    assert plan is not None and plan.context == [HEALTHY] and plan.loop_run == run
+    assert plan.state == PlanState.DRAFT and plan.drafted_by == manager_user
+    assert not plan.evaluations.exists()
+
+
+def test_choosing_twice_makes_one_draft(manager_user, runbook, drafter):
+    drafter([HEALTHY])
+    run = finished(manager_user)
+    before = Plan.objects.count()
+
+    first = plan_loops.choose(run.id, True, manager_user)
+    again = plan_loops.choose(run.id, True, manager_user)
+
+    assert Plan.objects.count() == before + 1
+    assert again.result_plan == first.result_plan
+
+
+def test_keeping_mine_saves_no_version(manager_user, runbook, drafter):
+    drafter([HEALTHY])
+    run = finished(manager_user)
+    before = Plan.objects.count()
+
+    kept = plan_loops.choose(run.id, False, manager_user)
+
+    assert kept.choice == LoopChoice.KEPT and kept.chosen_by == manager_user
+    assert Plan.objects.count() == before
+
+
+def test_a_run_on_an_outdated_plan_cannot_be_used(manager_user, runbook, drafter):
+    drafter([HEALTHY])
+    run = finished(manager_user)
+    plans.new_version(run.code, [HEALTHY], manager_user, "edited meanwhile")
+
+    with pytest.raises(plans_module.PlanError) as refused:
+        plan_loops.choose(run.id, True, manager_user)
+
+    assert refused.value.code is PlanRefusal.CHANGED
+    run.refresh_from_db()
+    assert run.choice == LoopChoice.NONE
+
+
+@pytest.mark.parametrize("state", [LoopState.QUEUED, LoopState.RUNNING, LoopState.FAILED])
+def test_an_unfinished_run_cannot_be_chosen(manager_user, runbook, state):
+    run = loop_run(manager_user)
+    PlanLoopRun.objects.filter(pk=run.pk).update(state=state.value, best_context=[HEALTHY])
+
+    with pytest.raises(plans_module.PlanError) as refused:
+        plan_loops.choose(run.id, True, manager_user)
+
+    assert refused.value.code is PlanRefusal.LOOP_NOT_DONE
+
+
+def test_a_run_that_found_nothing_better_has_nothing_to_use(manager_user, runbook, drafter):
+    drafter([])
+
+    with pytest.raises(plans_module.PlanError) as refused:
+        plan_loops.choose(finished(manager_user).id, True, manager_user)
+
+    assert refused.value.code is PlanRefusal.NO_SUGGESTION
+
+
+def test_a_run_never_reads_the_holdout(manager_user, runbook, drafter, settings):
+    caps = settings.THRESHOLDS.plans
+    history_cases = good_history()
+    parts = split(history_cases, caps.holdout_fraction, caps.validation_fraction)
+    held = {c.ticket for c in parts[Split.HOLDOUT]}
+    flipped = [replace(c, started=frozenset()) if c.ticket in held else c for c in history_cases]
+    drafter([HEALTHY], [HEALTHY])
+    seen, blind = loop_run(manager_user), loop_run(manager_user)
+
+    plan_loops.rounds(seen, history_cases)
+    plan_loops.rounds(blind, flipped)
+
+    assert held and seen.rounds == blind.rounds and seen.best_context == blind.best_context
+
+
+def test_attempts_are_stored_while_the_run_works(manager_user, runbook, serve_ai_engine):
+    run = loop_run(manager_user)
+    stored: list[tuple[int, int]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        now = PlanLoopRun.objects.get(pk=run.pk)
+        stored.append((len(now.rounds), now.attempt()))
+        return httpx.Response(200, json={"proposed_context": [{"belief": "x", "op": "eq"}]})
+
+    serve_ai_engine(handler)
+    plan_loops.rounds(run, good_history())
+
+    assert stored[:2] == [(1, 1), (2, 2)]
+
+
+def test_a_run_from_a_version_reads_that_version_s_conditions(manager_user, runbook):
+    plan = plans.new_version("start_stopped_server", [HEALTHY], manager_user, "x")
+
+    run = plan_loops.start(
+        plan.code, Goal.SERVER_RUNNING, "RB-START-SERVER", [], manager_user, plan.version
+    )
+
+    assert run.base_plan == plan and run.base_context == [HEALTHY]
+
+
+def test_a_finished_run_shows_both_scores_and_what_changed(api_as, manager_user, runbook, drafter):
+    drafter([HEALTHY])
+    finished(manager_user, version=1)
+
+    shown = api_as(manager_user).get("/api/plans/loops").json()[0]
+
+    assert shown["yours"]["wrong"] > 0 and shown["suggested"]["wrong"] == 0
+    assert (shown["added"], shown["removed"]) == ([HEALTHY], [])
+    assert (shown["base_version"], shown["result_version"], shown["choice"]) == (1, None, "")
+
+
+def test_a_requester_cannot_choose_a_suggestion(api_as, employee_user, manager_user, runbook):
+    run = loop_run(manager_user)
+    reply = api_as(employee_user).post(
+        f"/api/plans/loops/{run.id}/choose",
+        data={"use_suggested": True},
+        content_type="application/json",
+    )
+    assert reply.status_code == 403
+
+
 # ── routes ──
 
 
@@ -720,7 +870,7 @@ def test_the_loop_prunes_a_predicate_that_changes_too_few_cases(manager_user, ru
     plan_loops.rounds(run, good_history())
 
     assert run.best_context == [useful]
-    assert run.result_plan is not None and run.result_plan.context == [useful]
+    assert run.removed() == [idle] and run.added() == []
 
 
 # ── what the Plans page shows ──

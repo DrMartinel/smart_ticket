@@ -76,6 +76,14 @@ class LoopState(StrEnum):
     FAILED = "failed"
 
 
+class LoopChoice(StrEnum):
+    """What a person did with a finished loop run's suggestion."""
+
+    NONE = ""
+    USED = "used"
+    KEPT = "kept"
+
+
 class LoopStop(StrEnum):
     """Why the offline loop stopped revising."""
 
@@ -182,6 +190,9 @@ class PlanRefusal(StrEnum):
     REASON_REQUIRED = "plan_reason_required"
     RUNBOOK_INVALID = "plan_runbook_invalid"
     LOOP_RUNNING = "plan_loop_running"
+    LOOP_NOT_DONE = "plan_loop_not_done"
+    NO_SUGGESTION = "plan_no_suggestion"
+    CHANGED = "plan_changed"
     CANNOT_OPERATE = "plan_cannot_operate"
     RIVAL_LIVE = "plan_rival_live"
     NOT_TAKEABLE = "plan_not_takeable"

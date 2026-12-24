@@ -12,7 +12,14 @@ from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import AgentTier, AuthedRequest, SessionAuth, require
 from apps.plans.domain.vocabulary import Preview, Readiness
 from apps.plans.models import Plan, PlanIntention, PlanLoopRun
-from apps.plans.request_schema import PlanIn, PlanLoopIn, PlanPreviewIn, PlanReasonIn, PlanVersionIn
+from apps.plans.request_schema import (
+    PlanIn,
+    PlanLoopChoiceIn,
+    PlanLoopIn,
+    PlanPreviewIn,
+    PlanReasonIn,
+    PlanVersionIn,
+)
 from apps.plans.response_schema import (
     PlanCatalogOut,
     PlanIntentionOut,
@@ -111,9 +118,22 @@ def list_intentions(request: AuthedRequest) -> list[PlanIntention]:
 @require(Permission.RUNBOOKS_CATALOG_MANAGE, agent=AgentTier.NONE)
 def start_plan_loop(request: AuthedRequest, payload: PlanLoopIn) -> Status[PlanLoopRun]:
     run = plan_loops.start(
-        payload.code, payload.goal, payload.runbook, payload.base_context, request.auth.user
+        payload.code,
+        payload.goal,
+        payload.runbook,
+        payload.base_context,
+        request.auth.user,
+        payload.version,
     )
     return Status(201, run)
+
+
+@router.post("/loops/{run_id}/choose", auth=SessionAuth(), response=PlanLoopRunOut)
+@require(Permission.RUNBOOKS_CATALOG_MANAGE, agent=AgentTier.NONE)
+def choose_plan_loop(
+    request: AuthedRequest, run_id: uuid.UUID, payload: PlanLoopChoiceIn
+) -> PlanLoopRun:
+    return plan_loops.choose(run_id, payload.use_suggested, request.auth.user)
 
 
 @router.get("/loops", auth=SessionAuth(), response=list[PlanLoopRunOut])
