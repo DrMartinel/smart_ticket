@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Columns2, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Columns2, X } from "lucide-react";
 import AgentDrafts from "@/components/AgentDrafts";
 import ActionBar from "@/components/ticket/ActionBar";
 import CuesPanel from "@/components/CuesPanel";
@@ -879,19 +879,6 @@ export default function TicketView({
                 </p>
               )}
             </div>
-            {detail.proposed_handoff_summary && (
-              <div className="rounded-md border border-dashed border-proposal/50 bg-proposal-soft/45 px-4 py-3">
-                <p className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-proposal">
-                  <Sparkles className="size-4" aria-hidden />
-                  What the assistant found
-                </p>
-                <p className="text-sm leading-6 break-words whitespace-pre-wrap">{detail.proposed_handoff_summary}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  A suggestion. Please check it.
-                  {detail.agent_handoff_reason && ` ${reasonText(detail.agent_handoff_reason)}`}
-                </p>
-              </div>
-            )}
           </section>
 
       {whyHere}
