@@ -311,12 +311,13 @@ copies that directory — a new SQL file that isn't copied fails at container st
   (2026-12-23 (1), `propose.v12`, `rerank_choice.v1`) measured retrieval
   recall@5 **0.924**, refusal and injection 1.00. Per-category F1, re-run on
   ADR-0080's fix (2026-12-23 (2), `category.v3`), **fails on compute (0.83) and
-  storage (0.82)** against 0.85; the other gated categories pass. The auto-reply precision gates retired with the branch
+  storage (0.82)** against 0.85; the other gated categories pass. 19 labels were
+  corrected on 2026-12-24 and the suite has not been re-run on them. The auto-reply precision gates retired with the branch
   (ADR-0060); `test_end_to_end` reports branch accuracy over the golden cases
   whose expected branch still exists, and about 600 cases still labelled
   `auto_reply` or `clarify` await a relabel by a reviewer other than the author.
   `category.v2` was
-  written against the golden set, so it still needs a held-out check. 40
+  written against the golden set, so it still needs a held-out check. 59
   drafted tickets carry a reviewed category (`evals/golden/SCHEMA.md`). Record
   every full run in `evals/HISTORY.md`; runs before the 2026-10-01 baseline
   are in `evals/HISTORY-archive.md`, read-only.
