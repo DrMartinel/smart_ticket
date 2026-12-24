@@ -82,7 +82,7 @@ function Change({ name, context, catalog }: { name: string; context: Predicate[]
 
 export function TestAndImprove({
   plan,
-  testing: { step, run },
+  testing: { step, run, score },
   readiness,
   catalog,
   rights,
@@ -172,23 +172,25 @@ export function TestAndImprove({
         action: <>{fix(main)}{again("outline")}{why}</>,
       };
     if (step === "retest") return final("Ready to test again", "The last test had too few tickets to judge it.", <>{again("outline")}{why}</>);
-    if (step === "mistakes" && run) {
-      const unanswered = run.stop === "drafter_failed";
+    if (step === "mistakes") {
+      const unanswered = run?.stop === "drafter_failed";
       return {
         icon: CircleAlert,
         tone: "danger",
-        title: run.yours?.wrong
-          ? `Your conditions would make ${mistakes(run.yours.wrong)}`
+        title: score?.wrong
+          ? `Your conditions would make ${mistakes(score.wrong)}`
           : "Your conditions match no past ticket",
         detail: unanswered
           ? "The AI did not answer, so there is no suggestion."
-          : run.choice === "kept"
+          : run?.choice === "kept"
             ? "You kept your conditions."
-            : "Nothing better was found.",
+            : run
+              ? "Nothing better was found."
+              : undefined,
         action: unanswered ? (
           <>{canRun && press("Try again", () => actions.onImprove(plan))}{fix("outline")}</>
         ) : (
-          fix(main)
+          <>{fix(main)}{again("outline")}</>
         ),
       };
     }
@@ -202,6 +204,7 @@ export function TestAndImprove({
       return final(
         run?.choice === "kept" || !run ? "Ready for the final test" : "Your conditions already work best",
         "It uses the newest tickets. No server is started.",
+        again("outline"),
       );
     }
     const ready = {

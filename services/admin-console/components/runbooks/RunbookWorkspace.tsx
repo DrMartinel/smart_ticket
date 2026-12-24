@@ -266,7 +266,10 @@ export function RunbookWorkspace({
     setRefused([]);
     setDetails({ open: true, code, tab: "tests", version, key: Date.now() });
   };
-  const finalTest = (plan: PlanOut) => void sendTest(plan.code, async () => plan.version);
+  const finalTest = (plan: PlanOut) => {
+    setDetails((d) => d && { ...d, open: false });
+    void sendTest(plan.code, async () => plan.version);
+  };
   const choose = (run: PlanLoopRunOut, use: boolean, test: boolean) => {
     const pick = async () => {
       const chosen = await api.post<PlanLoopRunOut>(`/api/plans/loops/${run.id}/choose`, { use_suggested: use });

@@ -2,7 +2,7 @@
 
 import { ApiError } from "@/lib/api";
 import type { Stage } from "@/components/StageBar";
-import type { BeliefOut, PlanIntentionOut, PlanLoopRunOut, PlanOut, PlanReadinessOut } from "@/lib/types/generated";
+import type { BeliefOut, LoopScoreOut, PlanIntentionOut, PlanLoopRunOut, PlanOut, PlanReadinessOut } from "@/lib/types/generated";
 
 export type Predicate = { belief: string; op: string; value?: unknown };
 export type Tone = "neutral" | "info" | "warn" | "ok" | "danger";
@@ -396,24 +396,30 @@ export type TestStep =
 
 export interface Testing {
   step: TestStep;
-  /** The newest run that started from the version. */
+  /** The run the step is about: one still working on the plan, else the newest from the version. */
   run: PlanLoopRunOut | null;
+  /** How the version's conditions did on past tickets, once a run scored them. */
+  score: LoopScoreOut | null;
 }
 
 /** How far a version is in its test on past tickets, from its plan's runs. */
 export function testingOf(plan: PlanOut, loops: PlanLoopRunOut[]): Testing {
+  // core-api runs one at a time for a plan, whichever version it started from.
+  const working = loops.find((l) => l.state === "queued" || l.state === "running");
+  if (working) return { step: "running", run: working, score: null };
   const newest = loops
     .filter((l) => l.base_version === plan.version)
     .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  if (newest?.suggested && !newest.choice) return { step: "better", run: newest, score: newest.yours ?? null };
   const testedAt = plan.evaluations.map((e) => e.created_at).sort().at(-1) ?? "";
-  // A run older than the final test has nothing left to say.
+  // Any other run older than the final test has nothing left to say.
   const run = newest && newest.created_at > testedAt ? newest : null;
-  if (run?.state === "queued" || run?.state === "running") return { step: "running", run };
-  if (run?.state === "failed") return { step: "run_failed", run };
-  if (run?.suggested && !run.choice) return { step: "better", run };
-  if (failedTest(plan)) return { step: hadTooLittle(plan) ? "retest" : "failed_test", run };
-  if (run?.yours) return { step: run.yours.wrong > 0 || run.yours.right === 0 ? "mistakes" : "works", run };
-  return { step: loops.some((l) => l.result_version === plan.version) ? "works" : "ready", run };
+  if (run?.state === "failed") return { step: "run_failed", run, score: null };
+  const source = loops.find((l) => l.result_version === plan.version);
+  const score = run?.yours ?? source?.suggested ?? source?.yours ?? null;
+  if (failedTest(plan)) return { step: hadTooLittle(plan) ? "retest" : "failed_test", run, score };
+  if (!score) return { step: "ready", run, score };
+  return { step: score.wrong > 0 || score.right === 0 ? "mistakes" : "works", run, score };
 }
 
 const DAY_MS = 86_400_000;
