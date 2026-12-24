@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from apps.plans.domain.beliefs import ResourceBeliefs, resource_beliefs
+from apps.plans.domain.beliefs import BELIEFS, ResourceBeliefs, resource_beliefs
+from apps.plans.domain.coverage import coverage_of, is_covered
 from apps.plans.domain.predicates import lint, parse
 from apps.plans.domain.replay import Case, impacts, score, split
 from apps.plans.domain.selection import Guards, PlanSpec, select
@@ -89,6 +90,76 @@ def test_a_number_compared_with_a_bounds_key_is_accepted() -> None:
     ]
     assert lint(raw, BOUNDS, 8) == []
     assert parse(raw, BOUNDS, 8)[0].as_json() == raw[0]
+
+
+def number(belief: str, op: str, value: object) -> dict[str, object]:
+    return {"belief": belief, "op": op, "value": {"number": value}}
+
+
+def test_a_typed_limit_is_accepted_and_kept_as_typed() -> None:
+    raw = [
+        number("server.cpu.peak", "lte", 0.9),
+        number("server.alerts.count", "eq", 0),
+        number("server.minutes_since_change", "gte", 10),
+    ]
+    assert lint(raw, BOUNDS, 8) == []
+    assert [p.as_json() for p in parse(raw, BOUNDS, 8)] == raw
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        number("server.cpu.peak", "lte", 90),
+        number("server.cpu.peak", "lte", -0.1),
+        number("server.cpu.peak", "eq", 0.9),
+        number("server.minutes_since_change", "eq", 5),
+        number("server.alerts.count", "lte", 1.5),
+        number("server.alerts.count", "lte", -1),
+        number("server.alerts.count", "lte", 10**400),
+        number("server.alerts.count", "lte", float("inf")),
+        number("server.alerts.count", "lte", float("nan")),
+        number("server.alerts.count", "lte", True),
+        number("server.alerts.count", "lte", "3"),
+        number("server.alerts.count", "lte", None),
+        number("server.status", "eq", 1),
+        {"belief": "server.console", "op": "eq", "value": "none"},
+    ],
+)
+def test_a_limit_out_of_range_or_of_the_wrong_kind_is_refused(raw: dict) -> None:
+    assert lint([raw], BOUNDS, 8)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        number("server.error_logs.total", "lte", 3),
+        {"belief": "server.cpu.peak", "op": "lte", "value": {"threshold": "error_lines"}},
+        {"belief": "context.quota.concern", "op": "eq", "value": "none"},
+        {"belief": "server.error_logs.total", "op": "eq", "value": {"threshold": "error_lines"}},
+    ],
+)
+def test_a_drafted_context_holds_no_typed_limit_and_no_by_hand_belief(raw: dict) -> None:
+    assert lint([raw], BOUNDS, 8) == []
+    assert lint([raw], BOUNDS, 8, drafted=True)
+
+
+@pytest.mark.parametrize(
+    ("raw", "actual", "expected"),
+    [
+        (number("server.cpu.peak", "lte", 0.9), 0.9, True),
+        (number("server.cpu.peak", "lte", 0.9), 0.91, False),
+        (number("server.cpu.peak", "gte", 0.9), 0.89, False),
+        (number("server.alerts.count", "eq", 2), 2.0, True),
+        (number("server.alerts.count", "eq", 2), 3.0, False),
+        (number("server.alerts.count", "eq", 0), None, False),
+        (number("server.cpu.peak", "lte", 1), None, False),
+    ],
+)
+def test_a_typed_limit_compares_and_an_unread_number_never_passes(
+    raw: dict, actual: float | None, expected: bool
+) -> None:
+    found = server(over={raw["belief"]: actual})
+    assert parse([raw], BOUNDS, 8)[0].holds(found, BOUNDS) is expected
 
 
 def test_an_unknown_belief_satisfies_no_predicate() -> None:
@@ -187,6 +258,95 @@ def test_beliefs_from_a_shutoff_state_cue_confirm_the_goal() -> None:
         start_requested=True,
     )
     assert plan().applies_to(b, BOUNDS)
+
+
+READ_AT = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+
+
+def beliefs(own: list, ticket_wide: list | None = None) -> ResourceBeliefs:
+    return resource_beliefs(
+        "srv-1", "p", "server", "named", own, ticket_wide or [], 1, read_at=READ_AT
+    )
+
+
+NUMBERS = [n for n, spec in BELIEFS.items() if spec.by_hand and spec.unit is not None]
+VERDICTS = [n for n, spec in BELIEFS.items() if spec.by_hand and spec.unit is None]
+
+
+@pytest.mark.parametrize("status", [None, "unavailable", "refused", "cut"])
+def test_a_cue_that_was_not_read_in_full_gives_no_number_and_no_verdict(status: str | None) -> None:
+    templates = ["cpu", "memory", "alerts", "state"]
+    evidence = {"peak": 0.1, "latest": 0.1, "alerts": [], "updated": READ_AT.isoformat()}
+    own = [(f"server.{t}", status, evidence) for t in templates] if status else []
+    context = ["account", "quota", "access", "security", "request", "history"]
+    wide: list = [(f"context.{t}", status, {"tickets": []}) for t in context] if status else []
+
+    b = beliefs(own + wide, wide)
+
+    assert [b.get(n) for n in NUMBERS] == [None] * 7
+    assert [b.get(n) for n in VERDICTS] == ["unknown"] * 6
+
+
+def test_the_numbers_come_from_what_the_cues_stored() -> None:
+    b = beliefs(
+        [
+            ("server.cpu", "ok", {"peak": 0.93, "latest": 0.4}),
+            ("server.memory", "ok", {"peak": 0.5, "latest": 0.2}),
+            ("server.alerts", "ok", {"alerts": [{"severity": "critical"}, {"severity": "low"}]}),
+            ("server.state", "ok", {"status": "SHUTOFF", "updated": "2026-12-01T11:47:30Z"}),
+            ("context.history", "ok", {"tickets": ["T-1", "T-2", "T-3"]}),
+        ]
+    )
+    assert {n: b.get(n) for n in NUMBERS} == {
+        "server.cpu.peak": 0.93,
+        "server.cpu.latest": 0.4,
+        "server.memory.peak": 0.5,
+        "server.memory.latest": 0.2,
+        "server.minutes_since_change": 12.0,
+        "server.alerts.count": 2.0,
+        "context.history.tickets": 3.0,
+    }
+    assert b.get("server.alerts.concern") == "danger"
+
+
+def test_an_empty_count_is_zero_and_an_empty_measure_is_unread() -> None:
+    b = beliefs(
+        [
+            ("server.cpu", "empty", {}),
+            ("server.alerts", "empty", {}),
+            ("context.history", "empty", {"tickets": []}),
+        ]
+    )
+    assert b.get("server.alerts.count") == b.get("context.history.tickets") == 0.0
+    assert b.get("server.cpu.peak") is None
+
+
+@pytest.mark.parametrize("updated", [None, "", "yesterday", "2026-12-01T12:00:01+00:00"])
+def test_a_change_with_no_usable_time_or_after_the_run_gives_no_minutes(updated: object) -> None:
+    b = beliefs([("server.state", "ok", {"status": "SHUTOFF", "updated": updated})])
+    assert b.get("server.minutes_since_change") is None
+
+
+# ── coverage ──
+
+
+def test_an_approval_older_than_a_belief_is_not_held_back_by_it() -> None:
+    covered = {"server.status": ["SHUTOFF"]}
+    assert is_covered(server(), covered, BOUNDS)
+    assert not is_covered(server(over={"server.status": "ERROR"}), covered, BOUNDS)
+    assert not is_covered(server(), {}, BOUNDS)
+
+
+def test_an_on_demand_verdict_nobody_read_is_familiar_but_a_problem_is_not() -> None:
+    covered = coverage_of([server()] * 5, BOUNDS, 5)
+    assert is_covered(server(over={"context.quota.concern": "none"}), covered, BOUNDS)
+    assert not is_covered(server(over={"context.quota.concern": "warn"}), covered, BOUNDS)
+
+
+def test_a_measured_number_is_familiar_whatever_it_reads_but_not_when_unread() -> None:
+    covered = coverage_of([server(over={"server.cpu.peak": 0.1})] * 5, BOUNDS, 5)
+    assert is_covered(server(over={"server.cpu.peak": 0.99}), covered, BOUNDS)
+    assert not is_covered(server(), covered, BOUNDS)
 
 
 def test_plans_domain_imports_no_proposal_or_signal_type() -> None:

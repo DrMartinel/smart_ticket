@@ -1,7 +1,8 @@
 // Plain words for runbook plans (F23): their states, conditions, results and refusals.
 
 import { ApiError } from "@/lib/api";
-import type { PlanIntentionOut, PlanOut } from "@/lib/types/generated";
+import type { Stage } from "@/components/StageBar";
+import type { BeliefOut, PlanIntentionOut, PlanOut, PlanReadinessOut } from "@/lib/types/generated";
 
 export type Predicate = { belief: string; op: string; value?: unknown };
 export type Tone = "neutral" | "info" | "warn" | "ok" | "danger";
@@ -51,19 +52,92 @@ export const BELIEF: Record<string, string> = {
   "server.fault.present": "The cloud reports a fault",
   "server.host_up": "The server's host is up",
   "server.error_logs.total": "Server log error count",
-  "context.health.concern": "Cloud health",
-  "context.changes.concern": "Result of recent changes",
+  "context.health.concern": "Cloud services",
+  "context.changes.concern": "Recent changes",
   "resource.source": "How the ticket names the server",
   "run.servers_linked": "Server count on the ticket",
+  "server.cpu.peak": "Highest CPU use",
+  "server.cpu.latest": "Latest CPU use",
+  "server.memory.peak": "Highest memory use",
+  "server.memory.latest": "Latest memory use",
+  "server.minutes_since_change": "Minutes since its status changed",
+  "server.alerts.count": "Number of alerts",
+  "server.alerts.concern": "Alerts on the server",
+  "context.history.tickets": "Number of recent tickets",
+  "context.account.concern": "Cloud account",
+  "context.quota.concern": "Quota",
+  "context.access.concern": "Access and API keys",
+  "context.security.concern": "Refused requests",
+  "context.request.concern": "The request in the ticket",
 };
 
-export const BELIEF_HINT: Record<string, string> = {
-  "context.health.concern": "Whether the cloud's own services are healthy.",
-  "context.changes.concern": "Whether recent changes to the customer's projects failed.",
-  "server.error_logs.total": "How many error lines the server logged shortly before the ticket.",
-  "resource.source": "How the system knows which server the ticket is about.",
+// The facts a condition may check, grouped as the form lists them; any other the catalog names
+// comes last.
+export const BELIEF_GROUPS: { label: string; beliefs: string[] }[] = [
+  {
+    label: "Server",
+    beliefs: [
+      "server.status",
+      "server.state.concern",
+      "server.fault.present",
+      "server.host_up",
+      "server.cpu.peak",
+      "server.cpu.latest",
+      "server.memory.peak",
+      "server.memory.latest",
+      "server.error_logs.total",
+      "server.alerts.concern",
+      "server.alerts.count",
+      "server.minutes_since_change",
+    ],
+  },
+  {
+    label: "Ticket",
+    beliefs: ["resource.source", "run.servers_linked", "context.history.tickets", "context.request.concern"],
+  },
+  {
+    label: "Customer",
+    beliefs: [
+      "context.account.concern",
+      "context.quota.concern",
+      "context.access.concern",
+      "context.security.concern",
+      "context.changes.concern",
+    ],
+  },
+  { label: "Cloud", beliefs: ["context.health.concern"] },
+];
+
+/** What a fact covers beyond its name. */
+const SCOPE: Record<string, string> = {
+  "context.health.concern": "Read when the ticket arrived.",
+  "context.changes.concern": "Every change in the customer's projects.",
+  "context.history.tickets": "Other tickets about this server or its project.",
+  "server.cpu.latest": "Read when the ticket arrived.",
+  "server.memory.latest": "Read when the ticket arrived.",
+  "server.alerts.count": "Read when the ticket arrived.",
+  "server.alerts.concern": "Read when the ticket arrived.",
+  "server.minutes_since_change": "How long it had been stopped.",
   "run.servers_linked": "How many servers the ticket is about.",
+  "resource.source": "How we know which server the ticket is about.",
 };
+
+/** The period before the ticket a fact covers, in words; empty for one read at a single moment. */
+export function periodOf(belief: BeliefOut | undefined): string {
+  const minutes = belief?.lookback_minutes ?? 0;
+  if (!minutes) return "";
+  const [n, unit] =
+    minutes % 1440 === 0 ? [minutes / 1440, "day"] : minutes % 60 === 0 ? [minutes / 60, "hour"] : [minutes, "minute"];
+  return n === 1 ? `In the ${unit} before the ticket.` : `In the ${n} ${unit}s before the ticket.`;
+}
+
+/** What a condition on a fact covers: its scope, its period, and whether some tickets lack it. */
+export const notesOn = (belief: BeliefOut): string[] =>
+  [
+    SCOPE[belief.name] ?? "",
+    periodOf(belief),
+    belief.on_demand ? "Only checked on some tickets. The rest are left for a person." : "",
+  ].filter(Boolean);
 
 // What the fixed rules already require, so a condition on it adds nothing.
 export const ALWAYS_CHECKED = new Set([
@@ -100,42 +174,74 @@ const VALUE: Record<string, string> = {
   attached: "attached to another resource",
   linked: "related to another resource",
   every_server: "not named",
+  read: "any value",
   "up to 0": "none",
   "up to 1": "one at most",
   "above every bound": "above every limit",
 };
 
-export const valueLabel = (value: string): string => VALUE[value] ?? value;
-
-const BOUND: Record<string, string> = { no_error_lines: "0 lines", one_server: "1 server" };
-const BOUND_OF: Record<string, string> = {
-  "server.error_logs.total": "no_error_lines",
-  "run.servers_linked": "one_server",
+// What each verdict means for the fact it is about: only the ones core-api can give.
+const VERDICT: Record<string, Record<string, string>> = {
+  "context.health.concern": {
+    none: "all running, no open incident",
+    danger: "one is down or an incident is open",
+  },
+  "context.changes.concern": { none: "no change failed", warn: "at least one change failed" },
+  "server.alerts.concern": { none: "no alert", warn: "a warning alert", danger: "a critical alert" },
+  "context.account.concern": { none: "active", danger: "suspended" },
+  "context.quota.concern": { none: "below every limit", warn: "at a limit" },
+  "context.access.concern": { none: "no expired key or refused request", warn: "an expired key or a refused request" },
+  "context.security.concern": { none: "no burst from one address", danger: "a burst from one address" },
+  "context.request.concern": { none: "it did not fail", warn: "it failed" },
 };
 
-export function boundLabel(bound: string, limit?: number): string {
-  return BOUND[bound] ?? (limit === undefined ? bound : `${limit}`);
+/** A value in words, for the fact it is about. */
+export const valueLabel = (value: string, belief = ""): string => VERDICT[belief]?.[value] ?? VALUE[value] ?? value;
+
+/** The values a fact can really have, and any a stored condition holds. */
+export function valuesFor(belief: BeliefOut, held: string[]): string[] {
+  const means = VERDICT[belief.name];
+  const real = means ? belief.values.filter((v) => v in means) : belief.values;
+  return [...real, ...held.filter((v) => !real.includes(v))];
 }
 
-/** The bounds that make sense for a belief: its own when it has one, else all of them. */
-export function boundsFor(belief: string, bounds: string[]): string[] {
-  const own = BOUND_OF[belief];
-  return own && bounds.includes(own) ? [own] : bounds;
+const BOUND: Record<string, string> = { no_error_lines: "0", one_server: "1" };
+
+const PERCENT = new Set(["server.cpu.peak", "server.cpu.latest", "server.memory.peak", "server.memory.latest"]);
+
+/** A share from 0 to 1 as a percentage, to one decimal. */
+export const asPercent = (share: number): number => Math.round(share * 1000) / 10;
+
+/** The number a condition compares with, typed or a preset; undefined while none is. */
+export function limitOf(p: Predicate, bounds: Record<string, number>): number | undefined {
+  const value = p.value as { threshold?: string; number?: number } | undefined;
+  if (typeof value?.number === "number") return value.number;
+  return value?.threshold === undefined ? undefined : bounds[value.threshold];
+}
+
+/** Whether a condition has its value: a ticked one at least, or a limit in range. */
+export function isFinished(p: Predicate): boolean {
+  if (Array.isArray(p.value)) return p.value.length > 0;
+  return !(typeof p.value === "object" && p.value !== null && "number" in p.value && p.value.number === null);
 }
 
 /** How a condition compares, in words; a list of one reads as "is" or "is not". */
 export function opLabel(p: Predicate): string {
   const one = Array.isArray(p.value) && p.value.length === 1;
+  if (p.op === "eq" && typeof p.value === "object") return "is exactly";
   return OP[one && p.op === "in" ? "eq" : one && p.op === "not_in" ? "ne" : p.op] ?? p.op;
 }
 
 /** A condition's values in words. */
 export function valuesOf(p: Predicate): string[] {
   if (p.value === undefined) return [];
-  if (Array.isArray(p.value)) return p.value.map((v) => valueLabel(String(v)));
-  if (typeof p.value === "object" && p.value !== null && "threshold" in p.value)
-    return [boundLabel((p.value as { threshold: string }).threshold)];
-  return [valueLabel(String(p.value))];
+  if (Array.isArray(p.value)) return p.value.map((v) => valueLabel(String(v), p.belief));
+  if (typeof p.value === "object" && p.value !== null) {
+    const { threshold, number } = p.value as { threshold?: string; number?: number };
+    if (threshold !== undefined) return [BOUND[threshold] ?? threshold];
+    return [PERCENT.has(p.belief) ? `${asPercent(number ?? 0)}%` : `${number}`];
+  }
+  return [valueLabel(String(p.value), p.belief)];
 }
 
 export const SPLIT: Record<string, string> = {
@@ -155,7 +261,7 @@ export const LOOP_STOP: Record<string, string> = {
   perfect: "No wrong starts were left to fix.",
   no_gain: "The last attempt was no better, so it stopped.",
   round_cap: "It used all its attempts.",
-  too_few_cases: "There are not enough resolved tickets to learn from yet.",
+  too_few_cases: "There are no solved tickets to learn from yet.",
   drafter_failed: "The AI did not answer. Your plan is unchanged; try again later.",
 };
 
@@ -218,27 +324,55 @@ export function groupPlans(plans: PlanOut[]): PlanGroup[] {
     .sort((a, b) => rank(a) - rank(b));
 }
 
-/** The version to act on next: one ready to turn live, else the newest that isn't live. */
+/** The version to act on next: the one furthest along, else the newest draft. */
 export function nextVersion(group: PlanGroup): PlanOut | null {
-  return group.next.find((p) => p.state === "shadow" && !p.blockers?.length) ?? group.next[0] ?? null;
+  const watching = group.next.filter((p) => p.state === "shadow");
+  return watching.find((p) => !p.blockers?.length) ?? watching[0] ?? group.next[0] ?? null;
 }
 
-export const STEPS = ["Write", "Test", "Watch", "Live"] as const;
+export type PlanStage = "collect" | "test" | "watch" | "live";
 
-/** Where a version stands on `STEPS`. */
-export function stepOf(plan: PlanOut): number {
-  return { draft: 1, shadow: 2, live: 3 }[plan.state] ?? 0;
+/** What a plan goes through, in order. */
+export const STAGES: Stage<PlanStage>[] = [
+  { key: "collect", name: "Collect tickets", about: "Solved tickets show when starting a server is right." },
+  { key: "test", name: "Test", about: "The plan is tried on those tickets. No server is started." },
+  { key: "watch", name: "Watch", about: "It compares itself with your staff on new tickets. No server is started." },
+  { key: "live", name: "Live", about: "It starts servers by itself. You can stop it any time." },
+];
+
+export interface Progress {
+  label: string;
+  done: number;
+  needed: number;
 }
 
-const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+/** What a stage still waits for, as counts. */
+export function progressOf(plan: PlanOut, stage: PlanStage, readiness: PlanReadinessOut | null): Progress[] {
+  if (stage === "collect" && readiness)
+    return [
+      { label: "Tickets where starting was right", done: readiness.right, needed: readiness.right_needed },
+      { label: "Tickets where starting was wrong", done: readiness.wrong, needed: readiness.wrong_needed },
+    ];
+  if (stage === "watch") {
+    const { done, total } = watchedDays(plan);
+    return [
+      { label: "Days watched", done, needed: total },
+      { label: "Tickets where it matched your staff", done: plan.record?.right ?? 0, needed: plan.record?.needed ?? 0 },
+    ];
+  }
+  return [];
+}
 
-/** What a watching version still waits for: "9 days and 12 matching tickets to go". */
-export function leftToWatch(plan: PlanOut): string {
-  const { done, total } = watchedDays(plan);
-  const days = total - done;
-  const matches = Math.max(0, (plan.record?.needed ?? 0) - (plan.record?.right ?? 0));
-  const parts = [days > 0 && count(days, "day"), matches > 0 && count(matches, "matching ticket")].filter(Boolean);
-  return parts.length ? `${parts.join(" and ")} to go` : "";
+/** Whether the newest test started a server it should not have. */
+export function madeMistake(plan: PlanOut): boolean {
+  return failedTest(plan) && plan.evaluations.some((e) => Number((e.score as { false_fires?: number }).false_fires ?? 0) > 0);
+}
+
+/** Where a version stands on `STAGES`. */
+export function stageOf(plan: PlanOut, readiness: PlanReadinessOut | null): PlanStage {
+  if (plan.state === "live") return "live";
+  if (plan.state === "shadow") return plan.blockers?.length ? "watch" : "live";
+  return readiness && !readiness.can_test && !madeMistake(plan) ? "collect" : "test";
 }
 
 const DAY_MS = 86_400_000;

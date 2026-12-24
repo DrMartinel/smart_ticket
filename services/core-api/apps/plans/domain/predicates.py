@@ -8,7 +8,14 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from apps.plans.domain.beliefs import BELIEFS, UNKNOWN, BeliefKind, ResourceBeliefs
+from apps.plans.domain.beliefs import (
+    BELIEFS,
+    UNKNOWN,
+    BeliefKind,
+    BeliefSpec,
+    ResourceBeliefs,
+    Unit,
+)
 
 
 class Op(StrEnum):
@@ -22,6 +29,9 @@ class Op(StrEnum):
     GTE = "gte"
 
 
+# The largest whole number a float holds exactly.
+MAX_LIMIT = 2**53
+
 OPS: dict[BeliefKind, frozenset[Op]] = {
     BeliefKind.ENUM: frozenset({Op.EQ, Op.NE, Op.IN, Op.NOT_IN}),
     BeliefKind.BOOL: frozenset({Op.IS_TRUE, Op.IS_FALSE}),
@@ -29,18 +39,25 @@ OPS: dict[BeliefKind, frozenset[Op]] = {
 }
 
 
+def ops_of(spec: BeliefSpec) -> frozenset[Op]:
+    """The ops a condition on the belief may use; only a count can equal its limit."""
+    return OPS[spec.kind] | {Op.EQ} if spec.unit is Unit.COUNT else OPS[spec.kind]
+
+
 @dataclass(frozen=True)
 class Predicate:
     belief: str
     op: Op
-    # An enum member, a tuple of them, a `plans.bounds` key, or None for a bool test.
-    value: str | tuple[str, ...] | None = None
+    # An enum member, a tuple of them, a `plans.bounds` key or a typed limit, or None for a bool test.
+    value: str | tuple[str, ...] | float | None = None
 
     def as_json(self) -> dict[str, Any]:
         """The predicate as a plan row stores it."""
         out: dict[str, Any] = {"belief": self.belief, "op": self.op.value}
         if isinstance(self.value, tuple):
             out["value"] = list(self.value)
+        elif isinstance(self.value, int | float):
+            out["value"] = {"number": self.value}
         elif self.value is not None and BELIEFS[self.belief].kind is BeliefKind.NUMBER:
             out["value"] = {"threshold": self.value}
         elif self.value is not None:
@@ -52,30 +69,61 @@ class Predicate:
         actual = beliefs.get(self.belief)
         if actual is None or actual == UNKNOWN:
             return False
+        if BELIEFS[self.belief].kind is BeliefKind.NUMBER:
+            limit = self.value if isinstance(self.value, int | float) else bounds[str(self.value)]
+            if self.op is Op.EQ:
+                return bool(actual == limit)
+            return bool(actual <= limit if self.op is Op.LTE else actual >= limit)
         match self.op:
             case Op.EQ:
                 return bool(actual == self.value)
             case Op.NE:
                 return bool(actual != self.value)
             case Op.IN:
-                return actual in (self.value or ())
+                return isinstance(self.value, tuple) and actual in self.value
             case Op.NOT_IN:
-                return actual not in (self.value or ())
+                return isinstance(self.value, tuple) and actual not in self.value
             case Op.IS_TRUE:
                 return actual is True
             case Op.IS_FALSE:
                 return actual is False
-            case Op.LTE:
-                return float(actual) <= bounds[str(self.value)]
-            case Op.GTE:
-                return float(actual) >= bounds[str(self.value)]
+        return False
 
 
 def _problem(index: int, text: str) -> str:
     return f"predicate {index}: {text}"
 
 
-def _one(index: int, raw: Any, bounds: Mapping[str, float]) -> tuple[Predicate | None, list[str]]:
+def _limit(value: Any, unit: Unit | None, bounds: Mapping[str, float]) -> tuple[Any, str | None]:
+    """The `plans.bounds` key or typed number a number's value names, or why it names none."""
+    if isinstance(value, dict) and set(value) == {"threshold"}:
+        key = value["threshold"]
+        if isinstance(key, str) and key in bounds:
+            return key, None
+        return None, f"{key!r} is not a plans.bounds key"
+    if not (isinstance(value, dict) and set(value) == {"number"}):
+        return None, "a number is compared with a limit"
+    typed = value["number"]
+    if isinstance(typed, bool) or not isinstance(typed, int | float):
+        return None, "the limit is not a number"
+    if unit is Unit.RATIO:
+        return (typed, None) if 0 <= typed <= 1 else (None, "the limit must be from 0% to 100%")
+    if not 0 <= typed <= MAX_LIMIT or typed != int(typed):
+        return None, "the limit must be a whole number, 0 or more"
+    return typed, None
+
+
+def is_by_hand(raw: dict[str, Any]) -> bool:
+    """Whether only a person may write or change the predicate: it holds a typed limit, or a
+    belief the drafter is not shown."""
+    value = raw.get("value")
+    typed = isinstance(value, dict) and "number" in value
+    return typed or BELIEFS[raw["belief"]].by_hand
+
+
+def _one(
+    index: int, raw: Any, bounds: Mapping[str, float], *, drafted: bool = False
+) -> tuple[Predicate | None, list[str]]:
     if not isinstance(raw, dict):
         return None, [_problem(index, "is not an object")]
     extra = set(raw) - {"belief", "op", "value"}
@@ -89,7 +137,9 @@ def _one(index: int, raw: Any, bounds: Mapping[str, float]) -> tuple[Predicate |
         op = Op(str(raw.get("op")))
     except ValueError:
         return None, [_problem(index, f"op {raw.get('op')!r} is not an op")]
-    if op not in OPS[spec.kind]:
+    if drafted and is_by_hand(raw):
+        return None, [_problem(index, "only a person may write this condition")]
+    if op not in (OPS[spec.kind] if drafted else ops_of(spec)):
         return None, [_problem(index, f"op {op.value} does not apply to {belief}")]
     value = raw.get("value")
     match spec.kind:
@@ -98,12 +148,10 @@ def _one(index: int, raw: Any, bounds: Mapping[str, float]) -> tuple[Predicate |
                 return None, [_problem(index, "a bool test takes no value")]
             return Predicate(belief, op), []
         case BeliefKind.NUMBER:
-            if not (isinstance(value, dict) and set(value) == {"threshold"}):
-                return None, [_problem(index, "a number is compared only with a plans.bounds key")]
-            key = value["threshold"]
-            if not isinstance(key, str) or key not in bounds:
-                return None, [_problem(index, f"{key!r} is not a plans.bounds key")]
-            return Predicate(belief, op, key), []
+            limit, why = _limit(value, spec.unit, bounds)
+            if why is not None:
+                return None, [_problem(index, why)]
+            return Predicate(belief, op, limit), []
         case BeliefKind.ENUM:
             members = [value] if op in (Op.EQ, Op.NE) else value
             if not isinstance(members, list) or not members:
@@ -119,8 +167,11 @@ def _one(index: int, raw: Any, bounds: Mapping[str, float]) -> tuple[Predicate |
     return None, [_problem(index, "is not understood")]  # pragma: no cover
 
 
-def lint(raw: Any, bounds: Mapping[str, float], max_predicates: int) -> list[str]:
-    """Every reason `raw` is not a valid context; empty when it is."""
+def lint(
+    raw: Any, bounds: Mapping[str, float], max_predicates: int, *, drafted: bool = False
+) -> list[str]:
+    """Every reason `raw` is not a valid context; empty when it is. One the model `drafted` may
+    hold only what the drafter is allowed to write."""
     if not isinstance(raw, list):
         return ["a context is a list of predicates"]
     if len(raw) > max_predicates:
@@ -128,7 +179,7 @@ def lint(raw: Any, bounds: Mapping[str, float], max_predicates: int) -> list[str
     problems: list[str] = []
     seen: set[Predicate] = set()
     for index, item in enumerate(raw):
-        predicate, found = _one(index, item, bounds)
+        predicate, found = _one(index, item, bounds, drafted=drafted)
         problems += found
         if predicate is not None and predicate in seen:
             problems.append(_problem(index, "repeats an earlier predicate"))

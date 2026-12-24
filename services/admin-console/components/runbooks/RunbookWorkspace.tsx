@@ -1,14 +1,14 @@
 "use client";
 
-// Runbook plans (F23, ADR-0079): what runs by itself, what needs a person, and the plans' own
-// lifecycle. core-api decides every state; this page only shows them and sends presses.
+// What one runbook does by itself (F23, ADR-0079): its plans, what they did, and beside them its
+// settings. core-api decides every state; this only shows them and sends presses.
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, api } from "@/lib/api";
-import { useRequireAuth } from "@/lib/auth";
-import type { PlanCatalogOut, PlanIntentionOut, PlanLoopRunOut, PlanOut } from "@/lib/types/generated";
-import { groupPlans, needsPerson, planName, refusal, type Predicate } from "@/lib/plans";
+import { useAuth } from "@/lib/auth";
+import type { PlanCatalogOut, PlanIntentionOut, PlanLoopRunOut, PlanOut, PlanReadinessOut } from "@/lib/types/generated";
+import { groupPlans, isFinished, needsPerson, planName, refusal, type Predicate } from "@/lib/plans";
 import { P, can } from "@/lib/permissions";
 import { ContextBuilder } from "@/components/plans/ContextBuilder";
 import { PlanActivity, type ActivityFilter } from "@/components/plans/PlanActivity";
@@ -16,17 +16,17 @@ import { PlanCard, type PlanAction } from "@/components/plans/PlanCard";
 import { TryIt } from "@/components/plans/TryIt";
 import { PlanDetails, type DetailTab } from "@/components/plans/PlanDetails";
 import { useTours } from "@/components/tour/TourProvider";
-import Modal, { Labeled } from "@/components/Modal";
-import { SectionTabs } from "@/components/TabNav";
+import Modal, { Labeled, Tabs } from "@/components/Modal";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { Finding } from "@/components/ui/finding";
-import { Page, PageHeader } from "@/components/ui/page-header";
-import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { ErrorState, LoadingState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
+
+type Tab = "plan" | "activity" | "settings";
 
 const POLL_MS = 5_000;
 
@@ -92,19 +92,31 @@ function wording(
   };
 }
 
-export default function PlansPage() {
-  const user = useRequireAuth();
+export function RunbookWorkspace({
+  code,
+  runbookOn,
+  settings,
+  onChanged,
+}: {
+  code: string;
+  runbookOn: boolean;
+  settings: ReactNode;
+  /** Called after a plan was changed. */
+  onChanged?: () => void;
+}) {
+  const { user } = useAuth();
   const toast = useToast();
-  const { tours, done, start, active: guiding } = useTours();
+  const { tours, start, active: guiding } = useTours();
   const [plans, setPlans] = useState<PlanOut[] | null>(null);
   const [intentions, setIntentions] = useState<PlanIntentionOut[]>([]);
   const [loops, setLoops] = useState<PlanLoopRunOut[]>([]);
+  const [readiness, setReadiness] = useState<PlanReadinessOut[]>([]);
   const [catalog, setCatalog] = useState<PlanCatalogOut | null>(null);
   const [editing, setEditing] = useState<{ open: boolean; plan: PlanOut; context: Predicate[]; reason: string } | null>(null);
   const [asking, setAsking] = useState<{ open: boolean; plan: PlanOut; action: PlanAction; reason: string } | null>(null);
   const [filter, setFilter] = useState<ActivityFilter>("person");
   const [details, setDetails] = useState<{ open: boolean; code: string; tab: DetailTab; version: number; key: number } | null>(null);
-  const [showActivity, setShowActivity] = useState(false);
+  const [tab, setTab] = useState<Tab>("plan");
   const [loadFailed, setLoadFailed] = useState(false);
   // Shown in the open dialog, or on the page when none is open.
   const [refused, setRefused] = useState<string[]>([]);
@@ -134,17 +146,31 @@ export default function PlansPage() {
     }
   }, []);
 
+  // Counted from every solved ticket, so read apart from the plans and never while polling.
+  const loadReadiness = useCallback(async () => {
+    try {
+      setReadiness(await api.get<PlanReadinessOut[]>("/api/plans/readiness"));
+    } catch {
+      setLoadFailed(true);
+    }
+  }, []);
+
   useEffect(() => {
-    if (user) void load();
-  }, [user, load]);
+    if (!user) return;
+    void load();
+    void loadReadiness();
+  }, [user, load, loadReadiness]);
 
   // A tab left open catches up when someone comes back to it.
   useEffect(() => {
     if (!user) return;
-    const refresh = () => void load();
+    const refresh = () => {
+      void load();
+      void loadReadiness();
+    };
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
-  }, [user, load]);
+  }, [user, load, loadReadiness]);
 
   const working = loops.some((l) => l.state === "queued" || l.state === "running");
   useEffect(() => {
@@ -167,6 +193,7 @@ export default function PlansPage() {
     try {
       await call();
       toast.success(said);
+      onChanged?.();
       await load();
       return true;
     } catch (err) {
@@ -192,23 +219,22 @@ export default function PlansPage() {
     closeEditing();
   };
 
-  const groups = groupPlans(plans ?? []);
   const all = plans ?? [];
-  const waiting = new Set(intentions.filter(needsPerson).map((i) => i.ticket)).size;
+  const groups = groupPlans(all.filter((p) => p.runbook === code));
+  const own = intentions.filter((i) => groups.some((g) => g.code === i.plan));
+  const waiting = new Set(own.filter(needsPerson).map((i) => i.ticket)).size;
   const live = all.filter((p) => p.state === "live");
   const switchedOff = catalog !== null && !catalog.automation_on;
-  const unfinished = editing?.context.some((p) => Array.isArray(p.value) && p.value.length === 0) ?? false;
+  const unfinished = editing?.context.some((p) => !isFinished(p)) ?? false;
   const base = editing && live.find((p) => p.code === editing.plan.code);
   const text = asking && wording(asking.plan, asking.action, !switchedOff);
   const rivals =
     asking?.action === "live" ? live.filter((p) => p.goal === asking.plan.goal && p.code !== asking.plan.code) : [];
   const openActivity = (f: ActivityFilter) => {
     setFilter(f);
-    setShowActivity(true);
-    requestAnimationFrame(() => document.getElementById("activity")?.scrollIntoView({ behavior: "smooth" }));
+    setTab("activity");
   };
   const guide = !guiding && tours.some((t) => t.id === "plans");
-  const firstTime = guide && !done.includes("plans");
   const ask = (plan: PlanOut, action: PlanAction, reason = "") => {
     setRefused([]);
     setDetails((d) => d && { ...d, open: false });
@@ -219,78 +245,70 @@ export default function PlansPage() {
     setDetails((d) => d && { ...d, open: false });
     setEditing({ open: true, plan, context: plan.context as Predicate[], reason: "" });
   };
+  const readinessOf = (goal: string) => readiness.find((r) => r.goal === goal) ?? null;
   const shownDetails = details && groups.find((g) => g.code === details.code);
 
+  const canStopAll =
+    live.length > 0 && !switchedOff && can(user, P.rolloutOff) && (live.length > 1 || !rights.approver);
+
+  if (plans === null)
+    return loadFailed ? (
+      <ErrorState title="Couldn't load this runbook's plan" onRetry={() => void load()} />
+    ) : (
+      <LoadingState rows={4} label="Loading the plan" />
+    );
+  if (groups.length === 0) return <>{settings}</>;
+
   return (
-    <Page width="record" className="flex flex-col gap-5">
-      <SectionTabs className="mb-1" />
-      <PageHeader
-        className="mb-0"
-        eyebrow="Admin / Settings"
-        vi="Kế hoạch tự động"
-        title="Runbook plans"
-        description="Start customers' stopped servers for you."
-        actions={
-          <>
-            {live.length > 0 && !switchedOff && can(user, P.rolloutOff) && (
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => setStopping({ open: true, reason: "" })}>
-                Stop all plans
-              </Button>
-            )}
-            {guide && !firstTime && (
-              <Button variant="outline" size="sm" onClick={() => start("plans")}>
-                Show me how
-              </Button>
-            )}
-          </>
-        }
+    <div>
+      <Tabs
+        tabs={[
+          { key: "plan", label: "Automation" },
+          { key: "activity", label: "Activity", count: waiting },
+          { key: "settings", label: "Settings" },
+        ]}
+        value={tab}
+        onChange={setTab}
       />
+      {/* Kept mounted, so unsaved settings survive a look at another tab. */}
+      <div hidden={tab !== "settings"}>{settings}</div>
+      {tab === "activity" && <PlanActivity intentions={own} filter={filter} onFilter={setFilter} />}
+      {tab === "plan" && (
+        <div className="flex flex-col gap-4">
+          {loadFailed && (
+            <ErrorState compact title="Couldn't refresh this page, so it may be out of date" onRetry={() => void load()} />
+          )}
+          {!asking?.open && !editing?.open && !stopping.open && <Refused reasons={refused} />}
 
-      {loadFailed && plans === null && <ErrorState title="Couldn't load the plans" onRetry={() => void load()} />}
-      {loadFailed && plans !== null && (
-        <ErrorState compact title="Couldn't refresh this page, so it may be out of date" onRetry={() => void load()} />
+      {switchedOff && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Finding tone="warn">Automation is switched off</Finding>
+          <Button asChild size="sm" variant="outline">
+            <Link href="/admin/settings/rollout">Open Rollout</Link>
+          </Button>
+        </div>
       )}
-      {plans === null && !loadFailed && <LoadingState rows={4} label="Loading plans" />}
-      {!asking?.open && !editing?.open && !stopping.open && <Refused reasons={refused} />}
-
-      {firstTime && plans && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/40 bg-primary-soft/25 px-4 py-3 sm:px-5">
-          <p className="text-sm font-medium">New here? See how a plan works in one minute.</p>
-          <Button size="sm" onClick={() => start("plans")}>
-            Show me how
+      {waiting > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Finding tone="danger">{waiting === 1 ? "1 ticket needs you" : `${waiting} tickets need you`}</Finding>
+          <Button size="sm" variant="outline" onClick={() => openActivity("person")}>
+            Show them
           </Button>
         </div>
       )}
 
-      {plans && (switchedOff || waiting > 0) && (
-        <div className="flex flex-col gap-2" data-tour="plan-alerts">
-          {switchedOff && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Finding tone="warn">Automation is switched off</Finding>
-              <Button asChild size="sm" variant="outline">
-                <Link href="/admin/settings/rollout">Open Rollout</Link>
-              </Button>
-            </div>
-          )}
-          {waiting > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Finding tone="danger">{waiting === 1 ? "1 ticket needs you" : `${waiting} tickets need you`}</Finding>
-              <Button size="sm" variant="outline" onClick={() => openActivity("person")}>
-                Show them
-              </Button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {plans && plans.length === 0 && <EmptyState title="No plans yet" />}
       {groups.map((g) => (
         <PlanCard
           key={g.code}
           group={g}
           loops={loops.filter((l) => l.code === g.code)}
+          readiness={readinessOf(g.goal)}
+          catalog={catalog}
+          onGuide={guide ? () => start("plans") : undefined}
           busy={busy}
           automationOn={!switchedOff}
+          runbookOn={runbookOn}
+          named={groups.length > 1}
           rights={rights}
           onAct={(plan, action) => ask(plan, action)}
           onDetails={(tab, version) => setDetails({ open: true, code: g.code, tab, version, key: Date.now() })}
@@ -311,12 +329,13 @@ export default function PlansPage() {
         />
       ))}
 
-      {plans && intentions.length > 0 && (
-        <div id="activity" className="scroll-mt-6">
-          <Button variant="ghost" size="sm" aria-expanded={showActivity} onClick={() => setShowActivity(!showActivity)}>
-            {showActivity ? "Hide activity" : "Show activity"}
+      {canStopAll && (
+        <div className="flex justify-end">
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => setStopping({ open: true, reason: "" })}>
+            Stop all plans
           </Button>
-          {showActivity && <PlanActivity intentions={intentions} filter={filter} onFilter={setFilter} />}
+        </div>
+      )}
         </div>
       )}
 
@@ -324,10 +343,12 @@ export default function PlansPage() {
         <PlanDetails
           key={details.key}
           group={shownDetails}
+          catalog={catalog}
           loops={loops.filter((l) => l.code === shownDetails.code)}
           open={details.open}
           startOn={details.version}
           startTab={details.tab}
+          canTest={readinessOf(shownDetails.goal)?.can_test ?? false}
           busy={busy}
           rights={rights}
           onAct={(plan, action) => ask(plan, action)}
@@ -425,7 +446,7 @@ export default function PlansPage() {
       <Modal
         open={editing?.open ?? false}
         size="2xl"
-        title={editing ? `Change ${planName(editing.plan.code)}` : ""}
+        title="Change conditions"
         subtitle="Saved as a draft. Nothing live changes yet."
         onClose={leaveEditing}
         footer={
@@ -457,8 +478,8 @@ export default function PlansPage() {
               }, "Saved as a draft").then((ok) => {
                 if (!ok) return;
                 closeEditing();
-                // The next step after saving is always the test.
-                if (saved?.code && rights.approver) ask(saved, "approve", reason);
+                // The next step after saving is the test, once there are tickets for it.
+                if (saved?.code && rights.approver && readinessOf(saved.goal)?.can_test) ask(saved, "approve", reason);
               });
             }}
           >
@@ -490,6 +511,6 @@ export default function PlansPage() {
           </form>
         )}
       </Modal>
-    </Page>
+    </div>
   );
 }

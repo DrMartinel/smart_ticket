@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { BESIDE_PANEL, usePanelFits } from "@/components/ui/side-panel";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api } from "@/lib/api";
@@ -30,8 +31,6 @@ import type { ScopeTabOut, StaffTicketPage, StaffTicketRow } from "@/lib/types/g
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 50;
-// The width from which the panel leaves room for the list (Tailwind's xl).
-const PANEL_FITS = "(min-width: 1280px)";
 
 const LAYOUTS = [
   { key: "board", labelKey: "work.layout.board" as MessageKey, icon: Columns3 },
@@ -72,7 +71,7 @@ function Work() {
   const [scopes, setScopes] = useState<ScopeTabOut[] | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [wide, setWide] = useState<boolean | null>(null);
+  const wide = usePanelFits();
   const [taking, setTaking] = useState(false);
   // The move a dropped card asks for, and how many the board has made.
   const [moveAsked, setMoveAsked] = useState<{ ticket: string; status: string } | null>(null);
@@ -87,14 +86,6 @@ function Work() {
     ),
   );
   const narrowed = filters.toString();
-
-  useEffect(() => {
-    const fits = window.matchMedia(PANEL_FITS);
-    const read = () => setWide(fits.matches);
-    read();
-    fits.addEventListener("change", read);
-    return () => fits.removeEventListener("change", read);
-  }, []);
 
   useEffect(() => setPage(1), [scope, narrowed, submitted]);
 
@@ -249,7 +240,7 @@ function Work() {
       inert={open !== null && wide === false}
       className={cn(
         "w-full transition-[padding] duration-200",
-        open ? "xl:pr-[calc(min(56vw,960px)-16px)]" : !board && "mx-auto max-w-[1500px]",
+        open ? BESIDE_PANEL : !board && "mx-auto max-w-[1500px]",
         board && "flex min-h-[70dvh] flex-col lg:h-[calc(100dvh-3.5rem)]",
       )}
     >

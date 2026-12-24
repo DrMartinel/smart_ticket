@@ -41,6 +41,17 @@ class PlanPreviewOut(Schema):
     idle: list[int]
 
 
+class PlanReadinessOut(Schema):
+    goal: str
+    tickets: int
+    right: int
+    right_needed: int
+    wrong: int
+    wrong_needed: int
+    can_test: bool
+    can_suggest: bool
+
+
 class PlanOut(Schema):
     code: str
     version: int
@@ -68,6 +79,11 @@ class PlanOut(Schema):
     paused_at: datetime | None = None
     cannot_act: str = ""
     test_outcome: str = "none"
+    runbook_on: bool = True
+
+    @staticmethod
+    def resolve_runbook_on(obj: Any) -> bool:
+        return bool(obj.runbook.is_runnable())
 
     @staticmethod
     def resolve_test_outcome(obj: Any) -> str:
@@ -167,6 +183,11 @@ class BeliefOut(Schema):
     values: list[str]
     ops: list[str]
     meaning: str
+    unit: str = ""
+    # How far back before the ticket it looks; 0 for a single moment.
+    lookback_minutes: int = 0
+    # Whether only some tickets read it.
+    on_demand: bool = False
 
 
 class PlanCatalogOut(Schema):

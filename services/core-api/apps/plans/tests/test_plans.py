@@ -372,6 +372,83 @@ def test_the_drafter_sees_only_training_cases_and_no_ticket(manager_user, runboo
     assert "T-" not in json.dumps(shown + right)
 
 
+CPU = {"belief": "server.cpu.peak", "op": "lte", "value": {"number": 0.9}}
+
+
+def with_cpu(cases: list[Case], busy: int) -> list[Case]:
+    """`cases` with a CPU reading, too high on `busy` of those staff left alone."""
+    left = [c.ticket for c in cases if not c.started][:busy]
+    return [
+        replace(
+            c,
+            resources=(
+                replace(
+                    c.resources[0],
+                    values={
+                        **c.resources[0].values,
+                        "server.cpu.peak": 0.99 if c.ticket in left else 0.1,
+                        "context.health.concern": "danger"
+                        if not c.started and c.ticket not in left
+                        else "none",
+                    },
+                ),
+            ),
+        )
+        for c in cases
+    ]
+
+
+def test_the_drafter_neither_sees_nor_changes_what_a_person_limited(manager_user, runbook, drafter):
+    seen = drafter([HEALTHY])
+    run = loop_run(manager_user)
+    run.base_context = [CPU]
+
+    plan_loops.rounds(run, with_cpu(good_history(), busy=20))
+
+    assert run.best_context == [CPU, HEALTHY] and run.stop == LoopStop.PERFECT
+    assert seen[0]["current_context"] == []
+    assert "server.cpu" not in json.dumps(seen) and 'number": 0.9' not in json.dumps(seen)
+
+
+def test_a_limit_the_drafter_typed_is_refused(manager_user, runbook, drafter):
+    drafter(*[[CPU]] * 5)
+    run = loop_run(manager_user)
+
+    plan_loops.rounds(run, with_cpu(good_history(), busy=20))
+
+    assert run.best_context == []
+    assert all("only a person" in r["lint"][0] for r in run.rounds[1:])
+
+
+def test_a_preset_retyped_as_the_same_number_is_the_same_condition(manager_user, make_plan):
+    logs = {"belief": "server.error_logs.total", "op": "lte"}
+    preset = make_plan(
+        context=[{**logs, "value": {"threshold": "no_error_lines"}}],
+        version=2,
+        state=PlanState.DRAFT,
+    )
+    typed = make_plan(context=[{**logs, "value": {"number": 0}}], version=3, state=PlanState.DRAFT)
+    other = make_plan(context=[{**logs, "value": {"number": 1}}], version=4, state=PlanState.DRAFT)
+    assert preset.conditions() == typed.conditions() != other.conditions()
+
+
+def test_the_catalog_says_what_each_number_counts_and_that_only_counts_can_equal():
+    found = {b["name"]: b for b in plans.catalog()["beliefs"]}
+    assert found["server.cpu.peak"]["unit"] == "ratio"
+    assert found["server.cpu.peak"]["ops"] == ["gte", "lte"]
+    assert found["server.alerts.count"]["ops"] == ["eq", "gte", "lte"]
+    assert found["context.health.concern"]["unit"] == ""
+
+
+def test_the_catalog_says_how_far_back_each_fact_looks(settings):
+    found = {b["name"]: b["lookback_minutes"] for b in plans.catalog()["beliefs"]}
+    enrichment = settings.THRESHOLDS.enrichment
+    assert found["server.cpu.peak"] == settings.THRESHOLDS.cues.lookback_minutes
+    assert found["context.changes.concern"] == enrichment.changes_lookback_minutes
+    assert found["context.history.tickets"] == enrichment.history_days * 24 * 60
+    assert found["context.health.concern"] == 0
+
+
 def test_the_drafter_is_shown_each_kind_of_correct_start_once_and_no_wrong_one(settings):
     def seen(i: int, source: str, *, started: bool = True) -> Case:
         found = case(i, unhealthy=False, started=started)
@@ -413,6 +490,21 @@ def test_too_few_cases_drafts_nothing_new(manager_user, runbook, drafter):
 
     assert run.stop == LoopStop.TOO_FEW_CASES and seen == []
     assert Plan.objects.count() == before and run.result_plan is None
+
+
+def test_tickets_nobody_allowed_a_start_on_draft_nothing(manager_user, runbook, drafter):
+    seen = drafter()
+    run = loop_run(manager_user, base=[HEALTHY])
+    allowed = good_history()
+    unusable = [
+        replace(c, resources=(replace(c.resources[0], start_requested=False),)) for c in allowed
+    ]
+    before = Plan.objects.count()
+
+    plan_loops.rounds(run, unusable)
+
+    assert run.stop == LoopStop.TOO_FEW_CASES and seen == []
+    assert Plan.objects.count() == before and run.best_context == [HEALTHY]
 
 
 def test_a_stale_loop_run_does_not_block_the_next(manager_user, runbook, settings):

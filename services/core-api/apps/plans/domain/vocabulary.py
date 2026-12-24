@@ -138,6 +138,26 @@ class Preview:
 
 
 @dataclass(frozen=True)
+class Readiness:
+    """What the past tickets hold to test a goal's plans on, whatever their conditions."""
+
+    goal: Goal
+    # Solved tickets with their handoff cues.
+    tickets: int
+    # In the final test: tickets where starting the server was right, and where it was wrong.
+    right: int
+    right_needed: int
+    wrong: int
+    wrong_needed: int
+    # Whether the older tickets hold a right start to learn conditions from.
+    can_suggest: bool
+
+    @property
+    def can_test(self) -> bool:
+        return self.right >= self.right_needed and self.wrong >= self.wrong_needed
+
+
+@dataclass(frozen=True)
 class LiveResults:
     """How a version's live runs ended."""
 

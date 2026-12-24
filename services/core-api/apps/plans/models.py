@@ -123,12 +123,20 @@ class Plan(BaseModel):
         )
 
     def conditions(self) -> frozenset[str]:
-        """The context as a set, equal for versions that differ only in order."""
+        """The context as a set, equal for versions that differ only in order or in whether a
+        limit is a preset or the same number typed."""
+        bounds = settings.THRESHOLDS.plans.bounds
+
+        def plain(value: Any) -> Any:
+            if isinstance(value, list):
+                return sorted(value)
+            if isinstance(value, dict):
+                limit = value["number"] if "number" in value else bounds.get(value["threshold"])
+                return value if limit is None else float(limit)
+            return value
+
         return frozenset(
-            json.dumps(
-                {k: sorted(v) if isinstance(v, list) else v for k, v in p.items()}, sort_keys=True
-            )
-            for p in self.context
+            json.dumps({k: plain(v) for k, v in p.items()}, sort_keys=True) for p in self.context
         )
 
     def test_outcome(self) -> TestOutcome:

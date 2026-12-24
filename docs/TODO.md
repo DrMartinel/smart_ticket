@@ -1047,6 +1047,8 @@ AC-F22-01..07 pass, the draft has been checked in a browser, and the eval suite 
 15. ~~A plan that keeps failing, a test short of tickets, no news when watching ends, edits tried blind.~~ Done 2026-12-23 (ADR-0079's 2026-12-23 amendment). The owner reviews it, and `plans.max_failures_in_a_row` (3).
 16. A stray start by staff can't be marked as one, so it keeps counting against every later plan (point 13). Letting a manager leave a ticket out of the history needs a second person's approval, or it is a way round the floors: the owner decides.
 17. ~~A plan starts servers someone turned off on purpose.~~ Fixed 2026-12-23 for stops the ticket's changes cue shows (BR-F23-20). An older stop is still not seen: `enrichment.changes_lookback_minutes` is 120.
+18. ~~A plan with no usable past tickets is tested, fails for good, and drafts come out empty.~~ Fixed 2026-12-23 (BR-F23-21): the console shows how many tickets are missing and offers the test once they are there.
+19. Let "Suggest improvements" use the facts ADR-0081 added. They are `by_hand` in `beliefs.py` because showing them changes what the drafter reads: run its eval first.
 
 ### Done when
 

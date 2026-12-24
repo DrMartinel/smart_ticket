@@ -4,18 +4,35 @@ context may read (F23 BR-F23-01)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
 from apps.infra.domain.verdicts import concern, unread
-from apps.infra.domain.vocabulary import ResourceKind, ResourceSource
+from apps.infra.domain.vocabulary import CueStatus, ResourceKind, ResourceSource
 
 
 class BeliefKind(StrEnum):
     ENUM = "enum"
     BOOL = "bool"
     NUMBER = "number"
+
+
+class Unit(StrEnum):
+    """What a number belief counts in."""
+
+    COUNT = "count"
+    # 0 to 1, shown as a percentage.
+    RATIO = "ratio"
+    MINUTES = "minutes"
+
+
+class Lookback(StrEnum):
+    """The period before the ticket a belief covers."""
+
+    READINGS = "readings"
+    CHANGES = "changes"
+    HISTORY = "history"
 
 
 UNKNOWN = "unknown"
@@ -47,6 +64,13 @@ class BeliefSpec:
     kind: BeliefKind
     values: tuple[str, ...] = ()
     meaning: str = ""
+    unit: Unit | None = None
+    # Only a person writes a condition on it; the drafter is neither shown it nor allowed to name it.
+    by_hand: bool = False
+    # Its cue is read only on tickets that call for it.
+    on_demand: bool = False
+    # None for one read at a single moment.
+    lookback: Lookback | None = None
 
 
 BELIEFS: dict[str, BeliefSpec] = {
@@ -61,13 +85,19 @@ BELIEFS: dict[str, BeliefSpec] = {
         BeliefKind.BOOL, meaning="the compute service on the server's host is up"
     ),
     "server.error_logs.total": BeliefSpec(
-        BeliefKind.NUMBER, meaning="error log lines the server wrote in the cue window"
+        BeliefKind.NUMBER,
+        meaning="error log lines the server wrote in the cue window",
+        unit=Unit.COUNT,
+        lookback=Lookback.READINGS,
     ),
     "context.health.concern": BeliefSpec(
         BeliefKind.ENUM, CONCERNS, "the cloud's own services' health verdict"
     ),
     "context.changes.concern": BeliefSpec(
-        BeliefKind.ENUM, CONCERNS, "failed changes on the reporter's projects in the window"
+        BeliefKind.ENUM,
+        CONCERNS,
+        "failed changes on the reporter's projects in the window",
+        lookback=Lookback.CHANGES,
     ),
     "resource.source": BeliefSpec(
         BeliefKind.ENUM,
@@ -75,7 +105,86 @@ BELIEFS: dict[str, BeliefSpec] = {
         "how the cue run came to link the resource",
     ),
     "run.servers_linked": BeliefSpec(
-        BeliefKind.NUMBER, meaning="servers the cue run linked for the ticket"
+        BeliefKind.NUMBER,
+        meaning="servers the cue run linked for the ticket",
+        unit=Unit.COUNT,
+    ),
+    "server.cpu.peak": BeliefSpec(
+        BeliefKind.NUMBER,
+        meaning="the server's highest CPU use in the cue window",
+        unit=Unit.RATIO,
+        by_hand=True,
+        lookback=Lookback.READINGS,
+    ),
+    "server.cpu.latest": BeliefSpec(
+        BeliefKind.NUMBER,
+        meaning="the server's CPU use when the cue was read",
+        unit=Unit.RATIO,
+        by_hand=True,
+    ),
+    "server.memory.peak": BeliefSpec(
+        BeliefKind.NUMBER,
+        meaning="the server's highest memory use in the cue window",
+        unit=Unit.RATIO,
+        by_hand=True,
+        lookback=Lookback.READINGS,
+    ),
+    "server.memory.latest": BeliefSpec(
+        BeliefKind.NUMBER,
+        meaning="the server's memory use when the cue was read",
+        unit=Unit.RATIO,
+        by_hand=True,
+    ),
+    "server.minutes_since_change": BeliefSpec(
+        BeliefKind.NUMBER,
+        meaning="minutes from the server's last change of state to the end of the cue run",
+        unit=Unit.MINUTES,
+        by_hand=True,
+    ),
+    "server.alerts.count": BeliefSpec(
+        BeliefKind.NUMBER,
+        meaning="alerts firing on the server",
+        unit=Unit.COUNT,
+        by_hand=True,
+    ),
+    "context.history.tickets": BeliefSpec(
+        BeliefKind.NUMBER,
+        meaning="other recent tickets about the resource or its project",
+        unit=Unit.COUNT,
+        by_hand=True,
+        lookback=Lookback.HISTORY,
+    ),
+    "server.alerts.concern": BeliefSpec(
+        BeliefKind.ENUM, CONCERNS, "the server's alerts verdict", by_hand=True
+    ),
+    "context.account.concern": BeliefSpec(
+        BeliefKind.ENUM, CONCERNS, "the reporter's cloud account verdict", by_hand=True
+    ),
+    "context.quota.concern": BeliefSpec(
+        BeliefKind.ENUM, CONCERNS, "the project's quota verdict", by_hand=True, on_demand=True
+    ),
+    "context.access.concern": BeliefSpec(
+        BeliefKind.ENUM,
+        CONCERNS,
+        "the reporter's access verdict",
+        by_hand=True,
+        on_demand=True,
+        lookback=Lookback.CHANGES,
+    ),
+    "context.security.concern": BeliefSpec(
+        BeliefKind.ENUM,
+        CONCERNS,
+        "the refused requests verdict",
+        by_hand=True,
+        on_demand=True,
+        lookback=Lookback.CHANGES,
+    ),
+    "context.request.concern": BeliefSpec(
+        BeliefKind.ENUM,
+        CONCERNS,
+        "the verdict on the cloud request the ticket names",
+        by_hand=True,
+        on_demand=True,
     ),
 }
 
@@ -133,11 +242,35 @@ def _host_up(row: CueRow | None) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
-def _total(row: CueRow | None) -> float | None:
+def _number(row: CueRow | None, key: str) -> float | None:
     if row is None or unread(row[1]):
         return None
-    value = row[2].get("total")
-    return float(value) if isinstance(value, (int, float)) else None
+    value = row[2].get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _count(row: CueRow | None, key: str) -> float | None:
+    if row is None or unread(row[1]):
+        return None
+    if row[1] == CueStatus.EMPTY.value:
+        return 0.0
+    rows = row[2].get(key)
+    return float(len(rows)) if isinstance(rows, list) else None
+
+
+def _minutes_since_change(state: CueRow | None, read_at: datetime | None) -> float | None:
+    """Whole minutes from the server's last change to `read_at`; None for one after it."""
+    if state is None or unread(state[1]) or read_at is None:
+        return None
+    try:
+        changed = datetime.fromisoformat(str(state[2].get("updated")))
+    except ValueError:
+        return None
+    if changed.tzinfo is None:
+        changed = changed.replace(tzinfo=UTC)
+    return float((read_at - changed) // timedelta(minutes=1)) if changed <= read_at else None
 
 
 # The audit log's actions that turn a server on or off.
@@ -168,21 +301,38 @@ def resource_beliefs(
     ticket_wide: list[CueRow],
     servers_linked: int,
     start_requested: bool = False,
+    read_at: datetime | None = None,
 ) -> ResourceBeliefs:
-    """The beliefs about one linked resource from its own cues and the run's ticket-wide ones."""
+    """The beliefs about one linked resource from its own cues and the run's ticket-wide ones,
+    in a run that finished at `read_at`."""
     state = _first(own, "server.state") if kind == ResourceKind.SERVER.value else None
+    cpu, memory = _first(own, "server.cpu"), _first(own, "server.memory")
+    alerts = _first(own, "server.alerts")
     values: dict[str, Any] = {
         "server.status": _status(state),
         "server.state.concern": _verdict(state),
         "server.fault.present": _fault(own),
         "server.host_up": _host_up(_first(own, "server.placement")),
-        "server.error_logs.total": _total(_first(own, "server.error_logs")),
+        "server.error_logs.total": _number(_first(own, "server.error_logs"), "total"),
         "context.health.concern": _verdict(_first(ticket_wide, "context.health")),
         "context.changes.concern": _verdict(
             _first(own, "context.changes") or _first(ticket_wide, "context.changes")
         ),
         "resource.source": source,
         "run.servers_linked": float(servers_linked),
+        "server.cpu.peak": _number(cpu, "peak"),
+        "server.cpu.latest": _number(cpu, "latest"),
+        "server.memory.peak": _number(memory, "peak"),
+        "server.memory.latest": _number(memory, "latest"),
+        "server.minutes_since_change": _minutes_since_change(state, read_at),
+        "server.alerts.count": _count(alerts, "alerts"),
+        "context.history.tickets": _count(_first(own, "context.history"), "tickets"),
+        "server.alerts.concern": _verdict(alerts),
+        "context.account.concern": _verdict(_first(ticket_wide, "context.account")),
+        "context.quota.concern": _verdict(_first(own, "context.quota")),
+        "context.access.concern": _verdict(_first(ticket_wide, "context.access")),
+        "context.security.concern": _verdict(_first(ticket_wide, "context.security")),
+        "context.request.concern": _verdict(_first(ticket_wide, "context.request")),
     }
     return ResourceBeliefs(
         resource_id,

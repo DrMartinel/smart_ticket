@@ -10,7 +10,7 @@ from ninja import Router, Status
 
 from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import AgentTier, AuthedRequest, SessionAuth, require
-from apps.plans.domain.vocabulary import Preview
+from apps.plans.domain.vocabulary import Preview, Readiness
 from apps.plans.models import Plan, PlanIntention, PlanLoopRun
 from apps.plans.request_schema import PlanIn, PlanLoopIn, PlanPreviewIn, PlanReasonIn, PlanVersionIn
 from apps.plans.response_schema import (
@@ -19,6 +19,7 @@ from apps.plans.response_schema import (
     PlanLoopRunOut,
     PlanOut,
     PlanPreviewOut,
+    PlanReadinessOut,
 )
 from apps.plans.services.loop import plan_loops
 from apps.plans.services.plans import plans
@@ -39,6 +40,12 @@ def list_plans(request: AuthedRequest) -> list[Plan]:
 @require(Permission.RUNBOOKS_CATALOG_READ, agent=AgentTier.NONE)
 def plan_catalog(request: AuthedRequest) -> dict[str, Any]:
     return plans.catalog()
+
+
+@router.get("/readiness", auth=SessionAuth(), response=list[PlanReadinessOut])
+@require(Permission.RUNBOOKS_CATALOG_READ, agent=AgentTier.NONE)
+def plan_readiness(request: AuthedRequest) -> list[Readiness]:
+    return plans.readiness()
 
 
 @router.post("", auth=SessionAuth(), response={201: PlanOut})

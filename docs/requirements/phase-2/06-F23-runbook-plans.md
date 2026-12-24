@@ -73,11 +73,14 @@ flowchart LR
 ## e. Business rules
 
 - **BR-F23-01** Beliefs are verified only: handoff cue evidence and verdicts, the resource's linked project, the
-  ticket's incident link and status, plan run history. No `proposed_*`, category, signal or description.
+  ticket's incident link and status, plan run history. No `proposed_*`, category, signal or description, and no
+  console text, which the customer's server writes. Beside the verdicts they hold CPU and memory (highest, latest),
+  minutes since the server's state changed, and how many alerts and recent tickets there are (ADR-0081). A cue not read in full is no fact.
 - **BR-F23-02** Goals are a closed enum with a success condition in code. Only `server_running` exists.
 - **BR-F23-03** A context predicate is `{belief, op, value}`: `belief` from `BELIEFS`, `op` from `OPS`, `value` an
-  enum member allowed for that belief, or `{"threshold": "<plans key>"}`. Lint refuses any other shape, literal
-  numbers, ids, names, IP addresses, dates and free strings.
+  enum member allowed for that belief, `{"threshold": "<plans key>"}`, or a limit a person typed, `{"number": n}`
+  (a share from 0 to 1; a count or minutes a whole number from 0). Measures take `lte` and `gte`, counts also `eq`.
+  Lint refuses any other shape, bare numbers, ids, names, IP addresses, dates and free strings (ADR-0081).
 - **BR-F23-04** Safety guards are code, not plan rows: flag live; ticket handed off, open, not held by security, no
   incident; cue run `done` and read within `plans.max_cue_age_minutes`; resource linked from the reporter's projects
   because they picked it, filed about it or named it; no recorded fault, host up (an unread one blocks); runbook
@@ -99,13 +102,15 @@ flowchart LR
 - **BR-F23-11** A plan never resolves or moves a ticket.
 - **BR-F23-12** The offline loop splits by time (newest `holdout_fraction` → holdout), keeps a mass incident's or a
   requester's cases in one split, puts simulated cases only in train/validation, feeds the reviser train cases
-  only, stops at `plans.max_rounds` or the first round without validation gain.
+  only, stops at `plans.max_rounds` or the first round without validation gain. The drafter types no limit and is
+  not shown the facts marked `by_hand`; conditions holding either stay as the person wrote them (ADR-0081).
 - **BR-F23-13** In replay a start is the right fix when a person made it, or a live plan made it and its goal
   check read `cleared` and no person changed that server afterwards (the customer's own change, which names no
   ticket, counts until the ticket is resolved), on a ticket never reopened; a plan's start that failed or missed its goal is a false fire.
 - **BR-F23-14** A plan acts only on a resource whose every belief has a kind of value (the value, or the range between
   two `plans` bounds) that at least `plans.min_covered_starts` correct starts had when the version was approved
-  (`runbook_plans.covered`). Approval is also refused when the version would have been wrong on a training ticket.
+  (`runbook_plans.covered`). A belief added after the approval is not checked; a `by_hand` number need only be read;
+  an on-demand cue nobody read counts as no problem (ADR-0081). Approval is also refused when the version would have been wrong on a training ticket.
 - **BR-F23-15** A plan starts a server only when the reporter ticked "Let support start <name> for me" while sending
   the ticket. The chat offers it, unticked, only for a server whose latest prepared start in the conversation is
   still open; core-api keeps only such servers. Reopening the ticket ends it. Replay applies the same rule.
@@ -119,6 +124,11 @@ flowchart LR
   longer act; core-api refuses it otherwise, and refuses a second live plan for the same goal.
 - **BR-F23-20** A plan never starts a server someone turned off: the last successful stop, start or reboot in its
   `context.changes` cue is a stop, whoever made it. An unread cue blocks too. Replay applies the same rule.
+- **BR-F23-21** `GET /api/plans/readiness` counts, per goal, the holdout tickets that show when a start is right and
+  when it is wrong against the floors the test needs. While they fall short, the console offers no test. A test that
+  started nothing because no past ticket let a plan start a server is short of tickets, not failed, so the version
+  can be tested again (BR-F23-17's rule for more tickets). The offline loop stops with `too_few_cases` when no train
+  ticket allows a start, and saves no draft.
 
 ## f. Functional requirements
 
@@ -158,6 +168,7 @@ flowchart LR
 | `POST /api/plans/{code}/versions/{v}/retire` | `runbooks:execute` | NONE |
 | `GET /api/plans/intentions` | `runbooks:catalog:read` | NONE |
 | `GET /api/plans/catalog` | `runbooks:catalog:read` | NONE |
+| `GET /api/plans/readiness` | `runbooks:catalog:read` | NONE |
 | `POST /api/plans/loops` | `runbooks:catalog:manage` | NONE |
 | `GET /api/plans/loops`, `GET /api/plans/loops/{run_id}` | `runbooks:catalog:read` | NONE |
 
@@ -165,11 +176,27 @@ flowchart LR
 it was wrong on, how many are needed) and `blockers` (what `make_live` would refuse it for), and every version's
 `results` since it went live. `GET /api/plans/catalog` says whether `runbook_auto` is on (`automation_on`).
 
-**The Plans page** (Admin → Settings → Runbooks › Plans) shows one card per plan: its state, the four steps Write, Test,
-Watch and Live with the current one marked, and one line saying what to do next with one button. A live plan shows how
-its starts went and Stop. Everything else (when it acts, tests, versions, suggestions) is in the card's Details, and
-the activity list is folded. The conditions form shows, while it is edited, what the conditions would have done on past
-tickets and which change nothing; saving it goes straight to the test. The guide "Runbook plans" (`lib/tours.ts`) plays
+**One place for a runbook** (Admin → Settings → Runbooks): the main page is a report, read
+from `GET /api/reports/runbooks` for 7, 30 or 90 days, with a CSV twin. It leads with the one thing to know (fixes that
+wait, a plan ready to go live, runs that mostly fail, fixes still made by hand), then four figures beside the period
+before (runs, share that worked, fixes by hand, waiting for you), the waiting runs with their tickets, and a chart of
+who fixes the tickets: by hand, staff running a runbook, or a runbook by itself. A row per runbook follows, with its
+state, runs, fixes by hand, last run and automation stage, and one Details button. A fix by hand is a person's finished
+cloud change on a ticket that a cloud runbook also makes (`infra_change` audit rows); the other runbooks' are not
+tracked, and the page says so. A run waits when it failed or lost its answer, nobody settled it, nothing ran after it and
+its ticket is open; only tickets the reader may open are listed. Details opens the runbook in a panel on the right, as a ticket opens from Work (`SidePanel`,
+`?runbook={code}`), with the list still there to switch between runbooks; the panel opens as a page too. Runs are staff's executions plus live plans' starts, never what a plan only watched. The panel and
+the page (`/admin/settings/runbooks/{code}`) are one view (`RunbookView`): it turns the runbook on and holds its settings, with the technical ones folded; a runbook with
+a plan also gets the tabs Automation and Activity. `/admin/settings/plans` redirects to the list. Automation
+shows one card per plan, for its live version and the one furthest along to live (never a newer draft over a version that
+is watching). It leads with what the plan is doing now, why, and at most one main button; then the stage bar the tags'
+Eval & Improve tab uses (`StageBar`): Collect tickets, Test, Watch, Live, and how far it is in counts; then the rule in
+words, as When, Only if and Then, with Change conditions. A live plan shows how its starts went and Stop. Other
+versions, Test results, Suggest improvements and the guide are at the bottom of the card. A condition's value says what
+it means for its fact ("all running, no open incident"), never a bare verdict, and only values core-api can give are
+offered; the form says which period a fact covers and whether only some tickets read it, from the catalog's
+`lookback_minutes` and `on_demand`. The conditions form shows, while it is edited, what the conditions would have done on past
+tickets and which change nothing; saving it goes straight to the test once there are enough tickets. The guide "Runbook plans" (`lib/tours.ts`) plays
 one sample plan from draft to live on sample data; the page offers it to anyone who has not taken it.
 
 ### h.2 Refusal codes
@@ -209,4 +236,4 @@ safety guards never pruned; time split with grouping; holdout read once. `runboo
 
 1. Domain: beliefs, predicates, lint, selection, goals (pure, tested). 2. Models and migrations, seeds, flag.
 3. Services: consider, intention, send, check goal, notifications. 4. History and replay, approve gate.
-5. Routes. 6. The loop run and ai-engine's drafter. 7. Admin console page (Admin → Settings → Runbooks › Plans).
+5. Routes. 6. The loop run and ai-engine's drafter. 7. Admin console page (Admin → Settings → Runbooks › a runbook).

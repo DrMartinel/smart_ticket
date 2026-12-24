@@ -3,23 +3,102 @@
 // A plan context as rows of belief, op and value, from /api/plans/catalog (F23). core-api's lint
 // still decides whether a context is valid; this only offers what the catalog names.
 
-import { ALWAYS_CHECKED, BELIEF, BELIEF_HINT, OP, boundLabel, boundsFor, valueLabel, type Predicate } from "@/lib/plans";
+import { useState } from "react";
+import {
+  ALWAYS_CHECKED,
+  BELIEF,
+  BELIEF_GROUPS,
+  OP,
+  asPercent,
+  limitOf,
+  notesOn,
+  valueLabel,
+  valuesFor,
+  type Predicate,
+} from "@/lib/plans";
 import type { BeliefOut, PlanCatalogOut } from "@/lib/types/generated";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 /** The value a predicate on `belief` with `op` starts with. */
-function startValue(belief: BeliefOut, op: string, bounds: string[]): unknown {
+function startValue(belief: BeliefOut, op: string): unknown {
   if (belief.kind === "bool") return undefined;
-  if (belief.kind === "number") return { threshold: boundsFor(belief.name, bounds)[0] ?? "" };
+  if (belief.kind === "number") return { number: null };
   if (op === "in" || op === "not_in") return [];
   return belief.values[0] ?? "";
 }
 
-function fresh(belief: BeliefOut, bounds: string[], op = belief.ops[0]): Predicate {
-  const value = startValue(belief, op, bounds);
+function fresh(belief: BeliefOut, op = belief.kind === "number" ? "lte" : belief.ops[0]): Predicate {
+  const value = startValue(belief, op);
   return value === undefined ? { belief: belief.name, op } : { belief: belief.name, op, value };
+}
+
+/** The beliefs under their group's heading, in the form's order. */
+function grouped(beliefs: BeliefOut[]): { label: string; beliefs: BeliefOut[] }[] {
+  const known = new Set(BELIEF_GROUPS.flatMap((g) => g.beliefs));
+  const groups = BELIEF_GROUPS.map((g) => ({
+    label: g.label,
+    beliefs: g.beliefs.flatMap((name) => beliefs.filter((b) => b.name === name)),
+  }));
+  return [...groups, { label: "Other", beliefs: beliefs.filter((b) => !known.has(b.name)) }].filter(
+    (g) => g.beliefs.length > 0,
+  );
+}
+
+/** A typed limit: a percentage for a share, else a whole number. */
+function Limit({
+  belief,
+  limit,
+  onChange,
+}: {
+  belief: BeliefOut;
+  limit: number | undefined;
+  onChange: (limit: number | null) => void;
+}) {
+  const percent = belief.unit === "ratio";
+  const [typed, setTyped] = useState("");
+  const read = (raw: string): number | null => {
+    const n = Number(raw);
+    if (raw.trim() === "" || !Number.isFinite(n) || n < 0) return null;
+    if (percent) return n <= 100 ? asPercent(n / 100) / 100 : null;
+    return Number.isSafeInteger(n) ? n : null;
+  };
+  // What was typed, unless the condition now holds another limit.
+  const text = limit === undefined || read(typed) === limit ? typed : String(percent ? asPercent(limit) : limit);
+  const wrong = read(text) === null;
+  return (
+    <span className="flex items-center gap-1.5">
+      <Input
+        type="number"
+        inputMode={percent ? "decimal" : "numeric"}
+        min={0}
+        max={percent ? 100 : undefined}
+        step={percent ? "any" : 1}
+        value={text}
+        aria-label="Limit"
+        aria-invalid={wrong && text !== ""}
+        className="num w-24"
+        onChange={(e) => {
+          setTyped(e.target.value);
+          onChange(read(e.target.value));
+        }}
+      />
+      {percent && <span className="text-sm text-muted-foreground">%</span>}
+      {wrong && (
+        <span className="text-sm text-warn">{percent ? "Type 0 to 100." : "Whole number."}</span>
+      )}
+    </span>
+  );
 }
 
 function Row({
@@ -40,13 +119,15 @@ function Row({
   onChange: (p: Predicate) => void;
   onRemove: () => void;
 }) {
-  const bounds = Object.keys(catalog.bounds);
   const belief = catalog.beliefs.find((b) => b.name === predicate.belief);
   const many = predicate.op === "in" || predicate.op === "not_in";
   const chosen = Array.isArray(predicate.value) ? (predicate.value as string[]) : [];
   // A stored value the catalog no longer offers stays visible, so it can be taken out.
   const offered = belief?.values ?? [];
-  const values = [...offered, ...chosen.filter((v) => !offered.includes(v))];
+  const values = belief ? valuesFor(belief, many ? chosen : predicate.value === undefined ? [] : [String(predicate.value)]) : [];
+  // A fact with two answers needs no comparison: the other answer says the same.
+  const either = belief?.kind === "enum" && valuesFor(belief, []).length === 2 && predicate.op === "eq";
+  const notes = belief ? notesOn(belief) : [];
   const beliefs = catalog.beliefs.filter(
     (b) => b.name === predicate.belief || (!ALWAYS_CHECKED.has(b.name) && !used.includes(b.name)),
   );
@@ -60,68 +141,59 @@ function Row({
         value={predicate.belief}
         onValueChange={(name) => {
           const next = catalog.beliefs.find((b) => b.name === name);
-          if (next) onChange(fresh(next, bounds));
+          if (next) onChange(fresh(next));
         }}
       >
-        <SelectTrigger className="w-full sm:w-[220px]" aria-label="What to check" title={BELIEF_HINT[predicate.belief]}>
+        <SelectTrigger className="w-full sm:w-[220px]" aria-label="What to check">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {beliefs.map((b) => (
-            <SelectItem key={b.name} value={b.name}>
-              {BELIEF[b.name] ?? b.name}
-            </SelectItem>
+          {grouped(beliefs).map((g) => (
+            <SelectGroup key={g.label}>
+              <SelectLabel>{g.label}</SelectLabel>
+              {g.beliefs.map((b) => (
+                <SelectItem key={b.name} value={b.name}>
+                  {BELIEF[b.name] ?? b.name}
+                </SelectItem>
+              ))}
+            </SelectGroup>
           ))}
         </SelectContent>
       </Select>
-      {belief && (
-        <Select value={predicate.op} onValueChange={(op) => onChange(fresh(belief, bounds, op))}>
+      {belief && !either && (
+        <Select value={predicate.op} onValueChange={(op) => onChange(belief.kind === "number" ? { ...predicate, op } : fresh(belief, op))}>
           <SelectTrigger className="w-[130px]" aria-label="How to compare">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             {belief.ops.map((op) => (
               <SelectItem key={op} value={op}>
-                {OP[op] ?? op}
+                {belief.kind === "number" && op === "eq" ? "is exactly" : (OP[op] ?? op)}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
       )}
       {belief?.kind === "number" && (
-        <Select
-          value={(predicate.value as { threshold?: string } | undefined)?.threshold ?? ""}
-          onValueChange={(threshold) => onChange({ ...predicate, value: { threshold } })}
-        >
-          <SelectTrigger className="w-[180px]" aria-label="Limit">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {[
-              ...new Set([
-                ...boundsFor(belief.name, bounds),
-                (predicate.value as { threshold?: string } | undefined)?.threshold ?? "",
-              ]),
-            ].filter(Boolean).map((b) => (
-              <SelectItem key={b} value={b}>
-                {boundLabel(b, catalog.bounds[b])}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <Limit
+          key={belief.name}
+          belief={belief}
+          limit={limitOf(predicate, catalog.bounds)}
+          onChange={(number) => onChange({ ...predicate, value: { number } })}
+        />
       )}
       {belief?.kind === "enum" && !many && (
         <Select
           value={String(predicate.value ?? "")}
           onValueChange={(value) => onChange({ ...predicate, value })}
         >
-          <SelectTrigger className="w-[180px]" aria-label="Value">
+          <SelectTrigger className="w-full sm:w-auto sm:min-w-[180px]" aria-label="Value">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {belief.values.map((v) => (
+            {values.map((v) => (
               <SelectItem key={v} value={v}>
-                {valueLabel(v)}
+                {valueLabel(v, belief.name)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -140,7 +212,7 @@ function Row({
                   })
                 }
               />
-              <span>{valueLabel(v)}</span>
+              <span>{valueLabel(v, belief.name)}</span>
               {!offered.includes(v) && <span className="text-danger">no longer allowed</span>}
             </label>
           ))}
@@ -149,6 +221,13 @@ function Row({
       <Button variant="ghost" size="sm" type="button" onClick={onRemove} className="ml-auto" aria-label={`Remove condition ${number}`}>
         Remove
       </Button>
+      {notes.length > 0 && (
+        <p className="flex basis-full flex-wrap gap-x-1 pl-7 text-xs text-muted-foreground">
+          {notes.map((n) => (
+            <span key={n}>{n}</span>
+          ))}
+        </p>
+      )}
       {many && chosen.length === 0 && <p className="basis-full pl-7 text-sm text-warn">Tick at least one.</p>}
       {idle && (
         <p className="basis-full pl-7 text-sm text-warn">This changes almost nothing. Remove it, or the test will fail.</p>
@@ -170,7 +249,6 @@ export function ContextBuilder({
   catalog: PlanCatalogOut;
   onChange: (context: Predicate[]) => void;
 }) {
-  const bounds = Object.keys(catalog.bounds);
   const used = value.map((p) => p.belief);
   const first = catalog.beliefs.find((b) => !ALWAYS_CHECKED.has(b.name) && !used.includes(b.name));
   return (
@@ -196,7 +274,7 @@ export function ContextBuilder({
           size="sm"
           type="button"
           disabled={!first || value.length >= catalog.max_predicates}
-          onClick={() => first && onChange([...value, fresh(first, bounds)])}
+          onClick={() => first && onChange([...value, fresh(first)])}
         >
           Add a condition
         </Button>

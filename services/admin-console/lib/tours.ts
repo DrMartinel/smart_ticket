@@ -1137,39 +1137,40 @@ export const TOURS: Tour[] = [
 
   {
     id: "runbooks",
-    title: w("Danh mục runbook", "The runbook catalog"),
+    title: w("Sổ tay xử lý", "Runbooks"),
     summary: w(
-      "Quản trị quy trình định nghĩa thao tác tự động, và cách runbook chạy trên phiếu.",
-      "A workflow admin defines automated actions, and how they run on a ticket.",
+      "Các thao tác sửa lỗi mà đội của bạn chạy được trên đơn.",
+      "The fixes your team can run on a ticket.",
     ),
     audience: (u) => can(u, P.runbooksManage) || can(u, P.runbooksActivate),
     steps: [
       {
-        title: w("Danh mục", "The catalog"),
+        title: w("Tình hình chung", "How they are doing"),
         href: "/admin/settings/runbooks",
+        target: '[data-tour="runbook-figures"]',
+        side: "bottom",
+        body: w(
+          "Dòng đầu là điều quan trọng nhất lúc này. Các con số so sánh việc chạy runbook với việc nhân viên tự sửa.",
+          "The first line is what matters most now. The numbers compare runbook runs with fixes staff made by hand.",
+        ),
+      },
+      {
+        title: w("Danh sách", "The list"),
+        href: "/admin/settings/runbooks",
+        target: '[data-tour="runbook-list"]',
+        side: "bottom",
+        body: w(
+          "Mỗi dòng cho biết runbook bật hay tắt, chạy ra sao gần đây và có tự chạy không. Bấm \"Chi tiết\" để làm việc với nó.",
+          "Each row shows if a runbook is on, how it did lately and if it runs by itself. Press \"Details\" to work on it.",
+        ),
+      },
+      {
+        title: w("Một runbook", "One runbook"),
+        href: "/admin/settings/runbooks/RB-UNLOCK-ACCOUNT",
         target: HEADER,
         body: w(
-          "Runbook là thao tác tự động trên hệ thống thật (ví dụ mở khoá tài khoản Keycloak hoặc gọi bộ thực thi nội bộ). Trên từng phiếu, người duyệt và chạy runbook, trừ khi một kế hoạch đang bật tự chạy nó (xem mục Plans).",
-          "A runbook is an automated action on a real system (such as unlocking a Keycloak account or invoking an internal executor). A person approves and runs it on each ticket, unless a live plan runs it automatically (see Plans).",
-        ),
-      },
-      {
-        title: w("Thêm hoặc sửa", "Add or change"),
-        target: "main button",
-        text: "Add runbook",
-        when: has(P.runbooksManage),
-        body: w(
-          "\"Add runbook\" (hoặc \"Edit\" ở một dòng): mã, tiêu đề, bộ thực thi, cấu hình JSON, các trường bắt buộc, đối tượng (chỉ người gửi hay bất kỳ ai) và mức rủi ro.",
-          "\"Add runbook\" (or \"Edit\" on a row): code, title, executor, JSON config, required fields, target (the requester only, or anyone) and risk.",
-        ),
-      },
-      {
-        title: w("Có hiệu lực ngay", "Live at once"),
-        target: TABLE,
-        side: "top",
-        body: w(
-          "Thay đổi có hiệu lực ngay khi lưu; lần chạy đã xếp hàng trước đó không chạy bản cũ. Runbook có sẵn chưa bật thì bấm \"Bật · Activate\".",
-          "A change is live as soon as it's saved; a run queued before it won't run the old version. A seeded runbook that isn't on yet needs \"Bật · Activate\".",
+          "Mọi thứ về runbook nằm ở đây. Thay đổi có hiệu lực ngay khi lưu.",
+          "Everything about it is here. A change applies as soon as you save it.",
         ),
       },
       {
@@ -1193,7 +1194,7 @@ export const TOURS: Tour[] = [
     steps: [
       {
         title: w("Kế hoạch làm gì?", "What does a plan do?"),
-        href: "/admin/settings/plans",
+        href: "/admin/settings/runbooks/RB-START-SERVER",
         mockPhase: "plan-draft",
         body: w(
           "Khách báo máy chủ bị tắt. Kế hoạch bật lại giúp bạn, nhưng chỉ khi khách đã cho phép và mọi điều kiện đều đúng.\n\nĐây là dữ liệu mẫu. Cứ bấm thử, không có gì thật bị thay đổi.",
@@ -1206,8 +1207,18 @@ export const TOURS: Tour[] = [
         side: "bottom",
         mockPhase: "plan-draft",
         body: w(
-          "Mỗi kế hoạch đi qua bốn bước. Dòng bên dưới luôn cho biết bạn cần làm gì tiếp.",
-          "Every plan goes through four steps. The line below it always says what to do next.",
+          "Mỗi kế hoạch đi qua bốn bước. Dòng bên trên luôn cho biết bạn cần làm gì tiếp.",
+          "Every plan goes through four steps. The line above always says what to do next.",
+        ),
+      },
+      {
+        title: w("Quy tắc của kế hoạch", "The rule it follows"),
+        target: '[data-tour="plan-rule"]',
+        side: "top",
+        mockPhase: "plan-draft",
+        body: w(
+          "Đọc từ trên xuống: khi nào, chỉ khi, rồi làm gì. Bấm \"Đổi điều kiện\" để thêm điều kiện của bạn.",
+          "Read it top down: when, only if, then what. Press \"Change conditions\" to add your own.",
         ),
       },
       {
