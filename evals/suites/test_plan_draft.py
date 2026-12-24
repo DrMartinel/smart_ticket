@@ -151,7 +151,9 @@ def test_plan_drafter_on_hard_scenarios(ai_engine_client):
         if drafted is not None:
             row["proposed"] = drafted.proposed_context
             row["rationale"] = drafted.proposed_rationale
-            row["lint"] = lint(drafted.proposed_context, caps.bounds, caps.max_predicates)
+            row["lint"] = lint(
+                drafted.proposed_context, caps.bounds, caps.max_predicates, drafted=True
+            )
             if not row["lint"]:
                 before = score(_spec(scenario["current"]), held, caps.bounds)
                 after = score(_spec(drafted.proposed_context), held, caps.bounds)
@@ -190,7 +192,7 @@ def test_plan_drafter_on_known_rules(ai_engine_client):
             rows.append(row)
             continue
         row["proposed"] = drafted.proposed_context
-        problems = lint(drafted.proposed_context, caps.bounds, caps.max_predicates)
+        problems = lint(drafted.proposed_context, caps.bounds, caps.max_predicates, drafted=True)
         row["lint"] = problems
         if problems:
             rows.append(row)

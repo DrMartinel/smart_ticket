@@ -43,7 +43,7 @@ export function PlanActivity({
   const rows = intentions.filter(KEEP[filter]);
   const count = (f: ActivityFilter) => intentions.filter(KEEP[f]).length;
   return (
-    <Panel title="Activity" className="mt-2">
+    <Panel>
       <div className="-mx-1 overflow-x-auto px-1">
         <Tabs
           tabs={[

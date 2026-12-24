@@ -17,7 +17,7 @@ export const DEADLINES: Series[] = [
   { label: "Not due yet", color: "var(--chart-calm)" },
 ];
 
-function Legend({ series }: { series: Series[] }) {
+export function Legend({ series }: { series: Series[] }) {
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
       {series.map((s) => (

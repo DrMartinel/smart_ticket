@@ -3007,6 +3007,17 @@ export interface PlanPreviewOut {
   idle: number[];
 }
 
+export interface PlanReadinessOut {
+  goal: string;
+  tickets: number;
+  right: number;
+  right_needed: number;
+  wrong: number;
+  wrong_needed: number;
+  can_test: boolean;
+  can_suggest: boolean;
+}
+
 export interface PlanOut {
   code: string;
   version: number;
@@ -3033,6 +3044,8 @@ export interface PlanOut {
   paused_at?: string | null;
   cannot_act?: string;
   test_outcome?: string;
+  made_mistake?: boolean;
+  runbook_on?: boolean;
 }
 
 export interface PlanIntentionOut {
@@ -3052,6 +3065,7 @@ export interface PlanIntentionOut {
   sent_at: string | null;
   checked_at: string | null;
   ticket_done?: boolean;
+  needs_person?: boolean;
 }
 
 export interface PlanLoopRunOut {
@@ -3068,6 +3082,7 @@ export interface PlanLoopRunOut {
   requested_by: string;
   created_at: string;
   finished_at: string | null;
+  late?: boolean;
 }
 
 export interface BeliefOut {
@@ -3076,6 +3091,9 @@ export interface BeliefOut {
   values: string[];
   ops: string[];
   meaning: string;
+  unit?: string;
+  lookback_minutes?: number;
+  on_demand?: boolean;
 }
 
 export interface PlanCatalogOut {
@@ -3214,6 +3232,45 @@ export interface ChannelRowOut {
 export interface NotificationReportOut {
   days: number;
   channels: ChannelRowOut[];
+}
+
+export interface FixCountsOut {
+  runs: number;
+  by_staff: number;
+  by_itself: number;
+  worked: number;
+  failed: number;
+  by_hand: number;
+}
+
+export interface RunbookDayOut {
+  day: string;
+  by_hand: number;
+  by_staff: number;
+  by_itself: number;
+}
+
+export interface RunbookRowOut {
+  code: string;
+  counts: FixCountsOut;
+  hand_tracked: boolean;
+  last_run_at: string | null;
+}
+
+export interface WaitingFixOut {
+  ticket: string;
+  runbook: string;
+  state: string;
+  since: string;
+}
+
+export interface RunbookReportOut {
+  days: number;
+  total: FixCountsOut;
+  previous: FixCountsOut;
+  by_day: RunbookDayOut[];
+  rows: RunbookRowOut[];
+  waiting: WaitingFixOut[];
 }
 
 export interface DepartmentRefOut {

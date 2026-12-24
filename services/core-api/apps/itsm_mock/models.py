@@ -13,6 +13,7 @@ from django.db import models
 from django.utils.crypto import salted_hmac
 
 from apps.core.models import BaseModel
+from apps.plans.domain.vocabulary import IntentionMode
 from apps.review.models import ReviewItem
 from apps.tickets.models import Ticket
 
@@ -61,6 +62,23 @@ def _choices(enum: type[StrEnum]) -> list[tuple[str, str]]:
     return [(m.value, m.value) for m in enum]
 
 
+class RunbookQuerySet(models.QuerySet["Runbook"]):
+    def last_runs(self) -> dict[str, datetime | None]:
+        """Each runbook's latest run, by staff or by a live plan, by code."""
+        by_staff = self.annotate(at=models.Max("executions__executed_at"))
+        by_itself = self.annotate(
+            at=models.Max(
+                "plans__intentions__created_at",
+                filter=models.Q(plans__intentions__mode=IntentionMode.LIVE.value),
+            )
+        )
+        staff, itself = (dict(q.values_list("code", "at")) for q in (by_staff, by_itself))
+        return {
+            code: max((at for at in (at, itself.get(code)) if at), default=None)
+            for code, at in staff.items()
+        }
+
+
 class Runbook(BaseModel):
     """One catalog entry; it runs only once a manager has approved its current fields."""
 
@@ -92,6 +110,8 @@ class Runbook(BaseModel):
     drafted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    objects = RunbookQuerySet.as_manager()
+
     class Meta(BaseModel.Meta):
         db_table = "itsm_runbooks"
         ordering = ["code"]
@@ -113,6 +133,20 @@ class RunbookExecutionQuerySet(models.QuerySet["RunbookExecution"]):
         """Manual runs of `runbook` on `ticket` that rule out another attempt: any not failed."""
         return self.filter(ticket=ticket, review_item__isnull=True, runbook=runbook).exclude(
             state__in=[s.value for s in RETRYABLE_STATES]
+        )
+
+    def unsettled(self) -> RunbookExecutionQuerySet:
+        """Runs that failed or lost their answer, that no person settled and nothing followed."""
+        followed = RunbookExecution.objects.filter(
+            ticket=models.OuterRef("ticket"),
+            runbook=models.OuterRef("runbook"),
+            executed_at__gt=models.OuterRef("executed_at"),
+        )
+        return self.filter(
+            ~models.Exists(followed),
+            runbook__isnull=False,
+            resolved_at__isnull=True,
+            state__in=[ExecutionState.FAILED.value, ExecutionState.UNKNOWN.value],
         )
 
     def past_their_wait(self, now: datetime) -> RunbookExecutionQuerySet:

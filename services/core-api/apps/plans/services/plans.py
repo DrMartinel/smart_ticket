@@ -18,10 +18,11 @@ from apps.audit.models import AuditLog
 from apps.itsm_mock.models import ExecutorKind, Runbook
 from apps.notifications.domain.vocabulary import NotificationEvent
 from apps.notifications.services.notifier import Notice, notifier
-from apps.plans.domain.beliefs import BELIEFS, UNKNOWN
+from apps.plans.domain.beliefs import BELIEFS, UNKNOWN, Lookback
 from apps.plans.domain.goals import GOALS
-from apps.plans.domain.predicates import OPS, lint
+from apps.plans.domain.predicates import lint, ops_of
 from apps.plans.domain.replay import Case, Score, covered_by, impacts, score, split
+from apps.plans.domain.selection import PlanSpec
 from apps.plans.domain.vocabulary import (
     Goal,
     LiveBlocker,
@@ -29,6 +30,7 @@ from apps.plans.domain.vocabulary import (
     PlanRefusal,
     PlanState,
     Preview,
+    Readiness,
     ShadowRecord,
     Split,
     Told,
@@ -73,7 +75,11 @@ class Plans:
 
     def intentions(self, limit: int) -> list[PlanIntention]:
         """The newest failures, live runs and shadow picks, up to `limit` of each."""
-        found = PlanIntention.objects.select_related("plan", "ticket").with_resource_name()
+        found = (
+            PlanIntention.objects.select_related("plan", "ticket")
+            .with_resource_name()
+            .with_followed()
+        )
         return found.newest_of_each_kind(limit)
 
     def loop_runs(self, limit: int) -> list[PlanLoopRun]:
@@ -83,6 +89,12 @@ class Plans:
         """What a context may say: the goals, the beliefs with their ops, the bounds, the cloud
         runbooks."""
         caps = settings.THRESHOLDS.plans
+        enrichment = settings.THRESHOLDS.enrichment
+        minutes = {
+            Lookback.READINGS: settings.THRESHOLDS.cues.lookback_minutes,
+            Lookback.CHANGES: enrichment.changes_lookback_minutes,
+            Lookback.HISTORY: enrichment.history_days * 24 * 60,
+        }
         return {
             "goals": [g.value for g in Goal],
             "beliefs": [
@@ -90,8 +102,11 @@ class Plans:
                     "name": name,
                     "kind": spec.kind.value,
                     "values": [v for v in spec.values if v != UNKNOWN],
-                    "ops": sorted(o.value for o in OPS[spec.kind]),
+                    "ops": sorted(o.value for o in ops_of(spec)),
                     "meaning": spec.meaning,
+                    "unit": spec.unit.value if spec.unit else "",
+                    "lookback_minutes": minutes[spec.lookback] if spec.lookback else 0,
+                    "on_demand": spec.on_demand,
                 }
                 for name, spec in BELIEFS.items()
             ],
@@ -202,13 +217,14 @@ class Plans:
         problems = self.floor_problems(validation, [] if unproven else weak, is_holdout=False)
         if unproven:
             problems.append(self.too_few_counterexamples(shown, caps.min_predicate_impact))
-        known = self.known_false_fires(score(spec, parts[Split.TRAIN], bounds))
-        problems += known
+        older = score(spec, parts[Split.TRAIN], bounds)
+        known = self.known_false_fires(older)
+        problems += known + self.coverage_gaps(spec, cases)
         out.append(
             PlanEvaluation.objects.create(
                 plan=plan,
                 split=Split.VALIDATION.value,
-                score=validation.as_json(),
+                score={**validation.as_json(), "older_false_fires": older.false_fires},
                 impacts=changed,
                 passed=not problems,
                 problems=problems,
@@ -255,7 +271,30 @@ class Plans:
     @staticmethod
     def lacks_tickets(result: Score) -> bool:
         """Whether a failed replay made no mistake and only had too few tickets to prove it."""
-        return not result.false_fires and (result.fires > 0 or result.positives == 0)
+        return not result.false_fires and (result.fires > 0 or result.provable == 0)
+
+    def readiness(self) -> list[Readiness]:
+        """For each goal, how far the past tickets are from being able to pass a plan."""
+        caps = settings.THRESHOLDS.plans
+        cases = history.cases()
+        parts = split(cases, caps.holdout_fraction, caps.validation_fraction)
+        out = []
+        for goal in Goal:
+            bare = PlanSpec("bare", 0, goal, PlanState.DRAFT, (), True)
+            final = score(bare, parts[Split.HOLDOUT], caps.bounds)
+            older = score(bare, parts[Split.TRAIN], caps.bounds)
+            out.append(
+                Readiness(
+                    goal=goal,
+                    tickets=len(cases),
+                    right=final.provable,
+                    right_needed=caps.min_true_fires,
+                    wrong=final.counterexamples,
+                    wrong_needed=caps.min_counterexamples,
+                    can_suggest=older.provable > 0,
+                )
+            )
+        return out
 
     def preview(self, goal: Goal, runbook_code: str, context: list[dict[str, Any]]) -> Preview:
         """What the context would have done on past tickets, without the holdout and without
@@ -302,11 +341,34 @@ class Plans:
         return [f"it would have been wrong on {train.false_fires} older tickets: {shown}"]
 
     @staticmethod
+    def coverage_gaps(spec: PlanSpec, cases: list[Case]) -> list[str]:
+        """The facts too few of the version's right starts agree on, each of which would keep it
+        from ever acting."""
+        caps = settings.THRESHOLDS.plans
+        right = score(spec, cases, caps.bounds).true_fires
+        if right < caps.min_covered_starts:
+            too_few = (
+                f"it was right on {right} past tickets; it needs {caps.min_covered_starts} to act"
+            )
+            return [too_few] if right else []
+        covered = covered_by(spec, cases, caps.bounds, caps.min_covered_starts)
+        return [
+            f"fewer than {caps.min_covered_starts} of its right starts agree on "
+            f"{BELIEFS[belief].meaning}, so it would never act"
+            for belief, kinds in covered.items()
+            if not kinds
+        ]
+
+    @staticmethod
     def floor_problems(result: Score, weak: list[int], *, is_holdout: bool) -> list[str]:
         caps = settings.THRESHOLDS.plans
         problems = []
         if result.precision is None:
-            problems.append("it matched no past ticket")
+            problems.append(
+                "it matched no past ticket"
+                if result.provable
+                else "no past ticket has a server a plan was allowed to start"
+            )
         elif result.precision < caps.min_precision:
             problems.append(
                 f"{result.false_fires} of its {result.fires} starts were wrong; at least "
@@ -601,7 +663,7 @@ class Plans:
             Notice(
                 message=message,
                 reason=reason,
-                link=f"/admin/settings/plans#plan-{plan.code}",
+                link=f"/admin/settings/runbooks/{plan.runbook.code}",
                 data={"plan": plan.code, "version": str(plan.version)},
                 subjects=tuple({p.id: p for p in people if p is not None}.values()),
             ),

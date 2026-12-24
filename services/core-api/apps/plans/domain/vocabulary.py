@@ -84,6 +84,8 @@ class LoopStop(StrEnum):
     PERFECT = "perfect"
     TOO_FEW_CASES = "too_few_cases"
     DRAFTER_FAILED = "drafter_failed"
+    # The conditions only a person may change leave no room for another.
+    NO_ROOM = "no_room"
 
 
 class TestOutcome(StrEnum):
@@ -135,6 +137,26 @@ class Preview:
     wrong_tickets: tuple[str, ...] = ()
     # Conditions, by position, that change the answer on too few tickets to be kept.
     idle: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class Readiness:
+    """What the past tickets hold to test a goal's plans on, whatever their conditions."""
+
+    goal: Goal
+    # Solved tickets with their handoff cues.
+    tickets: int
+    # In the final test: tickets where starting the server was right, and where it was wrong.
+    right: int
+    right_needed: int
+    wrong: int
+    wrong_needed: int
+    # Whether the older tickets hold a right start to learn conditions from.
+    can_suggest: bool
+
+    @property
+    def can_test(self) -> bool:
+        return self.right >= self.right_needed and self.wrong >= self.wrong_needed
 
 
 @dataclass(frozen=True)

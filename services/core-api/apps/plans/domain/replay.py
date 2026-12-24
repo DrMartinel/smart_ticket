@@ -114,6 +114,8 @@ class Score:
     miss_tickets: tuple[str, ...] = ()
     # Cases a plan with no context would have got wrong.
     counterexamples: int = 0
+    # Cases a plan with no context would have got right: the only ones a context can fire rightly on.
+    provable: int = 0
 
     @property
     def precision(self) -> float | None:
@@ -139,7 +141,7 @@ class Score:
 def score(plan: PlanSpec, cases: Sequence[Case], bounds: Mapping[str, float]) -> Score:
     """How the plan's fires on `cases` compare with what staff did."""
     bare = replace(plan, context=())
-    true_fires = false_fires = misses = positives = counterexamples = 0
+    true_fires = false_fires = misses = positives = counterexamples = provable = 0
     false_tickets: list[str] = []
     miss_tickets: list[str] = []
     for case in cases:
@@ -147,7 +149,10 @@ def score(plan: PlanSpec, cases: Sequence[Case], bounds: Mapping[str, float]) ->
         positive = case.is_positive(plan)
         positives += positive
         unguarded = fire(bare, case, bounds)
-        counterexamples += unguarded is not None and not case.is_fixed_by(unguarded)
+        if unguarded is not None:
+            right = case.is_fixed_by(unguarded)
+            provable += right
+            counterexamples += not right
         if hit is not None and case.is_fixed_by(hit):
             true_fires += 1
         elif hit is not None:
@@ -166,6 +171,7 @@ def score(plan: PlanSpec, cases: Sequence[Case], bounds: Mapping[str, float]) ->
         tuple(false_tickets),
         tuple(miss_tickets),
         counterexamples,
+        provable,
     )
 
 

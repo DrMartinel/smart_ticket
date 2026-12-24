@@ -25,6 +25,7 @@ from apps.reports.response_schema import (
     NotificationReportOut,
     ReviewerReportOut,
     RolloutReportOut,
+    RunbookReportOut,
     SecurityReportOut,
     SlaReportOut,
     SlaTicketPageOut,
@@ -44,6 +45,7 @@ from apps.reports.services.reports import (
     TeamReport,
     reports,
 )
+from apps.reports.services.runbooks import RunbookReport, runbook_reports
 
 router = Router(tags=["reports"])
 
@@ -285,3 +287,30 @@ def notifications_csv(request: AuthedRequest, filters: Query[DaysFilter]) -> Htt
         report_export.notifications(_notifications(filters)),
     )
     return csv_response(body, "notifications")
+
+
+# ── runbooks ──
+
+
+def _runbooks(request: AuthedRequest, f: DaysFilter) -> RunbookReport:
+    return runbook_reports.report(
+        request.auth.user, f.days or settings.THRESHOLDS.reports.window_days
+    )
+
+
+@router.get("/runbooks", auth=SessionAuth(), response=RunbookReportOut)
+@require(Permission.RUNBOOKS_CATALOG_READ, agent=AgentTier.NONE)
+def runbooks(request: AuthedRequest, filters: Query[DaysFilter]) -> RunbookReport:
+    return _runbooks(request, filters)
+
+
+@router.get("/runbooks.csv", auth=SessionAuth())
+@require(Permission.RUNBOOKS_CATALOG_READ, agent=AgentTier.NONE)
+def runbooks_csv(request: AuthedRequest, filters: Query[DaysFilter]) -> HttpResponse:
+    body = report_export.write(
+        request.auth.user,
+        "runbooks",
+        filters.dict(),
+        report_export.runbooks(_runbooks(request, filters)),
+    )
+    return csv_response(body, "runbooks")

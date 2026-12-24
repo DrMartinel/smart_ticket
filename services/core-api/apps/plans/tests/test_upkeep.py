@@ -3,6 +3,7 @@ decision, being tested again once there are more tickets, and the preview of a c
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -20,6 +21,7 @@ from apps.plans.domain.vocabulary import (
     PlanState,
     TestOutcome,
 )
+from apps.plans.domain.replay import Case
 from apps.plans.models import Plan, PlanEvaluation, PlanIntention
 from apps.plans.services import plans as plans_module
 from apps.plans.services.intentions import intentions
@@ -222,6 +224,57 @@ def test_a_draft_that_made_a_mistake_keeps_its_final_test(
 
     assert draft.test_outcome() is TestOutcome.FAILED
     assert PlanEvaluation.objects.get(plan=draft, split="holdout").pk == final.pk
+
+
+def not_allowed(n: int) -> Case:
+    """A ticket staff fixed by starting a server its reporter never let a plan start."""
+    found = case(n)
+    return replace(found, resources=(replace(found.resources[0], start_requested=False),))
+
+
+def test_a_test_on_tickets_nobody_allowed_a_start_on_asks_for_tickets(
+    manager_user,
+    make_plan,
+    cases,  # noqa: F811
+):
+    draft = make_plan(PlanState.DRAFT, context=[])
+    cases([not_allowed(i) for i in range(60)])
+
+    with pytest.raises(plans_module.PlanError):
+        plans.approve(draft.code, draft.version, manager_user, "try")
+
+    assert draft.test_outcome() is TestOutcome.MORE_TICKETS
+
+
+def test_conditions_that_match_nothing_they_could_have_still_fail(
+    manager_user,
+    make_plan,
+    cases,  # noqa: F811
+):
+    never = {"belief": "context.health.concern", "op": "eq", "value": "warn"}
+    draft = make_plan(PlanState.DRAFT, context=[never])
+    cases(good_history())
+
+    with pytest.raises(plans_module.PlanError):
+        plans.approve(draft.code, draft.version, manager_user, "try")
+
+    assert draft.test_outcome() is TestOutcome.FAILED
+
+
+def test_readiness_counts_only_tickets_that_can_prove_a_plan(
+    manager_user,
+    api_as,
+    cases,  # noqa: F811
+):
+    api = api_as(manager_user)
+    cases([not_allowed(i) for i in range(60)])
+    before = api.get("/api/plans/readiness").json()[0]
+    cases(good_history())
+    after = api.get("/api/plans/readiness").json()[0]
+
+    assert (before["tickets"], before["right"], before["wrong"]) == (60, 0, 0)
+    assert not before["can_test"] and not before["can_suggest"]
+    assert after["can_test"] and after["can_suggest"]
 
 
 # ── previewing a change ──

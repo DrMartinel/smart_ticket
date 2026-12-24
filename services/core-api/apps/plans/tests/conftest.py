@@ -44,7 +44,7 @@ FAULT_FREE = [
 
 
 # Every kind of value a belief takes, so a plan under test is held back by its context alone.
-_NUMBERS = ["unread", "up to 0", "up to 1", "above every bound"]
+_NUMBERS = ["unread", "read", "up to 0", "up to 1", "above every bound"]
 COVERS_ALL = {
     name: [*(v for v in spec.values if v != UNKNOWN), "true", "false", *_NUMBERS]
     for name, spec in BELIEFS.items()

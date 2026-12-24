@@ -265,3 +265,42 @@ class ChannelRowOut(Schema):
 class NotificationReportOut(Schema):
     days: int
     channels: list[ChannelRowOut]
+
+
+class FixCountsOut(Schema):
+    runs: int
+    by_staff: int
+    by_itself: int
+    worked: int
+    failed: int
+    by_hand: int
+
+
+class RunbookDayOut(Schema):
+    day: date
+    by_hand: int
+    by_staff: int
+    by_itself: int
+
+
+class RunbookRowOut(Schema):
+    code: str
+    counts: FixCountsOut
+    hand_tracked: bool
+    last_run_at: datetime | None
+
+
+class WaitingFixOut(Schema):
+    ticket: str
+    runbook: str
+    state: str
+    since: datetime
+
+
+class RunbookReportOut(Schema):
+    days: int
+    total: FixCountsOut
+    previous: FixCountsOut
+    by_day: list[RunbookDayOut]
+    rows: list[RunbookRowOut]
+    waiting: list[WaitingFixOut]

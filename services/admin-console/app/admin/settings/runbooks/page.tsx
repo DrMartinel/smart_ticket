@@ -1,337 +1,358 @@
 "use client";
 
-import { SectionTabs } from "@/components/TabNav";
-import { Page, PageHeader } from "@/components/ui/page-header";
-import { LoadingState } from "@/components/ui/states";
+// The runbooks (F12) as a report: how they are doing, then each runbook's figures,
+// with the one being worked on open in a panel beside them.
 
-// The runbook catalog (F12 UC-F12-03 · 20-2142): a workflow admin's change is live at once (ADR-0043).
-
-import { useCallback, useEffect, useState } from "react";
-import { ApiError, api } from "@/lib/api";
-import { useRequireAuth } from "@/lib/auth";
-import { dateTime } from "@/lib/format";
-import type { RunbookOut } from "@/lib/types/generated";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { ExportButton, Field } from "@/components/reports/shared";
+import { RunbookForm } from "@/components/runbooks/RunbookForm";
+import { FixesChart, RunbookHeadline, RunbookStats, WaitingFixes } from "@/components/runbooks/RunbookReport";
+import { RunbookView } from "@/components/runbooks/RunbookView";
+import Modal from "@/components/Modal";
+import { useTours } from "@/components/tour/TourProvider";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Page, PageHeader } from "@/components/ui/page-header";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { BESIDE_PANEL, SidePanel, usePanelFits } from "@/components/ui/side-panel";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { api } from "@/lib/api";
+import { useRequireAuth } from "@/lib/auth";
 import { P, can } from "@/lib/permissions";
+import { dateTime, relativeTime } from "@/lib/format";
+import { STAGES, canAct, groupPlans, nextVersion, stageOf } from "@/lib/plans";
+import { catalogRefusal } from "@/lib/runbooks";
+import type { FixCountsOut, PlanCatalogOut, PlanOut, PlanReadinessOut, RunbookOut, RunbookReportOut } from "@/lib/types/generated";
+import { cn } from "@/lib/utils";
 
-type Form = {
-  code: string;
-  title: string;
-  executor: string;
-  config: string;
-  required_fields: string;
-  target_rule: string;
-  risk: string;
-  is_active: boolean;
-};
+const LIST = "/admin/settings/runbooks";
+const WINDOWS = [7, 30, 90];
+const COLUMNS = "md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,.8fr)_minmax(0,.9fr)_minmax(0,1.4fr)_auto] md:items-center md:gap-5";
 
-const EMPTY: Form = {
-  code: "",
-  title: "",
-  executor: "keycloak",
-  config: '{\n  "action": "send_password_reset"\n}',
-  required_fields: "target_username",
-  target_rule: "reporter",
-  risk: "low",
-  is_active: true,
-};
-
-const FIELDS: (keyof Form)[] = ["title", "executor", "config", "required_fields", "target_rule", "risk", "is_active"];
-
-function formOf(r: RunbookOut): Form {
-  const live = { ...r, ...(r.pending_change ?? {}) } as RunbookOut;
-  return {
-    code: r.code,
-    title: live.title,
-    executor: live.executor,
-    config: JSON.stringify(live.config, null, 2),
-    required_fields: live.required_fields.join(", "),
-    target_rule: live.target_rule,
-    risk: live.risk,
-    is_active: live.is_active,
-  };
-}
-
-function bodyOf(form: Form): Record<string, unknown> {
-  return {
-    title: form.title,
-    executor: form.executor,
-    config: JSON.parse(form.config),
-    required_fields: form.required_fields.split(",").map((f) => f.trim()).filter(Boolean),
-    target_rule: form.target_rule,
-    risk: form.risk,
-    is_active: form.is_active,
-  };
-}
-
-function refusal(err: unknown): string {
-  if (err instanceof SyntaxError) return "Config isn't valid JSON.";
-  if (!(err instanceof ApiError)) return "Couldn't save. Try again.";
-  if (err.code === "group_not_allowed") return `That group can't be granted: ${err.message}`;
-  return `${err.code ?? err.status}: ${err.message}`;
-}
-
-function Changes({ runbook }: { runbook: RunbookOut }) {
-  if (!runbook.pending_change) return null;
-  const pending = runbook.pending_change as Record<string, unknown>;
-  const live = runbook as unknown as Record<string, unknown>;
-  const changed = FIELDS.filter((f) => JSON.stringify(pending[f]) !== JSON.stringify(live[f]));
+/** Who runs a runbook, or how far its plan is from running it. */
+function Automation({
+  runbook,
+  plans,
+  readiness,
+  automationOn,
+}: {
+  runbook: RunbookOut;
+  plans: PlanOut[];
+  readiness: PlanReadinessOut[];
+  automationOn: boolean;
+}) {
+  const [group] = groupPlans(plans);
+  if (!group) return <span className="text-muted-foreground">Staff run it</span>;
+  if (group.live)
+    return canAct(group.live, automationOn, runbook.runnable) ? (
+      <Badge variant="info">Runs by itself</Badge>
+    ) : (
+      <span className="text-muted-foreground">{runbook.runnable ? "Live, but starts nothing now" : "Can't run while off"}</span>
+    );
+  const next = nextVersion(group);
+  if (!next) return <span className="text-muted-foreground">Stopped</span>;
+  const at = STAGES.findIndex((s) => s.key === stageOf(next, readiness.find((r) => r.goal === group.goal) ?? null));
   return (
-    <div className="mt-2 rounded-md bg-muted p-3 text-xs">
-      <p className="mb-1 font-medium">
-        Change drafted before ADR-0043 · {runbook.drafted_by} · {runbook.drafted_at && dateTime(runbook.drafted_at)}
-      </p>
-      {changed.length === 0 && <p className="text-muted-foreground">No field differs from the live version.</p>}
-      {changed.map((f) => (
-        <p key={f} className="font-mono">
-          {f}: <span className="text-danger line-through">{JSON.stringify(live[f])}</span> →{" "}
-          <span className="text-[var(--ok,inherit)]">{JSON.stringify(pending[f])}</span>
-        </p>
-      ))}
+    <div className="flex max-w-44 flex-col gap-1.5">
+      <span className="flex items-baseline gap-1.5">
+        <span>{STAGES[at].name}</span>
+        <span className="text-xs text-muted-foreground">
+          {STAGES[at].key === "watch" && next.record
+            ? `${next.record.right} of ${next.record.needed} matches`
+            : `Step ${at + 1} of ${STAGES.length}`}
+        </span>
+      </span>
+      <span aria-hidden className="grid grid-cols-4 gap-1">
+        {STAGES.map((s, i) => (
+          <span key={s.key} className={cn("h-1 rounded-full", i < at ? "bg-primary" : i === at ? "bg-primary/45" : "bg-border")} />
+        ))}
+      </span>
     </div>
   );
 }
 
-export default function RunbooksPage() {
-  const user = useRequireAuth();
-  const [rows, setRows] = useState<RunbookOut[] | null>(null);
-  const [form, setForm] = useState<Form | null>(null);
-  const [isNew, setIsNew] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+/** A cell with its column's name on narrow screens, where the header row is hidden. */
+function Cell({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-start justify-between gap-4 text-sm md:block">
+      <span className="text-muted-foreground md:sr-only">{label}</span>
+      <div className="text-right md:text-left">{children}</div>
+    </div>
+  );
+}
 
-  const load = useCallback(() => {
-    api
-      .get<RunbookOut[]>("/api/itsm/runbooks")
-      .then(setRows)
-      .catch((err) => setError(refusal(err)));
-  }, []);
+/** Whether a runbook is on and whether it waits for a person. */
+function State({ runbook, needsYou }: { runbook: RunbookOut; needsYou: boolean }) {
+  return (
+    <>
+      <Badge variant={runbook.runnable ? "ok" : "neutral"}>{runbook.runnable ? "On" : "Off"}</Badge>
+      {needsYou && <Badge variant="danger">Needs you</Badge>}
+    </>
+  );
+}
+
+/** How many times a runbook ran lately. */
+function Runs({ count }: { count: number }) {
+  if (!count) return <span className="text-muted-foreground">No runs</span>;
+  return <span className="block tabular-nums">{count === 1 ? "1 run" : `${count} runs`}</span>;
+}
+
+/** A runbook's runs in the window and how they ended. */
+function Outcome({ counts }: { counts: FixCountsOut | undefined }) {
+  return (
+    <>
+      <Runs count={counts?.runs ?? 0} />
+      {counts && counts.worked + counts.failed > 0 && (
+        <span className="block text-xs tabular-nums">
+          <span className="text-muted-foreground">{`${counts.worked} worked`}</span>
+          {counts.failed > 0 && <span className="ml-2 text-destructive">{`${counts.failed} failed`}</span>}
+        </span>
+      )}
+    </>
+  );
+}
+
+function LastRun({ at }: { at: string | null }) {
+  if (!at) return <span className="text-muted-foreground">Never</span>;
+  return (
+    <time dateTime={at} title={dateTime(at)}>
+      {relativeTime(at)}
+    </time>
+  );
+}
+
+export default function RunbooksPage() {
+  return (
+    <Suspense>
+      <Runbooks />
+    </Suspense>
+  );
+}
+
+function Runbooks() {
+  const user = useRequireAuth();
+  const router = useRouter();
+  const open = useSearchParams().get("runbook");
+  const fits = usePanelFits();
+  const { active: touring } = useTours();
+  const [rows, setRows] = useState<RunbookOut[] | null>(null);
+  const [plans, setPlans] = useState<PlanOut[]>([]);
+  const [report, setReport] = useState<RunbookReportOut | null>(null);
+  const [days, setDays] = useState(30);
+  const [readiness, setReadiness] = useState<PlanReadinessOut[]>([]);
+  const [automationOn, setAutomationOn] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+
+  // The newest load; an older one that answers later is dropped.
+  const asked = useRef(0);
+
+  const load = useCallback(async () => {
+    const mine = ++asked.current;
+    try {
+      const [r, p, figures, ready, catalog] = await Promise.all([
+        api.get<RunbookOut[]>("/api/itsm/runbooks"),
+        api.get<PlanOut[]>("/api/plans"),
+        api.get<RunbookReportOut>(`/api/reports/runbooks?days=${days}`),
+        api.get<PlanReadinessOut[]>("/api/plans/readiness"),
+        api.get<PlanCatalogOut>("/api/plans/catalog"),
+      ]);
+      if (mine !== asked.current) return;
+      setRows(r);
+      setPlans(p);
+      setReport(figures);
+      setReadiness(ready);
+      setAutomationOn(catalog.automation_on);
+      setFailed(false);
+    } catch {
+      if (mine === asked.current) setFailed(true);
+    }
+  }, [days]);
 
   useEffect(() => {
-    if (user) load();
+    if (user) void load();
   }, [user, load]);
 
   if (!user) return null;
-  const admin = can(user, P.runbooksManage);
-  const activator = can(user, P.runbooksActivate);
 
-  const act = async (call: () => Promise<unknown>) => {
+  const show = (code: string) => router.push(`${LIST}?runbook=${encodeURIComponent(code)}`, { scroll: false });
+  const follow = (e: MouseEvent, code: string) => {
+    if (touring || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    show(code);
+  };
+
+  const create = async (code: string, body: Record<string, unknown>) => {
     setBusy(true);
-    setError(null);
+    setRefused(null);
     try {
-      await call();
-      setForm(null);
-      load();
+      await api.post("/api/itsm/runbooks", { code, ...body });
+      setAdding(false);
+      show(code);
+      await load();
     } catch (err) {
-      setError(refusal(err));
+      setRefused(catalogRefusal(err));
     } finally {
       setBusy(false);
     }
   };
 
-  const save = () =>
-    act(async () => {
-      if (!form) return;
-      const body = bodyOf(form);
-      if (isNew) await api.post("/api/itsm/runbooks", { code: form.code.trim(), ...body });
-      else await api.patch(`/api/itsm/runbooks/${form.code}`, body);
-    });
+  const plansOf = (r: RunbookOut) => plans.filter((p) => p.runbook === r.code);
+  const figuresOf = (r: RunbookOut) => report?.rows.find((x) => x.code === r.code);
+  const needs = (r: RunbookOut) => (report?.waiting ?? []).filter((w) => w.runbook === r.code).length;
+  const used = (r: RunbookOut) => (figuresOf(r)?.counts.runs ?? 0) + (figuresOf(r)?.counts.by_hand ?? 0);
+  const titleOf = (code: string) => rows?.find((r) => r.code === code)?.title ?? code;
+  const listed = [...(rows ?? [])].sort(
+    (a, b) => needs(b) - needs(a) || used(b) - used(a) || Number(b.runnable) - Number(a.runnable) || a.title.localeCompare(b.title),
+  );
+  const ready = listed.find((r) =>
+    groupPlans(plansOf(r)).some((g) => r.runnable && !g.live && nextVersion(g)?.state === "shadow" && !nextVersion(g)?.blockers?.length),
+  );
 
   return (
-    <Page width="record" className="flex flex-col gap-4">
-      <SectionTabs className="mb-1" />
-      <PageHeader
-        className="mb-2"
-        eyebrow="Admin / Settings"
-        vi="Danh mục runbook"
-        title="Runbook catalog"
-        description={<>A person runs each runbook, except where a live plan runs it automatically (see Plans). Changes apply as soon as you save; runs already queued won't use the old version.</>}
-        actions={
-      <>
-      {admin && (
-        <Button
-          onClick={() => {
-            setIsNew(true);
-            setForm(EMPTY);
-          }}
-        >
-          Add runbook
-        </Button>
-      )}
-      </>
-      }
-      />
-
-      {error && <Alert variant="danger" className="mb-3 text-sm"><AlertDescription>{error}</AlertDescription></Alert>}
-
-      {form && (
-        <Card asChild>
-          <form
-            className="mb-5 grid grid-cols-1 gap-3 p-4 text-sm md:grid-cols-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save();
-            }}
-          >
-            <p className="font-medium md:col-span-2">{isNew ? "New runbook" : `Edit ${form.code}`}</p>
-            {isNew && (
-              <label className="flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground">Code (RB-…)</span>
-                <Input className="font-mono" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required />
-              </label>
-            )}
-            <label className="flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground">Name</span>
-              <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground">Executor</span>
-              <Select value={form.executor} onValueChange={(v) => setForm({ ...form, executor: v })}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="keycloak">keycloak</SelectItem>
-                  <SelectItem value="n8n">n8n</SelectItem>
-                  <SelectItem value="mock">mock (testing only)</SelectItem>
-                </SelectContent>
-              </Select>
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground">Required fields (comma-separated)</span>
-              <Input
-                className="font-mono"
-                value={form.required_fields}
-                onChange={(e) => setForm({ ...form, required_fields: e.target.value })}
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground">Who it can target</span>
-              <Select value={form.target_rule} onValueChange={(v) => setForm({ ...form, target_rule: v })}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="reporter">Only the requester</SelectItem>
-                  <SelectItem value="any">Anyone</SelectItem>
-                </SelectContent>
-              </Select>
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground">Risk</span>
-              <Select value={form.risk} onValueChange={(v) => setForm({ ...form, risk: v })}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="low">Low</SelectItem>
-                  <SelectItem value="high">High</SelectItem>
-                </SelectContent>
-              </Select>
-            </label>
-            <label className="flex items-center gap-2">
-              <Checkbox checked={form.is_active} onCheckedChange={(checked) => setForm({ ...form, is_active: checked === true })} />
-              <span>Active</span>
-            </label>
-            <label className="flex flex-col gap-1 md:col-span-2">
-              <span className="text-xs text-muted-foreground">Config (JSON: an n8n URL, or a Keycloak action and the groups it grants)</span>
-              <Textarea className="min-h-[120px] font-mono text-xs" value={form.config} onChange={(e) => setForm({ ...form, config: e.target.value })} />
-            </label>
-            <div className="flex gap-2 md:col-span-2">
-              <Button type="submit" disabled={busy}>
-                {isNew ? "Create runbook" : "Save changes"}
-              </Button>
-              <Button variant="outline" type="button" onClick={() => setForm(null)}>
-                Cancel
-              </Button>
+    <div inert={open !== null && fits === false} className={cn("transition-[padding] duration-200", open && BESIDE_PANEL)}>
+      <Page width="record">
+        <PageHeader
+          eyebrow="Admin / Settings"
+          vi="Sổ tay xử lý"
+          title="Runbooks"
+          description="How well fixes run, and how many still need a person."
+          actions={
+            <div className="flex flex-wrap items-end gap-2">
+              <Field label="Window">
+                <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
+                  <SelectTrigger className="w-32">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {WINDOWS.map((d) => (
+                      <SelectItem key={d} value={String(d)}>{`${d} days`}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              {!open && <ExportButton path={`/api/reports/runbooks.csv?days=${days}`} filename={`runbooks-${days}d.csv`} />}
+              {can(user, P.runbooksManage) && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setRefused(null);
+                    setAdding(true);
+                  }}
+                >
+                  Add runbook
+                </Button>
+              )}
             </div>
-          </form>
-        </Card>
-      )}
+          }
+        />
 
-      {rows === null && !error && <LoadingState rows={4} label="Loading runbooks" />}
-      {rows && (
-        <Card asChild>
-          <section className="overflow-x-auto">
-            <Table className="min-w-[860px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Runbook</TableHead>
-                  <TableHead>Executor · Config</TableHead>
-                  <TableHead>Rules</TableHead>
-                  <TableHead>State</TableHead>
-                  <TableHead className="w-40" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((r) => (
-                  <TableRow key={r.code} className="align-top">
-                    <TableCell className="py-3">
-                      <span className="block font-mono text-xs">{r.code}</span>
+        {failed && <ErrorState title="Couldn't load the runbooks" onRetry={() => void load()} />}
+        {rows === null && !failed && <LoadingState rows={4} label="Loading runbooks" />}
+        {rows?.length === 0 && <EmptyState title="No runbooks yet" />}
+        {rows && rows.length > 0 && report && (
+          <div className="flex flex-col gap-5">
+            <div data-tour="runbook-figures">
+              <RunbookHeadline report={report} ready={ready?.code ?? null} planned={(code) => plans.some((p) => p.runbook === code && p.state !== "retired")} titleOf={titleOf} onOpen={show} />
+              <RunbookStats report={report} narrow={open !== null} />
+            </div>
+            {!open && <WaitingFixes report={report} titleOf={titleOf} />}
+            {!open && <FixesChart days={report.by_day} />}
+
+            {open ? (
+              <ul data-tour="runbook-list" className="divide-y divide-border overflow-hidden rounded-md border border-border bg-card">
+                {listed.map((r) => (
+                  <li key={r.code}>
+                    <Link
+                      href={`${LIST}/${r.code}`}
+                      data-runbook={r.code}
+                      aria-current={r.code === open ? "true" : undefined}
+                      onClick={(e) => follow(e, r.code)}
+                      className={cn("flex flex-col gap-1.5 px-4 py-3 text-sm hover:bg-muted/60", r.code === open && "bg-muted")}
+                    >
                       <span className="font-medium">{r.title}</span>
-                      <Changes runbook={r} />
-                    </TableCell>
-                    <TableCell className="py-3">
-                      <Badge variant="neutral">{r.executor}</Badge>
-                      <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-xs text-muted-foreground">
-                        {JSON.stringify(r.config)}
-                      </pre>
-                    </TableCell>
-                    <TableCell className="py-3 text-xs">
-                      <p>{r.target_rule === "reporter" ? "Only the requester" : "Anyone"}</p>
-                      <p>{r.risk === "high" ? "High risk" : "Low risk"}</p>
-                      <p className="font-mono text-muted-foreground">{r.required_fields.join(", ")}</p>
-                    </TableCell>
-                    <TableCell className="py-3 text-xs">
-                      <div className="flex flex-wrap gap-1">
-                        {r.runnable ? <Badge variant="ok">Active</Badge> : <Badge variant="warn">Not enabled</Badge>}
-                        {!r.is_active && <Badge variant="neutral">Off</Badge>}
-                        {r.pending_change && <Badge variant="info">Unapplied change</Badge>}
-                      </div>
-                      {r.approved_by && (
-                        <p className="mt-1 text-muted-foreground">
-                          {r.approved_by} · {r.approved_at && dateTime(r.approved_at)}
-                        </p>
-                      )}
-                    </TableCell>
-                    <TableCell className="py-3 text-right">
-                      <span className="inline-flex flex-wrap justify-end gap-2 text-xs">
-                        {admin && (
-                          <Button variant="link" size="inline"
-                            
-                            onClick={() => {
-                              setIsNew(false);
-                              setForm(formOf(r));
-                            }}
-                          >
-                            Edit
-                          </Button>
-                        )}
-                        {activator && (r.pending_change || !r.approved_at) && (
-                          <Button variant="link" size="inline"
-                            disabled={busy}
-                            onClick={() => void act(() => api.post(`/api/itsm/runbooks/${r.code}/activate`))}
-                          >
-                            Activate
-                          </Button>
-                        )}
+                      <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <State runbook={r} needsYou={needs(r) > 0} />
+                        <Runs count={figuresOf(r)?.counts.runs ?? 0} />
                       </span>
-                    </TableCell>
-                  </TableRow>
+                    </Link>
+                  </li>
                 ))}
-              </TableBody>
-            </Table>
-          </section>
-        </Card>
-      )}
-    </Page>
+              </ul>
+            ) : (
+              <div data-tour="runbook-list" className="rounded-md border border-border bg-card">
+                <div aria-hidden className={cn("hidden border-b border-border px-5 py-2 text-xs text-muted-foreground", COLUMNS)}>
+                  <span>Runbook</span>
+                  <span>Runs</span>
+                  <span>By hand</span>
+                  <span>Last run</span>
+                  <span>Automation</span>
+                  <span className="w-18" />
+                </div>
+                <ul className="divide-y divide-border">
+                  {listed.map((r) => (
+                    <li key={r.code} className={cn("flex flex-col gap-2.5 px-4 py-3.5 sm:px-5", COLUMNS)}>
+                      <div className="min-w-0">
+                        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                          <span className="font-medium">{r.title}</span>
+                          <State runbook={r} needsYou={needs(r) > 0} />
+                        </span>
+                        {r.risk === "high" && <span className="text-xs text-muted-foreground">High risk</span>}
+                      </div>
+                      <Cell label="Runs">
+                        <Outcome counts={figuresOf(r)?.counts} />
+                      </Cell>
+                      <Cell label="By hand">
+                        {figuresOf(r)?.hand_tracked ? (
+                          <span className="tabular-nums">{figuresOf(r)?.counts.by_hand}</span>
+                        ) : (
+                          <span className="text-muted-foreground">Not tracked</span>
+                        )}
+                      </Cell>
+                      <Cell label="Last run">
+                        <LastRun at={figuresOf(r)?.last_run_at ?? null} />
+                      </Cell>
+                      <Cell label="Automation">
+                        <Automation automationOn={automationOn} runbook={r} plans={plansOf(r)} readiness={readiness} />
+                      </Cell>
+                      <Button asChild size="sm" variant="outline" className="self-end md:self-auto">
+                        <Link href={`${LIST}/${r.code}`} data-runbook={r.code} onClick={(e) => follow(e, r.code)}>
+                          Details<span className="sr-only">: {r.title}</span>
+                        </Link>
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
+        <Modal open={adding} size="xl" title="New runbook" onClose={() => setAdding(false)}>
+          <div className="flex flex-col gap-4">
+            {refused && (
+              <Alert variant="danger" className="text-sm">
+                <AlertDescription>{refused}</AlertDescription>
+              </Alert>
+            )}
+            <RunbookForm runbook={null} busy={busy} onSave={(code, body) => void create(code, body)} />
+          </div>
+        </Modal>
+      </Page>
+      <SidePanel
+        id={open}
+        title={(code) => rows?.find((r) => r.code === code)?.title ?? code}
+        href={(code) => `${LIST}/${code}`}
+        row={(code) => `[data-runbook="${CSS.escape(code)}"]`}
+        onClose={() => router.push(LIST, { scroll: false })}
+      >
+        {(code) => <RunbookView key={code} code={code} onChanged={() => void load()} />}
+      </SidePanel>
+    </div>
   );
 }

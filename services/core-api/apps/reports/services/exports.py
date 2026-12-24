@@ -23,6 +23,7 @@ from apps.reports.services.reports import (
     SlaReport,
     TeamReport,
 )
+from apps.reports.services.runbooks import RunbookReport
 
 
 def compliance_cells(c: Compliance) -> list[Any]:
@@ -254,6 +255,30 @@ class ReportExport:
         yield ["channel", "messages", "delivered", "failed", "latency_p95_sec"]
         for c in r.channels:
             yield [c.channel, c.messages, c.delivered, c.failed, c.latency_p95_sec]
+
+    def runbooks(self, r: RunbookReport) -> Iterable[list[Any]]:
+        yield [
+            "runbook",
+            "runs",
+            "by_staff",
+            "by_itself",
+            "worked",
+            "failed",
+            "by_hand",
+            "last_run_at",
+        ]
+        for row in r.rows:
+            c = row.counts
+            yield [
+                row.code,
+                c.runs,
+                c.by_staff,
+                c.by_itself,
+                c.worked,
+                c.failed,
+                c.by_hand if row.hand_tracked else None,
+                row.last_run_at,
+            ]
 
 
 # --- the exporter ---

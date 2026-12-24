@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import type { PlanLoopRunOut, PlanOut } from "@/lib/types/generated";
+import type { PlanCatalogOut, PlanLoopRunOut, PlanOut } from "@/lib/types/generated";
 import { dateTime } from "@/lib/format";
 import {
   BELIEF,
@@ -13,15 +13,15 @@ import {
   LOOP_STOP,
   SPLIT,
   STATE,
-  opLabel,
+  neverSeen,
   planName,
   valueLabel,
-  valuesOf,
   type PlanGroup,
   type Predicate,
 } from "@/lib/plans";
 import Modal, { Tabs } from "@/components/Modal";
 import type { PlanAction, PlanRights } from "@/components/plans/PlanCard";
+import { Conditions, SafetyChecks } from "@/components/plans/Conditions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/motion";
@@ -32,7 +32,7 @@ export type DetailTab = "when" | "tests" | "ideas";
 const SUMMARY =
   "inline-flex min-h-8 items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground";
 
-// The coverage worth reading; the rest repeats the fixed rules.
+// The coverage worth reading beside any fact that keeps the plan from acting.
 const FAMILIAR = ["context.health.concern", "context.changes.concern", "server.error_logs.total", "resource.source"];
 
 function Tickets({ ids }: { ids: string[] }) {
@@ -47,42 +47,20 @@ function Tickets({ ids }: { ids: string[] }) {
   );
 }
 
-function Conditions({ context }: { context: Predicate[] }) {
-  if (context.length === 0) return <p className="text-sm">No extra conditions.</p>;
-  return (
-    <ol className="flex list-decimal flex-col gap-1 pl-5 text-sm">
-      {context.map((p, i) => (
-        <li key={i}>
-          <span>{BELIEF[p.belief] ?? p.belief}</span> <span className="text-muted-foreground">{opLabel(p)}</span>
-          {valuesOf(p).map((v, j) => (
-            <span key={v}>
-              {j > 0 ? ", " : " "}
-              <span className="font-medium">{v}</span>
-            </span>
-          ))}
-        </li>
-      ))}
-    </ol>
+function When({ plan, catalog }: { plan: PlanOut; catalog: PlanCatalogOut | null }) {
+  const missing = neverSeen(plan);
+  const familiar = Object.entries(plan.covered ?? {}).filter(
+    ([belief]) => FAMILIAR.includes(belief) || missing.includes(belief),
   );
-}
-
-function When({ plan }: { plan: PlanOut }) {
-  const familiar = Object.entries(plan.covered ?? {}).filter(([belief]) => FAMILIAR.includes(belief));
   return (
     <div className="flex flex-col gap-4">
       <section>
         <h3 className="mb-1.5 text-sm font-medium">Your conditions</h3>
-        <Conditions context={plan.context as Predicate[]} />
+        <Conditions context={plan.context as Predicate[]} catalog={catalog} />
       </section>
       <section>
         <h3 className="mb-1.5 text-sm font-medium">Always checked</h3>
-        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
-          <li>The server is stopped, with no fault</li>
-          <li>Nobody turned it off on purpose just before</li>
-          <li>The customer named it and allowed the start</li>
-          <li>No security hold or mass incident</li>
-          <li>It was not started in the last hour</li>
-        </ul>
+        <SafetyChecks />
       </section>
       {plan.state !== "draft" && familiar.length > 0 && (
         <Disclosure showChevron summaryClassName={SUMMARY} summary="Situations it may act in">
@@ -97,7 +75,7 @@ function When({ plan }: { plan: PlanOut }) {
                   kinds.map((k, i) => (
                     <span key={k}>
                       {i > 0 && ", "}
-                      <span className="font-medium">{valueLabel(k)}</span>
+                      <span className="font-medium">{valueLabel(k, belief)}</span>
                     </span>
                   ))
                 )}
@@ -158,6 +136,7 @@ function LoopRun({ run }: { run: PlanLoopRunOut }) {
         <Badge variant={state.tone}>{state.label}</Badge>
         <span className="text-xs text-muted-foreground">{`${run.requested_by} · ${dateTime(run.created_at)}`}</span>
       </p>
+      {run.late && <p className="mt-1">Nothing has picked it up yet. Background jobs may be off.</p>}
       {run.state === "failed" && <p className="mt-1">No suggestion was made. Your plan is unchanged; try again.</p>}
       {run.result_version != null && (
         <p className="mt-1">{`Suggested version ${run.result_version}, saved as a draft. Nothing runs until you test it.`}</p>
@@ -193,10 +172,12 @@ function LoopRun({ run }: { run: PlanLoopRunOut }) {
 
 export function PlanDetails({
   group,
+  catalog,
   loops,
   open,
   startOn,
   startTab,
+  canTest,
   busy,
   rights,
   onAct,
@@ -204,11 +185,14 @@ export function PlanDetails({
   onClose,
 }: {
   group: PlanGroup;
+  catalog: PlanCatalogOut | null;
   loops: PlanLoopRunOut[];
   open: boolean;
   /** The version shown first. */
   startOn: number;
   startTab: DetailTab;
+  /** Whether the past tickets can test a plan yet. */
+  canTest: boolean;
   busy: boolean;
   rights: PlanRights;
   onAct: (plan: PlanOut, action: PlanAction) => void;
@@ -237,7 +221,7 @@ export function PlanDetails({
                 Fix conditions
               </Button>
             )}
-            {plan.state === "draft" && plan.test_outcome !== "failed" && (
+            {plan.state === "draft" && canTest && plan.test_outcome !== "failed" && (
               <Button size="sm" disabled={busy} onClick={() => onAct(plan, "approve")}>
                 {plan.test_outcome === "none" ? "Test it" : "Test again"}
               </Button>
@@ -278,7 +262,7 @@ export function PlanDetails({
         value={tab}
         onChange={setTab}
       />
-      {tab === "when" && <When plan={plan} />}
+      {tab === "when" && <When plan={plan} catalog={catalog} />}
       {tab === "tests" && <Tests plan={plan} />}
       {tab === "ideas" &&
         (loops.length === 0 ? (

@@ -61,6 +61,8 @@ import type {
   RolloutOut,
   RolloutReportOut,
   RunbookOut,
+  RunbookReportOut,
+  FixCountsOut,
   RunbookPanelOut,
   SecurityReportOut,
   ServerDetailOut,
@@ -86,6 +88,7 @@ import type {
   WorkloadRowOut,
   PlanCatalogOut,
   PlanOut,
+  PlanReadinessOut,
   PlanPreviewOut,
 } from "./types/generated";
 
@@ -602,6 +605,34 @@ function buildWorkflow(): WorkflowDetail {
   };
 }
 
+/** The runbook report for a window of `days`. */
+function buildRunbookReport(days: number): RunbookReportOut {
+  const counts = (by_hand: number, by_staff: number, by_itself: number, failed: number): FixCountsOut => ({
+    runs: by_staff + by_itself,
+    by_staff,
+    by_itself,
+    worked: by_staff + by_itself - failed,
+    failed,
+    by_hand,
+  });
+  return {
+    days,
+    total: counts(9, 14, 6, 2),
+    previous: counts(15, 11, 0, 2),
+    by_day: Array.from({ length: days }, (_, n) => {
+      const ago = days - 1 - n;
+      const day = isoOffset(-ago * 1440).slice(0, 10);
+      return { day, by_hand: ago < 27 && ago % 3 === 0 ? 1 : 0, by_staff: ago < 28 && ago % 2 === 0 ? 1 : 0, by_itself: ago < 6 ? 1 : 0 };
+    }),
+    rows: [
+      { code: "RB-UNLOCK-ACCOUNT", counts: counts(0, 14, 0, 1), hand_tracked: false, last_run_at: isoOffset(-180) },
+      { code: "RB-RESET-VPN-MFA", counts: counts(0, 0, 0, 0), hand_tracked: false, last_run_at: null },
+      { code: "RB-START-SERVER", counts: counts(9, 0, 6, 1), hand_tracked: true, last_run_at: isoOffset(-45) },
+    ],
+    waiting: [],
+  };
+}
+
 function buildRunbooks(): RunbookOut[] {
   return [
     {
@@ -635,6 +666,22 @@ function buildRunbooks(): RunbookOut[] {
       pending_change: null,
       drafted_by: "admin1",
       drafted_at: isoOffset(-720),
+    },
+    {
+      code: "RB-START-SERVER",
+      title: "Start a stopped server",
+      executor: "mock",
+      config: {},
+      required_fields: ["server_id"],
+      target_rule: "reporter",
+      risk: "low",
+      is_active: true,
+      runnable: true,
+      approved_by: "manager1",
+      approved_at: isoOffset(-1440),
+      pending_change: null,
+      drafted_by: null,
+      drafted_at: null,
     },
   ];
 }
@@ -1417,9 +1464,23 @@ function buildPlans(phase: PlanPhase, username: string): PlanOut[] {
       results: phase === "live" ? { started: 6, worked: 5, needs_person: 1, running: 0 } : null,
       paused_at: null,
       test_outcome: tested ? "passed" : "none",
+      runbook_on: true,
     },
   ];
 }
+
+const PLAN_READINESS: PlanReadinessOut[] = [
+  {
+    goal: "server_running",
+    tickets: 120,
+    right: 12,
+    right_needed: 5,
+    wrong: 14,
+    wrong_needed: 10,
+    can_test: true,
+    can_suggest: true,
+  },
+];
 
 const PLAN_CATALOG: PlanCatalogOut = {
   goals: ["server_running"],
@@ -1430,8 +1491,10 @@ const PLAN_CATALOG: PlanCatalogOut = {
       values: ["none", "warn", "danger"],
       ops: ["eq", "ne"],
       meaning: "",
+      unit: "",
     },
-    { name: "context.changes.concern", kind: "enum", values: ["none", "warn", "danger"], ops: ["eq", "ne"], meaning: "" },
+    { name: "context.changes.concern", kind: "enum", values: ["none", "warn", "danger"], ops: ["eq", "ne"], meaning: "", unit: "" },
+    { name: "server.cpu.peak", kind: "number", values: [], ops: ["gte", "lte"], meaning: "", unit: "ratio" },
   ],
   bounds: { no_error_lines: 0 },
   max_predicates: 8,
@@ -2637,10 +2700,12 @@ export function matchTourMock(
 
     // Runbooks
     if (path === "/api/itsm/runbooks") return ok(clone(s.runbooks));
+    if (path === "/api/reports/runbooks") return ok(buildRunbookReport(30));
 
     // Runbook plans
     if (path === "/api/plans") return ok(buildPlans(s.planPhase, s.username));
     if (path === "/api/plans/intentions" || path === "/api/plans/loops") return ok([]);
+    if (path === "/api/plans/readiness") return ok(clone(PLAN_READINESS));
     if (path === "/api/plans/catalog") return ok(clone(PLAN_CATALOG));
 
     if (/^\/api\/itsm\/review-items\/[^/]+\/runbook$/.test(path)) {

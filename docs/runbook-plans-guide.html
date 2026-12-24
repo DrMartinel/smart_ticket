@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runbook plans, explained</title>
+<style>
+:root{color-scheme:light dark;
+--bg:#faf8f5;--card:#fff;--ink:#23201d;--soft:#6a625b;--line:#e4ded6;--accent:#a83f49;--tint:#f8ecec;
+--ok:#256b46;--okbg:#e7f3ec;--warn:#875400;--warnbg:#fcf2dc;--bad:#a32d2d;--badbg:#fbe9e7}
+@media(prefers-color-scheme:dark){:root{
+--bg:#181614;--card:#211e1b;--ink:#efeae4;--soft:#ada398;--line:#39342f;--accent:#e58088;--tint:#35211f;
+--ok:#82cda3;--okbg:#1c3025;--warn:#eabb68;--warnbg:#352a17;--bad:#f2978e;--badbg:#3a2120}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:880px;margin:0 auto;padding:48px 20px 80px}
+h1{font-size:clamp(28px,5vw,38px);line-height:1.15;margin:0 0 10px;letter-spacing:-.02em}
+h2{font-size:23px;line-height:1.25;margin:60px 0 6px;letter-spacing:-.01em}
+h3{font-size:16px;margin:0 0 4px}
+p{margin:0 0 12px;max-width:66ch}
+ul,ol{margin:0;padding-left:20px}li{margin:5px 0}
+.lead{font-size:19px;color:var(--soft)}
+.sub{color:var(--soft);margin-bottom:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.now{background:var(--warnbg);border-radius:12px;padding:16px 18px;margin-top:24px}
+.now p{margin:0}.now a{color:inherit}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(3,1fr)}
+.pill{display:inline-block;border-radius:99px;padding:2px 10px;font-size:13px;font-weight:600;white-space:nowrap}
+.ok{background:var(--okbg);color:var(--ok)}.warn{background:var(--warnbg);color:var(--warn)}
+.bad{background:var(--badbg);color:var(--bad)}.plain{background:var(--tint);color:var(--accent)}
+.flow{list-style:none;padding:0;margin:0}
+.flow li{position:relative;margin:0;padding:0 0 22px 50px}
+.flow li:last-child{padding-bottom:0}
+.flow li:not(:last-child)::before{content:"";position:absolute;left:15px;top:32px;bottom:0;width:2px;background:var(--line)}
+.n{position:absolute;left:0;top:0;width:32px;height:32px;border-radius:50%;background:var(--tint);color:var(--accent);display:grid;place-items:center;font-weight:700}
+.flow p{margin:0;color:var(--soft)}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.tabs button{font:inherit;font-weight:600;color:var(--soft);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px 6px;cursor:pointer}
+.tabs button[aria-selected=true]{color:var(--accent);border-color:var(--accent);background:var(--tint)}
+button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.step dl{display:grid;grid-template-columns:130px 1fr;gap:10px 16px;margin:14px 0 0}
+.step dt{color:var(--soft)}.step dd{margin:0}
+.step h3{font-size:19px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:560px}
+th,td{text-align:left;padding:11px 12px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--soft);font-weight:600}
+tr:last-child td{border-bottom:0}
+details{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;padding:13px 0;font-weight:600}
+details p,details ul{padding-bottom:14px;margin-bottom:0}
+.todo{list-style:none;padding:0}
+.todo li{display:grid;grid-template-columns:100px 1fr;gap:14px;padding:13px 0;margin:0;border-bottom:1px solid var(--line)}
+.todo li:last-child{border:0}
+.todo p{margin:2px 0 0;color:var(--soft)}
+footer{margin-top:56px;color:var(--soft);font-size:14px}
+code{font-size:.9em}
+@media(max-width:680px){.grid{grid-template-columns:1fr}.tabs{grid-template-columns:1fr 1fr}.step dl{grid-template-columns:1fr;gap:2px}.step dd{margin-bottom:10px}.todo li{grid-template-columns:1fr;gap:6px}}
+@media print{.step[hidden]{display:block!important}.tabs{display:none}.step{margin-bottom:12px}}
+</style>
+</head>
+<body>
+<main>
+
+<h1>Runbook plans, explained</h1>
+<p class="lead">A plan restarts a customer's stopped server for you, but only when it is clearly safe and the customer allowed it.</p>
+
+<div class="now"><p><strong>Today, nothing starts by itself.</strong> Your only plan, “Start stopped server” version 1, is still a draft. <a href="#today">See what it needs</a>.</p></div>
+
+<h2>What happens to one ticket</h2>
+<p class="sub">This is a live plan on a good day.</p>
+<ol class="flow">
+  <li><span class="n">1</span><h3>A customer reports a stopped server</h3><p>In the chat, they tick “Let support start it for me”.</p></li>
+  <li><span class="n">2</span><h3>The ticket goes to a team as usual</h3><p>So a person already owns it, whatever the plan does.</p></li>
+  <li><span class="n">3</span><h3>The system reads the real server</h3><p>It checks the cloud itself. It doesn't rely on what the ticket or the AI says.</p></li>
+  <li><span class="n">4</span><h3>The plan checks every rule</h3><p>If one fails, or can't be checked, it does nothing.</p></li>
+  <li><span class="n">5</span><h3>It sends one start</h3><p>In the name of the person who turned the plan live.</p></li>
+  <li><span class="n">6</span><h3>Two minutes later, it checks again</h3><p>Running? It leaves a note for the team. Not running? It calls a person.</p></li>
+</ol>
+<p style="margin-top:18px">A plan never closes the ticket. The team confirms with the customer first.</p>
+
+<h2>The four steps of a plan</h2>
+<p class="sub">A plan has to earn the right to act. Pick a step.</p>
+<div class="tabs" role="tablist" aria-label="Steps of a plan">
+  <button role="tab" id="t0" aria-controls="s0" aria-selected="true">1. Collect tickets</button>
+  <button role="tab" id="t1" aria-controls="s1" aria-selected="false" tabindex="-1">2. Test</button>
+  <button role="tab" id="t2" aria-controls="s2" aria-selected="false" tabindex="-1">3. Watch</button>
+  <button role="tab" id="t3" aria-controls="s3" aria-selected="false" tabindex="-1">4. Live</button>
+</div>
+<section class="card step" role="tabpanel" id="s0" aria-labelledby="t0">
+  <h3>Collect tickets</h3><span class="pill ok">Starts no servers</span>
+  <dl><dt>You do</dt><dd>Solve tickets as usual. A ticket counts when the customer ticked “Let support start it for me”.</dd>
+  <dt>System does</dt><dd>Counts them on the plan, so you see how many are missing.</dd>
+  <dt>Move on when</dt><dd>The newest tickets include at least 5 where a start was right and 10 where it was wrong.</dd></dl>
+</section>
+<section class="card step" role="tabpanel" id="s1" aria-labelledby="t1" hidden>
+  <h3>Test</h3><span class="pill ok">Starts no servers</span>
+  <dl><dt>You do</dt><dd>Press <strong>Test it</strong>.</dd>
+  <dt>System does</dt><dd>Replays the plan on resolved tickets and compares it with what your staff did.</dd>
+  <dt>Move on when</dt><dd>It made no wrong starts, and at least 5 right ones on the newest tickets.</dd></dl>
+</section>
+<section class="card step" role="tabpanel" id="s2" aria-labelledby="t2" hidden>
+  <h3>Watch</h3><span class="pill ok">Starts no servers</span>
+  <dl><dt>You do</dt><dd>Nothing. You get a notice when it is ready, or if it would have made a mistake.</dd>
+  <dt>System does</dt><dd>Notes what it would have done on new tickets.</dd>
+  <dt>Move on when</dt><dd>14 days have passed, it matched your staff on 20 resolved tickets, and it was never wrong.</dd></dl>
+</section>
+<section class="card step" role="tabpanel" id="s3" aria-labelledby="t3" hidden>
+  <h3>Live</h3><span class="pill warn">Starts real servers</span>
+  <dl><dt>You do</dt><dd>Press <strong>Turn live</strong>. It never goes live by itself.</dd>
+  <dt>System does</dt><dd>Starts matching servers without asking, in your name.</dd>
+  <dt>It ends when</dt><dd>You press <strong>Stop</strong>, or 3 starts in a row go wrong. Then it goes back to watching.</dd></dl>
+</section>
+
+<h2>What it checks before a start</h2>
+<p class="sub">All three groups must pass.</p>
+<div class="grid">
+  <div class="card"><h3>Safety rules</h3><p><span class="pill plain">Nobody can remove them</span></p>
+    <ul><li>The server is stopped, with no fault</li><li>The machine it runs on is up</li><li>Nobody turned it off just before</li><li>The customer named it and allowed the start</li><li>No security hold or mass incident</li><li>No plan started it in the last hour</li><li>The readings are under 15 minutes old</li></ul></div>
+  <div class="card"><h3>Your conditions</h3><p><span class="pill plain">You choose them</span></p>
+    <p>Extra rules on top. Your plan has one now:</p><p><strong>Cloud services: all running, no open incident</strong></p><p>You can add others, such as <strong>Highest CPU use is at most 90%</strong> or <strong>Number of alerts is exactly 0</strong>. You type the number.</p><p>If a reading is missing, the ticket is left for a person.</p></div>
+  <div class="card"><h3>Familiar cases only</h3><p><span class="pill plain">Learned from the test</span></p>
+    <p>It acts only in situations where your staff got it right at least 5 times.</p><p>Anything new waits for a person.</p></div>
+</div>
+<p style="margin-top:16px">If two servers or two plans match, it starts neither and asks a person to choose.</p>
+
+<h2>How a start can end</h2>
+<div class="scroll"><table>
+<tr><th>You see</th><th>What happened</th><th>What to do</th></tr>
+<tr><td><span class="pill ok">Server running</span></td><td>The second check confirmed it.</td><td>Confirm with the customer, then resolve.</td></tr>
+<tr><td><span class="pill bad">Not confirmed running</span></td><td>The start was sent, but the check didn't see it running.</td><td>Check the server and its logs.</td></tr>
+<tr><td><span class="pill bad">Could not start it</span></td><td>The start was refused or failed.</td><td>Start it yourself.</td></tr>
+<tr><td><span class="pill warn">Result unknown</span></td><td>No answer came back. It may have started.</td><td>Check it before starting it.</td></tr>
+</table></div>
+<p style="margin-top:12px">The last three alert the ticket's owner, their team lead and the person who turned the plan live.</p>
+
+<h2 id="drafts">How solved tickets become a draft</h2>
+<p class="sub">This starts only when someone asks. Nothing does it on a schedule.</p>
+<ol class="flow">
+  <li><span class="n">1</span><h3>A workflow admin asks</h3><p>On the plan, press <strong>Suggest improvements</strong>. It is grey while there are no solved tickets to learn from.</p></li>
+  <li><span class="n">2</span><h3>The system gathers solved tickets</h3><p>From the last 180 days: what the server looked like, and whether staff started it.</p></li>
+  <li><span class="n">3</span><h3>It keeps the newest ones aside</h3><p>The AI never sees them. They are saved for the final test.</p></li>
+  <li><span class="n">4</span><h3>The AI proposes conditions</h3><p>It learns from right and wrong starts on the older tickets. It sees server facts, never ticket text. It never writes or changes a number you typed.</p></li>
+  <li><span class="n">5</span><h3>Code scores the proposal</h3><p>Better than before? It is kept, and the AI may try again, up to 3 times. No better? It stops.</p></li>
+  <li><span class="n">6</span><h3>The best one is saved as a draft</h3><p>If the conditions changed, it becomes the plan's next version. You then test it like any other.</p></li>
+</ol>
+<div class="card" style="margin-top:20px"><h3>What it doesn't do yet</h3><ul>
+<li>Start by itself when enough new tickets are solved.</li>
+<li>Find a new kind of problem and invent a plan for it. It only improves the rules for starting a stopped server.</li></ul></div>
+<p style="margin-top:14px">The AI only suggests. Fixed code decides whether a server is started.</p>
+
+<h2 id="today">Where your plan stands today</h2>
+<p class="sub">Read from your database on 23 December 2026.</p>
+<div class="card">
+<ul class="todo">
+  <li><span><span class="pill ok">Done</span></span><div><strong>Automation is switched on</strong><p>The main switch is on. With no live plan, it starts nothing.</p></div></li>
+  <li><span><span class="pill warn">To do</span></span><div><strong>Turn on the “Start a stopped server” runbook</strong><p>Until then, a plan can't even watch with it. A workflow admin opens it in Admin → Settings → Runbooks and presses <strong>Turn on</strong>.</p></div></li>
+  <li><span><span class="pill warn">To do</span></span><div><strong>Collect tickets with the customer's tick</strong><p>You have 66 resolved tickets to test on. Staff started a server on 47, but none has the tick, which is newer. Expect to need about 100 with it.</p></div></li>
+  <li><span><span class="pill plain">Later</span></span><div><strong>Press “Test it”</strong><p>The button appears once there are enough tickets.</p></div></li>
+</ul>
+</div>
+
+<h2>Where to click</h2>
+<p>Open the console, then Admin → Settings → Runbooks, and press <strong>Details</strong> on “Start a stopped server”. <strong>Show me how</strong> gives a one-minute tour on sample data.</p>
+<div class="scroll"><table>
+<tr><th>To do this</th><th>Use</th><th>Who can</th></tr>
+<tr><td>Change conditions, get suggestions</td><td>The buttons at the bottom of the plan</td><td>Workflow admins</td></tr>
+<tr><td>Test or stop a plan</td><td>The buttons on the plan</td><td>Anyone who may run runbooks, such as technicians</td></tr>
+<tr><td>Turn a plan live</td><td><strong>Turn live</strong></td><td>As above, if they may also change cloud servers</td></tr>
+<tr><td>Stop everything at once</td><td><strong>Stop all plans</strong>, shown when a plan is live</td><td>Anyone who may switch off automation, such as security</td></tr>
+</table></div>
+
+<h2>Good to know</h2>
+<details><summary>What can't it do yet?</summary><ul>
+<li>It only starts stopped servers. There is no other kind of plan.</li>
+<li>It sees a deliberate stop only if it happened in the 2 hours before the ticket.</li>
+<li>One careless start by staff counts as a mistake in every later test, and you can't mark it as an exception.</li>
+<li>It has been tested on simulated and made-up data, not on real customer tickets.</li></ul></details>
+<details><summary>What if I edit a live plan?</summary><p>Your edit becomes a new draft. The live version keeps working until the new one is turned live and replaces it.</p></details>
+<details><summary>What if the person who turned it live leaves?</summary><p>The plan can't start anything, and each attempt alerts a person. Someone else with the same rights can press “Take it over”.</p></details>
+<details><summary>What if a ticket is reopened?</summary><p>The customer's permission no longer counts, so a person handles it.</p></details>
+<details><summary>What do the technical words mean?</summary><ul>
+<li><strong>Runbook:</strong> the action itself, here “start a server”.</li>
+<li><strong>Plan:</strong> the rules for when that action may run by itself.</li>
+<li><strong>Shadow:</strong> the name for “Watching only” in the code and documents.</li>
+<li><strong>Cue:</strong> a fact the system read from the cloud for a ticket.</li></ul></details>
+
+<footer>Based on the code on <code>main</code>. The full decision record is ADR-0079, and the limits are under <code>plans:</code> in <code>thresholds.yaml</code>.</footer>
+</main>
+<script>
+const tabs=[...document.querySelectorAll('[role=tab]')];
+function pick(i,focus){tabs.forEach((t,j)=>{t.setAttribute('aria-selected',i===j);t.tabIndex=i===j?0:-1;document.getElementById('s'+j).hidden=i!==j});if(focus)tabs[i].focus()}
+tabs.forEach((t,i)=>{t.onclick=()=>pick(i);t.onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(d){e.preventDefault();pick((i+d+tabs.length)%tabs.length,true)}}});
+</script>
+</body>
+</html>

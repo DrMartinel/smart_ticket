@@ -46,6 +46,7 @@ def beliefs_of(run: CueRun, requested: frozenset[str]) -> list[ResourceBeliefs]:
             ticket_wide,
             servers,
             r.resource_id in requested,
+            run.finished_at,
         )
         for r in resources
     ]
