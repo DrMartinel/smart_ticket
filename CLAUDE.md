@@ -317,7 +317,7 @@ copies that directory — a new SQL file that isn't copied fails at container st
   whose expected branch still exists, and about 600 cases still labelled
   `auto_reply` or `clarify` await a relabel by a reviewer other than the author.
   `category.v2` was
-  written against the golden set, so it still needs a held-out check. 59
+  written against the golden set, so it still needs a held-out check. 60
   drafted tickets carry a reviewed category (`evals/golden/SCHEMA.md`). Record
   every full run in `evals/HISTORY.md`; runs before the 2026-10-01 baseline
   are in `evals/HISTORY-archive.md`, read-only.
