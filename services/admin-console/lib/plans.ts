@@ -2,7 +2,7 @@
 
 import { ApiError } from "@/lib/api";
 import type { Stage } from "@/components/StageBar";
-import type { BeliefOut, PlanIntentionOut, PlanOut, PlanReadinessOut } from "@/lib/types/generated";
+import type { BeliefOut, PlanIntentionOut, PlanLoopRunOut, PlanOut, PlanReadinessOut } from "@/lib/types/generated";
 
 export type Predicate = { belief: string; op: string; value?: unknown };
 export type Tone = "neutral" | "info" | "warn" | "ok" | "danger";
@@ -378,6 +378,42 @@ export function stageOf(plan: PlanOut, readiness: PlanReadinessOut | null): Plan
   if (plan.state === "live") return "live";
   if (plan.state === "shadow") return plan.blockers?.length ? "watch" : "live";
   return readiness && !readiness.can_test && !madeMistake(plan) ? "collect" : "test";
+}
+
+/** Whether a failed test says nothing about the conditions, because there are none to loosen. */
+const hadTooLittle = (plan: PlanOut): boolean =>
+  plan.test_outcome === "more_tickets" || (!madeMistake(plan) && plan.context.length === 0);
+
+export type TestStep =
+  | "ready"
+  | "running"
+  | "run_failed"
+  | "better"
+  | "works"
+  | "mistakes"
+  | "failed_test"
+  | "retest";
+
+export interface Testing {
+  step: TestStep;
+  /** The newest run that started from the version. */
+  run: PlanLoopRunOut | null;
+}
+
+/** How far a version is in its test on past tickets, from its plan's runs. */
+export function testingOf(plan: PlanOut, loops: PlanLoopRunOut[]): Testing {
+  const newest = loops
+    .filter((l) => l.base_version === plan.version)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const testedAt = plan.evaluations.map((e) => e.created_at).sort().at(-1) ?? "";
+  // A run older than the final test has nothing left to say.
+  const run = newest && newest.created_at > testedAt ? newest : null;
+  if (run?.state === "queued" || run?.state === "running") return { step: "running", run };
+  if (run?.state === "failed") return { step: "run_failed", run };
+  if (run?.suggested && !run.choice) return { step: "better", run };
+  if (failedTest(plan)) return { step: hadTooLittle(plan) ? "retest" : "failed_test", run };
+  if (run?.yours) return { step: run.yours.wrong > 0 || run.yours.right === 0 ? "mistakes" : "works", run };
+  return { step: loops.some((l) => l.result_version === plan.version) ? "works" : "ready", run };
 }
 
 const DAY_MS = 86_400_000;

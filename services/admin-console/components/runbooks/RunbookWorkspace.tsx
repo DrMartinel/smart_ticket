@@ -56,13 +56,6 @@ function wording(
   automationOn: boolean,
 ): { title: string; confirm: string; done: string; body: string } {
   const name = `${planName(plan.code)} v${plan.version}`;
-  if (action === "approve")
-    return {
-      title: `Test ${name}?`,
-      confirm: "Test it",
-      done: "It passed, and is now watching",
-      body: "It is checked against past tickets, then watches new ones. No server is started.",
-    };
   if (action === "take-over")
     return {
       title: `Take over ${name}?`,
@@ -240,15 +233,47 @@ export function RunbookWorkspace({
     setTab("activity");
   };
   const guide = !guiding && tours.some((t) => t.id === "plans");
-  const ask = (plan: PlanOut, action: PlanAction, reason = "") => {
+  const ask = (plan: PlanOut, action: PlanAction) => {
     setRefused([]);
     setDetails((d) => d && { ...d, open: false });
-    setAsking({ open: true, plan, action, reason });
+    setAsking({ open: true, plan, action, reason: "" });
   };
   const edit = (plan: PlanOut) => {
     setRefused([]);
     setDetails((d) => d && { ...d, open: false });
     setEditing({ open: true, plan, context: plan.context as Predicate[], reason: "" });
+  };
+  const improve = (plan: PlanOut) =>
+    void send(
+      () =>
+        api.post("/api/plans/loops", {
+          code: plan.code,
+          goal: plan.goal,
+          runbook: plan.runbook,
+          base_context: plan.context,
+          version: plan.version,
+        }),
+      "The test has started",
+    );
+  /** Sends a final test; one that didn't pass opens the version's test history. */
+  const sendTest = async (code: string, call: () => Promise<number>) => {
+    let version = 0;
+    const ok = await send(async () => {
+      version = await call();
+      await api.post(`/api/plans/${code}/versions/${version}/approve`, { reason: "Tested on past tickets" });
+    }, "It passed, and is now watching");
+    if (ok || lastCode.current !== "plan_replay_failed") return;
+    setRefused([]);
+    setDetails({ open: true, code, tab: "tests", version, key: Date.now() });
+  };
+  const finalTest = (plan: PlanOut) => void sendTest(plan.code, async () => plan.version);
+  const choose = (run: PlanLoopRunOut, use: boolean, test: boolean) => {
+    const pick = async () => {
+      const chosen = await api.post<PlanLoopRunOut>(`/api/plans/loops/${run.id}/choose`, { use_suggested: use });
+      return chosen.result_version ?? 0;
+    };
+    if (use && test) void sendTest(run.code, pick);
+    else void send(pick, use ? "Saved as a draft" : "You kept your conditions");
   };
   const readinessOf = (goal: string) => readiness.find((r) => r.goal === goal) ?? null;
   const shownDetails = details && groups.find((g) => g.code === details.code);
@@ -319,18 +344,7 @@ export function RunbookWorkspace({
           onDetails={(tab, version) => setDetails({ open: true, code: g.code, tab, version, key: Date.now() })}
           onEdit={edit}
           onFailures={() => openActivity(waiting > 0 ? "person" : "live")}
-          onImprove={(plan) =>
-            void send(
-              () =>
-                api.post("/api/plans/loops", {
-                  code: plan.code,
-                  goal: plan.goal,
-                  runbook: plan.runbook,
-                  base_context: plan.context,
-                }),
-              "Looking for improvements",
-            )
-          }
+          tests={{ onImprove: improve, onChoose: choose, onFinalTest: finalTest }}
         />
       ))}
 
@@ -357,6 +371,7 @@ export function RunbookWorkspace({
           busy={busy}
           rights={rights}
           onAct={(plan, action) => ask(plan, action)}
+          onFinalTest={finalTest}
           onEdit={edit}
           onClose={() => setDetails({ ...details, open: false })}
         />
@@ -417,15 +432,7 @@ export function RunbookWorkspace({
                     reason: asking.reason.trim(),
                   }),
                 text.done,
-              ).then((ok) => {
-                // A test that didn't pass shows its results, not a dialog to press again.
-                if (!ok && lastCode.current === "plan_replay_failed") {
-                  closeAsking();
-                  setRefused([]);
-                  setDetails({ open: true, code: asking.plan.code, tab: "tests", version: asking.plan.version, key: Date.now() });
-                }
-                return ok;
-              })
+              )
             : undefined
         }
       >
@@ -477,14 +484,11 @@ export function RunbookWorkspace({
               e.preventDefault();
               const { plan, context } = editing;
               const reason = editing.reason.trim();
-              let saved: PlanOut | undefined;
-              void send(async () => {
-                saved = await api.post<PlanOut>(`/api/plans/${plan.code}/versions`, { context, reason });
-              }, "Saved as a draft").then((ok) => {
-                if (!ok) return;
-                closeEditing();
-                // The next step after saving is the test, once there are tickets for it.
-                if (saved?.code && rights.approver && readinessOf(saved.goal)?.can_test) ask(saved, "approve", reason);
+              void send(
+                () => api.post(`/api/plans/${plan.code}/versions`, { context, reason }),
+                "Saved as a draft",
+              ).then((ok) => {
+                if (ok) closeEditing();
               });
             }}
           >

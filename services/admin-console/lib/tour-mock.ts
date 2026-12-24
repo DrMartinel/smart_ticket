@@ -87,6 +87,7 @@ import type {
   TeamWorkloadOut,
   WorkloadRowOut,
   PlanCatalogOut,
+  PlanLoopRunOut,
   PlanOut,
   PlanReadinessOut,
   PlanPreviewOut,
@@ -209,6 +210,8 @@ interface MockSession {
   teams: TeamDetailOut[];
   runbooks: RunbookOut[];
   planPhase: PlanPhase;
+  /** When the sample plan's test was started; null before. */
+  planRunAt: number | null;
   availability: MyAvailabilityOut;
   inbox: InboxOut;
   preferences: PreferenceOut[];
@@ -1469,6 +1472,39 @@ function buildPlans(phase: PlanPhase, username: string): PlanOut[] {
   ];
 }
 
+const SAMPLE_RUN_MS = 4_000;
+
+/** The sample plan's test: at work for a moment, then done with nothing better to suggest. */
+function buildPlanRun(startedAt: number, username: string): PlanLoopRunOut {
+  const done = Date.now() - startedAt > SAMPLE_RUN_MS;
+  const score = { true_fires: 6, false_fires: 0, misses: 1 };
+  const context = [{ belief: "context.health.concern", op: "eq", value: "none" }];
+  return {
+    id: "sample-run",
+    code: "start_stopped_server",
+    goal: "server_running",
+    state: done ? "done" : "running",
+    stop: done ? "no_gain" : "",
+    dataset_counts: {},
+    rounds: [{ round: 0, context, train: score, validation: score }],
+    best_context: done ? context : null,
+    result_version: null,
+    base_version: 1,
+    yours: { right: 12, wrong: 0, missed: 2 },
+    suggested: null,
+    added: [],
+    removed: [],
+    choice: "",
+    attempt: 1,
+    max_attempts: 3,
+    error: "",
+    requested_by: username,
+    created_at: new Date(startedAt).toISOString(),
+    finished_at: done ? new Date(startedAt + SAMPLE_RUN_MS).toISOString() : null,
+    late: false,
+  };
+}
+
 const PLAN_READINESS: PlanReadinessOut[] = [
   {
     goal: "server_running",
@@ -1748,6 +1784,7 @@ function buildSession(user: CurrentUser, tourId: string, phase: string): MockSes
     teams: userTeams,
     runbooks,
     planPhase: planPhaseOf(phase),
+    planRunAt: null,
     availability: {
       memberships: userTeams.slice(0, 1).map((t) => ({
         team: t.slug,
@@ -2228,6 +2265,7 @@ export function syncTourMock(user: CurrentUser | null, tourId: string | null, ph
 function applyPhaseTransition(session: MockSession, user: CurrentUser, nextPhase: string): void {
   session.phase = nextPhase;
   session.planPhase = planPhaseOf(nextPhase);
+  session.planRunAt = null;
 
   // Review guide: switch between pending ("Claim it") and claimed (4-question ReviewForm)
   const reviewEntry = session.tickets.get(DEMO_IDS.reviewTicket);
@@ -2704,7 +2742,8 @@ export function matchTourMock(
 
     // Runbook plans
     if (path === "/api/plans") return ok(buildPlans(s.planPhase, s.username));
-    if (path === "/api/plans/intentions" || path === "/api/plans/loops") return ok([]);
+    if (path === "/api/plans/intentions") return ok([]);
+    if (path === "/api/plans/loops") return ok(s.planRunAt === null ? [] : [buildPlanRun(s.planRunAt, s.username)]);
     if (path === "/api/plans/readiness") return ok(clone(PLAN_READINESS));
     if (path === "/api/plans/catalog") return ok(clone(PLAN_CATALOG));
 
@@ -3380,6 +3419,10 @@ export function matchTourMock(
   if (method === "POST" && /^\/api\/plans\/[^/]+\/versions$/.test(path)) {
     s.planPhase = "draft";
     return ok(buildPlans(s.planPhase, s.username)[0]);
+  }
+  if (method === "POST" && path === "/api/plans/loops") {
+    s.planRunAt = Date.now();
+    return ok(buildPlanRun(s.planRunAt, s.username));
   }
   if (method === "POST" && path === "/api/plans/preview") {
     const guarded = Array.isArray(body.context) && body.context.length > 0;
