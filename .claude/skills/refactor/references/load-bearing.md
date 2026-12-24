@@ -1337,6 +1337,10 @@ guard and that comment is later trimmed, the entry is the record.
   *`test_a_plan_that_stopped_itself_proves_itself_again_from_the_start`.*
 - **Only a test with no false fire may be run again** (`Plans.lacks_tickets`), and `Plans.preview` leaves the holdout out.
   Either way in, edits get tuned to the final test. *`apps/plans/tests/test_upkeep.py`.*
+- **A finished loop run writes no version of a plan that exists, and shows no holdout score** (`PlanLoops.finish`, `PlanLoops.choose`,
+  ADR-0082). A run can be repeated any number of times: saving each result fills the plan with drafts nobody asked for, and
+  showing the holdout tunes a plan to its own final test. *`test_a_finished_run_saves_no_version_until_someone_chooses`,
+  `test_a_run_never_reads_the_holdout`.*
 - **`runbook_auto` gates only the live act.** Gating shadow with it would let a plan turn live
   after a shadow period in which nothing was watched.
   *`test_the_flag_off_still_watches_shadow_plans`.*

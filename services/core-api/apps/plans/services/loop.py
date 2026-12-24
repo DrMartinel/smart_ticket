@@ -204,7 +204,11 @@ class PlanLoops:
                     409, PlanRefusal.LOOP_NOT_DONE, "this run has not finished: wait for it"
                 )
             if run.choice == LoopChoice.USED.value:
-                return run
+                if use_suggested:
+                    return run
+                raise PlanError(
+                    409, PlanRefusal.NO_SUGGESTION, "this run's suggestion was already used"
+                )
             if use_suggested:
                 run.result_plan = self.use(run, actor)
             run.choice = (LoopChoice.USED if use_suggested else LoopChoice.KEPT).value

@@ -3,6 +3,7 @@ ADR-0079)."""
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -425,10 +426,19 @@ class PlanLoopRun(BaseModel):
     def _missing_from(
         context: list[dict[str, Any]], other: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
-        """The predicates of `other` that say nothing `context` says."""
+        """The predicates of `other` that `context` has no counterpart for, each counted once."""
         bounds = settings.THRESHOLDS.plans.bounds
-        said = {meaning_of(p, bounds) for p in context}
-        return [p for p in other if meaning_of(p, bounds) not in said]
+        said = Counter(meaning_of(p, bounds) for p in context if p not in other)
+        missing = []
+        for p in other:
+            if p in context:
+                continue
+            meaning = meaning_of(p, bounds)
+            if said[meaning]:
+                said[meaning] -= 1
+            else:
+                missing.append(p)
+        return missing
 
     @staticmethod
     def _result(row: dict[str, Any]) -> dict[str, int]:

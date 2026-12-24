@@ -451,6 +451,8 @@ def test_of_two_conditions_that_say_the_same_one_is_kept(manager_user, runbook, 
     plan_loops.rounds(run, with_logs(good_history()))
 
     assert run.best_context == [TYPED]
+    assert run.removed() == [PRESET] and run.added() == []
+    assert run.has_suggestion() and run.suggested() is not None
 
 
 def test_a_plan_full_of_a_person_s_conditions_asks_for_no_draft(
@@ -700,6 +702,27 @@ def test_keeping_mine_saves_no_version(manager_user, runbook, drafter):
     assert Plan.objects.count() == before
 
 
+def test_a_used_suggestion_cannot_be_turned_down_afterwards(manager_user, runbook, drafter):
+    drafter([HEALTHY])
+    run = plan_loops.choose(finished(manager_user).id, True, manager_user)
+
+    with pytest.raises(plans_module.PlanError) as refused:
+        plan_loops.choose(run.id, False, manager_user)
+
+    assert refused.value.code is PlanRefusal.NO_SUGGESTION
+    run.refresh_from_db()
+    assert run.choice == LoopChoice.USED
+
+
+def test_a_suggestion_turned_down_can_still_be_used(manager_user, runbook, drafter):
+    drafter([HEALTHY])
+    run = plan_loops.choose(finished(manager_user).id, False, manager_user)
+
+    used = plan_loops.choose(run.id, True, manager_user)
+
+    assert used.choice == LoopChoice.USED and used.result_plan is not None
+
+
 def test_a_run_on_an_outdated_plan_cannot_be_used(manager_user, runbook, drafter):
     drafter([HEALTHY])
     run = finished(manager_user)
@@ -782,6 +805,20 @@ def test_a_finished_run_shows_both_scores_and_what_changed(api_as, manager_user,
     assert shown["yours"]["wrong"] > 0 and shown["suggested"]["wrong"] == 0
     assert (shown["added"], shown["removed"]) == ([HEALTHY], [])
     assert (shown["base_version"], shown["result_version"], shown["choice"]) == (1, None, "")
+
+
+def test_a_manager_s_choice_returns_the_draft_it_saved(api_as, manager_user, runbook, drafter):
+    drafter([HEALTHY])
+    run = finished(manager_user, version=1)
+
+    reply = api_as(manager_user).post(
+        f"/api/plans/loops/{run.id}/choose",
+        data={"use_suggested": True},
+        content_type="application/json",
+    )
+
+    assert reply.status_code == 200
+    assert (reply.json()["choice"], reply.json()["result_version"]) == ("used", 2)
 
 
 def test_a_requester_cannot_choose_a_suggestion(api_as, employee_user, manager_user, runbook):

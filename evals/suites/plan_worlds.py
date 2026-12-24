@@ -189,6 +189,10 @@ def tickets(world: World, count: int, *, fresh: bool = False) -> list[Case]:
 class _Loop(PlanLoops):
     """The production loop, keeping its result instead of writing a plan version."""
 
+    @staticmethod
+    def show_rounds(run: Any) -> None:
+        """Stores nothing: the run is not a database row."""
+
     def finish(self, run: Any, stop: LoopStop, best: list[dict[str, Any]]) -> None:
         run.stop, run.best_context = stop.value, best
 
