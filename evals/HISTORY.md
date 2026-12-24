@@ -95,6 +95,40 @@ tail -1 evals/history/runs.jsonl | python3 -m json.tool
 
 ---
 
+## 2026-12-24: classification on the 19 corrected labels
+
+**Verdict:** compute passes (0.90); the gate still fails on storage (0.82) and on billing (0.80),
+gated for the first time. 0.918 of the tickets are right (480 of 523).
+
+| Configuration | |
+|---|---|
+| Code | `14438a6f` (`claude/blind-relabel-hardware`), clean |
+| Golden set | 19 categories corrected after a blind relabel (`evals/golden/SCHEMA.md`) |
+| Everything else | as 2026-12-23 (2): same pipeline, questions, models, KB counts and eight categories |
+
+| Category (cases) | Precision | Recall | F1 | Gate >= 0.85 | 2026-12-23 (2), old labels |
+|---|---|---|---|---|---|
+| access (134) | 0.99 | 0.86 | 0.92 | ✅ | 0.91 |
+| compute (87) | 0.94 | 0.86 | 0.90 | ✅ | 0.83 |
+| network (70) | 0.97 | 0.86 | 0.91 | ✅ | 0.90 |
+| other (23) | 0.96 | 1.00 | 0.98 | ✅ | 0.98 |
+| platform (104) | 0.84 | 0.99 | 0.91 | ✅ | 0.89 |
+| security (90) | 0.93 | 0.99 | 0.96 | ✅ | 0.95 |
+| storage (7) | 0.70 | 1.00 | **0.82** | ❌ | 0.82 |
+| billing (8) | 0.67 | 1.00 | **0.80** | ❌ | 0.40, not gated |
+
+523 cases, 0 errors, 37 minutes, off-peak. DeepSeek $0.20 by its balance; Jev's was not read.
+The gain comes from the labels, not from a change to triage.
+
+- **billing** finds all 8 of its tickets and takes 4 of others: g207 and g215 (reserved
+  capacity), g239 (a Marketplace code for the billing team) and g584 (a charge for an unused
+  address, labelled `network`).
+- **storage** finds all 7 and takes 3: g210, g319 and g603. With 7 cases, 2 would pass.
+- **access** has the most misses (19): 9 went to `platform`, 7 to `security`, 2 to `compute`, 1
+  to `storage`.
+
+---
+
 ## 2026-12-23 (2): classification on the fixed pipeline (ADR-0080)
 
 **Verdict:** the gate still fails, narrowly: compute 0.83 and storage 0.82 against 0.85. Every

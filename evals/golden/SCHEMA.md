@@ -96,6 +96,21 @@ malware protection) is `security` (`category.v2`), so 22 of those moves
 were undone. The category is the `category` field of the ticket's line in
 `kb_covered_drafted.jsonl`; IDs, texts and branches did not change.
 
+**19 more carry one since 2026-12-24** (approved by the owner). When the
+category set changed (2026-11-30), the 114 classification tickets labelled
+`hardware` became `compute` (104), `storage` (7) and `billing` (3) by their
+page, so a CloudWatch or pricing question about a server stayed `compute`.
+Two reviewer subagents labelled all 114 blind, from the ticket text and the
+descriptions in `categories/0006` only. They agreed on 112. On 19 of those
+the label changed: 6 to `platform` (g192, g206, g245, g249, g272, g279), 5
+to `billing` (g208, g220, g267, g275, g606), 3 to `network` (g224, g237,
+g590), 2 to `access` (g597, g614), g225 to `storage`, g233 to `security`
+and g603 from `storage` to `compute`. Both reviewers were sure of 7 of the
+19. They split on g026 and g032 (`compute` or `network`); the owner kept
+`compute`. Limits: both reviewers are the same model, the review was
+prompted by Jev's misses on `compute`, and the other categories' labels
+were not reviewed again.
+
 **Acceptable pages were chosen by the reviewer subagents, not by people**
 (the user's decision, 2026-10-11): where another page resolves a ticket as
 well, the reviewer named it and it went into `acceptable_kb_slugs`. This
