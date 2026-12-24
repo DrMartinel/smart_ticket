@@ -2,7 +2,8 @@
 The category classifier (ADR-0017), ClassifyCategoryNode's provider: Jev
 answers one choice question per ticket, which of the categories core-api
 sent it is (ADR-0049). Its choice is the ticket's category; the LLM proposes
-none (propose.v8).
+none (propose.v8). One yes/no question per category then scores the extra
+tags a ticket may carry beside it (ADR-0080).
 
 The state is the masked ticket and, when the ticket has one, the title of
 the KB page that answers it. Never the page's text: how to fix a problem
@@ -12,17 +13,15 @@ the text Jev's choice followed them (evals/HISTORY.md 2026-10-04 (5)).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
-from ai_engine.core.prompts import CATEGORY_QUESTION
+from ai_engine.core.prompts import CATEGORY_QUESTION, CATEGORY_TAG_QUESTION
 from ai_engine.core.providers import clients
 from ai_engine.graph.ticket import CategoryOption
 
 # The key the question and its answer travel under. Not sent to the model.
 _QUESTION_ID = "category"
-TAG_SCORE_THRESHOLD = 0.65
-MAX_TAGS_PER_TICKET = 3
 
 
 class CategoryChoice(NamedTuple):
@@ -44,30 +43,42 @@ def category_question(categories: Sequence[CategoryOption]) -> dict[str, Any]:
     }
 
 
-def tag_noul_questions(tags: Sequence[CategoryOption]) -> dict[str, dict[str, Any]]:
-    """One independent yes/no (`noul`) question per active tag for multi-label scoring."""
+def tag_questions(categories: Sequence[CategoryOption]) -> dict[str, dict[str, Any]]:
+    """The versioned yes/no question, once per category."""
     return {
-        t.slug: {
-            "type": "noul",
-            "instructions": (
-                f"Does this support ticket require actionable work or handling specifically "
-                f"within the `{t.slug}` tag? Score high (>= 0.65) only when `{t.slug}` has direct "
-                f"actionable involvement; score low when `{t.slug}` is absent or mentioned only "
-                f"incidentally. `page`, if present, is the title of the knowledge-base page that answers the ticket."
-            ),
-            "criteria": {
-                "tag": t.slug,
-                "what": t.description,
-            },
+        c.slug: {
+            "type": CATEGORY_TAG_QUESTION["type"],
+            "instructions": CATEGORY_TAG_QUESTION["instructions"].format(tag=c.slug),
+            "criteria": {"tag": c.slug, "what": c.description},
         }
-        for t in tags
+        for c in categories
     }
 
 
+def ticket_tags(
+    choice: CategoryChoice, scores: Mapping[str, float], *, min_score: float, max_tags: int
+) -> list[TagScore]:
+    """The chosen category, then the other categories scored at least `min_score`, best first,
+    `max_tags` in all."""
+    extras = sorted(
+        (TagScore(s, score) for s, score in scores.items() if s != choice.category),
+        key=lambda t: (-t.score, t.slug),
+    )
+    kept = [t for t in extras if t.score >= min_score]
+    return [TagScore(choice.category, choice.confidence), *kept][:max_tags]
+
+
+def jev_state(subject: str, body: str, page_title: str | None) -> dict[str, Any]:
+    """What Jev reads about a ticket."""
+    state: dict[str, Any] = {"ticket": {"subject": subject, "body": body}}
+    if page_title is not None:
+        state["page"] = {"title": page_title}
+    return state
+
+
 class JevCategoryClassifier:
-    """One `POST /systemone` per ticket through `clients.jev`, no retries: a
-    failed call fails the run, and core-api sends the ticket to a human as
-    `ai_engine_unavailable`. Stateless."""
+    """Asks Jev through `clients.jev`, no retries: a failed call fails the run,
+    and core-api sends the ticket to a human as `ai_engine_unavailable`. Stateless."""
 
     def classify(
         self,
@@ -79,35 +90,22 @@ class JevCategoryClassifier:
     ) -> CategoryChoice:
         """Raises on any failure, and on a choice that is not one of `categories`."""
 
-        state: dict[str, Any] = {"ticket": {"subject": subject, "body": body}}
-        if page_title is not None:
-            state["page"] = {"title": page_title}
-        answer = clients.jev.choose(state, _QUESTION_ID, category_question(categories))
+        answer = clients.jev.choose(
+            jev_state(subject, body, page_title), _QUESTION_ID, category_question(categories)
+        )
         return CategoryChoice(answer.choice, answer.confidence)
 
-    def classify_tags(
+    def score_tags(
         self,
         *,
         subject: str,
         body: str,
         page_title: str | None,
         categories: Sequence[CategoryOption],
-        threshold: float = TAG_SCORE_THRESHOLD,
-        max_tags: int = MAX_TAGS_PER_TICKET,
-    ) -> tuple[list[TagScore], dict[str, float]]:
-        """Score every active tag independently (`noul`) in one `/systemone` request."""
-        if not categories:
-            return [], {}
-        state: dict[str, Any] = {"ticket": {"subject": subject, "body": body}}
-        if page_title is not None:
-            state["page"] = {"title": page_title}
-        scores = clients.jev.ask_many(state, tag_noul_questions(categories))
-        ranked = sorted(
-            (TagScore(slug, float(score)) for slug, score in scores.items()),
-            key=lambda item: (-item.score, item.slug),
-        )
-        matched = [item for item in ranked if item.score >= threshold][:max_tags]
-        return matched, scores
+    ) -> dict[str, float]:
+        """Each category's yes/no score, from one request. Raises on any failure."""
+
+        return clients.jev.ask_many(jev_state(subject, body, page_title), tag_questions(categories))
 
 
 # --- The classifier, built once when this module is imported (no I/O) --------

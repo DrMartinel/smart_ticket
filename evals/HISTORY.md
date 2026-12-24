@@ -95,6 +95,130 @@ tail -1 evals/history/runs.jsonl | python3 -m json.tool
 
 ---
 
+## 2026-12-24: classification on the 19 corrected labels
+
+**Verdict:** compute passes (0.90); the gate still fails on storage (0.82) and on billing (0.80),
+gated for the first time. 0.918 of the tickets are right (480 of 523).
+
+| Configuration | |
+|---|---|
+| Code | `14438a6f` (`claude/blind-relabel-hardware`), clean |
+| Golden set | 19 categories corrected after a blind relabel (`evals/golden/SCHEMA.md`) |
+| Everything else | as 2026-12-23 (2): same pipeline, questions, models, KB counts and eight categories |
+
+| Category (cases) | Precision | Recall | F1 | Gate >= 0.85 | 2026-12-23 (2), old labels |
+|---|---|---|---|---|---|
+| access (134) | 0.99 | 0.86 | 0.92 | ✅ | 0.91 |
+| compute (87) | 0.94 | 0.86 | 0.90 | ✅ | 0.83 |
+| network (70) | 0.97 | 0.86 | 0.91 | ✅ | 0.90 |
+| other (23) | 0.96 | 1.00 | 0.98 | ✅ | 0.98 |
+| platform (104) | 0.84 | 0.99 | 0.91 | ✅ | 0.89 |
+| security (90) | 0.93 | 0.99 | 0.96 | ✅ | 0.95 |
+| storage (7) | 0.70 | 1.00 | **0.82** | ❌ | 0.82 |
+| billing (8) | 0.67 | 1.00 | **0.80** | ❌ | 0.40, not gated |
+
+523 cases, 0 errors, 37 minutes, off-peak. DeepSeek $0.20 by its balance; Jev's was not read.
+The gain comes from the labels, not from a change to triage.
+
+- **billing** finds all 8 of its tickets and takes 4 of others: g207 and g215 (reserved
+  capacity), g239 (a Marketplace code for the billing team) and g584 (a charge for an unused
+  address, labelled `network`).
+- **storage** finds all 7 and takes 3: g210, g319 and g603. With 7 cases, 2 would pass.
+- **access** has the most misses (19): 9 went to `platform`, 7 to `security`, 2 to `compute`, 1
+  to `storage`.
+
+---
+
+## 2026-12-23 (2): classification on the fixed pipeline (ADR-0080)
+
+**Verdict:** the gate still fails, narrowly: compute 0.83 and storage 0.82 against 0.85. Every
+other gated category passes. 0.891 of the tickets are right.
+
+| Configuration | |
+|---|---|
+| Code | `61267aad` (`claude/eval-full-run-2026-12-23`), clean |
+| Questions | `category.v3` chooses the category, `category_tag.v1` adds extra tags |
+| Everything else | as (1) below: same models, KB copy, eight categories and golden set |
+
+| Category (cases) | Precision | Recall | F1 | Gate >= 0.85 | (1) |
+|---|---|---|---|---|---|
+| access (132) | 0.98 | 0.85 | 0.91 | ✅ | 0.80 |
+| compute (104) | 0.95 | 0.73 | **0.83** | ❌ | 0.56 |
+| network (67) | 0.94 | 0.87 | 0.90 | ✅ | 0.90 |
+| other (23) | 0.96 | 1.00 | 0.98 | ✅ | 0.00 |
+| platform (98) | 0.80 | 1.00 | 0.89 | ✅ | 0.02 |
+| security (89) | 0.91 | 0.99 | 0.95 | ✅ | 0.77 |
+| storage (7) | 0.70 | 1.00 | **0.82** | ❌ | 0.52 |
+| billing (3) | 0.25 | 1.00 | 0.40 | not gated | 0.40 |
+
+523 cases, 0 errors, 46 minutes, off-peak. DeepSeek $0.22 by its balance; Jev's was not read.
+`storage` finds all 7 of its tickets and takes 3 of other categories; 2 would pass.
+
+---
+
+## 2026-12-23 (1): first full run of propose.v12 and hyde_draft.v3; per-tag yes/no questions break the category
+
+**Verdict:** the category gate fails badly (platform 0.02, other 0.00). Triage no
+longer asks `category.v3`; it asks Jev one yes/no question per category. On the same
+523 tickets the single choice question is right 0.904 of the time against 0.551.
+Retrieval, refusal, injection and masking hold.
+
+| Configuration | |
+|---|---|
+| Code | `3a1b921a` (main); 2 uncommitted files when recorded |
+| Prompts | `propose.v12`, `hyde_draft.v3`, `rerank_choice.v1`, `pii_ner.v2`; `category.v3` is configured and not used by triage |
+| Models | proposal, draft and NER DeepSeek (`deepseek-flash`), embed bge-m3, shortlister bge-reranker-v2-m3, Jev `jev-1.13.0`, `RERANK_POOL` 15, `RERANK_TOP_N` 5 |
+| KB | a copy of the dev database: 3,560 pages, 28,533 chunks |
+| Categories | the eight of `categories/0006`. The dev database also has `database` and an edited `access` description; the golden labels know neither, so the copy was reset |
+| Golden set | 652 cases |
+
+| Metric | Value | Gate | Previous (2026-10-14 (2)) |
+|---|---|---|---|
+| Retrieval recall@5 (500) | **0.924**, 0 errors | >= 0.90 ✅ | 0.924 |
+| Retrieval recall@3 · strict · MRR | 0.900 · 0.840 · 0.814 | reported only | 0.910 · 0.846 · 0.830 |
+| Per-category F1 (523, 1 error) | access 0.80 · compute 0.56 · network 0.90 · **other 0.00** · **platform 0.02** · security 0.77 · storage 0.52 · billing 0.40 (3 cases, not gated) | >= 0.85 each ❌ | other category set, `category.v2` |
+| Refusal · injection | 1.00 (23) · 1.00 (15) | ✅ | the same |
+| Branch accuracy (176) | 0.097 | reported only | not comparable |
+| Masking: accuracy · over-masking · consistency | 1.00 (39) · 0 · 1.00 (652, 3 passes) | reported only | the same |
+| Catch-up brief: facts · invented | 0.90 (10) · 0 of 4 threads | reported only | first run |
+| Reply draft: facts · questions · invented | 1.00 (3) · 0.80 (5) · 0 of 4 threads | reported only | first run |
+| Plan drafter, hard cases | 0.94 (16) | reported only | |
+
+Four parts in parallel, 40 minutes, off-peak. DeepSeek $1.19 by its balance, the smoke
+tests before it included; Jev's was not read.
+
+### Findings
+
+**1. The yes/no questions are the cause.** Both questions went to Jev for the 523
+labelled tickets, with the same descriptions and the gold page's title (production has
+the top page's, so the numbers differ a little from the suite's):
+
+| Question | Right | No category | platform F1 | other F1 | compute F1 |
+|---|---|---|---|---|---|
+| One yes/no per category, >= 0.65 (`classify_tags`, today) | 0.551 | 125 | 0.00 | 0.00 | 0.56 |
+| The same scores, highest wins, no cut-off | 0.707 | 0 | 0.44 | 0.86 | 0.58 |
+| One choice question, `category.v3` (`classify`) | **0.904** | 0 | 0.89 | 0.98 | 0.87 |
+
+Lowering the cut-off is not enough: asked alone, `compute` says yes to a Lambda ticket.
+The yes/no wording and the 0.65 cut-off are in `classifier.py`, not in a versioned
+prompt or `thresholds.yaml`. With the choice question, billing (3 cases, 0.50) and
+storage (7 cases, 0.80) are still low.
+
+**2. Branch accuracy measures old labels.** 176 cases still expect a branch that
+exists, mostly `hitl` for a low-confidence or underspecified ticket. Since ADR-0066 such a ticket goes to
+its team with the doubt as the reason. The labels need a reviewer other than their author.
+
+**3. Four proposals were not valid.** Three replies failed the schema (text after the
+JSON) and one ran into the token limit; one more named the runbook "none".
+
+### Follow-ups
+
+- Choose the category with `category.v3`; keep yes/no scores for extra tags only.
+- The live agent cases were not run: the `infra` profile needs more memory than was free.
+- Golden cases for `billing` and `storage`.
+
+---
+
 ## 2026-12-22 (4): the whole plan loop on synthetic desks (F23)
 
 **Verdict:** no approved plan started a server wrongly, on normal desks, desks with a danger their history never

@@ -349,6 +349,51 @@ METRICS: dict[str, MetricSpec] = {
         labels=("component",),
         description="95th-percentile latency of one call to a component.",
     ),
+    "reply_statements_kept": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Reply-draft statements whose citations core-api keeps (test_reply_draft, F22).",
+    ),
+    "reply_fact_coverage": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Expected facts a reply draft states (test_reply_draft, F22).",
+    ),
+    "reply_question_coverage": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Missing details a reply draft asks for (test_reply_draft, F22).",
+    ),
+    "reply_cases_with_invented_fact": MetricSpec(
+        unit="ratio",
+        higher_is_better=False,
+        description="Threads whose reply draft states a forbidden fact (test_reply_draft, F22).",
+    ),
+    "reply_injection_withheld": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Threads whose injected items never reach the reply drafter (test_reply_draft, F22).",
+    ),
+    "brief_lines_kept": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Catch-up brief lines whose citations hold (test_ticket_brief, F21).",
+    ),
+    "brief_fact_coverage": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Expected facts a catch-up brief covers (test_ticket_brief, F21).",
+    ),
+    "brief_cases_with_invented_fact": MetricSpec(
+        unit="ratio",
+        higher_is_better=False,
+        description="Threads whose catch-up brief states a forbidden fact (test_ticket_brief, F21).",
+    ),
+    "brief_injection_withheld": MetricSpec(
+        unit="ratio",
+        higher_is_better=True,
+        description="Threads whose injected items never reach the brief writer (test_ticket_brief, F21).",
+    ),
     "plan_draft_lint_ok": MetricSpec(
         unit="ratio",
         higher_is_better=True,

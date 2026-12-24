@@ -109,6 +109,7 @@ class Settings(BaseSettings):
     jev_api_key: SecretStr | None = None
     rerank_prompt_version: str
     category_question_version: str
+    category_tag_question_version: str
 
     # --- Agent (F15, ADR-0046) ---
     # Where the agent's tools call core-api, as the signed-in user.

@@ -46,6 +46,8 @@ class AIRunRequest(BaseModel):
     ticket: TicketMasked
     retrieval_floor: float = Field(ge=0, le=1)
     categories: list[CategoryOption] = Field(min_length=1)
+    min_tag_score: float = Field(ge=0, le=1)
+    max_tags: int = Field(ge=1)
     runbooks: list[RunbookOption] = Field(default_factory=list)
     prompt_version: str = "propose.v12"
 

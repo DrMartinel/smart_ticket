@@ -736,7 +736,7 @@ function TagsPageInner() {
                 </Labeled>
                 {canDefine && (
                   <>
-                    <Labeled label="What it covers" required hint="Jev scores this independently on every ticket (>= 0.65).">
+                    <Labeled label="What it covers" required hint="Jev reads this on every ticket: to choose its category, and to decide whether to add this as an extra tag.">
                       <Textarea
                         rows={6}
                         value={draft.description}
@@ -1162,7 +1162,7 @@ function EvalComparisonTable({ baseline, suggested }: { baseline: EvalMetricsOut
           <TableHead className="text-right">Micro F1</TableHead>
           <TableHead className="text-right">Stolen / Missed</TableHead>
           <TableHead className="text-right">Overlaps</TableHead>
-          <TableHead className="text-right">Score ≥ 0.65</TableHead>
+          <TableHead className="text-right">Sure of category</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>

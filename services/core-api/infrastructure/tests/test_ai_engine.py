@@ -103,6 +103,11 @@ def test_analyze_posts_the_masked_ticket_and_retrieval_floor(serve_ai_engine, se
     body = json.loads(request.content)
     assert body["ticket"]["subject_masked"] == "May in bi ket giay"
     assert body["retrieval_floor"] == settings.THRESHOLDS.retrieval_floor
+    classification = settings.THRESHOLDS.classification
+    assert (body["min_tag_score"], body["max_tags"]) == (
+        classification.min_tag_score,
+        classification.max_tags,
+    )
     assert body["categories"] == [{"slug": "network", "description": "Connectivity."}]
 
 
