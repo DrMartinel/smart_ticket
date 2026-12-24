@@ -2320,6 +2320,7 @@ export interface RunbookOut {
   executor: string;
   config: Record<string, unknown>;
   required_fields: string[];
+  run_fields: string[];
   target_rule: string;
   risk: string;
   is_active: boolean;
@@ -2365,9 +2366,15 @@ export interface RunbookPanelOut {
   executions: RunbookExecutionOut[];
 }
 
+export interface LinkedServerOut {
+  resource_id: string;
+  name: string;
+}
+
 export interface TicketRunbooksOut {
   catalog: RunbookOut[];
   executions: RunbookExecutionOut[];
+  servers: LinkedServerOut[];
 }
 
 export interface ExecuteIn {

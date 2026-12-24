@@ -10,8 +10,6 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
-from apps.itsm_mock.clients.executors import EXECUTORS, RunbookError, RunbookRefusal
-from apps.itsm_mock.models import ExecutorKind
 from apps.plans.domain.beliefs import ResourceBeliefs
 from apps.plans.domain.replay import Case, split
 from apps.plans.domain.selection import PlanSpec
@@ -251,12 +249,6 @@ def test_an_approved_cloud_runbook_is_never_offered_to_triage(runbook):
 
     assert runbook.approved_at is not None
     assert runbook.code not in [r.code for r in runnable_runbooks()]
-
-
-def test_a_cloud_runbook_cannot_be_run_by_a_person():
-    with pytest.raises(RunbookError) as refused:
-        EXECUTORS[ExecutorKind.INFRA].check_payload({"change": "start"}, {})
-    assert refused.value.code is RunbookRefusal.PLAN_ONLY
 
 
 # ── the offline loop ──

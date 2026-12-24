@@ -252,6 +252,19 @@ class CategoryCueTemplate(BaseModel):
         ]
 
 
+class TicketResourceQuerySet(models.QuerySet["TicketResource"]):
+    def servers_at_handoff(self, ticket: Ticket) -> TicketResourceQuerySet:
+        """The servers the ticket's latest finished hand-off cue run linked, in link order."""
+        latest = (
+            CueRun.objects.filter(
+                ticket=ticket, transfer__isnull=False, outcome=CueRunOutcome.DONE.value
+            )
+            .order_by("-started_at")
+            .values("pk")[:1]
+        )
+        return self.filter(run__in=latest, kind=ResourceKind.SERVER.value)
+
+
 class TicketResource(BaseModel):
     """A cloud resource a cue run linked its ticket to, and how it came to."""
 
@@ -263,6 +276,8 @@ class TicketResource(BaseModel):
     name = models.CharField(max_length=255)
     source = models.CharField(max_length=16, choices=_choices(ResourceSource))
     token = models.CharField(max_length=255, null=True, blank=True)
+
+    objects = TicketResourceQuerySet.as_manager()
 
     class Meta(BaseModel.Meta):
         db_table = "infra_ticket_resources"

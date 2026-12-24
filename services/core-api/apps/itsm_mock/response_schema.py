@@ -8,6 +8,9 @@ from typing import Any
 
 from ninja import Schema
 
+from apps.itsm_mock.clients.executors import EXECUTORS
+from apps.itsm_mock.models import ExecutorKind
+
 
 class RunbookOut(Schema):
     code: str
@@ -15,6 +18,8 @@ class RunbookOut(Schema):
     executor: str
     config: dict[str, Any]
     required_fields: list[str]
+    # Every field a run must carry: the required ones and the executor's own.
+    run_fields: list[str]
     target_rule: str
     risk: str
     is_active: bool
@@ -24,6 +29,11 @@ class RunbookOut(Schema):
     pending_change: dict[str, Any] | None
     drafted_by: str | None
     drafted_at: datetime | None
+
+    @staticmethod
+    def resolve_run_fields(obj: Any) -> list[str]:
+        needs = EXECUTORS[ExecutorKind(obj.executor)].needs(obj.config)
+        return [*obj.required_fields, *sorted(needs - set(obj.required_fields))]
 
     @staticmethod
     def resolve_runnable(obj: Any) -> bool:
@@ -96,6 +106,12 @@ class RunbookPanelOut(Schema):
     executions: list[RunbookExecutionOut]
 
 
+class LinkedServerOut(Schema):
+    resource_id: str
+    name: str
+
+
 class TicketRunbooksOut(Schema):
     catalog: list[RunbookOut]
     executions: list[RunbookExecutionOut]
+    servers: list[LinkedServerOut]

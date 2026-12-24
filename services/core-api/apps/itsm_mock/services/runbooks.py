@@ -17,6 +17,7 @@ from apps.accounts.domain.access import Access
 from apps.accounts.domain.catalog import Permission
 from apps.accounts.models import User
 from apps.audit.models import AuditLog
+from apps.infra.models import TicketResource
 from apps.itsm_mock.models import (
     CATALOG_FIELDS,
     ExecutionState,
@@ -70,9 +71,11 @@ class RunbookPanel:
 
 @dataclass
 class TicketRunbooks:
-    """Runnable catalog entries and manual executions on a ticket."""
+    """The catalog entries a viewer may run on a ticket, its manual executions, and the servers
+    a cloud runbook may run on."""
 
     catalog: list[Runbook]
+    servers: list[TicketResource]
     executions: list[RunbookExecution]
 
 
@@ -107,21 +110,33 @@ class Runbooks:
             ),
         )
 
-    def ticket_panel(self, public_id: str) -> TicketRunbooks:
+    def ticket_panel(self, public_id: str, viewer: User) -> TicketRunbooks:
         ticket = Ticket.objects.filter(public_id=public_id).first()
         if ticket is None:
             raise RunbookError(404, R.TICKET_NOT_FOUND, f"ticket {public_id!r} not found")
-        catalog = list(
-            Runbook.objects.select_related("approved_by", "drafted_by")
+        catalog = [
+            runbook
+            for runbook in Runbook.objects.select_related("approved_by", "drafted_by")
             .filter(is_active=True, approved_at__isnull=False)
             .order_by("code")
-        )
+            if self.may_operate(runbook, viewer)
+        ]
         executions = list(
             RunbookExecution.objects.filter(ticket=ticket, review_item__isnull=True).select_related(
                 "runbook", "executed_by", "approved_by", "second_approver", "resolved_by"
             )
         )
-        return TicketRunbooks(catalog=catalog, executions=executions)
+        return TicketRunbooks(
+            catalog=catalog,
+            executions=executions,
+            servers=list(TicketResource.objects.servers_at_handoff(ticket)),
+        )
+
+    @staticmethod
+    def may_operate(runbook: Runbook, person: User) -> bool:
+        """Whether `person` holds what the runbook's executor asks beside `runbooks:execute`."""
+        needed = EXECUTORS[ExecutorKind(runbook.executor)].permission
+        return needed is None or Access.of(person).holds(needed)
 
     # ── approval (ADR-0006, BR-F12-01) ──
 
@@ -174,8 +189,15 @@ class Runbooks:
             )
         return runbook
 
-    def check_payload(self, runbook: Runbook, ticket: Ticket, payload: dict[str, Any]) -> None:
-        """Required fields, the target rule (BR-F12-02) and the executor's own limits."""
+    def check_payload(
+        self, runbook: Runbook, ticket: Ticket, payload: dict[str, Any], actor: User
+    ) -> None:
+        """What `actor` may run, required fields, the target rule (BR-F12-02) and the executor's
+        own limits."""
+        if not self.may_operate(runbook, actor):
+            raise RunbookError(
+                403, R.CANNOT_OPERATE, "only someone who may change the cloud may run this runbook"
+            )
         executor = EXECUTORS[ExecutorKind(runbook.executor)]
         needed = set(runbook.required_fields) | executor.needs(runbook.config)
         missing = sorted(f for f in needed if payload.get(f) in (None, ""))
@@ -195,6 +217,7 @@ class Runbooks:
                 f"runbook {runbook.code} may only target the ticket's reporter",
             )
         executor.check_payload(runbook.config, payload)
+        executor.check_ticket(ticket, payload)
 
     # ── execution ──
 
@@ -215,7 +238,7 @@ class Runbooks:
                 raise RunbookError(404, R.REVIEW_ITEM_NOT_FOUND, "review item not found")
             decision = self.approval_of(item)
             runbook = self.runbook_of(item)
-            self.check_payload(runbook, item.ticket, payload)
+            self.check_payload(runbook, item.ticket, payload, actor)
             if RunbookExecution.objects.blocking_a_new_attempt(item).exists():
                 raise RunbookError(
                     409,
@@ -268,7 +291,7 @@ class Runbooks:
                     R.RUNBOOK_NOT_APPROVED,
                     f"runbook {runbook.code} has no manager approval",
                 )
-            self.check_payload(runbook, ticket, payload)
+            self.check_payload(runbook, ticket, payload, actor)
             if RunbookExecution.objects.blocking_a_new_manual_attempt(ticket, runbook).exists():
                 raise RunbookError(
                     409,
@@ -359,6 +382,8 @@ class Runbooks:
         runbook = execution.runbook
         if runbook is None or not runbook.is_runnable():
             return "the runbook is no longer approved or active"
+        if not self.may_operate(runbook, execution.executed_by):
+            return "the person who ran it may no longer change the cloud"
         assert runbook.approved_at is not None
         if runbook.approved_at > execution.executed_at:
             return "the runbook changed after this execution was approved"

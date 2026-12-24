@@ -73,6 +73,7 @@ class InfraChanges:
         for_a_ticket: bool,
         plan: str | None = None,
         plan_ticket: Ticket | None = None,
+        runbook: str | None = None,
     ) -> None:
         self.caller = caller
         self.scope = scope
@@ -80,11 +81,17 @@ class InfraChanges:
         self.for_a_ticket = for_a_ticket
         self.plan = plan
         self.plan_ticket = plan_ticket
+        self.runbook = runbook
 
     @classmethod
     def for_all(cls, caller: Caller) -> InfraChanges:
         """Staff changes on any project, each for an open ticket the caller works on."""
         return cls(caller, InfraScope.all(), openstack(), for_a_ticket=True)
+
+    @classmethod
+    def for_runbook(cls, caller: Caller, runbook: str) -> InfraChanges:
+        """A staff change made by running `runbook` on an open ticket the caller works on."""
+        return cls(caller, InfraScope.all(), openstack(), for_a_ticket=True, runbook=runbook)
 
     @classmethod
     def for_own(cls, caller: Caller) -> InfraChanges:
@@ -334,6 +341,7 @@ class InfraChanges:
                     "outcome": outcome.value,
                     "ticket_public_id": ticket.public_id if ticket else None,
                     **({"plan": self.plan} if self.plan else {}),
+                    **({"runbook": self.runbook} if self.runbook else {}),
                 },
                 trace_id=self.caller.trace_id,
             )

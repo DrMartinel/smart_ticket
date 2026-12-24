@@ -8,7 +8,7 @@ import { ErrorState, LoadingState } from "@/components/ui/states";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { dateTime } from "@/lib/format";
-import type { ProposedRunbookOut, RunbookExecutionOut, RunbookOut, RunbookPanelOut, TicketRunbooksOut } from "@/lib/types/generated";
+import type { LinkedServerOut, ProposedRunbookOut, RunbookExecutionOut, RunbookOut, RunbookPanelOut, TicketRunbooksOut } from "@/lib/types/generated";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,6 +43,8 @@ const REFUSAL_MSG: Record<string, string> = {
   group_not_allowed: "That group isn't on the list of groups that can be granted.",
   runbook_not_approved: "This runbook isn't enabled in the catalog.",
   not_approved: "The proposal hasn't been approved yet.",
+  server_not_linked: "That server wasn't linked to this ticket when it was handed off.",
+  runbook_cannot_operate: "You need permission to change the cloud to run this.",
   execution_exists: "This runbook already has an execution that hasn't failed.",
 };
 
@@ -56,18 +58,51 @@ function allowedGroupsOf(runbook: RunbookOut | null): string[] {
   return Array.isArray(groups) ? groups.filter((g): g is string => typeof g === "string") : [];
 }
 
+function ServerField({
+  value,
+  servers,
+  onChange,
+}: {
+  value: string;
+  servers: LinkedServerOut[];
+  onChange: (next: string) => void;
+}) {
+  if (servers.length === 0) return <p className="text-sm text-muted-foreground">No server is linked to this ticket.</p>;
+  return (
+    <label className="grid grid-cols-1 items-center gap-1.5 text-sm sm:grid-cols-[160px_1fr]">
+      <span className="text-xs">Server</span>
+      <Select value={value} onValueChange={(v) => onChange(v)}>
+        <SelectTrigger className="text-sm">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="">Choose a server…</SelectItem>
+          {servers.map((s) => (
+            <SelectItem key={s.resource_id} value={s.resource_id}>
+              {s.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </label>
+  );
+}
+
 function PayloadField({
   field,
   value,
   runbook,
+  servers = [],
   onChange,
 }: {
   field: string;
   value: string;
   runbook: RunbookOut | null;
+  servers?: LinkedServerOut[];
   onChange: (next: string) => void;
 }) {
   const allowedGroups = field === "group" ? allowedGroupsOf(runbook) : [];
+  if (field === "server_id") return <ServerField value={value} servers={servers} onChange={onChange} />;
   return (
     <label className="grid grid-cols-1 items-center gap-1.5 text-sm sm:grid-cols-[160px_1fr]">
       <span className="font-mono text-xs">
@@ -342,9 +377,11 @@ export function ManualRunbooks({
     }
     const groups = allowedGroupsOf(rb);
     const next: Record<string, string> = {};
-    for (const f of rb.required_fields) {
+    const servers = data?.servers ?? [];
+    for (const f of rb.run_fields) {
       if (f === "target_username") next[f] = reporter;
       else if (f === "group" && groups.length > 0) next[f] = groups[0];
+      else if (f === "server_id" && servers.length === 1) next[f] = servers[0].resource_id;
       else next[f] = "";
     }
     setPayload(next);
@@ -455,11 +492,12 @@ export function ManualRunbooks({
                   field={field}
                   value={payload[field]}
                   runbook={selected}
+                  servers={data.servers}
                   onChange={(next) => setPayload({ ...payload, [field]: next })}
                 />
               ))}
               <div className="flex items-center gap-2 pt-1">
-                <Button type="submit" size="sm" disabled={busy}>
+                <Button type="submit" size="sm" disabled={busy || ("server_id" in payload && !payload.server_id)}>
                   Run {selected.code}
                 </Button>
                 <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => choose("")}>

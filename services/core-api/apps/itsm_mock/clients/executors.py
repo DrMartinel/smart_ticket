@@ -16,8 +16,15 @@ from django.conf import settings
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.accounts.domain.catalog import Permission
+from apps.accounts.permissions import Caller
 from apps.core.errors import CodedError
+from apps.infra.clients.backends import BackendUnavailable
+from apps.infra.domain.vocabulary import InfraError, InfraOutcomeUnknown
+from apps.infra.models import TicketResource
+from apps.infra.services.changes import InfraChanges
 from apps.itsm_mock.models import ExecutionState, ExecutorKind, RunbookExecution
+from apps.tickets.models import Ticket
 from infrastructure.outbound import OutboundNoAnswer, OutboundRefused, OutboundUnavailable, outbound
 
 
@@ -42,7 +49,8 @@ class RunbookRefusal(StrEnum):
     BAD_CALLBACK_TOKEN = "bad_callback_token"
     RUNBOOK_EXISTS = "runbook_exists"
     ALREADY_LIVE = "already_live"
-    PLAN_ONLY = "runbook_plan_only"
+    CANNOT_OPERATE = "runbook_cannot_operate"
+    SERVER_NOT_LINKED = "server_not_linked"
 
 
 class RunbookError(CodedError):
@@ -64,6 +72,8 @@ class Executor:
     """Runs one kind of runbook."""
 
     kind: ExecutorKind
+    # What a person must hold beside `runbooks:execute` to run one.
+    permission: Permission | None = None
 
     def needs(self, config: dict[str, Any]) -> set[str]:
         """The payload fields a runbook with `config` cannot run without."""
@@ -74,6 +84,9 @@ class Executor:
 
     def check_payload(self, config: dict[str, Any], payload: dict[str, Any]) -> None:
         """Raises a RunbookError when `payload` asks for something `config` doesn't allow."""
+
+    def check_ticket(self, ticket: Ticket, payload: dict[str, Any]) -> None:
+        """Raises a RunbookError when `payload` names something `ticket` isn't about."""
 
     def run(self, execution: RunbookExecution) -> Outcome:
         raise NotImplementedError
@@ -342,25 +355,45 @@ PLAN_CHANGES = frozenset({"start"})
 
 
 class InfraExecutor(Executor):
-    """A cloud change that only a live runbook plan sends (ADR-0079); a person makes the same
-    change from the ticket's cloud page."""
+    """A cloud change staff make on a server their ticket's hand-off linked (ADR-0083); a live
+    runbook plan sends the same change through its own intention (ADR-0079)."""
 
     kind = ExecutorKind.INFRA
+    permission = Permission.INFRA_OPERATE
+
+    def needs(self, config: dict[str, Any]) -> set[str]:
+        return {"server_id"}
 
     def config_errors(self, config: dict[str, Any]) -> list[str]:
         if config.get("change") not in PLAN_CHANGES:
             return [f"config.change must be one of {sorted(PLAN_CHANGES)}"]
         return []
 
-    def check_payload(self, config: dict[str, Any], payload: dict[str, Any]) -> None:
-        raise RunbookError(
-            409,
-            RunbookRefusal.PLAN_ONLY,
-            "a cloud runbook runs only through a live plan; make the change from the ticket",
-        )
+    def check_ticket(self, ticket: Ticket, payload: dict[str, Any]) -> None:
+        linked = [s.resource_id for s in TicketResource.objects.servers_at_handoff(ticket)]
+        if payload.get("server_id") not in linked:
+            raise RunbookError(
+                422,
+                RunbookRefusal.SERVER_NOT_LINKED,
+                "the runbook may only run on a server linked when the ticket was handed off",
+            )
 
     def run(self, execution: RunbookExecution) -> Outcome:
-        return Outcome(ExecutionState.FAILED, error="a cloud runbook runs only through a plan")
+        """Sends the change once, in the name of the person who ran the runbook."""
+        assert execution.runbook is not None
+        errors = self.config_errors(execution.runbook.config)
+        if errors:
+            return Outcome(ExecutionState.FAILED, error="; ".join(errors))
+        server_id = execution.executed_payload["server_id"]
+        caller = Caller(user=execution.executed_by, route="runbooks.run", method="TASK")
+        try:
+            changes = InfraChanges.for_runbook(caller, execution.runbook_code)
+            changes.start(server_id, execution.ticket.public_id)
+        except InfraOutcomeUnknown as e:
+            return Outcome(ExecutionState.UNKNOWN, external_ref=server_id, error=e.message)
+        except (InfraError, BackendUnavailable) as e:
+            return Outcome(ExecutionState.FAILED, external_ref=server_id, error=str(e))
+        return Outcome(ExecutionState.SUCCEEDED, external_ref=server_id)
 
 
 EXECUTORS: dict[ExecutorKind, Executor] = {

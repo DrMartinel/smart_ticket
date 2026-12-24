@@ -169,15 +169,19 @@ class RunbookReports:
         itself = PlanIntention.objects.filter(
             mode=IntentionMode.LIVE.value, created_at__gte=window[0], created_at__lt=window[1]
         ).values_list("plan__runbook__code", "created_at", "state")
-        hand = AuditLog.objects.filter(
-            event="infra_change",
-            actor_type="human",
-            ticket_id__isnull=False,
-            payload__outcome="done",
-            payload__change__in=list(by_change),
-            occurred_at__gte=window[0],
-            occurred_at__lt=window[1],
-        ).values_list("payload__change", "occurred_at")
+        hand = (
+            AuditLog.objects.filter(
+                event="infra_change",
+                actor_type="human",
+                ticket_id__isnull=False,
+                payload__outcome="done",
+                payload__change__in=list(by_change),
+                occurred_at__gte=window[0],
+                occurred_at__lt=window[1],
+            )
+            .exclude(payload__has_key="runbook")
+            .values_list("payload__change", "occurred_at")
+        )
         return [
             *(Fix(code, at, FixedBy.STAFF, state) for code, at, state in staff),
             *(Fix(code, at, FixedBy.ITSELF, state) for code, at, state in itself),

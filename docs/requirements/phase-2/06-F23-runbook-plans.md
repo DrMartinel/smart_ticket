@@ -10,9 +10,9 @@ ADR-0051 (flags).
 `claude/belief-edge-system-arch-1c98c0`; checked live on cloud-sim and in the console, and the drafter's first eval
 has run (TODO 48).
 
-**Accepted change, not built:** [ADR-0083](../../adr/0083-a-plan-is-drafted-from-the-tickets-its-runbook-ran-on.md)
-(2026-12-24). Text marked *(ADR-0083)* describes the change; until it is built, the code still seeds a plan, needs the
-customer's tick and sees a stop for 120 minutes.
+**Accepted change, partly built:** [ADR-0083](../../adr/0083-a-plan-is-drafted-from-the-tickets-its-runbook-ran-on.md)
+(2026-12-24). Text marked *(ADR-0083)* describes the change. Built: staff runs of cloud runbooks (BR-F23-23). Until the rest is, the
+code still seeds a plan, learns from every start staff made, needs the customer's tick and sees a stop for 120 minutes.
 
 ## a. Problem & goal
 
@@ -282,7 +282,7 @@ only runbook runs count as history, never a start made from the cloud page.
 
 ## n. Build order
 
-ADR-0083: (a) staff runs of cloud runbooks; (b) the `server.power` cue and its guard; (c) the first hand-off guard, then the tick's
+ADR-0083: (a) staff runs of cloud runbooks (built 2026-12-24); (b) the `server.power` cue and its guard; (c) the first hand-off guard, then the tick's
 removal and the retirement of old versions, in one change; (d) history from executions; (e) the offer on the runbook's page, and the seed's removal.
 The first build's order:
 

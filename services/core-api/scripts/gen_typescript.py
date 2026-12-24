@@ -268,6 +268,7 @@ MODELS = [
     "RunbookOut",
     "RunbookExecutionOut",
     "RunbookPanelOut",
+    "LinkedServerOut",
     "TicketRunbooksOut",
     "ExecuteIn",
     "ExecutionResolveIn",

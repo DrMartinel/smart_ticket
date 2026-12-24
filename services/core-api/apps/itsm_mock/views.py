@@ -61,7 +61,7 @@ def activate_runbook(request: AuthedRequest, code: str) -> Runbook:
 def ticket_runbooks(request: AuthedRequest, public_id: str) -> TicketRunbooks:
     ticket = get_object_or_404(Ticket, public_id=public_id)
     request.auth.require_covering(Permission.TICKETS_READ, ticket)
-    return runbooks.ticket_panel(public_id)
+    return runbooks.ticket_panel(public_id, request.auth.user)
 
 
 @router.post(

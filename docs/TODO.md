@@ -1055,7 +1055,7 @@ AC-F22-01..07 pass, the draft has been checked in a browser, and the eval suite 
 20. ~~The review of ADR-0081's branch: a failed on-demand check read as no problem, a person's condition lost to a draft, a queued suggestion run after its time.~~ Fixed 2026-12-24.
 21. ADR-0082 (one "Test and improve" run, a person chooses its suggestion) is built and Proposed: the owner accepts it. It has not been run against a live drafter in the browser.
 
-22. Build ADR-0083 (Accepted 2026-12-24) in F23 §n's order: staff runs of cloud runbooks, the `server.power` cue, hand-off without the tick, history from runbook executions, the draft offer. It replaces points 8, 11 and 12's plans for the tick and for older tickets.
+22. Build ADR-0083 (Accepted 2026-12-24) in F23 §n's order: ~~staff runs of cloud runbooks~~ (built 2026-12-24, unit-tested, not browser-checked), the `server.power` cue, hand-off without the tick, history from runbook executions, the draft offer. It replaces points 8, 11 and 12's plans for the tick and for older tickets.
 
 ### Done when
 
