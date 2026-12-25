@@ -163,6 +163,14 @@ class Readiness:
     wrong_needed: int
     # Whether the older tickets hold a right start to learn conditions from.
     can_suggest: bool
+    # Real tickets a run of the runbook was the right fix on, and how many a first draft needs.
+    runs: int
+    runs_needed: int
+    has_plan: bool
+
+    @property
+    def can_draft(self) -> bool:
+        return not self.has_plan and self.runs >= self.runs_needed
 
     @property
     def can_test(self) -> bool:
@@ -192,6 +200,7 @@ class PlanRefusal(StrEnum):
     REASON_REQUIRED = "plan_reason_required"
     RUNBOOK_INVALID = "plan_runbook_invalid"
     LOOP_RUNNING = "plan_loop_running"
+    FEW_RUNS = "plan_few_runs"
     LOOP_NOT_DONE = "plan_loop_not_done"
     NO_SUGGESTION = "plan_no_suggestion"
     CHANGED = "plan_changed"

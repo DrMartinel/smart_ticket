@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-044"
+version: "CR-2026-045"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 retrieval:
@@ -506,6 +506,9 @@ plans:
   # the same kind of value for every belief: what history never showed waits
   # for a person.
   min_covered_starts: 5          # 🔧 assumption
+  # A runbook with no plan offers a first draft once this many of its runs on
+  # real tickets were the right fix (ADR-0083).
+  min_runs_to_draft: 25          # 🔧 assumption
   max_predicates: 8
   # The offline loop: at most max_rounds revisions; the newest holdout_fraction
   # of real cases is the holdout, the next validation_fraction validation; it

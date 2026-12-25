@@ -53,6 +53,8 @@ const PATTERNS_VI: Array<[RegExp, (...args: string[]) => string]> = [
   ],
   [/^Its suggestion became version (\d+)$/, (_, n) => `Gợi ý đã thành phiên bản ${n}`],
   [/^The last suggestion became version (\d+)$/, (_, n) => `Gợi ý gần nhất đã thành phiên bản ${n}`],
+  [/^Drafting a plan, attempt (\d+) of (\d+)$/, (_, a, b) => `Đang soạn kế hoạch, lần ${a} / ${b}`],
+  [/^Learned from (\d+) tickets$/, (_, n) => `Học từ ${n} đơn`],
   [/^Looking for better conditions, attempt (\d+) of (\d+)$/, (_, a, b) => `Đang tìm điều kiện tốt hơn, lần ${a} / ${b}`],
   [/^One added condition avoids (\d+) mistakes?$/, (_, n) => `Thêm một điều kiện tránh được ${n} lần làm sai`],
   [/^The suggestion avoids (\d+) mistakes?$/, (_, n) => `Gợi ý tránh được ${n} lần làm sai`],

@@ -11,6 +11,7 @@ import type { PlanCatalogOut, PlanIntentionOut, PlanLoopRunOut, PlanOut, PlanRea
 import { groupPlans, isFinished, needsPerson, planName, refusal, type Predicate } from "@/lib/plans";
 import { P, can } from "@/lib/permissions";
 import { ContextBuilder } from "@/components/plans/ContextBuilder";
+import { DraftOffer } from "@/components/plans/DraftOffer";
 import { PlanActivity, type ActivityFilter } from "@/components/plans/PlanActivity";
 import { PlanCard, type PlanAction } from "@/components/plans/PlanCard";
 import { TryIt } from "@/components/plans/TryIt";
@@ -103,7 +104,7 @@ export function RunbookWorkspace({
   const [plans, setPlans] = useState<PlanOut[] | null>(null);
   const [intentions, setIntentions] = useState<PlanIntentionOut[]>([]);
   const [loops, setLoops] = useState<PlanLoopRunOut[]>([]);
-  const [readiness, setReadiness] = useState<PlanReadinessOut[]>([]);
+  const [readiness, setReadiness] = useState<PlanReadinessOut[] | null>(null);
   const [catalog, setCatalog] = useState<PlanCatalogOut | null>(null);
   const [editing, setEditing] = useState<{ open: boolean; plan: PlanOut; context: Predicate[]; reason: string } | null>(null);
   const [asking, setAsking] = useState<{ open: boolean; plan: PlanOut; action: PlanAction; reason: string } | null>(null);
@@ -275,7 +276,7 @@ export function RunbookWorkspace({
     if (use && test) void sendTest(run.code, pick);
     else void send(pick, use ? "Saved as a draft" : "You kept your conditions");
   };
-  const ready = readiness.find((r) => r.runbook === code) ?? null;
+  const ready = readiness?.find((r) => r.runbook === code) ?? null;
   const shownDetails = details && groups.find((g) => g.code === details.code);
 
   const canStopAll =
@@ -287,14 +288,16 @@ export function RunbookWorkspace({
     ) : (
       <LoadingState rows={4} label="Loading the plan" />
     );
-  if (groups.length === 0) return <>{settings}</>;
+  // Only a runbook whose fix core-api can check gets a plan.
+  const canHavePlan = (catalog?.runbooks.includes(code) ?? false) && (readiness === null || ready !== null);
+  if (groups.length === 0 && !canHavePlan) return <>{settings}</>;
 
   return (
     <div>
       <Tabs
         tabs={[
           { key: "plan", label: "Automation" },
-          { key: "activity", label: "Activity", count: waiting },
+          ...(groups.length > 0 ? [{ key: "activity" as const, label: "Activity", count: waiting }] : []),
           { key: "settings", label: "Settings" },
         ]}
         value={tab}
@@ -327,6 +330,15 @@ export function RunbookWorkspace({
         </div>
       )}
 
+      {groups.length === 0 && (
+        <DraftOffer
+          readiness={ready}
+          run={loops.find((l) => l.runbook === code) ?? null}
+          manager={rights.manager}
+          busy={busy}
+          onDraft={() => void send(() => api.post("/api/plans/loops/draft", { runbook: code }), "The draft has started")}
+        />
+      )}
       {groups.map((g) => (
         <PlanCard
           key={g.code}

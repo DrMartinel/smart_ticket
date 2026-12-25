@@ -56,6 +56,7 @@ ADDED_SINCE_SNAPSHOT: dict[str, Permission] = {
     "POST /api/plans/{code}/versions/{version}/take-over": Permission.RUNBOOKS_EXECUTE,
     "GET /api/plans/intentions": Permission.RUNBOOKS_CATALOG_READ,
     "POST /api/plans/loops": Permission.RUNBOOKS_CATALOG_MANAGE,
+    "POST /api/plans/loops/draft": Permission.RUNBOOKS_CATALOG_MANAGE,
     "GET /api/plans/loops": Permission.RUNBOOKS_CATALOG_READ,
     "GET /api/plans/loops/{run_id}": Permission.RUNBOOKS_CATALOG_READ,
     "POST /api/plans/loops/{run_id}/choose": Permission.RUNBOOKS_CATALOG_MANAGE,

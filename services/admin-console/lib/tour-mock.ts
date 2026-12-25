@@ -1486,6 +1486,7 @@ function buildPlanRun(startedAt: number, username: string): PlanLoopRunOut {
     id: "sample-run",
     code: "start_stopped_server",
     goal: "server_running",
+    runbook: "RB-START-SERVER",
     state: done ? "done" : "running",
     stop: done ? "no_gain" : "",
     dataset_counts: {},
@@ -1519,6 +1520,9 @@ const PLAN_READINESS: PlanReadinessOut[] = [
     wrong_needed: 10,
     can_test: true,
     can_suggest: true,
+    runs: 31,
+    runs_needed: 25,
+    can_draft: false,
   },
 ];
 

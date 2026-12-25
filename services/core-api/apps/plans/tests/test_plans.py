@@ -253,13 +253,27 @@ def test_an_approved_cloud_runbook_is_never_offered_to_triage(runbook):
 # ── the offline loop ──
 
 
-def loop_run(manager_user, base: list | None = None) -> PlanLoopRun:
+def first_version() -> Plan:
+    """Version 1 of the plan under test, in draft."""
     from apps.itsm_mock.models import Runbook
 
+    return Plan.objects.get_or_create(
+        code="start_stopped_server",
+        version=1,
+        defaults={
+            "goal": "server_running",
+            "runbook": Runbook.objects.get(code="RB-START-SERVER"),
+            "context": [HEALTHY],
+            "reason": "test",
+        },
+    )[0]
+
+
+def loop_run(manager_user, base: list | None = None) -> PlanLoopRun:
     return PlanLoopRun.objects.create(
         code="start_stopped_server",
         goal="server_running",
-        runbook=Runbook.objects.get(code="RB-START-SERVER"),
+        runbook=first_version().runbook,
         base_context=base or [],
         requested_by=manager_user,
         state=LoopState.RUNNING.value,
@@ -622,6 +636,7 @@ def test_a_stale_loop_run_does_not_block_the_next(manager_user, runbook, setting
 
 
 def test_a_second_loop_while_one_runs_is_refused(manager_user, runbook):
+    first_version()
     plan_loops.start(
         "start_stopped_server", Goal.SERVER_RUNNING, "RB-START-SERVER", [], manager_user
     )
@@ -648,6 +663,7 @@ def finished(manager_user, version: int | None = None) -> PlanLoopRun:
 
 def test_a_finished_run_saves_no_version_until_someone_chooses(manager_user, runbook, drafter):
     drafter([HEALTHY])
+    first_version()
     before = Plan.objects.count()
 
     run = finished(manager_user)
@@ -755,7 +771,7 @@ def test_attempts_are_stored_while_the_run_works(manager_user, runbook, serve_ai
 
 
 def test_a_run_from_a_version_reads_that_version_s_conditions(manager_user, runbook):
-    plan = plans.new_version("start_stopped_server", [HEALTHY], manager_user, "x")
+    plan = first_version()
 
     run = plan_loops.start(
         plan.code, Goal.SERVER_RUNNING, "RB-START-SERVER", [], manager_user, plan.version
@@ -798,15 +814,16 @@ def test_a_requester_cannot_read_or_change_plans(api_as, employee_user):
     assert reply.status_code == 403
 
 
-def test_a_manager_lists_the_seeded_draft(api_as, manager_user):
+def test_a_manager_lists_a_draft(api_as, manager_user):
+    first_version()
     reply = api_as(manager_user).get("/api/plans")
 
     assert reply.status_code == 200
-    seeded = [p for p in reply.json() if p["code"] == "start_stopped_server"]
-    assert seeded and seeded[0]["state"] == "draft"
+    assert [(p["code"], p["state"]) for p in reply.json()] == [("start_stopped_server", "draft")]
 
 
 def test_an_invalid_context_is_a_422_naming_each_problem(api_as, manager_user):
+    first_version()
     reply = api_as(manager_user).post(
         "/api/plans/start_stopped_server/versions",
         data={

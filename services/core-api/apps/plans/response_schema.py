@@ -54,6 +54,9 @@ class PlanReadinessOut(Schema):
     wrong_needed: int
     can_test: bool
     can_suggest: bool
+    runs: int
+    runs_needed: int
+    can_draft: bool
 
 
 class PlanOut(Schema):
@@ -179,9 +182,12 @@ class PlanLoopRunOut(Schema):
     id: uuid.UUID
     code: str
     goal: str
+    runbook: str
     state: str
     stop: str
     dataset_counts: dict[str, int]
+    # The tickets whose fix it learned from.
+    source_tickets: list[str] = []
     rounds: list[dict[str, Any]]
     best_context: list[dict[str, Any]] | None
     result_version: int | None
@@ -206,6 +212,10 @@ class PlanLoopRunOut(Schema):
     @staticmethod
     def resolve_late(obj: Any) -> bool:
         return bool(obj.is_late())
+
+    @staticmethod
+    def resolve_runbook(obj: Any) -> str:
+        return str(obj.runbook.code)
 
     @staticmethod
     def resolve_base_version(obj: Any) -> int | None:

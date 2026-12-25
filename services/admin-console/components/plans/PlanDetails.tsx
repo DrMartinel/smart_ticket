@@ -145,6 +145,15 @@ function LoopRun({ run, catalog }: { run: PlanLoopRunOut; catalog: PlanCatalogOu
         </p>
       )}
       {run.stop && <p className="mt-1 text-muted-foreground">{LOOP_STOP[run.stop] ?? run.stop}</p>}
+      {(run.source_tickets?.length ?? 0) > 0 && (
+        <Disclosure
+          showChevron
+          summaryClassName={SUMMARY}
+          summary={run.source_tickets?.length === 1 ? "Learned from 1 ticket" : `Learned from ${run.source_tickets?.length} tickets`}
+        >
+          <Tickets ids={run.source_tickets ?? []} />
+        </Disclosure>
+      )}
       <Attempts run={run} catalog={catalog} />
     </li>
   );

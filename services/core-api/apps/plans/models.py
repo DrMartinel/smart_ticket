@@ -355,6 +355,8 @@ class PlanLoopRun(BaseModel):
     )
     stop = models.CharField(max_length=20, blank=True, default="")
     dataset_counts = models.JSONField(default=dict)
+    # The public ids of the tickets whose fix it learned from.
+    source_tickets = models.JSONField(default=list)
     rounds = models.JSONField(default=list)
     best_context = models.JSONField(null=True, blank=True)
     result_plan = models.ForeignKey(

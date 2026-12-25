@@ -70,7 +70,7 @@ code{font-size:.9em}
 <h2>What happens to one ticket</h2>
 <p class="sub">This is a live plan on a good day.</p>
 <ol class="flow">
-  <li><span class="n">1</span><h3>A customer reports a stopped server</h3><p>In the chat, they tick “Let support start it for me”.</p></li>
+  <li><span class="n">1</span><h3>A customer reports a stopped server</h3><p>The chat hands their ticket to support.</p></li>
   <li><span class="n">2</span><h3>The ticket goes to a team as usual</h3><p>So a person already owns it, whatever the plan does.</p></li>
   <li><span class="n">3</span><h3>The system reads the real server</h3><p>It checks the cloud itself. It doesn't rely on what the ticket or the AI says.</p></li>
   <li><span class="n">4</span><h3>The plan checks every rule</h3><p>If one fails, or can't be checked, it does nothing.</p></li>
@@ -89,7 +89,7 @@ code{font-size:.9em}
 </div>
 <section class="card step" role="tabpanel" id="s0" aria-labelledby="t0">
   <h3>Collect tickets</h3><span class="pill ok">Starts no servers</span>
-  <dl><dt>You do</dt><dd>Solve tickets as usual. A ticket counts when the customer ticked “Let support start it for me”.</dd>
+  <dl><dt>You do</dt><dd>Solve tickets as usual. A ticket counts when you ran the runbook on it, or left the server alone.</dd>
   <dt>System does</dt><dd>Counts them on the plan, so you see how many are missing.</dd>
   <dt>Move on when</dt><dd>The newest tickets include at least 5 where a start was right and 10 where it was wrong.</dd></dl>
 </section>
@@ -116,7 +116,7 @@ code{font-size:.9em}
 <p class="sub">All three groups must pass.</p>
 <div class="grid">
   <div class="card"><h3>Safety rules</h3><p><span class="pill plain">Nobody can remove them</span></p>
-    <ul><li>The server is stopped, with no fault</li><li>The machine it runs on is up</li><li>Nobody turned it off just before</li><li>The customer named it and allowed the start</li><li>No security hold or mass incident</li><li>No plan started it in the last hour</li><li>The readings are under 15 minutes old</li></ul></div>
+    <ul><li>The server is stopped, with no fault</li><li>The machine it runs on is up</li><li>Nobody turned it off in the last 30 days</li><li>The customer named or picked it</li><li>No security hold or mass incident</li><li>No plan started it in the last hour</li><li>The readings are under 15 minutes old</li></ul></div>
   <div class="card"><h3>Your conditions</h3><p><span class="pill plain">You choose them</span></p>
     <p>Extra rules on top. Your plan has one now:</p><p><strong>Cloud services: all running, no open incident</strong></p><p>You can add others, such as <strong>Highest CPU use is at most 90%</strong> or <strong>Number of alerts is exactly 0</strong>. You type the number.</p><p>If a reading is missing, the ticket is left for a person.</p></div>
   <div class="card"><h3>Familiar cases only</h3><p><span class="pill plain">Learned from the test</span></p>
@@ -155,7 +155,7 @@ code{font-size:.9em}
 <ul class="todo">
   <li><span><span class="pill ok">Done</span></span><div><strong>Automation is switched on</strong><p>The main switch is on. With no live plan, it starts nothing.</p></div></li>
   <li><span><span class="pill warn">To do</span></span><div><strong>Turn on the “Start a stopped server” runbook</strong><p>Until then, a plan can't even watch with it. A workflow admin opens it in Admin → Settings → Runbooks and presses <strong>Turn on</strong>.</p></div></li>
-  <li><span><span class="pill warn">To do</span></span><div><strong>Collect tickets with the customer's tick</strong><p>You have 66 resolved tickets to test on. Staff started a server on 47, but none has the tick, which is newer. Expect to need about 100 with it.</p></div></li>
+  <li><span><span class="pill warn">To do</span></span><div><strong>Run the runbook from tickets</strong><p>After 25 tickets fixed this way, the runbook's page offers to draft a plan. Starts from the Cloud pages don't count.</p></div></li>
   <li><span><span class="pill plain">Later</span></span><div><strong>Press “Test and improve”</strong><p>The button appears once there are enough tickets.</p></div></li>
 </ul>
 </div>

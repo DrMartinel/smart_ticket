@@ -8,6 +8,7 @@ import StageBar from "@/components/StageBar";
 import { Conditions, SAFETY_CHECKS, SafetyChecks } from "@/components/plans/Conditions";
 import { Headline, type Now } from "@/components/plans/Headline";
 import type { DetailTab } from "@/components/plans/PlanDetails";
+import { Meters } from "@/components/plans/Meters";
 import { TestAndImprove, type TestActions } from "@/components/plans/TestAndImprove";
 import { Button } from "@/components/ui/button";
 import { Finding } from "@/components/ui/finding";
@@ -26,7 +27,6 @@ import {
   type PlanGroup,
   type PlanStage,
   type Predicate,
-  type Progress,
 } from "@/lib/plans";
 import type { PlanCatalogOut, PlanLoopRunOut, PlanOut, PlanReadinessOut } from "@/lib/types/generated";
 import { cn } from "@/lib/utils";
@@ -40,31 +40,6 @@ export interface PlanRights {
   approver: boolean;
   manager: boolean;
   operator: boolean;
-}
-
-function Meters({ items }: { items: Progress[] }) {
-  if (items.length === 0) return null;
-  return (
-    <dl className="grid gap-4 sm:grid-cols-2">
-      {items.map((m) => {
-        const full = m.done >= m.needed;
-        return (
-          <div key={m.label} className="flex flex-col gap-1.5">
-            <div className="flex items-baseline justify-between gap-3">
-              <dt className="text-sm text-muted-foreground">{m.label}</dt>
-              <dd className={cn("num text-sm font-semibold whitespace-nowrap", full && "text-ok")}>{`${m.done} / ${m.needed}`}</dd>
-            </div>
-            <span aria-hidden className="h-1.5 overflow-hidden rounded-full bg-border">
-              <span
-                className={cn("block h-full rounded-full", full ? "bg-ok" : "bg-primary")}
-                style={{ width: `${m.needed ? Math.min(100, (100 * m.done) / m.needed) : 100}%` }}
-              />
-            </span>
-          </div>
-        );
-      })}
-    </dl>
-  );
 }
 
 /** A problem that needs a press, with its button. */

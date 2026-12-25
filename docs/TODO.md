@@ -1043,19 +1043,19 @@ AC-F22-01..07 pass, the draft has been checked in a browser, and the eval suite 
 8. Approve `RB-START-SERVER` in the catalog on the dev database (Admin → Runbooks) and run the loop there once resolved tickets with handoff cues exist; until then no plan can be approved there.
 9. ~~Close the seven gaps the 2026-12-22 check found, with the safety suite (eval plan stage 1).~~ Done 2026-12-22 (ADR-0079's amendment, `apps/plans/tests/test_safety.py`). Four drafter scenarios (pd01, pd03, pd06, pd08) tested rules code now fixes and were replaced; `plan_draft.v1` scored 8/8 on the new set and the changed goal text (2026-12-22, `evals/HISTORY.md`). Decide whether `plans.min_true_fires` should rise from 5: five clean fires still allow a 45% error rate, 60 about 5%.
 10. ~~Eval plan stages 2–6.~~ Run 2026-12-22 (`evals/HISTORY.md`), on synthetic desks and the simulator. Left: someone other than their author reviews `evals/golden/plan_draft_cases_hard.jsonl`, and scenarios `plan_draft.v2` was not written against.
-11. The owner reviews ADR-0079's second amendment, first of all the reporter's tick (BR-F23-15).
-12. Real evidence: about 100 resolved tickets with the tick, then 14 real shadow days with 20 matching picks. No approval is possible on the dev database before that; older tickets carry no tick.
+11. ~~The owner reviews ADR-0079's second amendment, first of all the reporter's tick (BR-F23-15).~~ Rejected 2026-12-24: the tick is gone (ADR-0083).
+12. Real evidence: 25 tickets fixed by staff running `RB-START-SERVER` before a draft is offered (`plans.min_runs_to_draft`), then a passed final test and 14 shadow days with 20 matching picks. History starts empty: older starts were not runbook runs.
 13. Inconsistent staff block approval: with 1% stray starts about 4 of 43 synthetic desks could approve a plan, with 5% about 1 of 54. Keep `plans.min_precision` at 1.0 or say how stray starts get corrected in history.
 14. Coverage reads each belief alone: a new combination of familiar values is still acted on.
 15. ~~A plan that keeps failing, a test short of tickets, no news when watching ends, edits tried blind.~~ Done 2026-12-23 (ADR-0079's 2026-12-23 amendment). The owner reviews it, and `plans.max_failures_in_a_row` (3).
 16. A stray start by staff can't be marked as one, so it keeps counting against every later plan (point 13). Letting a manager leave a ticket out of the history needs a second person's approval, or it is a way round the floors: the owner decides.
-17. ~~A plan starts servers someone turned off on purpose.~~ Fixed 2026-12-23 for stops the ticket's changes cue shows (BR-F23-20). An older stop is still not seen: `enrichment.changes_lookback_minutes` is 120.
+17. ~~A plan starts servers someone turned off on purpose.~~ Fixed 2026-12-23 for stops the ticket's changes cue shows (BR-F23-20). Since 2026-12-25 the `server.power` cue sees one for `plans.stop_lookback_days` (30).
 18. ~~A plan with no usable past tickets is tested, fails for good, and drafts come out empty.~~ Fixed 2026-12-23 (BR-F23-21): the console shows how many tickets are missing and offers the test once they are there.
 19. Let "Test and improve" use the facts ADR-0081 added. They are `by_hand` in `beliefs.py` because showing them changes what the drafter reads: run its eval first.
 20. ~~The review of ADR-0081's branch: a failed on-demand check read as no problem, a person's condition lost to a draft, a queued suggestion run after its time.~~ Fixed 2026-12-24.
 21. ADR-0082 (one "Test and improve" run, a person chooses its suggestion) is built and Proposed: the owner accepts it. It has not been run against a live drafter in the browser.
 
-22. Build ADR-0083 (Accepted 2026-12-24) in F23 §n's order: ~~staff runs of cloud runbooks~~ (built 2026-12-24, unit-tested, not browser-checked), the `server.power` cue, hand-off without the tick, history from runbook executions, the draft offer. It replaces points 8, 11 and 12's plans for the tick and for older tickets.
+22. ~~Build ADR-0083 in F23 §n's order.~~ Built 2026-12-24..25, unit-tested. Left: check a staff run and a first draft in the browser; measure `plans.min_runs_to_draft` and `plans.stop_lookback_days`, both assumptions. `POST /api/plans` still lets a person write a version 1 by hand; the console never calls it.
 
 ### Done when
 

@@ -3022,6 +3022,9 @@ export interface PlanReadinessOut {
   wrong_needed: number;
   can_test: boolean;
   can_suggest: boolean;
+  runs: number;
+  runs_needed: number;
+  can_draft: boolean;
 }
 
 export interface PlanOut {
@@ -3084,9 +3087,11 @@ export interface PlanLoopRunOut {
   id: string;
   code: string;
   goal: string;
+  runbook: string;
   state: string;
   stop: string;
   dataset_counts: Record<string, number>;
+  source_tickets?: string[];
   rounds: Record<string, unknown>[];
   best_context: Record<string, unknown>[] | null;
   result_version: number | null;

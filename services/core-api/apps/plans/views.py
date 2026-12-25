@@ -13,6 +13,7 @@ from apps.accounts.permissions import AgentTier, AuthedRequest, SessionAuth, req
 from apps.plans.domain.vocabulary import Preview, Readiness
 from apps.plans.models import Plan, PlanIntention, PlanLoopRun
 from apps.plans.request_schema import (
+    PlanFirstDraftIn,
     PlanIn,
     PlanLoopChoiceIn,
     PlanLoopIn,
@@ -126,6 +127,12 @@ def start_plan_loop(request: AuthedRequest, payload: PlanLoopIn) -> Status[PlanL
         payload.version,
     )
     return Status(201, run)
+
+
+@router.post("/loops/draft", auth=SessionAuth(), response={201: PlanLoopRunOut})
+@require(Permission.RUNBOOKS_CATALOG_MANAGE, agent=AgentTier.NONE)
+def draft_first_plan(request: AuthedRequest, payload: PlanFirstDraftIn) -> Status[PlanLoopRun]:
+    return Status(201, plan_loops.draft(payload.runbook, request.auth.user))
 
 
 @router.post("/loops/{run_id}/choose", auth=SessionAuth(), response=PlanLoopRunOut)

@@ -10,9 +10,9 @@ ADR-0051 (flags).
 `claude/belief-edge-system-arch-1c98c0`; checked live on cloud-sim and in the console, and the drafter's first eval
 has run (TODO 48).
 
-**Accepted change, partly built:** [ADR-0083](../../adr/0083-a-plan-is-drafted-from-the-tickets-its-runbook-ran-on.md)
-(2026-12-24). Text marked *(ADR-0083)* describes the change. Built: staff runs of cloud runbooks (BR-F23-23). Until the rest is, the
-code still seeds a plan, learns from every start staff made, needs the customer's tick and sees a stop for 120 minutes.
+**Accepted change, built 2026-12-25:** [ADR-0083](../../adr/0083-a-plan-is-drafted-from-the-tickets-its-runbook-ran-on.md)
+(2026-12-24). Text marked *(ADR-0083)* describes the change. Unit-tested; not yet
+checked in a browser or run on real tickets.
 
 ## a. Problem & goal
 
@@ -123,7 +123,8 @@ flowchart LR
   succeeded *(ADR-0083)*, or a live plan made it and its goal
   check read `cleared` and no person changed that server afterwards (the customer's own change, which names no
   ticket, counts until the ticket is resolved), on a ticket never reopened; a plan's start that failed or missed its goal is a false fire.
-  A ticket whose server a person started without the runbook is left out of the replay and of the shadow record *(ADR-0083)*.
+  A ticket whose server was started without the runbook, for the ticket or for anything else while it was open, is left out of
+  the replay and of the shadow record *(ADR-0083)*.
 - **BR-F23-14** A plan acts only on a resource whose every belief has a kind of value (the value, or the range between
   two `plans` bounds) that at least `plans.min_covered_starts` correct starts had when the version was approved
   (`runbook_plans.covered`). A belief added after the approval is not checked; a `by_hand` number need only be read;
@@ -156,7 +157,8 @@ flowchart LR
   server its hand-off cues linked. The change is sent once, as that person; a lost answer ends `unknown` and is not sent again.
 - **BR-F23-24** *(ADR-0083)* A runbook that has a goal and no plan offers one once `plans.min_runs_to_draft` of its runs on
   real tickets count as the right fix (BR-F23-13). Below that its page shows the count. A person holding
-  `runbooks:catalog:manage` asks for the draft; the loop starts from no conditions, writes version 1 and records the tickets it learned from.
+  `runbooks:catalog:manage` asks for the draft (`POST /api/plans/loops/draft`; `plan_few_runs` below the count); the loop starts from no conditions, writes version 1 and records the tickets it learned from. One
+  short of tickets, or that the drafter never answered, saves nothing.
 - **BR-F23-25** *(ADR-0083)* No plan is seeded. Versions in `shadow` or `live` when the tick is removed are retired: they were
   approved on ticked tickets only.
 
@@ -282,7 +284,7 @@ only runbook runs count as history, never a start made from the cloud page.
 
 ## n. Build order
 
-ADR-0083: (a) staff runs of cloud runbooks (built 2026-12-24); (b) the `server.power` cue and its guard; (c) the first hand-off guard, then the tick's
+ADR-0083, all built by 2026-12-25: (a) staff runs of cloud runbooks (built 2026-12-24); (b) the `server.power` cue and its guard; (c) the first hand-off guard, then the tick's
 removal and the retirement of old versions, in one change; (d) history from executions; (e) the offer on the runbook's page, and the seed's removal.
 The first build's order:
 

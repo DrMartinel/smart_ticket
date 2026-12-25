@@ -84,7 +84,9 @@ class Plans:
 
     def loop_runs(self, limit: int) -> list[PlanLoopRun]:
         return list(
-            PlanLoopRun.objects.select_related("result_plan", "base_plan", "requested_by")[:limit]
+            PlanLoopRun.objects.select_related(
+                "runbook", "result_plan", "base_plan", "requested_by"
+            )[:limit]
         )
 
     def catalog(self) -> dict[str, Any]:
@@ -282,28 +284,31 @@ class Plans:
         return [(g, r) for r in runbooks for g in Goal if r.config.get("change") == GOALS[g].change]
 
     def readiness(self) -> list[Readiness]:
-        """For each runbook a plan can run, how far the past tickets are from being able to pass a plan."""
+        """For each runbook a plan can run, how far the past tickets are from being able to draft
+        and to pass a plan."""
+        return [self.readiness_of(goal, runbook) for goal, runbook in self.automatable()]
+
+    @staticmethod
+    def readiness_of(goal: Goal, runbook: Runbook) -> Readiness:
         caps = settings.THRESHOLDS.plans
-        out = []
-        for goal, runbook in self.automatable():
-            cases = history.cases(runbook)
-            parts = split(cases, caps.holdout_fraction, caps.validation_fraction)
-            bare = PlanSpec("bare", 0, goal, PlanState.DRAFT, (), True)
-            final = score(bare, parts[Split.HOLDOUT], caps.bounds)
-            older = score(bare, parts[Split.TRAIN], caps.bounds)
-            out.append(
-                Readiness(
-                    goal=goal,
-                    runbook=runbook.code,
-                    tickets=len(cases),
-                    right=final.provable,
-                    right_needed=caps.min_true_fires,
-                    wrong=final.counterexamples,
-                    wrong_needed=caps.min_counterexamples,
-                    can_suggest=older.provable > 0,
-                )
-            )
-        return out
+        cases = history.cases(runbook)
+        parts = split(cases, caps.holdout_fraction, caps.validation_fraction)
+        bare = PlanSpec("bare", 0, goal, PlanState.DRAFT, (), True)
+        final = score(bare, parts[Split.HOLDOUT], caps.bounds)
+        older = score(bare, parts[Split.TRAIN], caps.bounds)
+        return Readiness(
+            goal=goal,
+            runbook=runbook.code,
+            tickets=len(cases),
+            right=final.provable,
+            right_needed=caps.min_true_fires,
+            wrong=final.counterexamples,
+            wrong_needed=caps.min_counterexamples,
+            can_suggest=older.provable > 0,
+            runs=score(bare, [c for c in cases if not c.simulated], caps.bounds).provable,
+            runs_needed=caps.min_runs_to_draft,
+            has_plan=Plan.objects.filter(runbook=runbook).exists(),
+        )
 
     def preview(self, goal: Goal, runbook_code: str, context: list[dict[str, Any]]) -> Preview:
         """What the context would have done on past tickets, without the holdout and without

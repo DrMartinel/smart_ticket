@@ -16,6 +16,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.itsm_mock.models import Runbook
 from apps.plans.domain.beliefs import BELIEFS, ResourceBeliefs
 from apps.plans.domain.predicates import OPS, is_by_hand, lint, meaning_of, parse
 from apps.plans.domain.replay import Case, Score, fire, impacts, score, split
@@ -63,15 +64,47 @@ class PlanLoops:
         actor: User,
         version: int | None = None,
     ) -> PlanLoopRun:
-        """Queues a loop run for plan `code`, from `version` when one is named; refuses one while
-        another is queued or running."""
+        """Queues a loop run for the existing plan `code`, from `version` when one is named."""
         base_plan = None if version is None else plans.version(code, version)
         if base_plan is not None:
             runbook_code, base_context = base_plan.runbook.code, base_plan.context
         runbook = plans.check(goal, runbook_code, base_context)
         latest = Plan.objects.latest_of(code)
-        if latest is not None and latest.goal != goal.value:
+        if latest is None:
+            raise PlanError(404, PlanRefusal.NOT_FOUND, "no such plan")
+        if latest.goal != goal.value:
             raise PlanError(409, PlanRefusal.EXISTS, "the plan has another goal")
+        return self.queue(code, goal, runbook, base_context, base_plan, actor)
+
+    def draft(self, runbook_code: str, actor: User) -> PlanLoopRun:
+        """Queues the loop that drafts a runbook's first plan from the tickets it fixed; refuses
+        one with a plan, or with too few such tickets."""
+        found = next(((g, r) for g, r in plans.automatable() if r.code == runbook_code), None)
+        if found is None:
+            raise PlanError(422, PlanRefusal.RUNBOOK_INVALID, "no plan can run this runbook")
+        goal, runbook = found
+        code = runbook.code.removeprefix("RB-").replace("-", "_").lower()
+        ready = plans.readiness_of(goal, runbook)
+        if ready.has_plan or Plan.objects.filter(code=code).exists():
+            raise PlanError(409, PlanRefusal.EXISTS, "this runbook already has a plan")
+        if not ready.can_draft:
+            raise PlanError(
+                409,
+                PlanRefusal.FEW_RUNS,
+                f"it fixed {ready.runs} of the {ready.runs_needed} tickets a draft needs",
+            )
+        return self.queue(code, goal, runbook, [], None, actor)
+
+    @staticmethod
+    def queue(
+        code: str,
+        goal: Goal,
+        runbook: Runbook,
+        base_context: Any,
+        base_plan: Plan | None,
+        actor: User,
+    ) -> PlanLoopRun:
+        """A queued run for plan `code`; refuses one while another is queued or running."""
         with transaction.atomic():
             unfinished = PlanLoopRun.objects.select_for_update().filter(
                 code=code, state__in=[LoopState.QUEUED.value, LoopState.RUNNING.value]
@@ -81,7 +114,7 @@ class PlanLoops:
                 raise PlanError(
                     409,
                     PlanRefusal.LOOP_RUNNING,
-                    "this plan is already being improved: wait for it to finish",
+                    "a run for this plan is not finished: wait for it",
                 )
             run = PlanLoopRun.objects.create(
                 code=code,
@@ -125,6 +158,7 @@ class PlanLoops:
         developed = train + validation
         best = list(run.base_context)
         spec = self.spec(run, best)
+        run.source_tickets = [c.ticket for c in developed if c.is_reachable(spec)]
         best_train, best_val = score(spec, train, bounds), score(spec, validation, bounds)
         run.rounds = [self.round_row(0, best, best_train, best_val)]
         self.show_rounds(run)
@@ -230,7 +264,8 @@ class PlanLoops:
 
     def finish(self, run: PlanLoopRun, stop: LoopStop, best: list[dict[str, Any]]) -> None:
         """Records the stop and the best context, and writes version 1 of a plan that does not
-        exist yet; a run failed meanwhile writes nothing."""
+        exist yet; a run failed meanwhile, short of tickets or that no drafter answered writes
+        nothing."""
         with transaction.atomic():
             if (
                 not PlanLoopRun.objects.select_for_update()
@@ -241,7 +276,10 @@ class PlanLoops:
                 return
             run.stop, run.best_context, run.state = stop.value, best, LoopState.DONE.value
             run.finished_at = timezone.now()
-            if not Plan.objects.filter(code=run.code).exists():
+            learned = stop is not LoopStop.TOO_FEW_CASES and not (
+                stop is LoopStop.DRAFTER_FAILED and best == run.base_context
+            )
+            if learned and not Plan.objects.filter(code=run.code).exists():
                 run.result_plan = plans.create(
                     run.code, Goal(run.goal), run.runbook.code, best, run.requested_by, SUGGESTED
                 )

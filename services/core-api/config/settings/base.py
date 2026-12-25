@@ -702,6 +702,7 @@ class PlansThresholds(BaseModel):
     min_shadow_results: int = Field(ge=1)
     min_predicate_impact: int = Field(ge=1)
     min_covered_starts: int = Field(ge=1)
+    min_runs_to_draft: int = Field(ge=1)
     max_predicates: int = Field(ge=1)
     max_rounds: int = Field(ge=1)
     holdout_fraction: float = Field(gt=0, lt=1)

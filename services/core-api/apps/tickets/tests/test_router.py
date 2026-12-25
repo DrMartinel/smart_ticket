@@ -274,6 +274,7 @@ def make_thresholds(**overrides) -> Thresholds:
             max_failures_shown=20,
             max_successes_shown=20,
             min_covered_starts=5,
+            min_runs_to_draft=25,
             loop_timeout_minutes=120,
             loop_late_minutes=5,
             bounds={"no_error_lines": 0},

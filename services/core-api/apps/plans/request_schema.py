@@ -43,5 +43,9 @@ class PlanLoopIn(Schema):
     version: int | None = None
 
 
+class PlanFirstDraftIn(Schema):
+    runbook: str = Field(min_length=1, max_length=64)
+
+
 class PlanLoopChoiceIn(Schema):
     use_suggested: bool

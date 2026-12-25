@@ -45,7 +45,13 @@ function Automation({
   automationOn: boolean;
 }) {
   const [group] = groupPlans(plans);
-  if (!group) return <span className="text-muted-foreground">Staff run it</span>;
+  const ready = readiness.find((r) => r.runbook === runbook.code) ?? null;
+  if (!group)
+    return ready?.can_draft ? (
+      <Badge variant="info">Ready to draft a plan</Badge>
+    ) : (
+      <span className="text-muted-foreground">Staff run it</span>
+    );
   if (group.live)
     return canAct(group.live, automationOn, runbook.runnable) ? (
       <Badge variant="info">Runs by itself</Badge>
@@ -54,7 +60,7 @@ function Automation({
     );
   const next = nextVersion(group);
   if (!next) return <span className="text-muted-foreground">Stopped</span>;
-  const at = STAGES.findIndex((s) => s.key === stageOf(next, readiness.find((r) => r.runbook === runbook.code) ?? null));
+  const at = STAGES.findIndex((s) => s.key === stageOf(next, ready));
   return (
     <div className="flex max-w-44 flex-col gap-1.5">
       <span className="flex items-baseline gap-1.5">
