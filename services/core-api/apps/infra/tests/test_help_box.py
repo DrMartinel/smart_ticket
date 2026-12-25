@@ -243,6 +243,7 @@ def test_the_report_run_links_the_filed_resource_and_reads_its_context(
         CueTemplate.SERVER_STATE,
         CueTemplate.SERVER_PLACEMENT,
         CueTemplate.SERVER_FAULT,
+        CueTemplate.SERVER_POWER,
         CueTemplate.SERVER_CONSOLE,
         CueTemplate.CONTEXT_ACCOUNT,
         CueTemplate.CONTEXT_HEALTH,
@@ -310,6 +311,63 @@ def test_recent_changes_and_the_failed_request_are_read_from_the_audit_log(
     assert cue(run, CueTemplate.CONTEXT_REQUEST).evidence["change"]["request_id"] == (request_id)
 
 
+DAYS = 24 * 60
+
+
+@pytest.mark.parametrize(
+    ("changes", "last"),
+    [
+        ([("stop", 9 * DAYS)], "stop"),
+        ([("start", 60), ("stop", 30)], "stop"),
+        ([("stop", 30), ("resize", 10)], "stop"),
+        ([("start", 10), ("stop", 30)], "start"),
+        ([("stop", 30), ("hard_reboot", 10)], "hard_reboot"),
+        ([("resize", 10)], None),
+        ([("stop", 31 * DAYS)], None),
+    ],
+    ids=str,
+)
+def test_the_last_power_change_is_found_days_back(api_as, lan, backends, filing, changes, last):
+    db01 = backends.id_of("servers", "db-01")
+    for action, minutes_ago in sorted(changes, key=lambda c: -c[1]):
+        at_now(backends, minutes_ago)
+        backends.cloud.record_change(db01, action, "", "lan.nt", new_request_id())
+    at_now(backends, 0)
+
+    power = cue(
+        report_run(file(api_as, lan, body(db01)).json()["ticket"]), CueTemplate.SERVER_POWER
+    )
+
+    assert power.status == (CueStatus.OK if last else CueStatus.EMPTY)
+    assert power.evidence.get("action") == last
+
+
+def test_a_log_too_long_to_show_a_power_change_is_not_read_as_none(
+    api_as, lan, backends, filing, settings, monkeypatch
+):
+    monkeypatch.setattr(settings.THRESHOLDS.enrichment, "max_events", 2)
+    db01 = backends.id_of("servers", "db-01")
+    for action, minutes_ago in (("stop", 40), ("resize", 30), ("resize", 20)):
+        at_now(backends, minutes_ago)
+        backends.cloud.record_change(db01, action, "", "lan.nt", new_request_id())
+    at_now(backends, 0)
+
+    run = report_run(file(api_as, lan, body(db01)).json()["ticket"])
+
+    assert cue(run, CueTemplate.SERVER_POWER).status == CueStatus.CUT
+
+
+def test_a_stop_that_failed_is_no_power_change(api_as, lan, backends, filing):
+    db01 = backends.id_of("servers", "db-01")
+    at_now(backends, 30)
+    backends.cloud.record_change(db01, "stop", "", "lan.nt", new_request_id(), status=409)
+    at_now(backends, 0)
+
+    run = report_run(file(api_as, lan, body(db01)).json()["ticket"])
+
+    assert cue(run, CueTemplate.SERVER_POWER).status == CueStatus.EMPTY
+
+
 def test_a_failed_request_in_another_company_is_not_shown(api_as, lan, backends, filing):
     web03 = backends.id_of("servers", "web-03")
     request_id = new_request_id()
@@ -368,6 +426,7 @@ BASE = {
         *TEMPLATES[ResourceKind.SERVER],
         CueTemplate.SERVER_PLACEMENT,
         CueTemplate.SERVER_FAULT,
+        CueTemplate.SERVER_POWER,
         CueTemplate.SERVER_CONSOLE,
     ),
     "volume": (*TEMPLATES[ResourceKind.VOLUME], CueTemplate.VOLUME_STATE),

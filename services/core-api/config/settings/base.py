@@ -691,6 +691,7 @@ class PlansThresholds(BaseModel):
     # the shadow period, the approval floors and the offline loop's limits.
     recent_run_minutes: int = Field(ge=1)
     max_cue_age_minutes: int = Field(ge=1)
+    stop_lookback_days: int = Field(ge=1)
     recheck_delay_seconds: int = Field(ge=0)
     shadow_days: int = Field(ge=0)
     goal_check_timeout_minutes: int = Field(ge=1)

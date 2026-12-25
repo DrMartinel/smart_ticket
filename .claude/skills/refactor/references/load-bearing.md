@@ -1322,6 +1322,9 @@ guard and that comment is later trimmed, the entry is the record.
   Dropping `sent` type-checks and still opens a ticket, with the person's edits and tick silently gone.
 - **`Plan.covered` holds a plan to values it was approved on** (`is_covered`). The holdout cannot refuse a danger
   history never showed; without coverage the plan acts on it. *`apps/plans/tests/test_safety.py`, `test_plan_loop.py`.*
+- **`Context.last_power_change` says whether the log was read far enough back.** The audit log answers at most 100 events of
+  every kind, so a long log can hide a stop. Read as "none", a plan starts a server its owner turned off (ADR-0083).
+  *`test_a_log_too_long_to_show_a_power_change_is_not_read_as_none`.*
 - **`None` and `unknown` differ for an on-demand verdict** (`beliefs._on_demand`, `coverage.kind_of`): nobody asked for the
   cue, or it could not be read. Merge them and a failed security read counts as no problem, and a live plan starts the server.
   *`test_a_security_check_that_failed_starts_nothing`.*

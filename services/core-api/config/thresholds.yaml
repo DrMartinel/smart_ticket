@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-043"
+version: "CR-2026-044"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 retrieval:
@@ -482,6 +482,9 @@ plans:
   recent_run_minutes: 60
   # Cues read longer ago than this start nothing: the cloud may have changed.
   max_cue_age_minutes: 15        # 🔧 assumption
+  # A server someone turned off within this many days is never started by a
+  # plan (ADR-0083).
+  stop_lookback_days: 30         # 🔧 assumption
   recheck_delay_seconds: 120     # 🔧 assumption
   shadow_days: 14
   # A live plan whose newest this many starts all failed, or were reopened after,

@@ -255,6 +255,7 @@ def make_thresholds(**overrides) -> Thresholds:
         plans=PlansThresholds(
             recent_run_minutes=60,
             max_cue_age_minutes=15,
+            stop_lookback_days=30,
             recheck_delay_seconds=120,
             shadow_days=14,
             goal_check_timeout_minutes=30,

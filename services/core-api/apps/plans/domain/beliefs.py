@@ -278,19 +278,10 @@ def _minutes_since_change(state: CueRow | None, read_at: datetime | None) -> flo
     return float((read_at - changed) // timedelta(minutes=1)) if changed <= read_at else None
 
 
-# The audit log's actions that turn a server on or off.
-_POWER = frozenset({"start", "stop", "reboot", "hard_reboot"})
-
-
 def _stopped_by_someone(row: CueRow | None) -> bool | None:
     if row is None or unread(row[1]):
         return None
-    power = [
-        c["action"]
-        for c in sorted(row[2].get("changes", ()), key=lambda c: datetime.fromisoformat(c["at"]))
-        if c["outcome"] == "success" and c["action"] in _POWER
-    ]
-    return bool(power) and power[-1] == "stop"
+    return row[2].get("action") == "stop"
 
 
 def _first(rows: list[CueRow], template: str) -> CueRow | None:
@@ -346,5 +337,5 @@ def resource_beliefs(
         values,
         state,
         start_requested,
-        _stopped_by_someone(_first(own, "context.changes")),
+        _stopped_by_someone(_first(own, "server.power")),
     )

@@ -789,6 +789,7 @@ export const PHRASES_VI: Record<string, string> = {
   "You can't read the cloud.": "Bạn không có quyền xem tài nguyên đám mây.",
   "No such resource.": "Không tìm thấy tài nguyên.",
   "Recent changes": "Thay đổi gần đây",
+  "Last power change": "Lần bật/tắt gần nhất",
   "Query sent": "Truy vấn đã gửi",
   "Your query": "Truy vấn của bạn",
   "PromQL": "PromQL",

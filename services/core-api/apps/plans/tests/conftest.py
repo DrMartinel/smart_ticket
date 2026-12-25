@@ -129,11 +129,11 @@ def handoff_run(
     outcome: CueRunOutcome = CueRunOutcome.DONE,
     source: str = "named",
     requested: bool = True,
-    changes: list[dict[str, Any]] | None = None,
-    changes_status: str = "ok",
+    power: str | None = None,
 ) -> CueRun:
     """A finished handoff run linking `servers` (id → Nova status) with their state cues; the chat
-    that opened the ticket let support start each when `requested`."""
+    that opened the ticket let support start each when `requested`, and each was last turned on or
+    off by `power`."""
     if requested:
         turn = chat_turn(ticket)
         turn.support_may_start = list(servers or {"srv-1": "SHUTOFF"})
@@ -187,10 +187,10 @@ def handoff_run(
             run=run,
             resource=res,
             seq=seq,
-            template="context.changes",
-            status=changes_status,
-            summary="changes",
-            evidence={"changes": changes or []},
+            template="server.power",
+            status="ok" if power else "empty",
+            summary="power",
+            evidence={"action": power} if power else {},
         )
         seq += 1
     TicketCue.objects.create(
@@ -202,12 +202,6 @@ def handoff_run(
         evidence={"down": ["nova-compute"]} if services_down else {},
     )
     return run
-
-
-def power_change(action: str, minutes_ago: int, outcome: str = "success") -> dict[str, Any]:
-    """One change to a server as its context.changes cue stores it."""
-    at = timezone.now() - timedelta(minutes=minutes_ago)
-    return {"at": at.isoformat(), "action": action, "outcome": outcome}
 
 
 def recheck_run(source: CueRun, status: str | None, change: str | None) -> CueRun:

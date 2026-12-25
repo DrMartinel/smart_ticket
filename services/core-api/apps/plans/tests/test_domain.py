@@ -251,7 +251,7 @@ def test_beliefs_from_a_shutoff_state_cue_confirm_the_goal() -> None:
             ("server.state", "ok", {"status": "SHUTOFF"}),
             ("server.fault", "empty", {}),
             ("server.placement", "ok", {"host_up": True}),
-            ("context.changes", "empty", {"changes": []}),
+            ("server.power", "empty", {}),
         ],
         [("context.health", "ok", {})],
         1,

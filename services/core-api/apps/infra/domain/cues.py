@@ -51,6 +51,7 @@ class CueTemplate(StrEnum):
     CONTEXT_HISTORY = "context.history"
     SERVER_PLACEMENT = "server.placement"
     SERVER_FAULT = "server.fault"
+    SERVER_POWER = "server.power"
     SERVER_CONSOLE = "server.console"
     VOLUME_STATE = "volume.state"
     CONTEXT_ACCESS = "context.access"
@@ -98,6 +99,7 @@ ABOUT_RESOURCE: dict[ResourceKind, tuple[CueTemplate, ...]] = {
     ResourceKind.SERVER: (
         CueTemplate.SERVER_PLACEMENT,
         CueTemplate.SERVER_FAULT,
+        CueTemplate.SERVER_POWER,
         CueTemplate.SERVER_CONSOLE,
     ),
     ResourceKind.VOLUME: (CueTemplate.VOLUME_STATE,),
@@ -299,6 +301,7 @@ SOURCES: dict[CueTemplate, tuple[str, str]] = {
     CueTemplate.CONTEXT_HISTORY: ("core-api", "ticket history"),
     CueTemplate.SERVER_PLACEMENT: ("the cloud", "placement"),
     CueTemplate.SERVER_FAULT: ("the cloud", "fault"),
+    CueTemplate.SERVER_POWER: ("the cloud's audit log", "power change"),
     CueTemplate.SERVER_CONSOLE: ("the cloud", "console"),
     CueTemplate.VOLUME_STATE: ("the cloud", "volume state"),
     CueTemplate.CONTEXT_ACCESS: ("the cloud", "access"),

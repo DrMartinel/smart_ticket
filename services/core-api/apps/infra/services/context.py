@@ -49,6 +49,19 @@ class Context:
             found = [Change.of(e) for e in events]
             return read.shown([c for c in found if self.scope.reaches(c.project_id)])
 
+    def last_power_change(
+        self, server_id: str, since: datetime, limit: int
+    ) -> tuple[Change | None, bool]:
+        """The last start, stop or reboot of the server that worked since `since`, and whether the
+        log was read far enough back to say."""
+        with self.read() as read:
+            params: Params = {"target_id": server_id, "since": since.isoformat(), "limit": limit}
+            events = self.get(read, "audit", "/events", params)["events"]
+            found = [Change.of(e) for e in events]
+            turned = [c for c in found if self.scope.reaches(c.project_id) and c.turned(server_id)]
+            shown = read.shown(sorted(turned, key=lambda c: c.at)[-1:])
+            return (shown[0] if shown else None), bool(shown) or len(events) < limit
+
     def request(self, request_id: str) -> Change | None:
         """The change the cloud recorded for `request_id`, when it is in the reporter's
         projects."""

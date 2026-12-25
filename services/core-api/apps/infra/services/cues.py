@@ -45,6 +45,7 @@ from apps.infra.domain.context import (
     health_finding,
     history_finding,
     placement_finding,
+    power_finding,
     ports_finding,
     quota_finding,
     request_finding,
@@ -356,6 +357,15 @@ class Collector:
             return placement_finding(name, placement, up)
         if template is CueTemplate.SERVER_FAULT:
             return fault_finding(name, self.context.placement(resource_id))
+        if template is CueTemplate.SERVER_POWER:
+            days = settings.THRESHOLDS.plans.stop_lookback_days
+            last, complete = self.context.last_power_change(
+                resource_id,
+                self.ticket.created_at - timedelta(days=days),
+                self.limits.max_events,
+            )
+            self.cut = not complete
+            return power_finding(name, last, days)
         if template is CueTemplate.SERVER_CONSOLE:
             return console_finding(
                 name, self.context.console(resource_id, self.limits.console_lines)
