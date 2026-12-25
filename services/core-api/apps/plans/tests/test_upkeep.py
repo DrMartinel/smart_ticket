@@ -226,19 +226,19 @@ def test_a_draft_that_made_a_mistake_keeps_its_final_test(
     assert PlanEvaluation.objects.get(plan=draft, split="holdout").pk == final.pk
 
 
-def not_allowed(n: int) -> Case:
-    """A ticket staff fixed by starting a server its reporter never let a plan start."""
+def turned_off(n: int) -> Case:
+    """A ticket staff fixed by starting a server its owner had turned off."""
     found = case(n)
-    return replace(found, resources=(replace(found.resources[0], start_requested=False),))
+    return replace(found, resources=(replace(found.resources[0], stopped_by_someone=True),))
 
 
-def test_a_test_on_tickets_nobody_allowed_a_start_on_asks_for_tickets(
+def test_a_test_on_tickets_whose_servers_were_turned_off_asks_for_tickets(
     manager_user,
     make_plan,
     cases,  # noqa: F811
 ):
     draft = make_plan(PlanState.DRAFT, context=[])
-    cases([not_allowed(i) for i in range(60)])
+    cases([turned_off(i) for i in range(60)])
 
     with pytest.raises(plans_module.PlanError):
         plans.approve(draft.code, draft.version, manager_user, "try")
@@ -267,7 +267,7 @@ def test_readiness_counts_only_tickets_that_can_prove_a_plan(
     cases,  # noqa: F811
 ):
     api = api_as(manager_user)
-    cases([not_allowed(i) for i in range(60)])
+    cases([turned_off(i) for i in range(60)])
     before = api.get("/api/plans/readiness").json()[0]
     cases(good_history())
     after = api.get("/api/plans/readiness").json()[0]

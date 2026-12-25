@@ -8,12 +8,15 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from django.test import TestCase
 from django.utils import timezone
 
 from apps.infra.domain.vocabulary import CueRunOutcome, InfraOutcomeUnknown
 from apps.infra.models import CueRun, TicketCue
 from apps.infra.services.changes import InfraChanges
 from apps.infra.tests.conftest import LAN_SUBJECT, cloud_sim  # noqa: F401
+from apps.lifecycle.domain.vocabulary import PipelineStatus
+from apps.lifecycle.services.engine import lifecycle
 from apps.plans.domain.replay import Case
 from apps.plans.domain.vocabulary import (
     IntentionState,
@@ -29,7 +32,6 @@ from apps.plans.services.loop import plan_loops
 from apps.plans.services.plans import plans
 from apps.plans.tests.conftest import (
     COVERS_ALL,
-    chat_turn,
     handed_off,
     handoff_run,
     shadowed,
@@ -406,31 +408,52 @@ def test_open_and_simulated_tickets_are_no_shadow_evidence(
     assert "matched staff on 0" in turn_live(shadow, manager_user)
 
 
-# ── what the reporter allowed ──
+# ── only the first hand-off, and never a server someone turned off ──
 
 
-def test_a_stopped_server_its_reporter_did_not_let_us_start_stays_stopped(
-    employee_user, make_plan, cloud
-):
+def test_a_reopened_ticket_starts_nothing(employee_user, make_plan, cloud):
     make_plan(context=ANYTHING)
     make_plan(code="watching", state=PlanState.SHADOW, context=ANYTHING)
-
-    intentions.consider(handoff_run(handed_off(employee_user), requested=False).id)
-
-    assert cloud.started == []
-    assert not PlanIntention.objects.exists()
-
-
-def test_what_the_reporter_allowed_ends_when_the_ticket_is_reopened(
-    employee_user, make_plan, cloud
-):
-    make_plan(context=ANYTHING)
     ticket = handed_off(employee_user)
     Ticket.objects.filter(pk=ticket.pk).update(reopened_count=1)
 
     intentions.consider(handoff_run(ticket).id)
 
+    assert cloud.started == [] and not PlanIntention.objects.exists()
+
+
+def test_a_second_hand_off_starts_nothing(employee_user, make_plan, cloud):
+    make_plan(context=ANYTHING)
+    ticket = handed_off(employee_user)
+    first = handoff_run(ticket)
+    with TestCase.captureOnCommitCallbacks(execute=True):
+        lifecycle.system_move(ticket, PipelineStatus.NEW)
+        lifecycle.system_move(ticket, PipelineStatus.PENDING_REVIEW)
+    second = handoff_run(ticket)
+    assert second.transfer_id != first.transfer_id
+
+    intentions.consider(second.id)
     assert cloud.started == []
+
+    intentions.consider(first.id)
+    assert len(cloud.started) == 1
+
+
+def test_replay_reads_the_first_hand_off_as_a_live_plan_does(employee_user):
+    ticket = handed_off(employee_user)
+    handoff_run(ticket, power="stop")
+    with TestCase.captureOnCommitCallbacks(execute=True):
+        lifecycle.system_move(ticket, PipelineStatus.NEW)
+        lifecycle.system_move(ticket, PipelineStatus.PENDING_REVIEW)
+    handoff_run(ticket)
+    Ticket.objects.filter(pk=ticket.pk).update(resolved_at=timezone.now())
+
+    [case] = history.cases()
+
+    assert [r.stopped_by_someone for r in case.resources] == [True]
+    assert Case.of_json(case.as_json()) == replace(
+        case, resources=tuple(replace(r, state_cue=None) for r in case.resources)
+    )
 
 
 def test_a_server_someone_turned_off_is_not_started(employee_user, make_plan, cloud):
@@ -450,30 +473,3 @@ def test_a_server_that_went_off_after_it_was_turned_on_is_started(
     intentions.consider(handoff_run(handed_off(employee_user), power=power).id)
 
     assert len(cloud.started) == 1
-
-
-def test_leave_to_start_one_server_is_not_leave_to_start_another(employee_user, make_plan, cloud):
-    make_plan(context=ANYTHING)
-    ticket = handed_off(employee_user)
-    turn = chat_turn(ticket)
-    turn.support_may_start = ["srv-2"]
-    turn.save(update_fields=["support_may_start"])
-
-    intentions.consider(handoff_run(ticket, requested=False).id)
-
-    assert cloud.started == []
-
-
-def test_replay_counts_no_start_the_reporter_did_not_allow(employee_user):
-    for requested in (True, False):
-        ticket = handed_off(employee_user)
-        handoff_run(ticket, requested=requested)
-        Ticket.objects.filter(pk=ticket.pk).update(resolved_at=timezone.now())
-
-    found = [r.start_requested for case in history.cases() for r in case.resources]
-
-    assert sorted(found) == [False, True]
-    assert [Case.of_json(c.as_json()) for c in history.cases()] == [
-        replace(c, resources=tuple(replace(r, state_cue=None) for r in c.resources))
-        for c in history.cases()
-    ]

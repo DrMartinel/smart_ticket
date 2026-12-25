@@ -166,7 +166,6 @@ def tickets(world: World, count: int, *, fresh: bool = False) -> list[Case]:
             "proj-1",
             "server",
             values,
-            start_requested=True,
             stopped_by_someone=False,
         )
         case = Case(

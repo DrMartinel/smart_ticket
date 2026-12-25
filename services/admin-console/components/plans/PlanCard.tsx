@@ -151,7 +151,7 @@ export function PlanCard({
         icon: Hourglass,
         tone: "neutral",
         title: "It needs more solved tickets",
-        detail: "A ticket counts once it is solved and the customer had ticked “Let support start it for me”.",
+        detail: "A ticket counts once it is solved, with this runbook run on it or the server left alone.",
       };
     if (stage === "watch") {
       if (plan.blockers?.includes("wrong_picks"))
@@ -325,7 +325,7 @@ export function PlanCard({
           {rights.manager && !fixing && (live || next) && press("Change conditions", () => onEdit(shown), "outline")}
         </div>
         <dl className="flex flex-col gap-4">
-          <Part name="When">A customer reports a stopped server and lets support start it</Part>
+          <Part name="When">A customer reports a stopped server</Part>
           <Part name="Only if">
             <Conditions context={shown.context as Predicate[]} catalog={catalog} />
             <Disclosure

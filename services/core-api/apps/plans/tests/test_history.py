@@ -178,7 +178,7 @@ def test_a_server_with_no_fault_cue_has_an_unknown_fault(employee_user):
     run = handoff_run(handed_off(employee_user))
     TicketCue.objects.filter(run=run, template="server.fault").delete()
 
-    [server] = beliefs_of(run, frozenset())
+    [server] = beliefs_of(run)
 
     assert server.get("server.fault.present") is None
 
@@ -196,7 +196,7 @@ def test_the_changes_cue_stored_on_the_resource_is_read(employee_user):
         evidence={},
     )
 
-    [server] = beliefs_of(run, frozenset())
+    [server] = beliefs_of(run)
 
     assert server.get("context.changes.concern") == "none"
 

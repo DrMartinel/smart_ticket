@@ -203,8 +203,6 @@ class ResourceBeliefs:
     values: dict[str, Any] = field(default_factory=dict)
     # The resource's own server.state cue, the one a re-check compares against.
     state_cue: CueRow | None = None
-    # Whether the reporter let support start it when they sent the ticket.
-    start_requested: bool = False
     # Whether the audit log's last power change on it is a stop someone made; None when unread.
     stopped_by_someone: bool | None = None
 
@@ -296,7 +294,6 @@ def resource_beliefs(
     own: list[CueRow],
     ticket_wide: list[CueRow],
     servers_linked: int,
-    start_requested: bool = False,
     read_at: datetime | None = None,
 ) -> ResourceBeliefs:
     """The beliefs about one linked resource from its own cues and the run's ticket-wide ones,
@@ -336,6 +333,5 @@ def resource_beliefs(
         kind,
         values,
         state,
-        start_requested,
         _stopped_by_someone(_first(own, "server.power")),
     )

@@ -308,13 +308,11 @@ export interface AgentTicketDraftOut {
   body: string;
   drafted: boolean;
   draftable?: boolean;
-  startable?: string[];
 }
 
 export interface AgentTicketIn {
   subject?: string | null;
   body?: string | null;
-  support_may_start?: string[];
 }
 
 export interface AgentConversationTurnOut {

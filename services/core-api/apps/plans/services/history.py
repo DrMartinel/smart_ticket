@@ -21,15 +21,8 @@ from apps.plans.models import PlanIntention
 from apps.tickets.models import Ticket
 
 
-def starts_allowed(ticket: Ticket) -> frozenset[str]:
-    """The servers the reporter let support start when they sent the ticket from the chat."""
-    turn = ticket.agent_turn
-    return frozenset(turn.support_may_start) if turn is not None else frozenset()
-
-
-def beliefs_of(run: CueRun, requested: frozenset[str]) -> list[ResourceBeliefs]:
-    """The verified beliefs about each resource `run` linked, in link order; the reporter let
-    support start the `requested` ones."""
+def beliefs_of(run: CueRun) -> list[ResourceBeliefs]:
+    """The verified beliefs about each resource `run` linked, in link order."""
     resources = sorted(run.resources.all(), key=lambda r: r.seq)
     cues = sorted(run.cues.all(), key=lambda c: c.seq)
     ticket_wide: list[CueRow] = [
@@ -45,7 +38,6 @@ def beliefs_of(run: CueRun, requested: frozenset[str]) -> list[ResourceBeliefs]:
             [(c.template, c.status, c.evidence) for c in cues if c.resource_id == r.id],
             ticket_wide,
             servers,
-            r.resource_id in requested,
             run.finished_at,
         )
         for r in resources
@@ -54,16 +46,6 @@ def beliefs_of(run: CueRun, requested: frozenset[str]) -> list[ResourceBeliefs]:
 
 class History:
     """Resolved tickets with a finished handoff cue run, as replay cases."""
-
-    def handoff_run(self, ticket: Ticket) -> CueRun | None:
-        """The ticket's latest handoff cue run that finished with resources linked."""
-        return (
-            CueRun.objects.filter(
-                ticket=ticket, transfer__isnull=False, outcome=CueRunOutcome.DONE.value
-            )
-            .order_by("-started_at")
-            .first()
-        )
 
     def started(self, ticket_ids: list[uuid.UUID]) -> dict[uuid.UUID, frozenset[str]]:
         """The servers started for each ticket that count as the right fix: a person's start by
@@ -109,17 +91,14 @@ class History:
         `plans.max_cases`, each with its handoff beliefs and the starts that count as the fix."""
         caps = settings.THRESHOLDS.plans
         since = timezone.now() - timedelta(days=caps.history_days)
-        latest_run = (
-            CueRun.objects.filter(
-                ticket=OuterRef("pk"), transfer__isnull=False, outcome=CueRunOutcome.DONE.value
-            )
-            .order_by("-started_at")
+        first_run = (
+            CueRun.objects.of_first_handoff()
+            .filter(ticket=OuterRef("pk"), outcome=CueRunOutcome.DONE.value)
             .values("pk")[:1]
         )
         tickets = list(
             Ticket.objects.filter(resolved_at__isnull=False, created_at__gte=since)
-            .select_related("agent_turn")
-            .annotate(handoff_run=Subquery(latest_run))
+            .annotate(handoff_run=Subquery(first_run))
             .filter(handoff_run__isnull=False)
             .order_by("-created_at")[: caps.max_cases]
         )
@@ -141,7 +120,7 @@ class History:
                 incident=str(t.incident_id) if t.incident_id else None,
                 simulated=t.is_simulated,
                 held_by_security=t.id in held,
-                resources=tuple(beliefs_of(runs[t.handoff_run], starts_allowed(t))),
+                resources=tuple(beliefs_of(runs[t.handoff_run])),
                 started=started[t.id],
                 solved=t.reopened_count == 0,
             )

@@ -26,7 +26,7 @@ from apps.plans.domain.goals import GOALS
 from apps.plans.domain.selection import Guards, Pick, select
 from apps.plans.domain.vocabulary import IntentionMode, IntentionState, PlanState, Skip
 from apps.plans.models import Plan, PlanIntention
-from apps.plans.services.history import beliefs_of, starts_allowed
+from apps.plans.services.history import beliefs_of
 from apps.plans.services.plans import plans
 from apps.rollout.domain.vocabulary import FlagBranch
 from apps.rollout.services.rollout import rollout
@@ -87,6 +87,8 @@ class Intentions:
             ticket_open=ticket.resolved_at is None and ticket.status not in TRIAGE_STATUSES,
             held_by_security=ticket.is_held_by_security() or ticket.has_unsafe_text(),
             in_incident=ticket.incident_id is not None,
+            first_handoff=ticket.reopened_count == 0
+            and CueRun.objects.of_first_handoff().filter(pk=run.pk).exists(),
             cues_done=run.outcome == CueRunOutcome.DONE.value and run.transfer_id is not None,
             cues_fresh=run.finished_at is not None and run.finished_at >= oldest,
             recently_run=self.recently_run(resource_ids),
@@ -101,16 +103,10 @@ class Intentions:
     def consider(self, run_id: uuid.UUID) -> None:
         """Selects at most one live plan for the handoff run's ticket and acts on it, and records
         every shadow plan that applies."""
-        run = (
-            CueRun.objects.select_related("ticket__reporter", "ticket__agent_turn")
-            .filter(pk=run_id)
-            .first()
-        )
+        run = CueRun.objects.select_related("ticket__reporter").filter(pk=run_id).first()
         if run is None:
             return
-        # What the reporter allowed covers the ticket as first sent, not once it is reopened.
-        allowed = frozenset() if run.ticket.reopened_count else starts_allowed(run.ticket)
-        candidates = beliefs_of(run, allowed)
+        candidates = beliefs_of(run)
         rows = {(p.code, p.version): p for p in Plan.objects.selectable()}
         selection = select(
             [p.spec() for p in rows.values()],

@@ -57,6 +57,7 @@ class Skip(StrEnum):
     TICKET_NOT_OPEN = "ticket_not_open"
     SECURITY_HOLD = "security_hold"
     MASS_INCIDENT = "mass_incident"
+    NOT_FIRST_HANDOFF = "not_first_handoff"
     CUES_NOT_DONE = "cues_not_done"
     CUES_STALE = "cues_stale"
     NO_PLAN_APPLIES = "no_plan_applies"

@@ -59,7 +59,6 @@ def _cases(scenario: dict) -> tuple[list[Case], list[Case]]:
                 "proj-1",
                 "server",
                 {**BASE, **group["over"]},
-                start_requested=True,
                 stopped_by_someone=False,
             )
             case = Case(

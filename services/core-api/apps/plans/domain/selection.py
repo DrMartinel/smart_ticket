@@ -21,13 +21,12 @@ ASKED_ABOUT = frozenset(
 
 
 def may_act_on(goal: Goal, beliefs: ResourceBeliefs) -> bool:
-    """The fixed safety guards on one resource: the ticket is about it, its reporter let
-    support make the goal's change on it, the goal is confirmed on it and it is verified safe to act on."""
+    """The fixed safety guards on one resource: the ticket is about it, the goal is
+    confirmed on it and it is verified safe to act on."""
     spec = GOALS[goal]
     return (
         beliefs.kind == spec.kind.value
         and beliefs.get("resource.source") in ASKED_ABOUT
-        and spec.requested(beliefs)
         and spec.confirmed(beliefs)
         and spec.safe(beliefs)
     )
@@ -65,6 +64,8 @@ class Guards:
     ticket_open: bool
     held_by_security: bool
     in_incident: bool
+    # The cues are the ones of the ticket's first hand-off, and it was never reopened.
+    first_handoff: bool
     cues_done: bool
     # The cues were read within `plans.max_cue_age_minutes`.
     cues_fresh: bool
@@ -95,6 +96,8 @@ def guard(guards: Guards) -> Skip | None:
         return Skip.SECURITY_HOLD
     if guards.in_incident:
         return Skip.MASS_INCIDENT
+    if not guards.first_handoff:
+        return Skip.NOT_FIRST_HANDOFF
     if not guards.cues_done:
         return Skip.CUES_NOT_DONE
     if not guards.cues_fresh:

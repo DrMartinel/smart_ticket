@@ -353,10 +353,10 @@ When a ticket's handoff cue run finishes, `Intentions.on_handoff_cues` queues
 `plans.consider` on the `infra` queue. It reads the
 run's stored cue evidence as **verified beliefs** (`plans/domain/beliefs.py`),
 never anything a model wrote, and calls the pure `select`: the fixed guards
-first (open handed-off ticket, no security hold, no mass incident, cues read
-within `plans.max_cue_age_minutes`; on the resource: the reporter picked or named
-it and ticked "Let support start it for me", no fault, host up, no run within
-`plans.recent_run_minutes`), then the one live plan whose goal and whole context hold on one resource,
+first (open ticket at its first hand-off, no security hold, no mass incident, cues
+read within `plans.max_cue_age_minutes`; on the resource: the reporter picked or named
+it, no fault, host up, not turned off by someone within `plans.stop_lookback_days`, no
+run within `plans.recent_run_minutes`; ADR-0083), then the one live plan whose goal and whole context hold on one resource,
 with every belief a kind of value the plan was approved on (`Plan.covered`). Two picks are none. Shadow plans only
 record an intention, whether `runbook_auto` is on or off; the flag gates only
 the live act, which also needs the person who turned the plan live to be

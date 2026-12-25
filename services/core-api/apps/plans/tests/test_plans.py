@@ -57,7 +57,6 @@ def server(unhealthy: bool = False, status: str = "SHUTOFF") -> ResourceBeliefs:
             "resource.source": "named",
             "run.servers_linked": 1.0,
         },
-        start_requested=True,
         stopped_by_someone=False,
     )
 
@@ -539,12 +538,12 @@ def test_too_few_cases_drafts_nothing_new(manager_user, runbook, drafter):
     assert Plan.objects.count() == before and run.result_plan is None
 
 
-def test_tickets_nobody_allowed_a_start_on_draft_nothing(manager_user, runbook, drafter):
+def test_tickets_whose_servers_were_turned_off_draft_nothing(manager_user, runbook, drafter):
     seen = drafter()
     run = loop_run(manager_user, base=[HEALTHY])
-    allowed = good_history()
+    usable = good_history()
     unusable = [
-        replace(c, resources=(replace(c.resources[0], start_requested=False),)) for c in allowed
+        replace(c, resources=(replace(c.resources[0], stopped_by_someone=True),)) for c in usable
     ]
     before = Plan.objects.count()
 

@@ -369,7 +369,7 @@ class Plans:
             problems.append(
                 "it matched no past ticket"
                 if result.provable
-                else "no past ticket has a server a plan was allowed to start"
+                else "no past ticket has a server a plan could start"
             )
         elif result.precision < caps.min_precision:
             problems.append(

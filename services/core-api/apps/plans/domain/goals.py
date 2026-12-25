@@ -17,8 +17,6 @@ class GoalSpec:
     confirmed: Callable[[ResourceBeliefs], bool]
     # Whether the resource is safe to act on, whatever a plan's context says.
     safe: Callable[[ResourceBeliefs], bool]
-    # Whether the reporter let support make the goal's change on the resource.
-    requested: Callable[[ResourceBeliefs], bool]
     # The cue a re-check reads again, and the only change that counts as reached.
     success_template: str
     success_change: CueChange
@@ -47,7 +45,6 @@ GOALS: dict[Goal, GoalSpec] = {
         kind=ResourceKind.SERVER,
         confirmed=_server_stopped,
         safe=_server_startable,
-        requested=lambda b: b.start_requested,
         success_template="server.state",
         success_change=CueChange.CLEARED,
         change="start",

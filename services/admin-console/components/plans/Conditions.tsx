@@ -7,8 +7,9 @@ import type { PlanCatalogOut } from "@/lib/types/generated";
 
 export const SAFETY_CHECKS = [
   "The server is stopped, with no fault",
-  "Nobody turned it off on purpose just before",
-  "The customer named it and allowed the start",
+  "Nobody turned it off on purpose",
+  "The customer named or picked it",
+  "It is the first time the ticket reaches staff",
   "No security hold or mass incident",
   "It was not started in the last hour",
 ];

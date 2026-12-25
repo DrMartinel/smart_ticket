@@ -1314,12 +1314,12 @@ guard and that comment is later trimmed, the entry is the record.
   holds every predicate to. Without it a context that replays perfectly but carries one idle predicate can
   never be approved, and the loop stops at `no_gain` without drafting the fix.
   *`test_the_loop_prunes_a_predicate_that_changes_too_few_cases`.*
-- **A plan needs the reporter's tick** (`GoalSpec.requested`, `starts_allowed`). A server stopped on purpose
-  reads exactly like one that stopped by itself, so without it the plan starts servers people asked to be left alone.
-  `open_ticket` keeps only servers in `prepared_starts()`, so a client cannot tick another one.
-  *`apps/agent/tests/test_support_may_start.py`, `apps/plans/tests/test_safety.py`.*
-- **The chat's ticket form passes what was typed and ticked** (`onOpenTicket(id, sent)` in `services/chat/app/page.tsx`).
-  Dropping `sent` type-checks and still opens a ticket, with the person's edits and tick silently gone.
+- **A plan acts only on the cues of a ticket's first hand-off** (`CueRunQuerySet.of_first_handoff`, `Guards.first_handoff`). It is
+  judged by the ticket's transfers, not by its cue runs: with `ticket_cues` off at the first hand-off there is no run, and the
+  second would pass for the first. `History.cases` reads the same runs, so a replay scores what a live plan would have seen.
+  *`test_a_second_hand_off_starts_nothing`, `test_replay_reads_the_first_hand_off_as_a_live_plan_does`.*
+- **The chat's ticket form passes what was typed** (`onOpenTicket(id, sent)` in `services/chat/app/page.tsx`).
+  Dropping `sent` type-checks and still opens a ticket, with the person's edits silently gone.
 - **`Plan.covered` holds a plan to values it was approved on** (`is_covered`). The holdout cannot refuse a danger
   history never showed; without coverage the plan acts on it. *`apps/plans/tests/test_safety.py`, `test_plan_loop.py`.*
 - **`Context.last_power_change` says whether the log was read far enough back.** The audit log answers at most 100 events of

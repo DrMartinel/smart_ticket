@@ -6,19 +6,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
-import uuid
 
 import pytest
 from django.test import TestCase
 from django.utils import timezone
 
 from apps.accounts.models import User
-from apps.agent.models import (
-    AgentConversation,
-    AgentSurface,
-    AgentTurn,
-    AgentTurnState,
-)
 from apps.audit.models import AuditLog
 from apps.infra import tasks as infra_tasks
 from apps.infra.domain.vocabulary import CueRunOutcome, InfraOutcomeUnknown
@@ -34,7 +27,6 @@ from apps.plans import tasks as plan_tasks
 from apps.plans.domain.beliefs import BELIEFS, UNKNOWN
 from apps.plans.domain.vocabulary import IntentionMode, IntentionState, PlanState
 from apps.plans.models import Plan, PlanIntention
-from apps.tickets.domain.patterns import PIILevel
 from apps.tickets.models import Ticket
 
 FAULT_FREE = [
@@ -101,23 +93,6 @@ def handed_off(reporter: User, subject: str = "srv-web-01 is down") -> Ticket:
     return ticket
 
 
-def chat_turn(ticket: Ticket) -> AgentTurn:
-    """The chat turn that opened `ticket`, made when it has none."""
-    if ticket.agent_turn is None:
-        ticket.agent_turn = AgentTurn.objects.create(
-            conversation=AgentConversation.objects.create(
-                user=ticket.reporter, surface=AgentSurface.CHAT.value
-            ),
-            seq=1,
-            message_masked="srv-1 is down",
-            pii_level=PIILevel.ROUTINE.value,
-            session_family=uuid.uuid4(),
-            state=AgentTurnState.HANDED_OFF.value,
-        )
-        ticket.save(update_fields=["agent_turn"])
-    return ticket.agent_turn
-
-
 def handoff_run(
     ticket: Ticket,
     servers: dict[str, str] | None = None,
@@ -128,16 +103,10 @@ def handoff_run(
     services_down: bool = False,
     outcome: CueRunOutcome = CueRunOutcome.DONE,
     source: str = "named",
-    requested: bool = True,
     power: str | None = None,
 ) -> CueRun:
-    """A finished handoff run linking `servers` (id → Nova status) with their state cues; the chat
-    that opened the ticket let support start each when `requested`, and each was last turned on or
-    off by `power`."""
-    if requested:
-        turn = chat_turn(ticket)
-        turn.support_may_start = list(servers or {"srv-1": "SHUTOFF"})
-        turn.save(update_fields=["support_may_start"])
+    """A finished handoff run linking `servers` (id → Nova status) with their state cues; each was
+    last turned on or off by `power`."""
     transfer = Transfer.objects.filter(ticket=ticket).order_by("-created_at").first()
     run = CueRun.objects.create(
         ticket=ticket, transfer=transfer, outcome=outcome.value, finished_at=timezone.now()
