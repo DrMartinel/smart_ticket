@@ -153,6 +153,7 @@ class Readiness:
     """What the past tickets hold to test a goal's plans on, whatever their conditions."""
 
     goal: Goal
+    runbook: str
     # Solved tickets with their handoff cues.
     tickets: int
     # In the final test: tickets where starting the server was right, and where it was wrong.

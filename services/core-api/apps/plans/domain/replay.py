@@ -27,7 +27,7 @@ class Case:
     simulated: bool
     held_by_security: bool
     resources: tuple[ResourceBeliefs, ...]
-    # Resources a person started on the ticket.
+    # Resources whose start on the ticket counts as the fix.
     started: frozenset[str] = frozenset()
     # Resolved and never reopened.
     solved: bool = False

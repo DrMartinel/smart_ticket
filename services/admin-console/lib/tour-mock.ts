@@ -1511,6 +1511,7 @@ function buildPlanRun(startedAt: number, username: string): PlanLoopRunOut {
 const PLAN_READINESS: PlanReadinessOut[] = [
   {
     goal: "server_running",
+    runbook: "RB-START-SERVER",
     tickets: 120,
     right: 12,
     right_needed: 5,

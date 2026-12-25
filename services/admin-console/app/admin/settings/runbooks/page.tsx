@@ -54,7 +54,7 @@ function Automation({
     );
   const next = nextVersion(group);
   if (!next) return <span className="text-muted-foreground">Stopped</span>;
-  const at = STAGES.findIndex((s) => s.key === stageOf(next, readiness.find((r) => r.goal === group.goal) ?? null));
+  const at = STAGES.findIndex((s) => s.key === stageOf(next, readiness.find((r) => r.runbook === runbook.code) ?? null));
   return (
     <div className="flex max-w-44 flex-col gap-1.5">
       <span className="flex items-baseline gap-1.5">

@@ -1197,8 +1197,8 @@ export const TOURS: Tour[] = [
         href: "/admin/settings/runbooks/RB-START-SERVER",
         mockPhase: "plan-draft",
         body: w(
-          "Khách báo máy chủ bị tắt. Kế hoạch bật lại giúp bạn, nhưng chỉ khi khách đã cho phép và mọi điều kiện đều đúng.\n\nĐây là dữ liệu mẫu. Cứ bấm thử, không có gì thật bị thay đổi.",
-          "A customer says their server is stopped. The plan starts it for you, but only when the customer allowed it and every condition is true.\n\nThis is sample data. Press anything, nothing real changes.",
+          "Khách báo máy chủ bị tắt. Kế hoạch bật lại giúp bạn, nhưng chỉ khi mọi điều kiện đều đúng.\n\nĐây là dữ liệu mẫu. Cứ bấm thử, không có gì thật bị thay đổi.",
+          "A customer says their server is stopped. The plan starts it for you, but only when every condition is true.\n\nThis is sample data. Press anything, nothing real changes.",
         ),
       },
       {

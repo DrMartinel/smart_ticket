@@ -108,7 +108,7 @@ class PlanLoops:
             return
         run = PlanLoopRun.objects.select_related("runbook", "requested_by").get(pk=run_id)
         try:
-            self.rounds(run, history.cases())
+            self.rounds(run, history.cases(run.runbook))
         except Exception as e:  # noqa: BLE001 — a failed loop drafts nothing
             logger.exception("plans: loop run %s failed", run.id)
             PlanLoopRun.objects.filter(pk=run.pk, state=LoopState.RUNNING.value).update(

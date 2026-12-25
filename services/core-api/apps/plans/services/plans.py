@@ -275,19 +275,26 @@ class Plans:
         """Whether a failed replay made no mistake and only had too few tickets to prove it."""
         return not result.false_fires and (result.fires > 0 or result.provable == 0)
 
+    @staticmethod
+    def automatable() -> list[tuple[Goal, Runbook]]:
+        """Each cloud runbook that sends a goal's change, with that goal."""
+        runbooks = Runbook.objects.filter(executor=ExecutorKind.INFRA.value).order_by("code")
+        return [(g, r) for r in runbooks for g in Goal if r.config.get("change") == GOALS[g].change]
+
     def readiness(self) -> list[Readiness]:
-        """For each goal, how far the past tickets are from being able to pass a plan."""
+        """For each runbook a plan can run, how far the past tickets are from being able to pass a plan."""
         caps = settings.THRESHOLDS.plans
-        cases = history.cases()
-        parts = split(cases, caps.holdout_fraction, caps.validation_fraction)
         out = []
-        for goal in Goal:
+        for goal, runbook in self.automatable():
+            cases = history.cases(runbook)
+            parts = split(cases, caps.holdout_fraction, caps.validation_fraction)
             bare = PlanSpec("bare", 0, goal, PlanState.DRAFT, (), True)
             final = score(bare, parts[Split.HOLDOUT], caps.bounds)
             older = score(bare, parts[Split.TRAIN], caps.bounds)
             out.append(
                 Readiness(
                     goal=goal,
+                    runbook=runbook.code,
                     tickets=len(cases),
                     right=final.provable,
                     right_needed=caps.min_true_fires,
@@ -309,7 +316,7 @@ class Plans:
         if problems:
             return Preview(problems)
         spec = Plan(code="preview", version=1, goal=goal.value, runbook=runbook, context=context)
-        parts = split(history.cases(), caps.holdout_fraction, caps.validation_fraction)
+        parts = split(history.cases(runbook), caps.holdout_fraction, caps.validation_fraction)
         cases = parts[Split.TRAIN] + parts[Split.VALIDATION]
         result = score(spec.spec(), cases, caps.bounds)
         changed = impacts(spec.spec(), cases, caps.bounds)
@@ -401,7 +408,7 @@ class Plans:
             raise PlanError(
                 409, PlanRefusal.NOT_DRAFT, "only a draft can be approved: refresh the page"
             )
-        cases = history.cases()
+        cases = history.cases(plan.runbook)
         evaluations = self.evaluate(plan, actor, cases)
         failed = {e.split: e.problems for e in evaluations if not e.passed}
         if failed:
@@ -545,14 +552,19 @@ class Plans:
 
     @staticmethod
     def shadow_record(plan: Plan) -> ShadowRecord:
-        """How the version's shadow picks on tickets since resolved compare with what staff did."""
-        found = PlanIntention.objects.shadow_on_real_closed_tickets(plan).select_related("ticket")
-        picked = {(i.ticket, i.resource_id) for i in found}
-        fixes = history.started([ticket.id for ticket, _ in picked])
+        """How the version's shadow picks on tickets since resolved compare with what staff did; a
+        ticket whose server was started without the runbook is left out."""
+        found = (
+            PlanIntention.objects.shadow_on_real_closed_tickets(plan)
+            .select_related("ticket", "cue_run__ticket")
+            .prefetch_related("cue_run__resources")
+        )
+        fixes = history.started([i.cue_run for i in found], plan.runbook)
+        picked = {(i.ticket, i.resource_id) for i in found if fixes[i.ticket_id] is not None}
         wrong = sorted(
             ticket.public_id
             for ticket, resource_id in picked
-            if ticket.reopened_count or resource_id not in fixes[ticket.id]
+            if ticket.reopened_count or resource_id not in (fixes[ticket.id] or ())
         )
         return ShadowRecord(
             right=len(picked) - len(wrong),

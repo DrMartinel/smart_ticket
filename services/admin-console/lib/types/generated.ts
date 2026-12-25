@@ -3014,6 +3014,7 @@ export interface PlanPreviewOut {
 
 export interface PlanReadinessOut {
   goal: string;
+  runbook: string;
   tickets: number;
   right: number;
   right_needed: number;

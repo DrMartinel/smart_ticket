@@ -83,7 +83,7 @@ def good_history(n: int = 120) -> list[Case]:
 @pytest.fixture
 def cases(monkeypatch):
     def use(found: list[Case]) -> None:
-        monkeypatch.setattr(history, "cases", lambda: found)
+        monkeypatch.setattr(history, "cases", lambda runbook: found)
 
     return use
 

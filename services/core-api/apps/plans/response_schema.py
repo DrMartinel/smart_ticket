@@ -46,6 +46,7 @@ class PlanPreviewOut(Schema):
 
 class PlanReadinessOut(Schema):
     goal: str
+    runbook: str
     tickets: int
     right: int
     right_needed: int

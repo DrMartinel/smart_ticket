@@ -18,7 +18,7 @@ from apps.infra.domain.vocabulary import CueRunOutcome, InfraOutcomeUnknown
 from apps.infra.models import CueRun, TicketCue, TicketResource
 from apps.infra.services import changes as changes_service
 from apps.infra.tests.test_cues import opened
-from apps.itsm_mock.models import Runbook
+from apps.itsm_mock.models import ExecutionState, Runbook, RunbookExecution
 from apps.lifecycle.domain.vocabulary import PipelineStatus
 from apps.lifecycle.models import Transfer
 from apps.lifecycle.services.engine import lifecycle
@@ -226,8 +226,40 @@ def staff_started(ticket: Ticket, server_id: str, actor_type: str = "human") -> 
     )
 
 
+def staff_ran(
+    ticket: Ticket,
+    server_id: str,
+    state: ExecutionState = ExecutionState.SUCCEEDED,
+    code: str = "RB-START-SERVER",
+) -> None:
+    """A person's run of runbook `code` on `server_id` from the ticket, with its audited change once sent."""
+    person, _ = User.objects.get_or_create(username="staff-runner")
+    RunbookExecution.objects.create(
+        ticket=ticket,
+        runbook=Runbook.objects.get(code=code),
+        runbook_code=code,
+        payload={"server_id": server_id},
+        executed_payload={"server_id": server_id},
+        executed_by=person,
+        state=state.value,
+    )
+    if state is ExecutionState.FAILED:
+        return
+    AuditLog.objects.record(
+        "infra_change",
+        actor_type="human",
+        ticket_id=ticket.id,
+        payload={
+            "change": "start",
+            "target_id": server_id,
+            "outcome": "done" if state is ExecutionState.SUCCEEDED else "unknown",
+            "runbook": code,
+        },
+    )
+
+
 def shadowed(plan: Plan, ticket: Ticket, *, started: bool = True, resolved: bool = True) -> None:
-    """A shadow pick of `plan` on `ticket`'s srv-1, and whether staff started it."""
+    """A shadow pick of `plan` on `ticket`'s srv-1, and whether staff ran the runbook on it."""
     run = handoff_run(ticket)
     PlanIntention.objects.create(
         ticket=ticket,
@@ -239,7 +271,7 @@ def shadowed(plan: Plan, ticket: Ticket, *, started: bool = True, resolved: bool
         state=IntentionState.SHADOW.value,
     )
     if started:
-        staff_started(ticket, "srv-1")
+        staff_ran(ticket, "srv-1")
     if resolved:
         Ticket.objects.filter(pk=ticket.pk).update(resolved_at=timezone.now())
 

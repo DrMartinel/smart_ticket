@@ -15,6 +15,7 @@ from apps.infra.domain.vocabulary import CueRunOutcome, InfraOutcomeUnknown
 from apps.infra.models import CueRun, TicketCue
 from apps.infra.services.changes import InfraChanges
 from apps.infra.tests.conftest import LAN_SUBJECT, cloud_sim  # noqa: F401
+from apps.itsm_mock.models import Runbook
 from apps.lifecycle.domain.vocabulary import PipelineStatus
 from apps.lifecycle.services.engine import lifecycle
 from apps.plans.domain.replay import Case
@@ -448,7 +449,7 @@ def test_replay_reads_the_first_hand_off_as_a_live_plan_does(employee_user):
     handoff_run(ticket)
     Ticket.objects.filter(pk=ticket.pk).update(resolved_at=timezone.now())
 
-    [case] = history.cases()
+    [case] = history.cases(Runbook.objects.get(code="RB-START-SERVER"))
 
     assert [r.stopped_by_someone for r in case.resources] == [True]
     assert Case.of_json(case.as_json()) == replace(

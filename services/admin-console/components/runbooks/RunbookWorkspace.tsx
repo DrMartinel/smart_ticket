@@ -275,7 +275,7 @@ export function RunbookWorkspace({
     if (use && test) void sendTest(run.code, pick);
     else void send(pick, use ? "Saved as a draft" : "You kept your conditions");
   };
-  const readinessOf = (goal: string) => readiness.find((r) => r.goal === goal) ?? null;
+  const ready = readiness.find((r) => r.runbook === code) ?? null;
   const shownDetails = details && groups.find((g) => g.code === details.code);
 
   const canStopAll =
@@ -332,7 +332,7 @@ export function RunbookWorkspace({
           key={g.code}
           group={g}
           loops={loops.filter((l) => l.code === g.code)}
-          readiness={readinessOf(g.goal)}
+          readiness={ready}
           catalog={catalog}
           onGuide={guide ? () => start("plans") : undefined}
           busy={busy}
@@ -367,7 +367,7 @@ export function RunbookWorkspace({
           open={details.open}
           startOn={details.version}
           startTab={details.tab}
-          canTest={readinessOf(shownDetails.goal)?.can_test ?? false}
+          canTest={ready?.can_test ?? false}
           busy={busy}
           rights={rights}
           onAct={(plan, action) => ask(plan, action)}

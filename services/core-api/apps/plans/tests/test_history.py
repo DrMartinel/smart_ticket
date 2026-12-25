@@ -7,14 +7,19 @@ from django.utils import timezone
 
 from apps.audit.models import AuditLog
 from apps.infra.models import TicketCue
+from apps.itsm_mock.models import ExecutionState, Runbook
 from apps.plans.domain.vocabulary import IntentionMode, IntentionState
 from apps.plans.models import PlanIntention
 from apps.plans.services.history import beliefs_of
 from apps.plans.services.history import history
-from apps.plans.tests.conftest import handed_off, handoff_run, staff_started
+from apps.plans.tests.conftest import handed_off, handoff_run, staff_ran, staff_started
 from apps.tickets.models import Ticket
 
 pytestmark = pytest.mark.django_db
+
+
+def start_server() -> Runbook:
+    return Runbook.objects.get(code="RB-START-SERVER")
 
 
 def resolved(ticket: Ticket, *, reopened: int = 0) -> Ticket:
@@ -23,16 +28,62 @@ def resolved(ticket: Ticket, *, reopened: int = 0) -> Ticket:
     return ticket
 
 
-def test_a_resolved_ticket_with_a_staff_start_is_a_solved_case(employee_user):
+def test_a_resolved_ticket_staff_ran_the_runbook_on_is_a_solved_case(employee_user):
+    ticket = handed_off(employee_user)
+    handoff_run(ticket)
+    staff_ran(ticket, "srv-1")
+    resolved(ticket)
+
+    [case] = history.cases(start_server())
+
+    assert case.ticket == ticket.public_id and case.started == frozenset({"srv-1"})
+    assert case.solved and case.resources[0].get("server.status") == "SHUTOFF"
+
+
+@pytest.mark.parametrize("state", [ExecutionState.FAILED, ExecutionState.UNKNOWN])
+def test_a_run_that_did_not_succeed_is_not_the_fix(employee_user, state):
+    ticket = handed_off(employee_user)
+    handoff_run(ticket)
+    staff_ran(ticket, "srv-1", state)
+    resolved(ticket)
+
+    [case] = history.cases(start_server())
+
+    assert case.started == frozenset()
+
+
+def test_a_start_from_the_cloud_page_leaves_the_ticket_out(employee_user):
     ticket = handed_off(employee_user)
     handoff_run(ticket)
     staff_started(ticket, "srv-1")
     resolved(ticket)
 
-    [case] = history.cases()
+    assert history.cases(start_server()) == []
 
-    assert case.ticket == ticket.public_id and case.started == frozenset({"srv-1"})
-    assert case.solved and case.resources[0].get("server.status") == "SHUTOFF"
+
+def test_a_customer_s_own_start_while_the_ticket_is_open_leaves_it_out(employee_user):
+    before = handed_off(employee_user)
+    handoff_run(before, {"srv-1": "SHUTOFF"})
+    during = handed_off(employee_user, "srv-2 is down")
+    handoff_run(during, {"srv-2": "SHUTOFF"})
+    changed_by_its_owner(employee_user, "srv-2", "start")
+    resolved(during)
+    resolved(before)
+    changed_by_its_owner(employee_user, "srv-1", "start")
+
+    assert [c.ticket for c in history.cases(start_server())] == [before.public_id]
+
+
+def test_a_run_of_another_runbook_leaves_the_ticket_out(employee_user):
+    ticket = handed_off(employee_user)
+    handoff_run(ticket)
+    other = start_server()
+    other.pk, other.code = None, "RB-OTHER"
+    other.save(force_insert=True)
+    staff_ran(ticket, "srv-1", code="RB-OTHER")
+    resolved(ticket)
+
+    assert history.cases(start_server()) == []
 
 
 def test_a_plan_s_own_start_is_not_what_staff_did(employee_user):
@@ -41,7 +92,7 @@ def test_a_plan_s_own_start_is_not_what_staff_did(employee_user):
     staff_started(ticket, "srv-1", actor_type="system")
     resolved(ticket)
 
-    [case] = history.cases()
+    [case] = history.cases(start_server())
 
     assert case.started == frozenset()
 
@@ -51,7 +102,7 @@ def test_a_reopened_ticket_is_not_solved(employee_user):
     handoff_run(ticket)
     resolved(ticket, reopened=1)
 
-    [case] = history.cases()
+    [case] = history.cases(start_server())
 
     assert not case.solved
 
@@ -60,7 +111,7 @@ def test_an_open_ticket_or_one_without_handoff_cues_is_no_case(employee_user):
     handoff_run(handed_off(employee_user))
     resolved(handed_off(employee_user, "no cues"))
 
-    assert history.cases() == []
+    assert history.cases(start_server()) == []
 
 
 def test_a_simulated_ticket_is_marked_simulated(employee_user):
@@ -69,7 +120,7 @@ def test_a_simulated_ticket_is_marked_simulated(employee_user):
     Ticket.objects.filter(pk=ticket.pk).update(is_simulated=True)
     resolved(ticket)
 
-    assert history.cases()[0].simulated
+    assert history.cases(start_server())[0].simulated
 
 
 def live_intention(ticket, run, plan, state: IntentionState) -> None:
@@ -90,7 +141,7 @@ def test_a_live_plan_s_verified_success_counts_as_the_fix(employee_user, make_pl
     live_intention(ticket, handoff_run(ticket), make_plan(), IntentionState.SUCCEEDED)
     resolved(ticket)
 
-    [case] = history.cases()
+    [case] = history.cases(start_server())
 
     assert case.started == frozenset({"srv-1"}) and case.solved
 
@@ -104,7 +155,7 @@ def test_a_live_plan_s_unverified_start_is_not_the_fix(employee_user, make_plan,
     live_intention(ticket, handoff_run(ticket), make_plan(), state)
     resolved(ticket)
 
-    [case] = history.cases()
+    [case] = history.cases(start_server())
 
     assert case.started == frozenset()
 
@@ -124,18 +175,18 @@ def test_a_plan_s_start_a_person_undid_is_a_false_fire(employee_user, make_plan,
     )
     resolved(ticket)
 
-    [case] = history.cases()
+    [case] = history.cases(start_server())
 
     assert case.started == frozenset()
 
 
-def changed_by_its_owner(owner, server: str) -> None:
-    """A customer's own stop of `server`, which names no ticket."""
+def changed_by_its_owner(owner, server: str, change: str = "stop") -> None:
+    """A customer's own change of `server`, which names no ticket."""
     AuditLog.objects.record(
         "infra_change",
         actor_type="human",
         actor_id=owner.id,
-        payload={"change": "stop", "outcome": "done", "target_id": server},
+        payload={"change": change, "outcome": "done", "target_id": server},
     )
 
 
@@ -145,7 +196,7 @@ def test_a_plan_s_start_the_customer_undid_is_a_false_fire(employee_user, make_p
     changed_by_its_owner(employee_user, "srv-1")
     resolved(ticket)
 
-    [case] = history.cases()
+    [case] = history.cases(start_server())
 
     assert case.started == frozenset()
 
@@ -159,7 +210,7 @@ def test_a_customer_s_change_that_undid_nothing_keeps_the_fix(employee_user, mak
     resolved(ticket)
     changed_by_its_owner(employee_user, "srv-1")
 
-    [case] = history.cases()
+    [case] = history.cases(start_server())
 
     assert case.started == frozenset({"srv-1"})
 
@@ -169,7 +220,7 @@ def test_a_reopened_ticket_a_plan_fixed_is_not_solved(employee_user, make_plan):
     live_intention(ticket, handoff_run(ticket), make_plan(), IntentionState.SUCCEEDED)
     resolved(ticket, reopened=1)
 
-    [case] = history.cases()
+    [case] = history.cases(start_server())
 
     assert not case.solved
 

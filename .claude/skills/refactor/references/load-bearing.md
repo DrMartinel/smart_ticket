@@ -1314,6 +1314,10 @@ guard and that comment is later trimmed, the entry is the record.
   holds every predicate to. Without it a context that replays perfectly but carries one idle predicate can
   never be approved, and the loop stops at `no_gain` without drafting the fix.
   *`test_the_loop_prunes_a_predicate_that_changes_too_few_cases`.*
+- **A ticket whose server was started without the plan's runbook is dropped, not scored** (`History.started` answers `None`,
+  `SentChange.is_start_outside`). An empty set there would read as "nobody started it": every start from the cloud page, by staff,
+  the customer or for another ticket, would teach that starting was wrong and refuse good plans.
+  *`test_a_start_from_the_cloud_page_leaves_the_ticket_out`, `test_a_customer_s_own_start_while_the_ticket_is_open_leaves_it_out`.*
 - **A plan acts only on the cues of a ticket's first hand-off** (`CueRunQuerySet.of_first_handoff`, `Guards.first_handoff`). It is
   judged by the ticket's transfers, not by its cue runs: with `ticket_cues` off at the first hand-off there is no run, and the
   second would pass for the first. `History.cases` reads the same runs, so a replay scores what a live plan would have seen.
