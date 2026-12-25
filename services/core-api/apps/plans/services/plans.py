@@ -4,6 +4,7 @@ period and turning a plan live (F23 BR-F23-06..08)."""
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from typing import Any
 
 from django.conf import settings
@@ -31,8 +32,10 @@ from apps.plans.domain.vocabulary import (
     PlanState,
     Preview,
     Readiness,
+    ShadowPick,
     ShadowRecord,
     Split,
+    StaffChoice,
     Told,
 )
 from apps.plans.models import Plan, PlanEvaluation, PlanIntention, PlanLoopRun
@@ -57,8 +60,9 @@ class Plans:
 
     # ── reading ──
 
-    def all(self) -> list[Plan]:
-        """Every version, with how its shadow period and its live runs are going."""
+    def all(self, picks_shown: int = 0) -> list[Plan]:
+        """Every version, with how its shadow period and its live runs are going, and the newest
+        `picks_shown` picks of each watching one."""
         found = list(
             Plan.objects.select_related(
                 "runbook", "approved_by", "made_live_by", "drafted_by"
@@ -71,6 +75,7 @@ class Plans:
             if plan.state == PlanState.SHADOW.value:
                 plan.record = self.shadow_record(plan)
                 plan.blockers = self.blockers(plan, plan.record)
+                plan.picks = self.shadow_picks(plan, picks_shown)
         return found
 
     def intentions(self, limit: int) -> list[PlanIntention]:
@@ -556,26 +561,66 @@ class Plans:
         return plan
 
     @staticmethod
-    def shadow_record(plan: Plan) -> ShadowRecord:
+    def staff_choices(
+        picks: Iterable[PlanIntention], runbook: Runbook
+    ) -> dict[uuid.UUID, StaffChoice]:
+        """What staff did about the server of each of `picks`, by its id."""
+        done = [i for i in picks if i.ticket.resolved_at is not None]
+        fixes = history.started([i.cue_run for i in done], runbook)
+
+        def choice(pick: PlanIntention) -> StaffChoice:
+            if pick.ticket.resolved_at is None:
+                return StaffChoice.WAITING
+            started = fixes[pick.ticket_id]
+            if started is None:
+                return StaffChoice.ANOTHER_WAY
+            if pick.ticket.reopened_count:
+                return StaffChoice.REOPENED
+            return StaffChoice.SAME if pick.resource_id in started else StaffChoice.NOT_STARTED
+
+        return {i.pk: choice(i) for i in picks}
+
+    def shadow_record(self, plan: Plan) -> ShadowRecord:
         """How the version's shadow picks on tickets since resolved compare with what staff did; a
         ticket whose server was started without the runbook is left out."""
-        found = (
-            PlanIntention.objects.shadow_on_real_closed_tickets(plan)
-            .select_related("ticket", "cue_run__ticket")
-            .prefetch_related("cue_run__resources")
+        found = list(
+            PlanIntention.objects.shadow_on_real_tickets(plan)
+            .filter(ticket__resolved_at__isnull=False)
+            .with_ticket_and_servers()
         )
-        fixes = history.started([i.cue_run for i in found], plan.runbook)
-        picked = {(i.ticket, i.resource_id) for i in found if fixes[i.ticket_id] is not None}
+        choices = self.staff_choices(found, plan.runbook)
+        picked = {
+            (i.ticket.public_id, i.resource_id): choices[i.pk]
+            for i in found
+            if choices[i.pk] is not StaffChoice.ANOTHER_WAY
+        }
         wrong = sorted(
-            ticket.public_id
-            for ticket, resource_id in picked
-            if ticket.reopened_count or resource_id not in (fixes[ticket.id] or ())
+            ticket for (ticket, _), choice in picked.items() if choice is not StaffChoice.SAME
         )
         return ShadowRecord(
             right=len(picked) - len(wrong),
             wrong_tickets=wrong,
             needed=settings.THRESHOLDS.plans.min_shadow_results,
         )
+
+    def shadow_picks(self, plan: Plan, limit: int) -> list[ShadowPick]:
+        """The version's newest `limit` shadow picks, each with what staff did."""
+        found = list(
+            PlanIntention.objects.shadow_on_real_tickets(plan)
+            .with_ticket_and_servers()
+            .with_resource_name()[:limit]
+        )
+        choices = self.staff_choices(found, plan.runbook)
+        return [
+            ShadowPick(
+                ticket=i.ticket.public_id,
+                resource_id=i.resource_id,
+                resource_name=i.resource_name,
+                created_at=i.created_at,
+                staff=choices[i.pk],
+            )
+            for i in found
+        ]
 
     @staticmethod
     def blockers(plan: Plan, record: ShadowRecord) -> list[LiveBlocker]:

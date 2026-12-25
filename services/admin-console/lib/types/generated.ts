@@ -2980,6 +2980,14 @@ export interface ReplyDraftOut {
   dropped_count: number;
 }
 
+export interface ShadowPickOut {
+  ticket: string;
+  resource_id: string;
+  resource_name: string | null;
+  created_at: string;
+  staff: string;
+}
+
 export interface ShadowRecordOut {
   right: number;
   wrong_tickets: string[];
@@ -3049,6 +3057,7 @@ export interface PlanOut {
   evaluations: PlanEvaluationOut[];
   record?: ShadowRecordOut | null;
   blockers?: string[];
+  picks?: ShadowPickOut[];
   results?: LiveResultsOut | null;
   paused_at?: string | null;
   cannot_act?: string;

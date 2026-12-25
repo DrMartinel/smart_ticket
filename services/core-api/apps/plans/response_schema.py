@@ -27,6 +27,14 @@ class ShadowRecordOut(Schema):
     needed: int
 
 
+class ShadowPickOut(Schema):
+    ticket: str
+    resource_id: str
+    resource_name: str | None
+    created_at: datetime
+    staff: str
+
+
 class LiveResultsOut(Schema):
     started: int
     worked: int
@@ -82,6 +90,7 @@ class PlanOut(Schema):
     # Only the plan list fills these: how a shadow period and the live runs are going.
     record: ShadowRecordOut | None = None
     blockers: list[str] = []
+    picks: list[ShadowPickOut] = []
     results: LiveResultsOut | None = None
     paused_at: datetime | None = None
     cannot_act: str = ""

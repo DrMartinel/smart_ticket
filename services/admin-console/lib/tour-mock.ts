@@ -1466,6 +1466,13 @@ function buildPlans(phase: PlanPhase, username: string): PlanOut[] {
         : [],
       record: tested && phase !== "live" ? { right: phase === "ready" ? 21 : 8, wrong_tickets: [], needed: 20 } : null,
       blockers: phase === "watching" ? ["shadow_days", "few_matches"] : [],
+      picks:
+        phase === "watching" || phase === "ready"
+          ? [
+              { ticket: "TKT-2026-000412", resource_id: "sample-1", resource_name: "web-01", created_at: isoOffset(-90), staff: "waiting" },
+              { ticket: "TKT-2026-000398", resource_id: "sample-2", resource_name: "batch-02", created_at: isoOffset(-1500), staff: "same" },
+            ]
+          : [],
       cannot_act: "",
       results: phase === "live" ? { started: 6, worked: 5, needs_person: 1, running: 0 } : null,
       paused_at: null,

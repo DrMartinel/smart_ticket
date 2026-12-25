@@ -227,14 +227,17 @@ its ticket is open; only tickets the reader may open are listed. Details opens t
 the page (`/admin/settings/runbooks/{code}`) are one view (`RunbookView`): it turns the runbook on and holds its settings, with the technical ones folded; a runbook with
 a plan also gets the tabs Automation and Activity. `/admin/settings/plans` redirects to the list. Automation
 shows one card per plan, for its live version and the one furthest along to live (never a newer draft over a version that
-is watching). It leads with what the plan is doing now, why, and at most one main button; then the stage bar the tags'
-Eval & Improve tab uses (`StageBar`): Collect tickets, Draft, Test, Watch, Go live, and how far it is in counts
-(a runbook with no plan yet shows the same bar, at Collect tickets or Draft, and a live version has every step ticked); then the rule in
-words, as When, Only if and Then, with Change conditions. A live plan shows how its starts went and Stop. Other
-versions, Test history and the guide are at the bottom of the card. In the Test stage the main button is Test and improve: one run
+is watching). It leads with what the plan is doing now and at most one main button, beside the step it is at ("Step 4 of 5"), which
+opens the stage bar the tags' Eval & Improve tab uses (`StageBar`): Collect tickets, Draft, Test, Watch, Go live (a runbook
+with no plan yet shows the bar itself, at Collect tickets or Draft). Under it a picture shows what the plan does in four
+boxes: the report, the checks, the start (dashed until it acts) and the check afterwards; the box where something went
+wrong is red. The checks, its own conditions and the fixed ones, open on a press. Then come the counts and the newest
+tickets: while it watches, what staff did about each server it picked (`PlanOut.picks`, judged as the shadow record judges
+them, so a ticket it left alone is not listed); once live, how each start went. A live plan has Stop. Change conditions,
+Test and improve, Test history, the guide and other versions are under More. In the Test stage the main button is Test and improve: one run
 scores the conditions and looks for better ones, then the card shows only what changed and both scores, with Use it and run
 final test, or Keep mine. The final test is the approve route; without the right to it the card says to ask a technician
-(ADR-0082). Off the Test stage, Test and improve is at the bottom of the card. A condition's value says what
+(ADR-0082). Off the Test stage, Test and improve is under More. A condition's value says what
 it means for its fact ("all running, no open incident"), never a bare verdict, and only values core-api can give are
 offered; the form says which period a fact covers and whether only some tickets read it, from the catalog's
 `lookback_minutes` and `on_demand`. The conditions form shows, while it is edited, what the conditions would have done on past

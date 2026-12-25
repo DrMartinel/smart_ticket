@@ -33,7 +33,14 @@ from apps.plans.services.plans import plans
 from apps.plans.tasks import goal_sweep
 from apps.rollout.domain.vocabulary import FlagBranch
 from apps.rollout.testing import flags_off
-from apps.plans.tests.conftest import FAULT_FREE, handed_off, handoff_run, shadowed
+from apps.tickets.models import Ticket
+from apps.plans.tests.conftest import (
+    FAULT_FREE,
+    handed_off,
+    handoff_run,
+    shadowed,
+    staff_started,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -929,3 +936,41 @@ def test_many_watching_picks_do_not_hide_a_failed_start(manager_user, employee_u
     for _ in range(3):
         shadowed(watching, handed_off(employee_user))
     assert failed in plans.intentions(1)
+
+
+def test_each_recent_pick_says_what_staff_did_and_agrees_with_the_record(employee_user, make_plan):
+    plan = make_plan(state=PlanState.SHADOW)
+    same = handed_off(employee_user)
+    shadowed(plan, same)
+    not_started = handed_off(employee_user)
+    shadowed(plan, not_started, started=False)
+    reopened = handed_off(employee_user)
+    shadowed(plan, reopened)
+    Ticket.objects.filter(pk=reopened.pk).update(reopened_count=1)
+    another_way = handed_off(employee_user)
+    staff_started(another_way, "srv-1")
+    shadowed(plan, another_way, started=False)
+    waiting = handed_off(employee_user)
+    shadowed(plan, waiting, started=False, resolved=False)
+
+    picks = {p.ticket: p.staff for p in plans.shadow_picks(plan, 10)}
+    record = plans.shadow_record(plan)
+
+    assert picks == {
+        same.public_id: "same",
+        not_started.public_id: "not_started",
+        reopened.public_id: "reopened",
+        another_way.public_id: "another_way",
+        waiting.public_id: "waiting",
+    }
+    assert record.right == 1
+    assert record.wrong_tickets == sorted([not_started.public_id, reopened.public_id])
+
+
+def test_a_simulated_ticket_is_not_among_the_recent_picks(employee_user, make_plan):
+    plan = make_plan(state=PlanState.SHADOW)
+    ticket = handed_off(employee_user)
+    shadowed(plan, ticket)
+    Ticket.objects.filter(pk=ticket.pk).update(is_simulated=True)
+
+    assert plans.shadow_picks(plan, 10) == []

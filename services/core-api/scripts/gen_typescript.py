@@ -344,6 +344,7 @@ MODELS = [
     "ReplyDraftIn",
     "ReplyDraftSourceOut",
     "ReplyDraftOut",
+    "ShadowPickOut",
     "ShadowRecordOut",
     "LiveResultsOut",
     "PlanEvaluationOut",

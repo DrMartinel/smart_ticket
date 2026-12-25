@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 
 from apps.core.errors import CodedError
@@ -123,6 +124,29 @@ class LiveBlocker(StrEnum):
     FEW_MATCHES = "few_matches"
     WRONG_PICKS = "wrong_picks"
     RUNBOOK_OFF = "runbook_off"
+
+
+class StaffChoice(StrEnum):
+    """What staff did about a server a watching version picked."""
+
+    # The ticket is not resolved yet.
+    WAITING = "waiting"
+    SAME = "same"
+    NOT_STARTED = "not_started"
+    REOPENED = "reopened"
+    # Started without the runbook, so the ticket doesn't count.
+    ANOTHER_WAY = "another_way"
+
+
+@dataclass(frozen=True)
+class ShadowPick:
+    """A server a watching version would have started, and what staff did about it."""
+
+    ticket: str
+    resource_id: str
+    resource_name: str | None
+    created_at: datetime
+    staff: StaffChoice
 
 
 @dataclass(frozen=True)

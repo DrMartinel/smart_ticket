@@ -1207,18 +1207,18 @@ export const TOURS: Tour[] = [
         side: "bottom",
         mockPhase: "plan-draft",
         body: w(
-          "Mỗi kế hoạch đi qua năm bước. Dòng bên trên luôn cho biết bạn cần làm gì tiếp.",
-          "Every plan goes through five steps. The line above always says what to do next.",
+          "Mỗi kế hoạch đi qua năm bước. Bấm vào đây để xem cả năm.",
+          "Every plan goes through five steps. Press this to see all five.",
         ),
       },
       {
-        title: w("Quy tắc của kế hoạch", "The rule it follows"),
+        title: w("Kế hoạch làm gì", "What it does"),
         target: '[data-tour="plan-rule"]',
         side: "top",
         mockPhase: "plan-draft",
         body: w(
-          "Đọc từ trên xuống: khi nào, chỉ khi, rồi làm gì. Bấm \"Đổi điều kiện\" để thêm điều kiện của bạn.",
-          "Read it top down: when, only if, then what. Press \"Change conditions\" to add your own.",
+          "Đọc theo mũi tên. Khung nét đứt chưa hoạt động. Để thêm điều kiện của bạn, bấm \"Thêm\" rồi \"Đổi điều kiện\".",
+          "Follow the arrows. The dashed box is not switched on yet. To add your own conditions, press \"More\", then \"Change conditions\".",
         ),
       },
       {

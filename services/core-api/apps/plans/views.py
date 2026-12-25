@@ -35,13 +35,14 @@ from apps.plans.services.plans import plans
 router = Router(tags=["plans"])
 
 INTENTIONS_SHOWN = 200
+PICKS_SHOWN = 5
 LOOP_RUNS_SHOWN = 50
 
 
 @router.get("", auth=SessionAuth(), response=list[PlanOut])
 @require(Permission.RUNBOOKS_CATALOG_READ, agent=AgentTier.NONE)
 def list_plans(request: AuthedRequest) -> list[Plan]:
-    return plans.all()
+    return plans.all(PICKS_SHOWN)
 
 
 @router.get("/catalog", auth=SessionAuth(), response=PlanCatalogOut)

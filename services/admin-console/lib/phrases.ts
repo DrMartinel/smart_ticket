@@ -27,6 +27,8 @@ const PATTERNS_VI: Array<[RegExp, (...args: string[]) => string]> = [
     (_, t, n) => `Phần lớn việc sửa vẫn do nhân viên tự làm. "${t}" có thể làm thay ${n} lần.`,
   ],
   [/^No runbook ran in the last (\d+) days\.$/, (_, d) => `Không có sổ tay nào chạy trong ${d} ngày gần nhất.`],
+  [/^(\d+) checks pass$/, (_, n) => `Qua ${n} bước kiểm tra`],
+  [/^See the (\d+) checks$/, (_, n) => `Xem ${n} bước kiểm tra`],
   [/^Step (\d+) of (\d+)$/, (_, a, b) => `Bước ${a} / ${b}`],
   [/^(\d+) steps?$/, (_, n) => `${n} bước`],
   [/^Under (\d+) days?$/, (_, n) => `Dưới ${n} ngày`],

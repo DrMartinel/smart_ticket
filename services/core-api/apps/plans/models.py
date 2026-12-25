@@ -31,6 +31,7 @@ from apps.plans.domain.vocabulary import (
     LoopState,
     PlanState,
     Split,
+    ShadowPick,
     ShadowRecord,
     TestOutcome,
     Told,
@@ -92,6 +93,7 @@ class Plan(BaseModel):
     # Set by the plan list, for the page: how it is watching and how its starts went.
     record: ShadowRecord | None = None
     blockers: Sequence[LiveBlocker] = ()
+    picks: Sequence[ShadowPick] = ()
     results: LiveResults | None = None
     # Why a live version can't act now.
     cannot_act: str = ""
@@ -237,6 +239,12 @@ class PlanIntentionQuerySet(models.QuerySet["PlanIntention"]):
             ticket__resolved_at__isnull=True,
         )
 
+    def with_ticket_and_servers(self) -> PlanIntentionQuerySet:
+        """Each intention with its ticket and the servers its cue run linked."""
+        return self.select_related("ticket", "cue_run__ticket").prefetch_related(
+            "cue_run__resources"
+        )
+
     def with_resource_name(self) -> PlanIntentionQuerySet:
         """Each intention with its server's name as its cue run read it."""
         return self.annotate(
@@ -267,12 +275,11 @@ class PlanIntentionQuerySet(models.QuerySet["PlanIntention"]):
         running = sum(s in (IntentionState.PENDING, IntentionState.SENT) for s in states)
         return LiveResults(len(states), worked, len(states) - worked - running, running)
 
-    def shadow_on_real_closed_tickets(self, plan: Plan) -> PlanIntentionQuerySet:
-        """What `plan` would have done in shadow on resolved tickets no simulated day wrote."""
+    def shadow_on_real_tickets(self, plan: Plan) -> PlanIntentionQuerySet:
+        """What `plan` would have done in shadow on tickets no simulated day wrote."""
         return self.filter(
             plan=plan,
             mode=IntentionMode.SHADOW.value,
-            ticket__resolved_at__isnull=False,
             ticket__is_simulated=False,
             created_at__gte=plan.shadow_started_at or plan.created_at,
         )
@@ -315,6 +322,9 @@ class PlanIntention(BaseModel):
     created_at = models.DateTimeField(auto_now_add=True)
     sent_at = models.DateTimeField(null=True, blank=True)
     checked_at = models.DateTimeField(null=True, blank=True)
+
+    # Set by `with_resource_name`.
+    resource_name: str | None = None
 
     objects = PlanIntentionQuerySet.as_manager()
 

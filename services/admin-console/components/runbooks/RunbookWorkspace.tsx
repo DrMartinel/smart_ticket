@@ -356,6 +356,9 @@ export function RunbookWorkspace({
           onDetails={(tab, version) => setDetails({ open: true, code: g.code, tab, version, key: Date.now() })}
           onEdit={edit}
           onFailures={() => openActivity(waiting > 0 ? "person" : "live")}
+          intentions={own}
+          failures={waiting}
+          onAll={(watching) => openActivity(watching ? "watching" : "live")}
           tests={{ onImprove: improve, onChoose: choose, onFinalTest: finalTest }}
         />
       ))}
