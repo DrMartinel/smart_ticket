@@ -2,20 +2,23 @@
 
 // What a plan does, as four pictures in a row.
 
-import { ChevronDown, ChevronRight, HeartPulse, MessageSquareWarning, Play, ShieldCheck, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronRight, HeartPulse, MessageSquareWarning, Play, RotateCw, ShieldCheck, type LucideIcon } from "lucide-react";
 import { Fragment } from "react";
+import { FIX } from "@/lib/plans";
 import { cn } from "@/lib/utils";
 
 export type PictureBox = "report" | "checks" | "start" | "result";
 
 export function PlanPicture({
+  goal,
   checks,
   live,
   wrong,
 }: {
+  goal: string;
   /** How many checks must pass. */
   checks: number;
-  /** Whether it starts servers now. */
+  /** Whether it acts now. */
   live: boolean;
   /** The box where something went wrong. */
   wrong?: PictureBox | null;
@@ -23,7 +26,7 @@ export function PlanPicture({
   const boxes: { key: PictureBox; icon: LucideIcon; name: string; note: string }[] = [
     { key: "report", icon: MessageSquareWarning, name: "Server reported down", note: "by the customer" },
     { key: "checks", icon: ShieldCheck, name: `${checks} checks pass`, note: "or staff handle it" },
-    { key: "start", icon: Play, name: "Start the server", note: live ? "by itself" : "off for now" },
+    { key: "start", icon: goal === "server_recovered" ? RotateCw : Play, name: FIX[goal]?.name ?? "Fix the server", note: live ? "by itself" : "off for now" },
     { key: "result", icon: HeartPulse, name: "Check it runs", note: "if not, tell a person" },
   ];
   return (

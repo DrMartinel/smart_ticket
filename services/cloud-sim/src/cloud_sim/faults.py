@@ -28,7 +28,7 @@ class FaultKind(StrEnum):
     DISK_FULL = "disk_full"
     # A server's guest stops answering. Only a hard reboot, or a stop and start, clears it.
     SERVER_HUNG = "server_hung"
-    # A server's workload keeps crashing; Nova shows it in ERROR.
+    # A server's workload keeps crashing; Nova shows it in ERROR. With `once`, a hard reboot clears it.
     CRASH_LOOP = "crash_loop"
     # A server's CPU is saturated.
     CPU_SATURATION = "cpu_saturation"

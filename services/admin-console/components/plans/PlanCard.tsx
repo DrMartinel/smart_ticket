@@ -6,7 +6,7 @@
 import { ChevronDown, CircleAlert, CircleCheck, Ellipsis, Eye, Hourglass, Pause, Rocket } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import StageBar from "@/components/StageBar";
-import { Conditions, SAFETY_CHECKS, SafetyChecks } from "@/components/plans/Conditions";
+import { Conditions, SafetyChecks } from "@/components/plans/Conditions";
 import { Headline, type Now } from "@/components/plans/Headline";
 import type { DetailTab } from "@/components/plans/PlanDetails";
 import { Meters } from "@/components/plans/Meters";
@@ -37,6 +37,7 @@ import {
   testingOf,
   type PlanGroup,
   type PlanStage,
+  safetyChecks,
   type Predicate,
   type Testing,
 } from "@/lib/plans";
@@ -202,11 +203,11 @@ export function PlanCard({
         ? {
             icon: Eye,
             tone: "info",
-            title: "Watching, starts nothing yet",
+            title: "Watching, does nothing yet",
           }
         : { icon: Pause, tone: "warn", title: "Turn the runbook on, so it can watch" };
     }
-    const ready = { icon: Rocket, tone: "ok" as const, detail: "Once live, it starts servers by itself." };
+    const ready = { icon: Rocket, tone: "ok" as const, detail: "Once live, it runs by itself." };
     if (!rights.operator || !rights.approver) return { ...ready, title: "Ready. Ask a technician to turn it live" };
     return { ...ready, title: "Ready to go live", action: press("Turn live", () => onAct(plan, "live"), main) };
   };
@@ -214,7 +215,7 @@ export function PlanCard({
   const liveNow = (plan: PlanOut): Now => ({
     icon: acting ? CircleCheck : Pause,
     tone: acting ? "ok" : "warn",
-    title: acting ? "Live. It starts servers by itself" : "Live, but it starts nothing right now",
+    title: acting ? "Live. It runs by itself" : "Live, but it does nothing right now",
     detail: runbookOn ? undefined : "Turn the runbook on, so it can work.",
     action: rights.approver && (
       <Button
@@ -273,7 +274,7 @@ export function PlanCard({
 
   const paused = !live && group.next.some((p) => p.paused_at);
   const context = shown.context as Predicate[];
-  const checks = SAFETY_CHECKS.length + context.length;
+  const checks = safetyChecks(shown.goal).length + context.length;
   // What a finished run off the test stage came to, when it left nothing to choose.
   const lastRun = !testStage && !improving && testing?.run?.state === "done" && !testing.run.choice ? testing.run : null;
   const menu: { label: string; press: () => void }[] = [
@@ -297,7 +298,7 @@ export function PlanCard({
         <div className="flex flex-col gap-3">
           {paused && (
             <Problem
-              text="It stopped itself after repeated failures. Start servers yourself for now."
+              text="It stopped itself after repeated failures. Fix these servers yourself for now."
               action={press("Show them", onFailures, "outline")}
             />
           )}
@@ -325,7 +326,7 @@ export function PlanCard({
             }}
           />
         )}
-        <PlanPicture checks={checks} live={acting} wrong={wrongBox(shown, testing, failures)} />
+        <PlanPicture goal={shown.goal} checks={checks} live={acting} wrong={wrongBox(shown, testing, failures)} />
         <Disclosure
           showChevron
           summaryClassName="inline-flex min-h-8 items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-11"
@@ -340,7 +341,7 @@ export function PlanCard({
           )}
           <section>
             <h3 className="mb-1.5 text-sm font-semibold">Always checked</h3>
-            <SafetyChecks />
+            <SafetyChecks goal={shown.goal} />
           </section>
         </Disclosure>
       </div>
@@ -350,7 +351,7 @@ export function PlanCard({
           {live?.results && (
             <dl className="flex flex-wrap gap-x-8 gap-y-2">
               {[
-                { label: "Started", n: live.results.started, tone: "" },
+                { label: "Runs", n: live.results.started, tone: "" },
                 { label: "Running again", n: live.results.worked, tone: "text-ok" },
                 {
                   label: "Needed a person",

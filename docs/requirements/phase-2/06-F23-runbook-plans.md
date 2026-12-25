@@ -188,6 +188,8 @@ flowchart LR
 - `thresholds.yaml` `plans:` *(ADR-0083)*: `min_runs_to_draft` 25 🔧 (the newest fifth is the holdout, which needs 5 right
   starts) and `stop_lookback_days` 30 🔧.
 - `tickets.is_simulated`, set by `shift_sim_time` on the tickets a simulated day wrote.
+- Seed runbook `RB-REBOOT-SERVER` (`{"change": "hard_reboot"}`, unapproved) with the goal `server_recovered`: a server in
+  `ERROR` whose host is up and that nobody stopped (ADR-0084).
 - `ExecutorKind.INFRA`; seed runbook `RB-START-SERVER` (`{"change": "start"}`, unapproved). The seeded plan
   `start_stopped_server` v1 is deleted if nobody tested or changed it *(ADR-0083)*.
 

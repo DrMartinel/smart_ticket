@@ -5,7 +5,7 @@
 import { Check, CircleAlert, Clock, Minus, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { RESULT, type Tone } from "@/lib/plans";
+import { FIX, RESULT, type Tone } from "@/lib/plans";
 import type { PlanIntentionOut, PlanOut } from "@/lib/types/generated";
 import { cn } from "@/lib/utils";
 
@@ -22,8 +22,8 @@ const INK: Record<Tone, string> = {
 const ICON: Record<Tone, LucideIcon> = { ok: Check, danger: CircleAlert, warn: CircleAlert, info: Clock, neutral: Clock };
 
 const STAFF: Record<string, { label: string; tone: Tone; icon?: LucideIcon }> = {
-  same: { label: "Started it too", tone: "ok" },
-  not_started: { label: "Didn't start it", tone: "danger" },
+  same: { label: "Did the same", tone: "ok" },
+  not_started: { label: "Didn't do it", tone: "danger" },
   reopened: { label: "Ticket was reopened", tone: "danger" },
   another_way: { label: "Not counted, no runbook", tone: "neutral", icon: Minus },
   waiting: { label: "Not solved yet", tone: "neutral" },
@@ -95,7 +95,7 @@ export function RecentTickets({
                       {r.ticket}
                     </Link>
                   </td>
-                  {!live && <td className="py-2 pr-3 max-sm:hidden">Start it</td>}
+                  {!live && <td className="py-2 pr-3 max-sm:hidden">{FIX[plan.goal]?.short}</td>}
                   <td className="py-2">
                     <span className={cn("inline-flex items-start gap-1.5", INK[r.outcome.tone])}>
                       <Icon aria-hidden className="mt-0.5 size-4 shrink-0" />

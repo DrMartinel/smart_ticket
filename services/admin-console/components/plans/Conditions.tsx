@@ -2,17 +2,8 @@
 
 // A plan's conditions and the fixed safety checks, in words.
 
-import { BELIEF, opLabel, periodOf, valuesOf, type Predicate } from "@/lib/plans";
+import { BELIEF, opLabel, periodOf, safetyChecks, valuesOf, type Predicate } from "@/lib/plans";
 import type { PlanCatalogOut } from "@/lib/types/generated";
-
-export const SAFETY_CHECKS = [
-  "The server is stopped, with no fault",
-  "Nobody turned it off on purpose",
-  "The customer named or picked it",
-  "It is the first time the ticket reaches staff",
-  "No security hold or mass incident",
-  "It was not started in the last hour",
-];
 
 export function Conditions({ context, catalog }: { context: Predicate[]; catalog?: PlanCatalogOut | null }) {
   if (context.length === 0) return <p className="text-sm">No extra conditions.</p>;
@@ -46,10 +37,10 @@ export function Conditions({ context, catalog }: { context: Predicate[]; catalog
   );
 }
 
-export function SafetyChecks() {
+export function SafetyChecks({ goal }: { goal: string }) {
   return (
     <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
-      {SAFETY_CHECKS.map((c) => (
+      {safetyChecks(goal).map((c) => (
         <li key={c}>{c}</li>
       ))}
     </ul>

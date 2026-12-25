@@ -13,6 +13,7 @@ class Goal(StrEnum):
     """What a plan brings about; each has a success condition in `goals.py`."""
 
     SERVER_RUNNING = "server_running"
+    SERVER_RECOVERED = "server_recovered"
 
 
 class PlanState(StrEnum):

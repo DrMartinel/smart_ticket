@@ -850,7 +850,7 @@ def test_the_catalog_lists_only_verified_beliefs(api_as, manager_user):
 
     assert "server.status" in [b["name"] for b in reply["beliefs"]]
     assert not any(b["name"].startswith("proposed_") for b in reply["beliefs"])
-    assert reply["runbooks"] == ["RB-START-SERVER"]
+    assert reply["runbooks"] == ["RB-REBOOT-SERVER", "RB-START-SERVER"]
 
 
 def test_a_loop_run_failed_as_timed_out_writes_no_version_when_it_finishes(

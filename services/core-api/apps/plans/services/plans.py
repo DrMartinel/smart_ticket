@@ -20,7 +20,7 @@ from apps.itsm_mock.models import ExecutorKind, Runbook
 from apps.notifications.domain.vocabulary import NotificationEvent
 from apps.notifications.services.notifier import Notice, notifier
 from apps.plans.domain.beliefs import BELIEFS, UNKNOWN, Lookback
-from apps.plans.domain.goals import GOALS
+from apps.plans.domain.goals import GOALS, goal_of
 from apps.plans.domain.predicates import lint, ops_of
 from apps.plans.domain.replay import Case, Score, covered_by, impacts, score, split
 from apps.plans.domain.selection import PlanSpec
@@ -286,7 +286,7 @@ class Plans:
     def automatable() -> list[tuple[Goal, Runbook]]:
         """Each cloud runbook that sends a goal's change, with that goal."""
         runbooks = Runbook.objects.filter(executor=ExecutorKind.INFRA.value).order_by("code")
-        return [(g, r) for r in runbooks for g in Goal if r.config.get("change") == GOALS[g].change]
+        return [(g, r) for r in runbooks if (g := goal_of(r.config.get("change", ""))) is not None]
 
     def readiness(self) -> list[Readiness]:
         """For each runbook a plan can run, how far the past tickets are from being able to draft
@@ -519,16 +519,16 @@ class Plans:
 
     @staticmethod
     def refusal(plan: Plan) -> str | None:
-        """Why the plan may not act now, or None: its goal sends a change it doesn't know, or the
+        """Why the plan may not act now, or None: its runbook now makes another change, or the
         person who turned it live is no longer active or no longer holds what acting needs."""
-        if GOALS[plan.goal_enum()].change != "start":
-            return f"the goal's change {GOALS[plan.goal_enum()].change} is not one a plan sends"
+        if plan.runbook.config.get("change") != GOALS[plan.goal_enum()].change:
+            return "the runbook no longer makes the change this plan was tested with"
         person = plan.made_live_by
         if person is None or not person.is_active:
             return "the person who turned the plan live is no longer active"
         access = Access.of(person)
         if not all(access.holds(p) for p in _ACTS_AS):
-            return "the person who turned the plan live may no longer start servers"
+            return "the person who turned the plan live may no longer change cloud servers"
         return None
 
     def take_over(self, code: str, version: int, actor: User, reason: str) -> Plan:
@@ -546,7 +546,7 @@ class Plans:
             raise PlanError(
                 409,
                 PlanRefusal.NOT_TAKEABLE,
-                "only a live plan whose person can no longer start servers can be taken over",
+                "only a live plan whose person can no longer change cloud servers can be taken over",
             )
         before = plan.made_live_by
         taken = Plan.objects.filter(

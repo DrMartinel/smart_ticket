@@ -20,6 +20,7 @@ from apps.accounts.domain.catalog import Permission
 from apps.accounts.permissions import Caller
 from apps.core.errors import CodedError
 from apps.infra.clients.backends import BackendUnavailable
+from apps.infra.domain.changes import InfraChange
 from apps.infra.domain.vocabulary import InfraError, InfraOutcomeUnknown
 from apps.infra.models import TicketResource
 from apps.infra.services.changes import InfraChanges
@@ -351,7 +352,7 @@ class N8nExecutor(Executor):
 
 # ── the cloud ──
 
-PLAN_CHANGES = frozenset({"start"})
+PLAN_CHANGES = frozenset({InfraChange.START.value, InfraChange.HARD_REBOOT.value})
 
 
 class InfraExecutor(Executor):
@@ -388,7 +389,8 @@ class InfraExecutor(Executor):
         caller = Caller(user=execution.executed_by, route="runbooks.run", method="TASK")
         try:
             changes = InfraChanges.for_runbook(caller, execution.runbook_code)
-            changes.start(server_id, execution.ticket.public_id)
+            change = InfraChange(execution.runbook.config["change"])
+            changes.server_action(change, server_id, execution.ticket.public_id)
         except InfraOutcomeUnknown as e:
             return Outcome(ExecutionState.UNKNOWN, external_ref=server_id, error=e.message)
         except (InfraError, BackendUnavailable) as e:

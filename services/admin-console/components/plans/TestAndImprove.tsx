@@ -167,7 +167,7 @@ export function TestAndImprove({
         tone: "danger",
         title: "It didn't pass the final test",
         detail: madeMistake(plan)
-          ? "It would have started servers your staff left alone. Make the conditions stricter."
+          ? "It would have acted on servers your staff left alone. Make the conditions stricter."
           : "It matched too few past tickets. Make the conditions looser.",
         action: <>{fix(main)}{again("outline")}{why}</>,
       };
@@ -201,14 +201,14 @@ export function TestAndImprove({
         );
       return final(
         run?.choice === "kept" || !run ? "Ready for the final test" : "Your conditions already work best",
-        "It uses the newest tickets. No server is started.",
+        "It uses the newest tickets. No server is touched.",
       );
     }
     const ready = {
       icon: FlaskConical,
       tone: "info" as const,
       title: "Ready to test",
-      detail: "It is tried on past tickets. No server is started.",
+      detail: "It is tried on past tickets. No server is touched.",
     };
     if (canRun) return { ...ready, action: again(main) };
     if (canFinal) return { ...ready, action: press("Run final test", () => actions.onFinalTest(plan)) };

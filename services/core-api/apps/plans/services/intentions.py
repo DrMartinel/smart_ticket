@@ -45,18 +45,17 @@ _FAILED = {
 # What a failed intention's note says after the server's name.
 _NEEDS_PERSON = {
     IntentionState.GOAL_NOT_REACHED: (
-        "was sent a start, but it could not be confirmed running: {detail}. "
+        "was sent {noun}, but it could not be confirmed running: {detail}. "
         "Check its status and logs."
     ),
-    IntentionState.SEND_FAILED: "could not be started: {detail}. Please handle it.",
+    IntentionState.SEND_FAILED: "could not be {done}: {detail}. Please handle it.",
     IntentionState.OUTCOME_UNKNOWN: (
-        "may have been started: {detail}. Check its status before starting it yourself."
+        "may have been {done}: {detail}. Check its status before you {verb} it yourself."
     ),
 }
 
 # What a goal check that did not succeed read, in words.
 _SEEN = {
-    CueChange.STILL.value: "it is still stopped",
     CueChange.WORSE.value: "its state got worse",
     CueChange.UNKNOWN.value: "its status could not be read",
 }
@@ -142,8 +141,8 @@ class Intentions:
         live = Plan.objects.filter(state=PlanState.LIVE.value).select_related("made_live_by")
         self.notify(
             run.ticket,
-            f"{AUTOMATIC_FIX}: nothing was started, because more than one plan or server matched. "
-            f"Choose the server and start it yourself. ({ReasonCode.PLAN_AMBIGUOUS.value})",
+            f"{AUTOMATIC_FIX}: nothing was done, because more than one plan or server matched. "
+            f"Choose the server and fix it yourself. ({ReasonCode.PLAN_AMBIGUOUS.value})",
             ReasonCode.PLAN_AMBIGUOUS.value,
             {"cue_run": str(run.id), "skip": skip.value},
             NotificationEvent.PLAN_NEEDS_PERSON,
@@ -198,7 +197,9 @@ class Intentions:
         caller = Caller(user=plan.made_live_by, route="plans.act", method="TASK")
         try:
             changes = InfraChanges.for_plan(caller, ticket, name)
-            changes.start(intention.resource_id, ticket.public_id)
+            changes.server_action(
+                GOALS[plan.goal_enum()].change, intention.resource_id, ticket.public_id
+            )
         except InfraOutcomeUnknown as e:
             self.fail(intention, IntentionState.OUTCOME_UNKNOWN, e.message)
             return
@@ -266,8 +267,9 @@ class Intentions:
                 self.tell(intention, "is running again. Confirm with the customer, then resolve.")
             return
         seen = change or CueChange.UNKNOWN.value
+        read = {CueChange.STILL.value: goal.unmet, **_SEEN}
         self.fail(
-            intention, IntentionState.GOAL_NOT_REACHED, _SEEN.get(seen, f"the check read {seen}")
+            intention, IntentionState.GOAL_NOT_REACHED, read.get(seen, f"the check read {seen}")
         )
 
     def sweep(self) -> int:
@@ -318,9 +320,12 @@ class Intentions:
             checked_at=intention.checked_at or timezone.now(),
         )
         if moved:
+            goal = GOALS[intention.plan.goal_enum()]
             self.tell(
                 intention,
-                _NEEDS_PERSON[state].format(detail=detail),
+                _NEEDS_PERSON[state].format(
+                    detail=detail, noun=goal.noun, done=goal.done, verb=goal.verb
+                ),
                 NotificationEvent.PLAN_NEEDS_PERSON,
             )
             if intention.plan.state == PlanState.LIVE.value:

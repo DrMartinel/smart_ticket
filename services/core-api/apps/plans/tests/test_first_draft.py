@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib
 from dataclasses import replace
 
+from typing import Any
+
 import pytest
 from django.apps import apps
 
@@ -30,6 +32,13 @@ from apps.plans.tests.test_plans import (  # noqa: F401
 )
 
 pytestmark = pytest.mark.django_db
+
+
+def readiness(api: Any) -> dict[str, Any]:
+    """RB-START-SERVER's row of the readiness route."""
+    rows = api.get("/api/plans/readiness").json()
+    return next(r for r in rows if r["runbook"] == "RB-START-SERVER")
+
 
 RUNBOOK = "RB-START-SERVER"
 
@@ -60,7 +69,7 @@ def test_a_runbook_short_of_runs_shows_its_count_and_drafts_nothing(
     cases([*(case(i) for i in range(24)), replace(case(24), simulated=True)])
     api = api_as(manager_user)
 
-    [ready] = api.get("/api/plans/readiness").json()
+    ready = readiness(api)
     reply = post(api)
 
     assert (ready["runs"], ready["runs_needed"], ready["can_draft"]) == (24, 25, False)
@@ -78,7 +87,7 @@ def test_a_first_draft_starts_from_no_conditions_and_keeps_its_tickets(
     cases(found)
     drafter([HEALTHY])
     api = api_as(manager_user)
-    assert api.get("/api/plans/readiness").json()[0]["can_draft"]
+    assert readiness(api)["can_draft"]
 
     reply = post(api)
     run = PlanLoopRun.objects.get(pk=reply.json()["id"])
@@ -94,7 +103,7 @@ def test_a_first_draft_starts_from_no_conditions_and_keeps_its_tickets(
     assert run.source_tickets and set(run.source_tickets) <= set(fixed)
     assert len(run.source_tickets) >= len(fixed) - held
     assert api.get("/api/plans/loops").json()[0]["source_tickets"] == run.source_tickets
-    assert not api.get("/api/plans/readiness").json()[0]["can_draft"]
+    assert not readiness(api)["can_draft"]
 
 
 def test_a_runbook_with_a_plan_or_no_goal_drafts_none(

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ApiError, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type { PlanCatalogOut, PlanIntentionOut, PlanLoopRunOut, PlanOut, PlanReadinessOut } from "@/lib/types/generated";
-import { groupPlans, isFinished, needsPerson, planName, refusal, type Predicate } from "@/lib/plans";
+import { FIX, groupPlans, isFinished, needsPerson, planName, refusal, type Predicate } from "@/lib/plans";
 import { P, can } from "@/lib/permissions";
 import { ContextBuilder } from "@/components/plans/ContextBuilder";
 import { DraftOffer } from "@/components/plans/DraftOffer";
@@ -62,7 +62,7 @@ function wording(
       title: `Take over ${name}?`,
       confirm: "Take it over",
       done: "The plan now acts in your name",
-      body: "It keeps starting servers without asking, from now on in your name.",
+      body: "It keeps running without asking, from now on in your name.",
     };
   if (action === "live")
     return {
@@ -70,8 +70,8 @@ function wording(
       confirm: "Turn live",
       done: "The plan is live",
       body: automationOn
-        ? "It will start customers' stopped servers without asking, in your name."
-        : "Automation is switched off, so it waits. Once on, it starts servers without asking, in your name.",
+        ? (FIX[plan.goal]?.live ?? "It will run without asking, in your name.")
+        : "Automation is switched off, so it waits. Once on, it runs without asking, in your name.",
     };
   if (plan.state === "draft")
     return { title: `Discard ${name}?`, confirm: "Discard", done: "The draft was discarded", body: "This can't be undone." };
@@ -81,7 +81,7 @@ function wording(
     done: "The plan is stopped",
     body:
       plan.state === "live"
-        ? "No more automatic starts. A start already sent still runs. This version can't be turned back on."
+        ? "No more automatic runs. One already sent still finishes. This version can't be turned back on."
         : "This version can't be started again.",
   };
 }
@@ -407,7 +407,7 @@ export function RunbookWorkspace({
         }
       >
         <div className="flex flex-col gap-3">
-          <p>No more automatic starts, until someone switches them back on in Rollout.</p>
+          <p>No more automatic runs, until someone switches them back on in Rollout.</p>
           <Labeled label="Reason" required>
             <Textarea rows={2} value={stopping.reason} onChange={(e) => setStopping({ ...stopping, reason: e.target.value })} />
           </Labeled>
@@ -508,7 +508,7 @@ export function RunbookWorkspace({
             }}
           >
             <p className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">Start the server only when</span>
+              <span className="font-medium">Run it only when</span>
               <Badge variant="neutral">{`From version ${editing.plan.version}`}</Badge>
               {base && base.version !== editing.plan.version && (
                 <Button

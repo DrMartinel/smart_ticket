@@ -46,6 +46,12 @@ GOAL_MEANING = {
         "host up and a server the reporter named or picked, so the context only adds what must "
         "also hold for starting it to be the right fix."
     ),
+    Goal.SERVER_RECOVERED: (
+        "A server the requester's ticket is about is in ERROR and should be running; the plan "
+        "hard reboots it. Code already requires server.status ERROR, a danger verdict, the host "
+        "up and a server the reporter named or picked, so the context only adds what must also "
+        "hold for rebooting it to be the right fix."
+    ),
 }
 
 # The reason a suggested version carries.

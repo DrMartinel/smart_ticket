@@ -66,7 +66,7 @@ export function TryIt({
       <h3 className="mb-2 text-sm font-medium">On past tickets, it would have</h3>
       <dl className="flex flex-wrap gap-x-8 gap-y-2">
         {[
-          { label: "started the right server", n: found.right, tone: "text-ok" },
+          { label: "fixed the right server", n: found.right, tone: "text-ok" },
           { label: "made a mistake", n: found.wrong, tone: found.wrong ? "text-danger" : "" },
           { label: "left for a person", n: found.missed, tone: "" },
         ].map((f) => (

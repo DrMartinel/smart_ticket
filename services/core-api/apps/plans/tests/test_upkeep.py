@@ -6,6 +6,8 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import timedelta
 
+from typing import Any
+
 import pytest
 from django.utils import timezone
 
@@ -33,6 +35,12 @@ from apps.tickets.domain.router import ReasonCode
 from apps.tickets.models import Ticket
 
 pytestmark = pytest.mark.django_db
+
+
+def readiness(api: Any) -> dict[str, Any]:
+    """RB-START-SERVER's row of the readiness route."""
+    rows = api.get("/api/plans/readiness").json()
+    return next(r for r in rows if r["runbook"] == "RB-START-SERVER")
 
 
 def start(plan: Plan, reporter, state: IntentionState = IntentionState.SENT) -> PlanIntention:
@@ -268,9 +276,9 @@ def test_readiness_counts_only_tickets_that_can_prove_a_plan(
 ):
     api = api_as(manager_user)
     cases([turned_off(i) for i in range(60)])
-    before = api.get("/api/plans/readiness").json()[0]
+    before = readiness(api)
     cases(good_history())
-    after = api.get("/api/plans/readiness").json()[0]
+    after = readiness(api)
 
     assert (before["tickets"], before["right"], before["wrong"]) == (60, 0, 0)
     assert not before["can_test"] and not before["can_suggest"]

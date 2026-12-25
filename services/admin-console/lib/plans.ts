@@ -20,17 +20,38 @@ export const STATE: Record<string, { label: string; tone: Tone }> = {
   retired: { label: "Stopped", tone: "neutral" },
 };
 
-export const GOAL: Record<string, string> = {
-  server_running: "Starts a customer's stopped server",
+/** What a plan of each goal does, in words. */
+export const FIX: Record<string, { name: string; short: string; live: string; checks: string[] }> = {
+  server_running: {
+    name: "Start the server",
+    short: "Start it",
+    live: "It will start customers' stopped servers without asking, in your name.",
+    checks: ["The server is stopped, with no fault", "Nobody turned it off on purpose"],
+  },
+  server_recovered: {
+    name: "Reboot the server",
+    short: "Reboot it",
+    live: "It will reboot customers' crashed servers without asking, in your name. Unsaved data on them is lost.",
+    checks: ["The server has crashed, but its host is up", "Nobody turned it off on purpose"],
+  },
 };
 
+/** The fixed safety checks of a plan of `goal`. */
+export const safetyChecks = (goal: string): string[] => [
+  ...(FIX[goal]?.checks ?? []),
+  "The customer named or picked it",
+  "It is the first time the ticket reaches staff",
+  "No security hold or mass incident",
+  "No plan ran on it in the last hour",
+];
+
 export const RESULT: Record<string, { label: string; tone: Tone }> = {
-  shadow: { label: "Would have started it", tone: "info" },
-  pending: { label: "Starting", tone: "neutral" },
+  shadow: { label: "Would have run", tone: "info" },
+  pending: { label: "Sending the fix", tone: "neutral" },
   sent: { label: "Checking the result", tone: "neutral" },
   succeeded: { label: "Server running", tone: "ok" },
   goal_not_reached: { label: "Not confirmed running", tone: "danger" },
-  send_failed: { label: "Could not start it", tone: "danger" },
+  send_failed: { label: "Could not run", tone: "danger" },
   outcome_unknown: { label: "Result unknown", tone: "warn" },
 };
 
@@ -48,8 +69,8 @@ export const neverSeen = (plan: PlanOut): string[] =>
 /** What a person does about each failed start. */
 export const TODO: Record<string, string> = {
   goal_not_reached: "Check the server",
-  send_failed: "Start it yourself",
-  outcome_unknown: "Check it before starting it",
+  send_failed: "Fix it yourself",
+  outcome_unknown: "Check it before you fix it",
 };
 
 export const BELIEF: Record<string, string> = {
@@ -342,10 +363,10 @@ export type PlanStage = "collect" | "draft" | "test" | "watch" | "live";
 /** What a runbook goes through to run by itself, in order. */
 export const STAGES: Stage<PlanStage>[] = [
   { key: "collect", name: "Collect tickets", about: "Staff run the runbook on tickets. A plan learns from the ones it fixed." },
-  { key: "draft", name: "Draft", about: "The AI writes a first plan from those tickets. No server is started." },
-  { key: "test", name: "Test", about: "The plan is tried on solved tickets. No server is started." },
-  { key: "watch", name: "Watch", about: "It compares itself with your staff on new tickets. No server is started." },
-  { key: "live", name: "Go live", about: "It starts servers by itself. You can stop it any time." },
+  { key: "draft", name: "Draft", about: "The AI writes a first plan from those tickets. No server is touched." },
+  { key: "test", name: "Test", about: "The plan is tried on solved tickets. No server is touched." },
+  { key: "watch", name: "Watch", about: "It compares itself with your staff on new tickets. No server is touched." },
+  { key: "live", name: "Go live", about: "It runs by itself. You can stop it any time." },
 ];
 
 export interface Progress {
@@ -358,8 +379,8 @@ export interface Progress {
 export function progressOf(plan: PlanOut, stage: PlanStage, readiness: PlanReadinessOut | null): Progress[] {
   if (readiness && needsTickets(plan, readiness))
     return [
-      { label: "Tickets where starting was right", done: readiness.right, needed: readiness.right_needed },
-      { label: "Tickets where starting was wrong", done: readiness.wrong, needed: readiness.wrong_needed },
+      { label: "Tickets where it was the right fix", done: readiness.right, needed: readiness.right_needed },
+      { label: "Tickets where it was the wrong fix", done: readiness.wrong, needed: readiness.wrong_needed },
     ];
   if (stage === "watch") {
     const { done, total } = watchedDays(plan);

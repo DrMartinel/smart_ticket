@@ -26,7 +26,7 @@ const KEEP: Record<ActivityFilter, (i: PlanIntentionOut) => boolean> = {
 
 const EMPTY: Record<ActivityFilter, string> = {
   person: "Nothing needs a person.",
-  live: "No plan has started a server yet.",
+  live: "No plan has run yet.",
   watching: "No watching plan has matched a ticket yet.",
 };
 
@@ -48,7 +48,7 @@ export function PlanActivity({
         <Tabs
           tabs={[
             { key: "person", label: "Needs a person", count: count("person") },
-            { key: "live", label: "Automatic starts", count: count("live") },
+            { key: "live", label: "Automatic runs", count: count("live") },
             { key: "watching", label: "Watching only", count: count("watching") },
           ]}
           value={filter}

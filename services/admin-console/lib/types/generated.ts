@@ -91,7 +91,7 @@ export type AgentActionKind = "confirm" | "draft";
 
 export type AgentActionState = "pending" | "applied" | "dismissed" | "expired" | "superseded" | "outcome_unknown";
 
-export type Goal = "server_running";
+export type Goal = "server_running" | "server_recovered";
 
 export type CustomerTier = "standard" | "business" | "enterprise";
 

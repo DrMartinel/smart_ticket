@@ -19,6 +19,7 @@ from apps.infra.domain.vocabulary import CueRunOutcome, ResourceKind
 from apps.infra.models import CueRun
 from apps.itsm_mock.models import ExecutionState, Runbook, RunbookExecution
 from apps.plans.domain.beliefs import CueRow, ResourceBeliefs, resource_beliefs
+from apps.plans.domain.goals import GOALS, goal_of
 from apps.plans.domain.replay import Case
 from apps.plans.domain.vocabulary import IntentionMode, IntentionState
 from apps.plans.models import PlanIntention
@@ -57,7 +58,8 @@ class SentChange:
     by_person: bool
     # The runbook whose run sent it; empty for one made from the cloud page.
     runbook: str
-    may_have_started: bool
+    change: str
+    may_have_worked: bool
 
     def is_within(self, ticket: Ticket) -> bool:
         """Whether it was made for the ticket, or for anything else until it was resolved."""
@@ -68,11 +70,13 @@ class SentChange:
         )
 
     def is_start_outside(self, ticket: Ticket, runbook: Runbook) -> bool:
-        """Whether it started the server while the ticket was open, by neither the ticket's own
+        """Whether it fixed the server while the ticket was open, by neither the ticket's own
         run of `runbook` nor its plan."""
         own = self.ticket_id == ticket.id and (not self.by_person or self.runbook == runbook.code)
         during = self.ticket_id == ticket.id or self.at >= ticket.created_at
-        return self.may_have_started and not own and during and self.is_within(ticket)
+        goal = goal_of(runbook.config.get("change", ""))
+        fixes = goal is not None and self.change in GOALS[goal].fixed_by
+        return self.may_have_worked and fixes and not own and during and self.is_within(ticket)
 
 
 class History:
@@ -125,8 +129,9 @@ class History:
                     at=at,
                     by_person=actor == "human",
                     runbook=p.get("runbook") or "",
-                    may_have_started=p.get("change") == "start"
-                    and p.get("outcome") in (ChangeOutcome.DONE.value, ChangeOutcome.UNKNOWN.value),
+                    change=p.get("change") or "",
+                    may_have_worked=p.get("outcome")
+                    in (ChangeOutcome.DONE.value, ChangeOutcome.UNKNOWN.value),
                 )
             )
         return found

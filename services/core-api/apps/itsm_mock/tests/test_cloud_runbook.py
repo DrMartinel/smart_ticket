@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from cloud_sim.cloud import ServerStatus
+from cloud_sim.faults import FaultKind
 from django.utils import timezone
 
 from apps.accounts.models import User
@@ -179,3 +180,26 @@ def test_the_ticket_offers_the_runbook_with_its_linked_servers(
     (offered,) = [r for r in body["catalog"] if r["code"] == CODE]
     assert offered["run_fields"] == ["server_id"]
     assert body["servers"] == [{"resource_id": server, "name": "db-01"}]
+
+
+def test_a_staff_reboot_recovers_a_server_that_crashed_once(
+    technician_user,
+    manager_user,
+    employee_user,
+    cloud_sim,  # noqa: F811
+):
+    server_id = cloud_sim.id_of("servers", "app-01")
+    cloud_sim.cloud.add_fault(FaultKind.CRASH_LOOP, server_id, {"once": True})
+    approve_catalog(manager_user, "RB-REBOOT-SERVER")
+    ticket = make_ticket(employee_user)
+    link(ticket, server_id)
+
+    queued = runbooks.execute_on_ticket(
+        ticket.public_id, "RB-REBOOT-SERVER", technician_user, {"server_id": server_id}
+    )
+    runbooks.run(queued.id)
+
+    queued.refresh_from_db()
+    assert queued.state == ExecutionState.SUCCEEDED.value
+    assert AuditLog.objects.get(event="infra_change").payload["change"] == "hard_reboot"
+    assert not cloud_sim.cloud.has_fault(FaultKind.CRASH_LOOP, server_id)

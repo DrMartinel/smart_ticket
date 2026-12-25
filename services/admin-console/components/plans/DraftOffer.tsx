@@ -42,7 +42,7 @@ export function DraftOffer({
         icon: Hourglass,
         tone: "neutral",
         title: "Not enough runs to draft a plan yet",
-        detail: "Run it from tickets. Starts from the Cloud pages don't count.",
+        detail: "Run it from tickets. Fixes made on the Cloud pages don't count.",
       };
     const press = (label: string) =>
       manager && (

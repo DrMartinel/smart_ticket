@@ -14,6 +14,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.audit.models import AuditLog
 from apps.infra import tasks as infra_tasks
+from apps.infra.domain.changes import InfraChange
 from apps.infra.domain.vocabulary import CueRunOutcome, InfraOutcomeUnknown
 from apps.infra.models import CueRun, TicketCue, TicketResource
 from apps.infra.services import changes as changes_service
@@ -25,7 +26,7 @@ from apps.lifecycle.services.engine import lifecycle
 from apps.notifications import tasks as notification_tasks
 from apps.plans import tasks as plan_tasks
 from apps.plans.domain.beliefs import BELIEFS, UNKNOWN
-from apps.plans.domain.vocabulary import IntentionMode, IntentionState, PlanState
+from apps.plans.domain.vocabulary import Goal, IntentionMode, IntentionState, PlanState
 from apps.plans.models import Plan, PlanIntention
 from apps.tickets.models import Ticket
 
@@ -45,9 +46,10 @@ COVERS_ALL = {
 
 @dataclass
 class Cloud:
-    """Records each start a plan sends, and answers it with `answer`."""
+    """Records each change a plan sends, and answers it with `answer`."""
 
     started: list[tuple[str, str, str]] = field(default_factory=list)
+    changes: list[str] = field(default_factory=list)
     answer: Exception | None = None
 
 
@@ -59,7 +61,8 @@ def cloud(monkeypatch: pytest.MonkeyPatch) -> Cloud:
         def __init__(self, caller: Any, ticket: Ticket, plan: str) -> None:
             self.caller, self.ticket, self.plan = caller, ticket, plan
 
-        def start(self, server_id: str, public_id: str | None = None) -> None:
+        def server_action(self, kind: InfraChange, server_id: str, public_id: str | None) -> None:
+            sent.changes.append(kind.value)
             sent.started.append((server_id, self.caller.user.username, self.plan))
             if sent.answer is not None:
                 raise sent.answer
@@ -217,12 +220,14 @@ def floors(settings: Any, monkeypatch: pytest.MonkeyPatch) -> Callable[..., None
     return use
 
 
-def staff_started(ticket: Ticket, server_id: str, actor_type: str = "human") -> None:
+def staff_started(
+    ticket: Ticket, server_id: str, actor_type: str = "human", change: str = "start"
+) -> None:
     AuditLog.objects.record(
         "infra_change",
         actor_type=actor_type,
         ticket_id=ticket.id,
-        payload={"change": "start", "target_id": server_id, "outcome": "done"},
+        payload={"change": change, "target_id": server_id, "outcome": "done"},
     )
 
 
@@ -250,7 +255,7 @@ def staff_ran(
         actor_type="human",
         ticket_id=ticket.id,
         payload={
-            "change": "start",
+            "change": Runbook.objects.get(code=code).config["change"],
             "target_id": server_id,
             "outcome": "done" if state is ExecutionState.SUCCEEDED else "unknown",
             "runbook": code,
@@ -293,13 +298,16 @@ def make_plan(runbook: Runbook, manager_user: User) -> Callable[..., Plan]:
         version: int = 2,
         shadow_days_ago: int = 15,
         covered: dict[str, list[str]] | None = None,
+        goal: Goal = Goal.SERVER_RUNNING,
     ) -> Plan:
         now = timezone.now()
         return Plan.objects.create(
             code=code,
             version=version,
-            goal="server_running",
-            runbook=runbook,
+            goal=goal.value,
+            runbook=runbook
+            if goal is Goal.SERVER_RUNNING
+            else Runbook.objects.get(code="RB-REBOOT-SERVER"),
             context=FAULT_FREE if context is None else context,
             covered=COVERS_ALL if covered is None else covered,
             state=state.value,

@@ -61,7 +61,7 @@ function When({ plan, catalog }: { plan: PlanOut; catalog: PlanCatalogOut | null
       </section>
       <section>
         <h3 className="mb-1.5 text-sm font-medium">Always checked</h3>
-        <SafetyChecks />
+        <SafetyChecks goal={plan.goal} />
       </section>
       {plan.state !== "draft" && familiar.length > 0 && (
         <Disclosure showChevron summaryClassName={SUMMARY} summary="Situations it may act in">

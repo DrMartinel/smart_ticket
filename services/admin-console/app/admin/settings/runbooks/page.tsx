@@ -77,7 +77,7 @@ function Automation({
     return canAct(group.live, automationOn, runbook.runnable) ? (
       <Badge variant="info">Runs by itself</Badge>
     ) : (
-      <span className="text-muted-foreground">{runbook.runnable ? "Live, but starts nothing now" : "Can't run while off"}</span>
+      <span className="text-muted-foreground">{runbook.runnable ? "Live, but does nothing now" : "Can't run while off"}</span>
     );
   const next = nextVersion(group);
   if (!next) return <span className="text-muted-foreground">Stopped</span>;
