@@ -1,6 +1,6 @@
 # ADR-0082: A suggested plan version is saved only when a person chooses it
 
-**Status:** Proposed (2026-12-24); the owner approved the plan it records in conversation
+**Status:** Accepted (2026-12-25, by the owner)
 **Date:** 2026-12-24
 **Changes:** ADR-0079's offline loop, whose best context became the plan's next draft by itself
 **Keeps:** ADR-0079's replay floors, holdout, shadow period and "a person turns it live"; ADR-0081

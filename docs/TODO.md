@@ -1053,7 +1053,7 @@ AC-F22-01..07 pass, the draft has been checked in a browser, and the eval suite 
 18. ~~A plan with no usable past tickets is tested, fails for good, and drafts come out empty.~~ Fixed 2026-12-23 (BR-F23-21): the console shows how many tickets are missing and offers the test once they are there.
 19. Let "Test and improve" use the facts ADR-0081 added. They are `by_hand` in `beliefs.py` because showing them changes what the drafter reads: run its eval first.
 20. ~~The review of ADR-0081's branch: a failed on-demand check read as no problem, a person's condition lost to a draft, a queued suggestion run after its time.~~ Fixed 2026-12-24.
-21. ADR-0082 (one "Test and improve" run, a person chooses its suggestion) is built and Proposed: the owner accepts it. It has not been run against a live drafter in the browser.
+21. ~~The owner accepts ADR-0082 (one "Test and improve" run, a person chooses its suggestion).~~ Accepted 2026-12-25. It has not been run against a live drafter in the browser.
 
 22. ~~Build ADR-0083 in F23 §n's order.~~ Built 2026-12-24..25, unit-tested. Left: check a staff run and a first draft in the browser; measure `plans.min_runs_to_draft` and `plans.stop_lookback_days`, both assumptions. `POST /api/plans` still lets a person write a version 1 by hand; the console never calls it.
 
