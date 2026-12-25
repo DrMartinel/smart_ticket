@@ -337,14 +337,15 @@ export function nextVersion(group: PlanGroup): PlanOut | null {
   return watching.find((p) => !p.blockers?.length) ?? watching[0] ?? group.next[0] ?? null;
 }
 
-export type PlanStage = "collect" | "test" | "watch" | "live";
+export type PlanStage = "collect" | "draft" | "test" | "watch" | "live";
 
-/** What a plan goes through, in order. */
+/** What a runbook goes through to run by itself, in order. */
 export const STAGES: Stage<PlanStage>[] = [
-  { key: "collect", name: "Collect tickets", about: "Solved tickets show when starting a server is right." },
-  { key: "test", name: "Test", about: "The plan is tried on those tickets. No server is started." },
+  { key: "collect", name: "Collect tickets", about: "Staff run the runbook on tickets. A plan learns from the ones it fixed." },
+  { key: "draft", name: "Draft", about: "The AI writes a first plan from those tickets. No server is started." },
+  { key: "test", name: "Test", about: "The plan is tried on solved tickets. No server is started." },
   { key: "watch", name: "Watch", about: "It compares itself with your staff on new tickets. No server is started." },
-  { key: "live", name: "Live", about: "It starts servers by itself. You can stop it any time." },
+  { key: "live", name: "Go live", about: "It starts servers by itself. You can stop it any time." },
 ];
 
 export interface Progress {
@@ -355,7 +356,7 @@ export interface Progress {
 
 /** What a stage still waits for, as counts. */
 export function progressOf(plan: PlanOut, stage: PlanStage, readiness: PlanReadinessOut | null): Progress[] {
-  if (stage === "collect" && readiness)
+  if (readiness && needsTickets(plan, readiness))
     return [
       { label: "Tickets where starting was right", done: readiness.right, needed: readiness.right_needed },
       { label: "Tickets where starting was wrong", done: readiness.wrong, needed: readiness.wrong_needed },
@@ -374,11 +375,18 @@ export function progressOf(plan: PlanOut, stage: PlanStage, readiness: PlanReadi
 export const madeMistake = (plan: PlanOut): boolean => failedTest(plan) && Boolean(plan.made_mistake);
 
 /** Where a version stands on `STAGES`. */
-export function stageOf(plan: PlanOut, readiness: PlanReadinessOut | null): PlanStage {
+export function stageOf(plan: PlanOut): PlanStage {
   if (plan.state === "live") return "live";
   if (plan.state === "shadow") return plan.blockers?.length ? "watch" : "live";
-  return readiness && !readiness.can_test && !madeMistake(plan) ? "collect" : "test";
+  return "test";
 }
+
+/** Whether a draft waits for more solved tickets before it can be tested. */
+export const needsTickets = (plan: PlanOut, readiness: PlanReadinessOut | null): boolean =>
+  plan.state === "draft" && readiness !== null && !readiness.can_test && !madeMistake(plan);
+
+/** Where a runbook with no plan stands on `STAGES`. */
+export const stageBeforePlan = (readiness: PlanReadinessOut): PlanStage => (readiness.can_draft ? "draft" : "collect");
 
 /** Whether a failed test says nothing about the conditions, because there are none to loosen. */
 const hadTooLittle = (plan: PlanOut): boolean =>

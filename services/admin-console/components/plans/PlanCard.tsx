@@ -18,6 +18,7 @@ import {
   STATE,
   canAct,
   failedTest,
+  needsTickets,
   neverSeen,
   nextVersion,
   planName,
@@ -104,7 +105,7 @@ export function PlanCard({
   // The version a test starts from: the one on its way to live, else the live one.
   const target = next ?? live;
   const testing = target && testingOf(target, loops);
-  const testStage = next !== null && stageOf(next, readiness) === "test";
+  const testStage = next !== null && stageOf(next) === "test" && !needsTickets(next, readiness);
   // Off the test stage, a run on the card's version gets a place of its own.
   const improving = !testStage && testing !== null && ["running", "run_failed", "better"].includes(testing.step);
   const acting = live !== null && canAct(live, automationOn, runbookOn);
@@ -121,7 +122,7 @@ export function PlanCard({
   const nowOf = (plan: PlanOut, stage: PlanStage): Now => {
     const why = press("See why", () => onDetails("tests", plan.version), "ghost");
     const fix = rights.manager && press("Change conditions", () => onEdit(plan), main);
-    if (stage === "collect")
+    if (stage === "test")
       return {
         icon: Hourglass,
         tone: "neutral",
@@ -195,12 +196,12 @@ export function PlanCard({
   );
 
   const track = (plan: PlanOut) => {
-    const stage = stageOf(plan, readiness);
+    const stage = stageOf(plan);
     return (
       <>
         {stage === "test" && !readiness ? (
           <Headline now={{ icon: Hourglass, tone: "neutral", title: "Checking past tickets…" }} tour="plan-next" />
-        ) : stage === "test" ? (
+        ) : stage === "test" && !needsTickets(plan, readiness) ? (
           testPanel(plan, "plan-next")
         ) : (
           <Headline now={nowOf(plan, stage)} tour="plan-next" />

@@ -17,6 +17,7 @@ const PATTERNS_VI: Array<[RegExp, (...args: string[]) => string]> = [
   [/^(\d+) more than the (\d+) days before$/, (_, n, d) => `Nhiều hơn ${n} so với ${d} ngày trước đó`],
   [/^(\d+) fewer than the (\d+) days before$/, (_, n, d) => `Ít hơn ${n} so với ${d} ngày trước đó`],
   [/^Same as the (\d+) days before$/, (_, d) => `Bằng ${d} ngày trước đó`],
+  [/^(\d+) of (\d+) tickets$/, (_, a, b) => `${a} / ${b} đơn`],
   [/^(\d+) of (\d+) matches$/, (_, a, b) => `${a} / ${b} lần khớp`],
   [/^(\d+) fix(?:es)? didn't work\. A person has to look\.$/, (_, n) => `${n} lần sửa không thành công. Cần có người xem.`],
   [/^"(.+)" is ready to run by itself\.$/, (_, t) => `"${t}" đã sẵn sàng tự chạy.`],

@@ -4,9 +4,11 @@
 // that asks for it. core-api counts and refuses; this only shows it.
 
 import { CircleAlert, Hourglass, Lightbulb, LoaderCircle } from "lucide-react";
+import StageBar from "@/components/StageBar";
 import { Headline, type Now } from "@/components/plans/Headline";
 import { Meters } from "@/components/plans/Meters";
 import { Button } from "@/components/ui/button";
+import { STAGES, stageBeforePlan } from "@/lib/plans";
 import type { PlanLoopRunOut, PlanReadinessOut } from "@/lib/types/generated";
 
 export function DraftOffer({
@@ -68,6 +70,14 @@ export function DraftOffer({
   return (
     <article className="flex flex-col gap-5 rounded-lg border border-border bg-card px-4 py-5 sm:px-5">
       <Headline now={now()} />
+      {(working || readiness) && (
+        <StageBar
+          stages={STAGES}
+          stage={working || !readiness ? "draft" : stageBeforePlan(readiness)}
+          label="Plan progress"
+          className="border-y-0 py-0"
+        />
+      )}
       {readiness && !working && (
         <Meters items={[{ label: "Tickets this runbook fixed", done: readiness.runs, needed: readiness.runs_needed }]} />
       )}

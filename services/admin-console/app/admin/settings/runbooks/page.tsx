@@ -23,7 +23,7 @@ import { api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import { P, can } from "@/lib/permissions";
 import { dateTime, relativeTime } from "@/lib/format";
-import { STAGES, canAct, groupPlans, nextVersion, stageOf } from "@/lib/plans";
+import { STAGES, canAct, groupPlans, nextVersion, stageBeforePlan, stageOf, type PlanStage } from "@/lib/plans";
 import { catalogRefusal } from "@/lib/runbooks";
 import type { FixCountsOut, PlanCatalogOut, PlanOut, PlanReadinessOut, RunbookOut, RunbookReportOut } from "@/lib/types/generated";
 import { cn } from "@/lib/utils";
@@ -31,6 +31,24 @@ import { cn } from "@/lib/utils";
 const LIST = "/admin/settings/runbooks";
 const WINDOWS = [7, 30, 90];
 const COLUMNS = "md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,.8fr)_minmax(0,.9fr)_minmax(0,1.4fr)_auto] md:items-center md:gap-5";
+
+/** Where a runbook stands on its way to running by itself. */
+function Stage({ stage, note }: { stage: PlanStage; note?: string }) {
+  const at = STAGES.findIndex((s) => s.key === stage);
+  return (
+    <div className="flex max-w-44 flex-col gap-1.5">
+      <span className="flex flex-wrap items-baseline gap-x-1.5">
+        <span>{STAGES[at].name}</span>
+        <span className="text-xs text-muted-foreground">{note ?? `Step ${at + 1} of ${STAGES.length}`}</span>
+      </span>
+      <span aria-hidden className="grid grid-cols-5 gap-1">
+        {STAGES.map((s, i) => (
+          <span key={s.key} className={cn("h-1 rounded-full", i < at ? "bg-primary" : i === at ? "bg-primary/45" : "bg-border")} />
+        ))}
+      </span>
+    </div>
+  );
+}
 
 /** Who runs a runbook, or how far its plan is from running it. */
 function Automation({
@@ -47,8 +65,11 @@ function Automation({
   const [group] = groupPlans(plans);
   const ready = readiness.find((r) => r.runbook === runbook.code) ?? null;
   if (!group)
-    return ready?.can_draft ? (
-      <Badge variant="info">Ready to draft a plan</Badge>
+    return ready ? (
+      <Stage
+        stage={stageBeforePlan(ready)}
+        note={ready.can_draft ? undefined : `${ready.runs} of ${ready.runs_needed} tickets`}
+      />
     ) : (
       <span className="text-muted-foreground">Staff run it</span>
     );
@@ -60,23 +81,12 @@ function Automation({
     );
   const next = nextVersion(group);
   if (!next) return <span className="text-muted-foreground">Stopped</span>;
-  const at = STAGES.findIndex((s) => s.key === stageOf(next, ready));
+  const stage = stageOf(next);
   return (
-    <div className="flex max-w-44 flex-col gap-1.5">
-      <span className="flex items-baseline gap-1.5">
-        <span>{STAGES[at].name}</span>
-        <span className="text-xs text-muted-foreground">
-          {STAGES[at].key === "watch" && next.record
-            ? `${next.record.right} of ${next.record.needed} matches`
-            : `Step ${at + 1} of ${STAGES.length}`}
-        </span>
-      </span>
-      <span aria-hidden className="grid grid-cols-4 gap-1">
-        {STAGES.map((s, i) => (
-          <span key={s.key} className={cn("h-1 rounded-full", i < at ? "bg-primary" : i === at ? "bg-primary/45" : "bg-border")} />
-        ))}
-      </span>
-    </div>
+    <Stage
+      stage={stage}
+      note={stage === "watch" && next.record ? `${next.record.right} of ${next.record.needed} matches` : undefined}
+    />
   );
 }
 

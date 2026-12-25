@@ -1202,13 +1202,13 @@ export const TOURS: Tour[] = [
         ),
       },
       {
-        title: w("Bốn bước", "Four steps"),
+        title: w("Năm bước", "Five steps"),
         target: '[data-tour="plan-track"]',
         side: "bottom",
         mockPhase: "plan-draft",
         body: w(
-          "Mỗi kế hoạch đi qua bốn bước. Dòng bên trên luôn cho biết bạn cần làm gì tiếp.",
-          "Every plan goes through four steps. The line above always says what to do next.",
+          "Mỗi kế hoạch đi qua năm bước. Dòng bên trên luôn cho biết bạn cần làm gì tiếp.",
+          "Every plan goes through five steps. The line above always says what to do next.",
         ),
       },
       {

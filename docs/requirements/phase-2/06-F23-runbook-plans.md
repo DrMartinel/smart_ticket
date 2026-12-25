@@ -228,7 +228,8 @@ the page (`/admin/settings/runbooks/{code}`) are one view (`RunbookView`): it tu
 a plan also gets the tabs Automation and Activity. `/admin/settings/plans` redirects to the list. Automation
 shows one card per plan, for its live version and the one furthest along to live (never a newer draft over a version that
 is watching). It leads with what the plan is doing now, why, and at most one main button; then the stage bar the tags'
-Eval & Improve tab uses (`StageBar`): Collect tickets, Test, Watch, Live, and how far it is in counts; then the rule in
+Eval & Improve tab uses (`StageBar`): Collect tickets, Draft, Test, Watch, Go live, and how far it is in counts
+(a runbook with no plan yet shows the same bar, at Collect tickets or Draft, and a live version has every step ticked); then the rule in
 words, as When, Only if and Then, with Change conditions. A live plan shows how its starts went and Stop. Other
 versions, Test history and the guide are at the bottom of the card. In the Test stage the main button is Test and improve: one run
 scores the conditions and looks for better ones, then the card shows only what changed and both scores, with Use it and run
