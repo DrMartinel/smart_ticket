@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
+from django.conf import settings
 from ninja import Schema
 
 from apps.plans.domain.vocabulary import FAILED_STATES
@@ -167,6 +168,12 @@ class PlanIntentionOut(Schema):
         return int(obj.plan.version)
 
 
+class LoopScoreOut(Schema):
+    right: int
+    wrong: int
+    missed: int
+
+
 class PlanLoopRunOut(Schema):
     id: uuid.UUID
     code: str
@@ -177,6 +184,17 @@ class PlanLoopRunOut(Schema):
     rounds: list[dict[str, Any]]
     best_context: list[dict[str, Any]] | None
     result_version: int | None
+    # The version it started from; None for runs made before it was kept.
+    base_version: int | None = None
+    # How the starting conditions, and the suggested ones, did on past tickets.
+    yours: LoopScoreOut | None = None
+    suggested: LoopScoreOut | None = None
+    added: list[dict[str, Any]] = []
+    removed: list[dict[str, Any]] = []
+    choice: str = ""
+    # The attempt it is on, and how many it may make.
+    attempt: int = 0
+    max_attempts: int = 0
     error: str
     requested_by: str
     created_at: datetime
@@ -187,6 +205,34 @@ class PlanLoopRunOut(Schema):
     @staticmethod
     def resolve_late(obj: Any) -> bool:
         return bool(obj.is_late())
+
+    @staticmethod
+    def resolve_base_version(obj: Any) -> int | None:
+        return obj.base_plan.version if obj.base_plan else None
+
+    @staticmethod
+    def resolve_yours(obj: Any) -> dict[str, int] | None:
+        return cast("dict[str, int] | None", obj.yours())
+
+    @staticmethod
+    def resolve_suggested(obj: Any) -> dict[str, int] | None:
+        return cast("dict[str, int] | None", obj.suggested())
+
+    @staticmethod
+    def resolve_added(obj: Any) -> list[dict[str, Any]]:
+        return list(obj.added())
+
+    @staticmethod
+    def resolve_removed(obj: Any) -> list[dict[str, Any]]:
+        return list(obj.removed())
+
+    @staticmethod
+    def resolve_attempt(obj: Any) -> int:
+        return int(obj.attempt())
+
+    @staticmethod
+    def resolve_max_attempts(obj: Any) -> int:
+        return settings.THRESHOLDS.plans.max_rounds
 
     @staticmethod
     def resolve_result_version(obj: Any) -> int | None:

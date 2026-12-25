@@ -350,6 +350,7 @@ MODELS = [
     "PlanReadinessOut",
     "PlanOut",
     "PlanIntentionOut",
+    "LoopScoreOut",
     "PlanLoopRunOut",
     "BeliefOut",
     "PlanCatalogOut",

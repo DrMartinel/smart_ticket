@@ -1227,8 +1227,8 @@ export const TOURS: Tour[] = [
         side: "bottom",
         mockPhase: "plan-draft",
         body: w(
-          "\"Thử\" kiểm tra kế hoạch trên các đơn đã xong. Không máy chủ nào được bật.",
-          "\"Test it\" checks the plan against finished tickets. No server is started.",
+          "\"Thử và cải thiện\" chấm kế hoạch trên các đơn đã xong và tìm điều kiện tốt hơn. Sau đó \"Chạy bài thử cuối\". Không máy chủ nào được bật.",
+          "\"Test and improve\" scores the plan on finished tickets and looks for better conditions. Then \"Run final test\". No server is started.",
         ),
       },
       {

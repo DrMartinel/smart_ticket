@@ -3,6 +3,7 @@ ADR-0079)."""
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -27,6 +28,7 @@ from apps.plans.domain.vocabulary import (
     IntentionState,
     LiveBlocker,
     LiveResults,
+    LoopChoice,
     LoopState,
     PlanState,
     Split,
@@ -359,6 +361,17 @@ class PlanLoopRun(BaseModel):
     result_plan = models.ForeignKey(
         Plan, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    # The version it started from.
+    base_plan = models.ForeignKey(
+        Plan, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    choice = models.CharField(
+        max_length=10, choices=_choices(LoopChoice), blank=True, default=LoopChoice.NONE.value
+    )
+    chosen_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    chosen_at = models.DateTimeField(null=True, blank=True)
     error = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     finished_at = models.DateTimeField(null=True, blank=True)
@@ -376,6 +389,66 @@ class PlanLoopRun(BaseModel):
             self.state == LoopState.QUEUED.value
             and self.created_at < timezone.now() - timedelta(minutes=minutes)
         )
+
+    def added(self) -> list[dict[str, Any]]:
+        """The conditions the suggestion has and the starting ones lack."""
+        return self._missing_from(self.base_context, self.best_context or [])
+
+    def removed(self) -> list[dict[str, Any]]:
+        """The starting conditions the suggestion drops."""
+        if self.best_context is None:
+            return []
+        return self._missing_from(self.best_context, self.base_context)
+
+    def has_suggestion(self) -> bool:
+        """Whether it finished with conditions that differ from the ones it started from."""
+        return self.state == LoopState.DONE.value and bool(self.added() or self.removed())
+
+    def yours(self) -> dict[str, int] | None:
+        """How the starting conditions did on past tickets, once scored."""
+        return self._result(self.rounds[0]) if self.rounds else None
+
+    def suggested(self) -> dict[str, int] | None:
+        """How the suggestion did on past tickets; None without one."""
+        if not self.has_suggestion():
+            return None
+        found = [r for r in self.rounds if r["context"] == self.best_context and "train" in r]
+        return self._result(found[-1]) if found else None
+
+    def attempt(self) -> int:
+        """The drafting attempt it is on, or ended on."""
+        made = max((r["round"] for r in self.rounds), default=0)
+        if self.state != LoopState.RUNNING.value:
+            return int(made)
+        return int(min(made + 1, settings.THRESHOLDS.plans.max_rounds))
+
+    @staticmethod
+    def _missing_from(
+        context: list[dict[str, Any]], other: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """The predicates of `other` that `context` has no counterpart for, each counted once."""
+        bounds = settings.THRESHOLDS.plans.bounds
+        said = Counter(meaning_of(p, bounds) for p in context if p not in other)
+        missing = []
+        for p in other:
+            if p in context:
+                continue
+            meaning = meaning_of(p, bounds)
+            if said[meaning]:
+                said[meaning] -= 1
+            else:
+                missing.append(p)
+        return missing
+
+    @staticmethod
+    def _result(row: dict[str, Any]) -> dict[str, int]:
+        """One round's fires on the training and validation tickets together."""
+        parts = (row["train"], row["validation"])
+        return {
+            "right": sum(p["true_fires"] for p in parts),
+            "wrong": sum(p["false_fires"] for p in parts),
+            "missed": sum(p["misses"] for p in parts),
+        }
 
     def summary(self) -> dict[str, Any]:
         return {"state": self.state, "stop": self.stop, "rounds": len(self.rounds)}

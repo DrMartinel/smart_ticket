@@ -1,7 +1,7 @@
 """The offline loop: harvest resolved tickets, split them, have ai-engine draft a context from
 training cases, lint and replay it, keep a revision only when validation improves, or ties while
 training improves, and stop at the round cap or the first round without gain; the result is a
-draft version (BR-F23-12)."""
+suggestion, a draft version once a person uses it (BR-F23-12)."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from apps.plans.domain.replay import Case, Score, fire, impacts, score, split
 from apps.plans.domain.selection import PlanSpec
 from apps.plans.domain.vocabulary import (
     Goal,
+    LoopChoice,
     LoopState,
     LoopStop,
     PlanError,
@@ -46,14 +47,27 @@ GOAL_MEANING = {
     ),
 }
 
+# The reason a suggested version carries.
+SUGGESTED = "Suggested from past tickets"
+
 
 class PlanLoops:
     """Starts and runs the offline loop."""
 
     def start(
-        self, code: str, goal: Goal, runbook_code: str, base_context: Any, actor: User
+        self,
+        code: str,
+        goal: Goal,
+        runbook_code: str,
+        base_context: Any,
+        actor: User,
+        version: int | None = None,
     ) -> PlanLoopRun:
-        """Queues a loop run for plan `code`; refuses one while another is queued or running."""
+        """Queues a loop run for plan `code`, from `version` when one is named; refuses one while
+        another is queued or running."""
+        base_plan = None if version is None else plans.version(code, version)
+        if base_plan is not None:
+            runbook_code, base_context = base_plan.runbook.code, base_plan.context
         runbook = plans.check(goal, runbook_code, base_context)
         latest = Plan.objects.latest_of(code)
         if latest is not None and latest.goal != goal.value:
@@ -74,6 +88,7 @@ class PlanLoops:
                 goal=goal.value,
                 runbook=runbook,
                 base_context=base_context,
+                base_plan=base_plan,
                 requested_by=actor,
             )
             from apps.plans import tasks
@@ -112,6 +127,7 @@ class PlanLoops:
         spec = self.spec(run, best)
         best_train, best_val = score(spec, train, bounds), score(spec, validation, bounds)
         run.rounds = [self.round_row(0, best, best_train, best_val)]
+        self.show_rounds(run)
         if best_train.provable == 0:
             self.finish(run, LoopStop.TOO_FEW_CASES, best)
             return
@@ -145,6 +161,7 @@ class PlanLoops:
             problems = lint(proposed, bounds, room, drafted=True)
             if problems:
                 run.rounds.append({"round": n, "context": proposed, "lint": problems})
+                self.show_rounds(run)
                 continue
             said = {meaning_of(p, bounds) for p in fixed}
             added = [p for p in proposed if meaning_of(p, bounds) not in said]
@@ -157,6 +174,7 @@ class PlanLoops:
                     "rationale": drafted.proposed_rationale,
                 }
             )
+            self.show_rounds(run)
             current, current_train = proposed, s_train
             if (s_val.key(), s_train.key()) <= (best_val.key(), best_train.key()):
                 stop = LoopStop.NO_GAIN
@@ -167,9 +185,56 @@ class PlanLoops:
                 break
         self.finish(run, stop, best)
 
+    @staticmethod
+    def show_rounds(run: PlanLoopRun) -> None:
+        """Stores the rounds made so far, while the run is still running."""
+        PlanLoopRun.objects.filter(pk=run.pk, state=LoopState.RUNNING.value).update(
+            rounds=run.rounds, dataset_counts=run.dataset_counts
+        )
+
+    def choose(self, run_id: uuid.UUID, use_suggested: bool, actor: User) -> PlanLoopRun:
+        """Records what a person did with a finished run's suggestion; using it writes it, once,
+        as the plan's next draft version."""
+        with transaction.atomic():
+            run = PlanLoopRun.objects.select_for_update().filter(pk=run_id).first()
+            if run is None:
+                raise PlanError(404, PlanRefusal.NOT_FOUND, "no such loop run")
+            if run.state != LoopState.DONE.value:
+                raise PlanError(
+                    409, PlanRefusal.LOOP_NOT_DONE, "this run has not finished: wait for it"
+                )
+            if run.choice == LoopChoice.USED.value:
+                if use_suggested:
+                    return run
+                raise PlanError(
+                    409, PlanRefusal.NO_SUGGESTION, "this run's suggestion was already used"
+                )
+            if use_suggested:
+                run.result_plan = self.use(run, actor)
+            run.choice = (LoopChoice.USED if use_suggested else LoopChoice.KEPT).value
+            run.chosen_by, run.chosen_at = actor, timezone.now()
+            run.save(update_fields=["result_plan", "choice", "chosen_by", "chosen_at"])
+        return run
+
+    @staticmethod
+    def use(run: PlanLoopRun, actor: User) -> Plan:
+        """The run's suggestion as a new draft; refused without one, or once the plan has a
+        version newer than the run."""
+        if run.result_plan is not None or not run.has_suggestion():
+            raise PlanError(
+                409, PlanRefusal.NO_SUGGESTION, "this run has no suggestion left to use"
+            )
+        if Plan.objects.filter(code=run.code, created_at__gt=run.created_at).exists():
+            raise PlanError(
+                409, PlanRefusal.CHANGED, "the plan changed since this run: test and improve again"
+            )
+        return plans.new_version(
+            run.code, run.best_context, actor, SUGGESTED, run.runbook.code, loop_run=run
+        )
+
     def finish(self, run: PlanLoopRun, stop: LoopStop, best: list[dict[str, Any]]) -> None:
-        """Records the stop and writes the best context as the plan's next draft version, unless
-        the plan exists and the loop changed nothing; a run failed meanwhile writes nothing."""
+        """Records the stop and the best context, and writes version 1 of a plan that does not
+        exist yet; a run failed meanwhile writes nothing."""
         with transaction.atomic():
             if (
                 not PlanLoopRun.objects.select_for_update()
@@ -180,15 +245,9 @@ class PlanLoops:
                 return
             run.stop, run.best_context, run.state = stop.value, best, LoopState.DONE.value
             run.finished_at = timezone.now()
-            reason = "Suggested from past tickets"
-            exists = Plan.objects.filter(code=run.code).exists()
-            if exists and best != list(run.base_context):
-                run.result_plan = plans.new_version(
-                    run.code, best, None, reason, run.runbook.code, loop_run=run
-                )
-            elif not exists:
+            if not Plan.objects.filter(code=run.code).exists():
                 run.result_plan = plans.create(
-                    run.code, Goal(run.goal), run.runbook.code, best, run.requested_by, reason
+                    run.code, Goal(run.goal), run.runbook.code, best, run.requested_by, SUGGESTED
                 )
                 Plan.objects.filter(pk=run.result_plan.pk).update(loop_run=run)
             run.save()

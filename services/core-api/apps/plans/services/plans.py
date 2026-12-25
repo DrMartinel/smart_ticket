@@ -83,7 +83,9 @@ class Plans:
         return found.newest_of_each_kind(limit)
 
     def loop_runs(self, limit: int) -> list[PlanLoopRun]:
-        return list(PlanLoopRun.objects.select_related("result_plan", "requested_by")[:limit])
+        return list(
+            PlanLoopRun.objects.select_related("result_plan", "base_plan", "requested_by")[:limit]
+        )
 
     def catalog(self) -> dict[str, Any]:
         """What a context may say: the goals, the beliefs with their ops, the bounds, the cloud

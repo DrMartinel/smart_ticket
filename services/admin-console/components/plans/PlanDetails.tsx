@@ -1,6 +1,6 @@
 "use client";
 
-// Everything about a plan that its card leaves out: when it acts, its tests and its suggestions,
+// Everything about a plan that its card leaves out: when it acts, its final tests and its runs,
 // one version at a time.
 
 import Link from "next/link";
@@ -19,6 +19,7 @@ import {
   type PlanGroup,
   type Predicate,
 } from "@/lib/plans";
+import { Attempts } from "@/components/plans/Attempts";
 import Modal, { Tabs } from "@/components/Modal";
 import type { PlanAction, PlanRights } from "@/components/plans/PlanCard";
 import { Conditions, SafetyChecks } from "@/components/plans/Conditions";
@@ -27,7 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/motion";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-export type DetailTab = "when" | "tests" | "ideas";
+export type DetailTab = "when" | "tests";
 
 const SUMMARY =
   "inline-flex min-h-8 items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground";
@@ -123,13 +124,8 @@ function Tests({ plan }: { plan: PlanOut }) {
   );
 }
 
-function LoopRun({ run }: { run: PlanLoopRunOut }) {
+function LoopRun({ run, catalog }: { run: PlanLoopRunOut; catalog: PlanCatalogOut | null }) {
   const state = LOOP_STATE[run.state] ?? { label: run.state, tone: "neutral" as const };
-  const wrong = (r: Record<string, unknown> | undefined) =>
-    (r?.validation as { false_fires?: number } | undefined)?.false_fires;
-  const scored = run.rounds.filter((r) => wrong(r) !== undefined);
-  const before = wrong(scored[0]);
-  const after = Math.min(...scored.map((r) => wrong(r) as number));
   return (
     <li className="py-2 text-sm">
       <p className="flex flex-wrap items-center gap-2">
@@ -138,34 +134,18 @@ function LoopRun({ run }: { run: PlanLoopRunOut }) {
       </p>
       {run.late && <p className="mt-1">Nothing has picked it up yet. Background jobs may be off.</p>}
       {run.state === "failed" && <p className="mt-1">No suggestion was made. Your plan is unchanged; try again.</p>}
-      {run.result_version != null && (
-        <p className="mt-1">{`Suggested version ${run.result_version}, saved as a draft. Nothing runs until you test it.`}</p>
+      {run.result_version != null && <p className="mt-1">{`Its suggestion became version ${run.result_version}`}</p>}
+      {run.choice === "kept" && <p className="mt-1">You kept your conditions.</p>}
+      {run.state === "done" && !run.suggested && run.result_version == null && (
+        <p className="mt-1">It found nothing better than the conditions it started from.</p>
       )}
-      {run.state === "done" && run.result_version == null && <p className="mt-1">It found nothing better than the current conditions.</p>}
-      {before !== undefined && scored.length > 1 && (
-        <p className="mt-1 text-muted-foreground">{`Wrong starts on the test tickets: ${before} before, ${after} after`}</p>
+      {run.yours && run.suggested && (
+        <p className="mt-1 text-muted-foreground">
+          {`Wrong starts on past tickets: ${run.yours.wrong} before, ${run.suggested.wrong} after`}
+        </p>
       )}
       {run.stop && <p className="mt-1 text-muted-foreground">{LOOP_STOP[run.stop] ?? run.stop}</p>}
-      {run.rounds.length > 0 && (
-        <Disclosure showChevron summaryClassName={SUMMARY} bodyClassName="pt-1" summary="What it tried">
-          <ol className="flex flex-col gap-3">
-            {run.rounds.map((r, i) => {
-              const score = r.validation as Record<string, number> | undefined;
-              return (
-                <li key={i}>
-                  <p className="text-xs font-medium">{r.round === 0 ? "Where it started" : `Attempt ${r.round as number}`}</p>
-                  <Conditions context={(r.context as Predicate[] | undefined) ?? []} />
-                  <p className="text-muted-foreground">
-                    {"lint" in r
-                      ? "Not usable: it broke the rules for conditions."
-                      : `${score?.true_fires ?? 0} right, ${score?.false_fires ?? 0} wrong, ${score?.misses ?? 0} missed`}
-                  </p>
-                </li>
-              );
-            })}
-          </ol>
-        </Disclosure>
-      )}
+      <Attempts run={run} catalog={catalog} />
     </li>
   );
 }
@@ -181,6 +161,7 @@ export function PlanDetails({
   busy,
   rights,
   onAct,
+  onFinalTest,
   onEdit,
   onClose,
 }: {
@@ -196,6 +177,7 @@ export function PlanDetails({
   busy: boolean;
   rights: PlanRights;
   onAct: (plan: PlanOut, action: PlanAction) => void;
+  onFinalTest: (plan: PlanOut) => void;
   onEdit: (plan: PlanOut) => void;
   onClose: () => void;
 }) {
@@ -203,6 +185,8 @@ export function PlanDetails({
   const [tab, setTab] = useState<DetailTab>(startTab);
   const versions = [...(group.live ? [group.live] : []), ...group.next, ...group.stopped];
   const plan = versions.find((p) => p.version === version) ?? group.latest;
+  // The runs it started or came from, and those made before a run kept its version.
+  const runs = loops.filter((l) => l.base_version == null || l.base_version === plan.version || l.result_version === plan.version);
   const canStart = plan.state === "shadow" && !plan.blockers?.length && rights.operator;
   return (
     <Modal
@@ -218,12 +202,12 @@ export function PlanDetails({
             </Button>
             {plan.test_outcome === "failed" && plan.state === "draft" && rights.manager && (
               <Button size="sm" disabled={busy} onClick={() => onEdit(plan)}>
-                Fix conditions
+                Change conditions
               </Button>
             )}
             {plan.state === "draft" && canTest && plan.test_outcome !== "failed" && (
-              <Button size="sm" disabled={busy} onClick={() => onAct(plan, "approve")}>
-                {plan.test_outcome === "none" ? "Test it" : "Test again"}
+              <Button size="sm" disabled={busy} onClick={() => onFinalTest(plan)}>
+                Run final test
               </Button>
             )}
             {canStart && (
@@ -256,24 +240,30 @@ export function PlanDetails({
       <Tabs
         tabs={[
           { key: "when", label: "When it acts" },
-          { key: "tests", label: "Tests" },
-          { key: "ideas", label: "Suggestions", count: loops.length },
+          { key: "tests", label: "Test history" },
         ]}
         value={tab}
         onChange={setTab}
       />
       {tab === "when" && <When plan={plan} catalog={catalog} />}
-      {tab === "tests" && <Tests plan={plan} />}
-      {tab === "ideas" &&
-        (loops.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No suggestions yet.</p>
-        ) : (
-          <ul className="divide-y divide-border">
-            {loops.map((l) => (
-              <LoopRun key={l.id} run={l} />
-            ))}
-          </ul>
-        ))}
+      {tab === "tests" && (
+        <div className="flex flex-col gap-5">
+          <section>
+            <h3 className="mb-1.5 text-sm font-medium">Final tests</h3>
+            <Tests plan={plan} />
+          </section>
+          {runs.length > 0 && (
+            <section>
+              <h3 className="text-sm font-medium">Test and improve runs</h3>
+              <ul className="divide-y divide-border">
+                {runs.map((l) => (
+                  <LoopRun key={l.id} run={l} catalog={catalog} />
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
     </Modal>
   );
 }

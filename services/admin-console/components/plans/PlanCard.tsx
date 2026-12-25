@@ -2,11 +2,13 @@
 
 // One runbook plan: what it is doing now with the one thing to do next, then the rule it follows.
 
-import { CircleAlert, CircleCheck, Eye, FlaskConical, Hourglass, Pause, Rocket, type LucideIcon } from "lucide-react";
+import { CircleAlert, CircleCheck, Eye, Hourglass, Pause, Rocket } from "lucide-react";
 import type { ReactNode } from "react";
 import StageBar from "@/components/StageBar";
 import { Conditions, SAFETY_CHECKS, SafetyChecks } from "@/components/plans/Conditions";
+import { Headline, type Now } from "@/components/plans/Headline";
 import type { DetailTab } from "@/components/plans/PlanDetails";
+import { TestAndImprove, type TestActions } from "@/components/plans/TestAndImprove";
 import { Button } from "@/components/ui/button";
 import { Finding } from "@/components/ui/finding";
 import { Disclosure } from "@/components/ui/motion";
@@ -15,12 +17,12 @@ import {
   STATE,
   canAct,
   failedTest,
-  madeMistake,
   neverSeen,
   nextVersion,
   planName,
   progressOf,
   stageOf,
+  testingOf,
   type PlanGroup,
   type PlanStage,
   type Predicate,
@@ -32,7 +34,7 @@ import { cn } from "@/lib/utils";
 // How many other versions are named.
 const OTHERS = 3;
 
-export type PlanAction = "approve" | "live" | "retire" | "take-over";
+export type PlanAction = "live" | "retire" | "take-over";
 
 export interface PlanRights {
   approver: boolean;
@@ -75,45 +77,6 @@ function Problem({ text, action }: { text: string; action?: ReactNode }) {
   );
 }
 
-/** How the newest suggestion run ended. */
-function lastRun(run: PlanLoopRunOut): string {
-  if (run.state === "failed" || run.stop === "drafter_failed") return "The last suggestion run failed";
-  if (run.result_version != null) return `Version ${run.result_version} was suggested from past tickets`;
-  if (run.stop === "no_room") return "No suggestion: your own conditions leave no room for more";
-  if (run.stop === "too_few_cases") return "No suggestion: there are no solved tickets to learn from yet";
-  return "No suggestion: nothing beat the current conditions";
-}
-
-/** Whether a failed test says nothing about the conditions, because there are none to loosen. */
-const stale = (plan: PlanOut) => failedTest(plan) && !madeMistake(plan) && plan.context.length === 0;
-
-const INK = { neutral: "text-muted-foreground", info: "text-primary", ok: "text-ok", warn: "text-warn", danger: "text-danger" };
-
-interface Now {
-  icon: LucideIcon;
-  tone: keyof typeof INK;
-  title: string;
-  detail?: string;
-  action?: ReactNode;
-}
-
-/** What the plan is doing, why, and the one press that moves it on. */
-function Headline({ now, tour }: { now: Now; tour?: string }) {
-  const Icon = now.icon;
-  return (
-    <div data-tour={tour} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-      <div className="flex min-w-0 flex-1 basis-72 items-start gap-3">
-        <Icon aria-hidden className={cn("mt-0.5 size-6 shrink-0", INK[now.tone])} />
-        <div className="min-w-0">
-          <p className="text-lg leading-7 font-semibold">{now.title}</p>
-          {now.detail && <p className="mt-0.5 max-w-prose text-sm text-muted-foreground">{now.detail}</p>}
-        </div>
-      </div>
-      {now.action && <div className="flex flex-wrap items-center gap-2">{now.action}</div>}
-    </div>
-  );
-}
-
 function Part({ name, children }: { name: string; children: ReactNode }) {
   return (
     <div className="grid gap-1 sm:grid-cols-[6rem_1fr] sm:gap-4">
@@ -135,7 +98,7 @@ export function PlanCard({
   rights,
   onAct,
   onEdit,
-  onImprove,
+  tests,
   onDetails,
   onFailures,
   onGuide,
@@ -153,7 +116,7 @@ export function PlanCard({
   rights: PlanRights;
   onAct: (plan: PlanOut, action: PlanAction) => void;
   onEdit: (plan: PlanOut) => void;
-  onImprove: (plan: PlanOut) => void;
+  tests: TestActions;
   onDetails: (tab: DetailTab, version: number) => void;
   onFailures: () => void;
   /** Starts the guided tour; none when there is none to start. */
@@ -163,9 +126,12 @@ export function PlanCard({
   const live = group.live;
   const shown = live ?? next ?? group.latest;
   const others = group.next.filter((p) => p !== next);
-  const working = loops.some((l) => l.state === "queued" || l.state === "running");
-  const late = loops.some((l) => l.late);
-  const newest = [...loops].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  // The version a test starts from: the one on its way to live, else the live one.
+  const target = next ?? live;
+  const testing = target && testingOf(target, loops);
+  const testStage = next !== null && stageOf(next, readiness) === "test";
+  // Off the test stage, a run on the card's version gets a place of its own.
+  const improving = !testStage && testing !== null && ["running", "run_failed", "better"].includes(testing.step);
   const acting = live !== null && canAct(live, automationOn, runbookOn);
 
   const press = (label: string, onClick: () => void, variant: "default" | "outline" | "ghost" = "default") => (
@@ -179,7 +145,7 @@ export function PlanCard({
   /** What a version waiting to go live is doing. */
   const nowOf = (plan: PlanOut, stage: PlanStage): Now => {
     const why = press("See why", () => onDetails("tests", plan.version), "ghost");
-    const fix = rights.manager && press("Fix conditions", () => onEdit(plan), main);
+    const fix = rights.manager && press("Change conditions", () => onEdit(plan), main);
     if (stage === "collect")
       return {
         icon: Hourglass,
@@ -187,32 +153,6 @@ export function PlanCard({
         title: "It needs more solved tickets",
         detail: "A ticket counts once it is solved and the customer had ticked “Let support start it for me”.",
       };
-    if (stage === "test") {
-      if (!readiness) return { icon: Hourglass, tone: "neutral", title: "Checking past tickets…" };
-      if (stale(plan))
-        return {
-          icon: FlaskConical,
-          tone: "info",
-          title: "Test it again",
-          detail: "The last test had too few tickets to judge it.",
-          action: <>{why}{rights.approver && press("Test again", () => onAct(plan, "approve"), main)}</>,
-        };
-      if (failedTest(plan) && plan.test_outcome !== "more_tickets")
-        return {
-          icon: CircleAlert,
-          tone: "danger",
-          title: "It didn't pass the test",
-          detail: madeMistake(plan)
-            ? "It would have started servers your staff left alone. Make the conditions stricter."
-            : "It matched too few past tickets. Make the conditions looser.",
-          action: <>{why}{fix}</>,
-        };
-      const ready = { icon: FlaskConical, tone: "info" as const, detail: "It is tried on past tickets. No server is started." };
-      if (!rights.approver) return { ...ready, title: "Ready. Ask a technician to test it" };
-      return plan.test_outcome === "more_tickets"
-        ? { ...ready, title: "Ready to test again", action: <>{why}{press("Test again", () => onAct(plan, "approve"), main)}</> }
-        : { ...ready, title: "Ready to test", action: press("Test it", () => onAct(plan, "approve"), main) };
-    }
     if (stage === "watch") {
       if (plan.blockers?.includes("wrong_picks"))
         return {
@@ -263,11 +203,33 @@ export function PlanCard({
     ),
   });
 
+  const testPanel = (plan: PlanOut, tour?: string) => (
+    <TestAndImprove
+      plan={plan}
+      testing={testingOf(plan, loops)}
+      readiness={readiness}
+      catalog={catalog}
+      rights={rights}
+      busy={busy}
+      quiet={!runbookOn}
+      tour={tour}
+      actions={tests}
+      onEdit={onEdit}
+      onWhy={() => onDetails("tests", plan.version)}
+    />
+  );
+
   const track = (plan: PlanOut) => {
     const stage = stageOf(plan, readiness);
     return (
       <>
-        <Headline now={nowOf(plan, stage)} tour="plan-next" />
+        {stage === "test" && !readiness ? (
+          <Headline now={{ icon: Hourglass, tone: "neutral", title: "Checking past tickets…" }} tour="plan-next" />
+        ) : stage === "test" ? (
+          testPanel(plan, "plan-next")
+        ) : (
+          <Headline now={nowOf(plan, stage)} tour="plan-next" />
+        )}
         <StageBar
           stages={STAGES}
           stage={stage}
@@ -282,7 +244,7 @@ export function PlanCard({
   };
 
   const paused = !live && group.next.some((p) => p.paused_at);
-  const fixing = next !== null && !live && failedTest(next) && !stale(next) && next.test_outcome !== "more_tickets";
+  const fixing = testStage && !live && (testing?.step === "failed_test" || testing?.step === "mistakes");
 
   return (
     <article
@@ -355,6 +317,8 @@ export function PlanCard({
         </div>
       )}
 
+      {improving && target && testPanel(target)}
+
       <section aria-label="What it does" className="flex flex-col gap-4" data-tour="plan-rule">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base font-semibold">{live && next ? "What the live version does" : "What it does"}</h3>
@@ -395,37 +359,26 @@ export function PlanCard({
               ))}
             </div>
           )}
-          <p className="min-w-0 text-sm text-muted-foreground" role="status">
-            {late ? (
-              "Suggestions haven't started. Background jobs may be off."
-            ) : working ? (
-              "Looking for improvements…"
-            ) : newest ? (
-              <>
-                <span>{lastRun(newest)}</span>{" "}
-                <Button variant="link" size="inline" onClick={() => onDetails("ideas", shown.version)}>
-                  See it
-                </Button>
-              </>
-            ) : (
-              !rights.manager && "Only a workflow admin can change this plan"
-            )}
-          </p>
+          {!testStage && !improving && testing?.run?.state === "done" && (
+            <p className="min-w-0 text-sm text-muted-foreground" role="status">
+              {testing.run.choice === "used"
+                ? `The last suggestion became version ${testing.run.result_version}`
+                : testing.run.choice === "kept"
+                  ? "You kept your conditions."
+                  : testing.run.stop === "drafter_failed"
+                    ? "The AI did not answer, so there is no suggestion."
+                    : "The last run found nothing better."}
+            </p>
+          )}
+          {!rights.manager && (
+            <p className="min-w-0 text-sm text-muted-foreground">Only a workflow admin can change this plan</p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-1">
           {onGuide && press("Show me how", onGuide, "ghost")}
-          {press("Test results", () => onDetails("tests", shown.version), "ghost")}
-          {rights.manager && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy || working || !readiness?.can_suggest}
-              title={readiness && !readiness.can_suggest ? "There are no solved tickets to learn from yet." : undefined}
-              onClick={() => onImprove(shown)}
-            >
-              Suggest improvements
-            </Button>
-          )}
+          {press("Test history", () => onDetails("tests", (target ?? shown).version), "ghost")}
+          {rights.manager && target && !testStage && !improving && readiness?.can_suggest &&
+            press("Test and improve", () => tests.onImprove(target), "ghost")}
         </div>
       </div>
     </article>
