@@ -6,36 +6,16 @@ import StageBar, { type Stage } from "@/components/StageBar";
 export type TagStage = "synthetic" | "shadow" | "validate" | "live" | "done";
 
 const STAGES: Stage<Exclude<TagStage, "done">>[] = [
-  {
-    key: "synthetic",
-    name: "Synthetic QA",
-    about:
-      "Generate QA-reviewed synthetic tickets (clear and borderline) and refine 'What it covers' with actionable involvement + exclusions.",
-  },
-  {
-    key: "shadow",
-    name: "Shadow mode",
-    about:
-      "Apply the refined description with automatic routing off so real tickets accumulate safely under human review.",
-  },
-  {
-    key: "validate",
-    name: "Real-traffic eval",
-    about:
-      "Run Hybrid Eval & Improve on high-trust resolved/closed and reviewed DB tickets (>= 5 real tickets) to confirm F1 >= 0.85 with zero regressions.",
-  },
-  {
-    key: "live",
-    name: "Live & monitored",
-    about:
-      "Enable automatic routing; the review-drift loop watches human overrides and co-firing borders and auto-fixes regressions safely.",
-  },
+  { key: "synthetic", name: "Made-up tickets", about: "Test and improve the description on tickets the AI writes." },
+  { key: "shadow", name: "Shadow mode", about: "Tickets with this tag go to a person, who corrects a wrong tag." },
+  { key: "validate", name: "Past tickets", about: "Evaluate the description on the tickets collected." },
+  { key: "live", name: "Go live", about: "Tickets go straight to the owning team." },
 ];
 
 export default function TagStageBar(props: {
   stage: TagStage;
   notes?: Partial<Record<Exclude<TagStage, "done">, string>>;
-  title: string;
+  title?: string;
   detail?: string;
   children?: ReactNode;
 }) {

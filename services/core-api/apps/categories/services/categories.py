@@ -9,7 +9,7 @@ from django.db.models import F
 
 from apps.accounts.domain.access import Access
 from apps.accounts.domain.catalog import Permission
-from apps.accounts.models import User
+from apps.accounts.models import Department, User
 from apps.audit.models import AuditLog
 from apps.categories.domain.vocabulary import CategoryError, CategoryRefusal
 from apps.categories.models import Category
@@ -91,6 +91,12 @@ class CategoryConfig:
                     403,
                     CategoryRefusal.NOT_ALLOWED,
                     "only a manager changes a category's description or routing",
+                )
+            if changed.get("is_routable") and Department.objects.owning(slug) is None:
+                raise CategoryError(
+                    409,
+                    CategoryRefusal.NO_OWNING_TEAM,
+                    "no team owns this tag yet: give it one before it goes live",
                 )
             for name, value in changed.items():
                 setattr(category, name, value)

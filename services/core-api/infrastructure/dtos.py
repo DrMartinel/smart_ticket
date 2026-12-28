@@ -650,7 +650,9 @@ class CategoryOptimizeRequest(BaseModel):
     train_cases: list[LabeledMaskedCase] = Field(default_factory=list)
     val_cases: list[LabeledMaskedCase] = Field(min_length=1)
     test_cases: list[LabeledMaskedCase] = Field(default_factory=list)
-    mode: Literal["eval_and_improve", "eval_only"] = "eval_and_improve"
+    mode: Literal["eval_and_improve", "eval_only", "test_wording"] = "eval_and_improve"
+    # The person's own wording, scored beside `initial_description` in `test_wording` mode.
+    candidate_description: str = Field(default="", max_length=2000)
     rounds: int = Field(default=2, ge=1, le=5)
     candidates_per_round: int = Field(default=2, ge=1, le=4)
     max_description_chars: int = Field(default=1000, ge=100, le=2000)
@@ -708,12 +710,15 @@ class OptimizeRoundOut(BaseModel):
 
 class CategoryOptimizeResponse(BaseModel):
     target_slug: str
-    mode: Literal["eval_and_improve", "eval_only", "regression_only"]
+    mode: Literal["eval_and_improve", "eval_only", "regression_only", "test_wording"]
     initial_description: str
     suggested_description: str
     improved: bool
     baseline_metrics: EvalMetricsOut
     suggested_metrics: EvalMetricsOut
+    # Tickets only the suggested description tags correctly, and only the initial one.
+    fixed: list[SampleMisclassificationOut] = Field(default_factory=list)
+    broken: list[SampleMisclassificationOut] = Field(default_factory=list)
     rounds: list[OptimizeRoundOut] = Field(default_factory=list)
     jev_calls: int = 0
     llm_calls: int = 0

@@ -5,6 +5,19 @@ import { PHRASES_VI } from "./phrases-data";
 export { PHRASES_VI };
 
 const PATTERNS_VI: Array<[RegExp, (...args: string[]) => string]> = [
+  [/^Fixes (\d+), breaks (\d+)$/, (_, a, b) => `Sửa đúng ${a}, làm sai ${b}`],
+  [
+    /^Made-up tickets checked: (\d+) passed, (\d+) fixed, (\d+) replaced\.$/,
+    (_, a, b, c) => `Đã kiểm tra đơn tự tạo: ${a} đạt, ${b} đã sửa, ${c} đã thay.`,
+  ],
+  [/^Open (.+) settings$/, (_, n) => `Mở cài đặt ${n}`],
+  [/^Review drift detected — started auto-fix eval runs for: (.+)\.$/, (_, t) => `Phát hiện độ lệch, đã chạy đánh giá tự sửa cho: ${t}.`],
+  [/^Tags recently checked \(24h cooldown or in-flight\): (.+)\.$/, (_, t) => `Thẻ vừa được kiểm tra hoặc đang chạy: ${t}.`],
+  [/^and (\d+) more$/, (_, n) => `và ${n} đơn nữa`],
+  [
+    /^Too few test tickets: (\d+) of (\d+) with this tag, (\d+) of (\d+) with other tags\.$/,
+    (_, a, b, c, d) => `Quá ít đơn để thử: ${a} / ${b} đơn có thẻ này, ${c} / ${d} đơn có thẻ khác.`,
+  ],
   [/^Last (\d+) days$/, (_, d) => `${d} ngày gần nhất`],
   [/^(\d+) tickets?$/, (_, n) => `${n} đơn`],
   [/^(\d+) of (\d+)$/, (_, a, b) => `${a} / ${b}`],

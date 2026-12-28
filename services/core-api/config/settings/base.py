@@ -20,7 +20,7 @@ from corsheaders.defaults import default_headers as default_cors_headers
 from django.core.exceptions import ImproperlyConfigured
 from celery.schedules import crontab
 from dotenv import dotenv_values
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
@@ -686,6 +686,17 @@ class ReplyDraftThresholds(BaseModel):
         return self
 
 
+class TagTuningThresholds(BaseModel):
+    # How a tag's description is evaluated: the fewest test tickets, a wording test's most, the F1
+    # that passes, and the period whose unconfirmed AI tags are left out (ADR-0080).
+    min_target_cases: int = Field(ge=1)
+    min_other_cases: int = Field(ge=0)
+    max_wording_cases: int = Field(ge=2)
+    ready_f1: float = Field(gt=0, le=1)
+    faulty_tags_from: AwareDatetime
+    faulty_tags_until: AwareDatetime
+
+
 class PlansThresholds(BaseModel):
     # Runbook plans (F23, ADR-0079): when a live plan may act again, when its goal is checked,
     # the shadow period, the approval floors and the offline loop's limits.
@@ -759,6 +770,7 @@ class Thresholds(BaseModel):
     brief: BriefThresholds
     reply_draft: ReplyDraftThresholds
     plans: PlansThresholds
+    tag_tuning: TagTuningThresholds
 
     @property
     def retrieval_floor(self) -> float:

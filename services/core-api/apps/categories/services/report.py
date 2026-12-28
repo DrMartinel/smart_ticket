@@ -10,7 +10,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.accounts.models import User
-from apps.categories.models import Category, CategoryEvalRun, CategoryEvalStatus
+from apps.categories.models import Category, CategoryEvalRun
 from apps.categories.response_schema import TagHealthRowOut, TagPairOverlapOut, TagsReportOut
 from apps.review.models import ReviewDecision
 from apps.teams.models import Reassignment
@@ -189,11 +189,9 @@ class TagsReportService:
         # 4. Latest eval run metrics per tag.
         latest_eval_by_slug: dict[str, dict[str, Any]] = {}
         eval_runs = (
-            CategoryEvalRun.objects.select_related("category")
-            .filter(
-                status__in=[CategoryEvalStatus.COMPLETED.value, CategoryEvalStatus.APPLIED.value]
-            )
-            .order_by("-created_at")[:200]
+            CategoryEvalRun.objects.finished()
+            .without_wording_tests()
+            .select_related("category")[:200]
         )
         for run in eval_runs:
             slug = run.category.slug

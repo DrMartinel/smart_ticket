@@ -254,6 +254,39 @@ class _CachedEvaluator:
         )
 
 
+def _sample(error: dict[str, Any]) -> SampleMisclassificationOut:
+    return SampleMisclassificationOut(
+        id=error["id"],
+        subject_masked=error["subject_masked"],
+        truth=error["truth"],
+        predicted=error["predicted"],
+        confidence=error["confidence"],
+    )
+
+
+class _Comparison:
+    """Two descriptions scored on the same tickets: what the second one fixes and breaks."""
+
+    def __init__(
+        self,
+        before: tuple[EvalMetricsOut, list[dict[str, Any]]],
+        after: tuple[EvalMetricsOut, list[dict[str, Any]]],
+    ) -> None:
+        self.baseline, errors_before = before
+        self.suggested, errors_after = after
+        wrong_before = {e["id"] for e in errors_before}
+        wrong_after = {e["id"] for e in errors_after}
+        self.fixed = [_sample(e) for e in errors_before if e["id"] not in wrong_after]
+        self.broken = [_sample(e) for e in errors_after if e["id"] not in wrong_before]
+
+    @property
+    def improved(self) -> bool:
+        """Whether more tickets are tagged correctly, with no fewer right categories."""
+        return (
+            len(self.fixed) > len(self.broken) and self.suggested.micro_f1 >= self.baseline.micro_f1
+        )
+
+
 def _summarize_metrics(
     cases: Sequence[LabeledMaskedCase],
     choices: dict[str, JevChoice],
@@ -368,16 +401,7 @@ def _summarize_metrics(
     target_entry = per_category.get(target_slug)
     target_f1 = target_entry.f1 if (target_entry and target_entry.support > 0) else None
 
-    samples = [
-        SampleMisclassificationOut(
-            id=e["id"],
-            subject_masked=e["subject_masked"],
-            truth=e["truth"],
-            predicted=e["predicted"],
-            confidence=e["confidence"],
-        )
-        for e in raw_errors[:10]
-    ]
+    samples = [_sample(e) for e in raw_errors[:10]]
     metrics = EvalMetricsOut(
         target_f1=target_f1,
         min_f1=min_f1,
@@ -533,15 +557,35 @@ def optimize_category_description(
         req.target_slug in (c.tags or [c.category]) for c in (*req.train_cases, *req.val_cases)
     )
     effective_mode: Literal["eval_and_improve", "eval_only", "regression_only"]
+    initial_cats = _replace_category_description(base_cats, req.target_slug, initial_desc)
+    before = evaluator.evaluate(final_cases, initial_cats, target_slug=req.target_slug)
+    baseline_final = before[0]
+
+    if req.mode == "test_wording":
+        wording = req.candidate_description.strip()
+        wording_cats = _replace_category_description(base_cats, req.target_slug, wording)
+        compared = _Comparison(
+            before, evaluator.evaluate(final_cases, wording_cats, target_slug=req.target_slug)
+        )
+        return CategoryOptimizeResponse(
+            target_slug=req.target_slug,
+            mode="test_wording",
+            initial_description=initial_desc,
+            suggested_description=wording,
+            improved=compared.improved,
+            baseline_metrics=compared.baseline,
+            suggested_metrics=compared.suggested,
+            fixed=compared.fixed,
+            broken=compared.broken,
+            jev_calls=evaluator.jev_calls,
+        )
+
     if req.mode == "eval_only":
         effective_mode = "eval_only"
     elif not has_positive_train_val:
         effective_mode = "regression_only"
     else:
         effective_mode = "eval_and_improve"
-
-    initial_cats = _replace_category_description(base_cats, req.target_slug, initial_desc)
-    baseline_final, _ = evaluator.evaluate(final_cases, initial_cats, target_slug=req.target_slug)
 
     if effective_mode == "eval_only":
         return CategoryOptimizeResponse(
@@ -693,20 +737,21 @@ def optimize_category_description(
             )
         )
 
-    if best_desc != initial_desc:
-        best_cats = _replace_category_description(base_cats, req.target_slug, best_desc)
-        suggested_final, _ = evaluator.evaluate(final_cases, best_cats, target_slug=req.target_slug)
-    else:
-        suggested_final = baseline_final
+    best_cats = _replace_category_description(base_cats, req.target_slug, best_desc)
+    compared = _Comparison(
+        before, evaluator.evaluate(final_cases, best_cats, target_slug=req.target_slug)
+    )
 
     return CategoryOptimizeResponse(
         target_slug=req.target_slug,
         mode=effective_mode,
         initial_description=initial_desc,
         suggested_description=best_desc,
-        improved=best_desc != initial_desc,
-        baseline_metrics=baseline_final,
-        suggested_metrics=suggested_final,
+        improved=compared.improved,
+        baseline_metrics=compared.baseline,
+        suggested_metrics=compared.suggested,
+        fixed=compared.fixed,
+        broken=compared.broken,
         rounds=rounds_out,
         jev_calls=evaluator.jev_calls,
         llm_calls=llm_calls,

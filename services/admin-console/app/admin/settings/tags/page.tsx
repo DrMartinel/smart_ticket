@@ -10,6 +10,8 @@ import Modal, { Labeled, Tabs } from "@/components/Modal";
 import { TagsReport } from "@/components/reports/TagsReport";
 import { DescriptionDiff } from "@/components/tags/DescriptionDiff";
 import { EvalConclusion } from "@/components/tags/EvalConclusion";
+import { GoLive } from "@/components/tags/GoLive";
+import { TestWording } from "@/components/tags/TestWording";
 import TagStageBar, { type TagStage } from "@/components/tags/TagStageBar";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -349,7 +351,7 @@ function TagsPageInner() {
         })),
       ]);
     } catch (err) {
-      setEvalError(err instanceof ApiError ? err.message : "Couldn't generate synthetic seeds.");
+      setEvalError(err instanceof ApiError ? err.message : "Couldn't write made-up tickets.");
     } finally {
       setGeneratingSeeds(false);
     }
@@ -392,7 +394,7 @@ function TagsPageInner() {
       mode: "eval_and_improve",
       dataset_source: effectiveDatasetSource,
       seed_examples: validSeeds,
-      auto_generate_seeds: effectiveDatasetSource === "synthetic_only" || validSeeds.length === 0,
+      auto_generate_seeds: true,
     };
     try {
       const created = await api.post<CategoryEvalRunOut>(`/api/tags/${evalSlug}/eval-runs`, body);
@@ -404,13 +406,12 @@ function TagsPageInner() {
     }
   };
 
-  const applyEvalRun = async (enableRouting: boolean) => {
+  const applyEvalRun = async () => {
     if (!evalSlug || !selectedRun) return;
     setEvalError(null);
     setEvalBusy(true);
     const body: CategoryEvalRunApply = {
       use_suggested: true,
-      enable_routing: enableRouting,
       reason: applyReason.trim(),
     };
     try {
@@ -744,6 +745,12 @@ function TagsPageInner() {
                         onChange={(e) => setDraft({ ...draft, description: e.target.value })}
                       />
                     </Labeled>
+                    <TestWording
+                      key={draft.slug}
+                      slug={draft.slug}
+                      live={activeTag.description}
+                      wording={draft.description}
+                    />
                     <label className="flex items-start gap-2 text-sm">
                       <Checkbox
                         className="mt-0.5"
@@ -759,10 +766,10 @@ function TagsPageInner() {
                     </label>
                   </>
                 )}
-                {canDefine && draft.is_routable && !draft.was_routable && (
+                {canDefine && draft.is_routable && !draft.was_routable && !readiness?.has_eval_passed && (
                   <Alert variant="warn">
                     <AlertDescription>
-                      Tickets matching this tag may now be routed automatically. Verify precision and border overlaps via Eval &amp; Improve.
+                      This tag hasn&apos;t passed an evaluation yet. Its tickets will skip review anyway.
                     </AlertDescription>
                   </Alert>
                 )}
@@ -876,39 +883,42 @@ function TagsPageInner() {
                 {evalError && <ErrorState compact title="Evaluation error">{evalError}</ErrorState>}
 
                 {readiness && (() => {
-                  const minReal = readiness.min_real_tickets_for_hybrid ?? 5;
-                  const appliedSynthetic = evalRuns.some((r) => r.status === "applied");
-                  let stage: TagStage = "synthetic";
-                  let title = "Test and refine on synthetic tickets";
-                  if (readiness.is_routable) {
-                    stage = "live";
-                    title = "Live auto-routing & drift monitoring";
-                  } else if (readiness.total_real_tickets >= minReal && readiness.has_real_eval_passed) {
-                    stage = "live";
-                    title = "Ready to enable auto-routing";
-                  } else if (readiness.total_real_tickets >= minReal) {
-                    stage = "validate";
-                    title = "Validate on real traffic";
-                  } else if (appliedSynthetic) {
-                    stage = "shadow";
-                    title = "Collecting real tickets in shadow mode";
-                  }
+                  const minReal = readiness.min_real_tickets_for_hybrid;
+                  const applied = evalRuns.some((r) => r.status === "applied");
+                  const steps: Record<CategoryReadinessOut["stage"], [TagStage, string]> = {
+                    day0_synthetic: applied
+                      ? ["shadow", "Collecting tickets in shadow mode"]
+                      : ["synthetic", "Test the description on made-up tickets"],
+                    shadow_validation: ["validate", "Evaluate on the tickets collected"],
+                    ready: ["live", "Ready to go live"],
+                    live_monitored: ["done", "Live"],
+                  };
+                  const [stage, title] = steps[readiness.stage];
                   const notes: Partial<Record<Exclude<TagStage, "done">, string>> = {
-                    synthetic: `${evalRuns.length} run(s)`,
-                    shadow: `${readiness.total_real_tickets}/${minReal} real`,
-                    validate: readiness.has_real_eval_passed
-                      ? `${readiness.high_trust_ticket_count} high-trust passed`
-                      : `${readiness.high_trust_ticket_count} high-trust`,
+                    synthetic: evalRuns.length === 1 ? "1 run" : `${evalRuns.length} runs`,
+                    shadow: `${readiness.total_real_tickets} of ${minReal} tickets`,
+                    ...(readiness.stage === "ready" && readiness.passed_on_synthetic && { validate: "Skipped" }),
                   };
                   return (
                     <TagStageBar
                       stage={stage}
                       notes={notes}
-                      title={title}
-                      detail={readiness.next_step}
+                      title={readiness.stage === "ready" ? undefined : title}
+                      detail={readiness.stage === "ready" ? undefined : readiness.next_step}
                     />
                   );
                 })()}
+
+                {readiness?.stage === "ready" && (
+                  <GoLive
+                    readiness={readiness}
+                    onLive={async (tag) => {
+                      forgetTags();
+                      setDraft((d) => d && { ...d, is_routable: tag.is_routable, was_routable: tag.is_routable });
+                      await Promise.all([load(), loadEvalRuns(tag.slug)]);
+                    }}
+                  />
+                )}
 
                 <div className="rounded-md border p-4 flex flex-col gap-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -916,23 +926,15 @@ function TagsPageInner() {
                     {!readiness ? (
                       <Badge variant="neutral">Checking readiness…</Badge>
                     ) : effectiveDatasetSource === "synthetic_only" ? (
-                      <Badge variant="info">Synthetic only (reviewed)</Badge>
+                      <Badge variant="info">Made-up tickets</Badge>
                     ) : (
-                      <Badge variant="ok">Hybrid (DB + synthetic)</Badge>
+                      <Badge variant="ok">Past tickets, made-up ones fill gaps</Badge>
                     )}
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    {effectiveDatasetSource === "synthetic_only"
-                      ? `Day 0 stage: synthetic tickets (target + neighbor tags) are generated and QA-reviewed automatically. Hybrid mode unlocks once at least ${readiness?.min_real_tickets_for_hybrid ?? 5} high-trust real tickets accumulate in Shadow mode.`
-                      : `Real-traffic stage: high-trust resolved and reviewed DB tickets (${readiness?.high_trust_ticket_count ?? 0}) are evaluated alongside QA-reviewed synthetic tickets.`}
-                  </p>
-
                   {seedReviewSummary && (
                     <Alert>
                       <AlertDescription>
-                        Reviewed {seedReviewSummary.total_generated} synthetic seeds across {seedReviewSummary.review_rounds}{" "}
-                        round(s): {seedReviewSummary.passed_first_try} passed first try, {seedReviewSummary.auto_fixed}{" "}
-                        auto-fixed, {seedReviewSummary.rejected_and_replaced} rejected &amp; replaced.
+                        {`Made-up tickets checked: ${seedReviewSummary.passed_first_try} passed, ${seedReviewSummary.auto_fixed} fixed, ${seedReviewSummary.rejected_and_replaced} replaced.`}
                       </AlertDescription>
                     </Alert>
                   )}
@@ -995,7 +997,7 @@ function TagsPageInner() {
                       disabled={generatingSeeds || evalBusy}
                       onClick={() => void generateSyntheticSeeds()}
                     >
-                      {generatingSeeds ? "Generating tickets…" : "Preview synthetic tickets"}
+                      {generatingSeeds ? "Generating tickets…" : "Preview made-up tickets"}
                     </Button>
                     <Button size="sm" disabled={evalBusy || generatingSeeds || !readiness} onClick={() => void startEvalRun()}>
                       {evalBusy ? "Starting…" : "Run Eval & Improve"}
@@ -1029,19 +1031,10 @@ function TagsPageInner() {
                         {selectedRun.effective_mode && (
                           <Badge variant="neutral">{selectedRun.effective_mode}</Badge>
                         )}
-                        {Boolean((selectedRun.dataset_counts as Record<string, unknown> | undefined)?.dataset_source) && (
-                          <Badge variant="neutral">
-                            {String((selectedRun.dataset_counts as Record<string, unknown>).dataset_source)}
-                          </Badge>
-                        )}
                         {selectedRun.trigger === "review_loop" && (
                           <Badge variant="info">review_loop</Badge>
                         )}
                         {selectedRun.auto_applied && <Badge variant="ok">auto-applied</Badge>}
-                        {Number((selectedRun.dataset_counts as Record<string, unknown> | undefined)?.synthetic_seeds ?? 0) > 0 && (
-                          <Badge variant="warn">synthetic seeds</Badge>
-                        )}
-                        {selectedRun.improved && <Badge variant="ok">improved</Badge>}
                       </div>
                       <span className="text-xs text-muted-foreground tabular-nums">
                         Jev calls: {selectedRun.jev_calls ?? 0} · LLM calls: {selectedRun.llm_calls ?? 0}
@@ -1070,74 +1063,47 @@ function TagsPageInner() {
                       selectedRun.baseline_metrics &&
                       selectedRun.suggested_metrics && (
                         <>
-                          <EvalConclusion
-                            run={selectedRun}
-                            targetSlug={evalSlug}
-                            readiness={readiness}
-                          />
+                          <EvalConclusion run={selectedRun} />
 
-                          <EvalComparisonTable
-                            baseline={selectedRun.baseline_metrics}
-                            suggested={selectedRun.suggested_metrics}
-                          />
+                          <details className="text-sm">
+                            <summary className="cursor-pointer text-muted-foreground">Scores</summary>
+                            <EvalComparisonTable
+                              baseline={selectedRun.baseline_metrics}
+                              suggested={selectedRun.suggested_metrics}
+                            />
 
-                          <PerTagTable
-                            baseline={selectedRun.baseline_metrics}
-                            suggested={selectedRun.suggested_metrics}
-                            targetSlug={evalSlug}
-                          />
+                            <PerTagTable
+                              baseline={selectedRun.baseline_metrics}
+                              suggested={selectedRun.suggested_metrics}
+                              targetSlug={evalSlug}
+                            />
+                          </details>
 
                           <DescriptionDiff
                             initial={selectedRun.initial_description}
                             suggested={selectedRun.suggested_description || selectedRun.initial_description}
                           />
 
-                          {selectedRun.status === "completed" && (() => {
-                            const counts = (selectedRun.dataset_counts ?? {}) as Record<string, unknown>;
-                            const isSyntheticRun =
-                              counts.dataset_source === "synthetic_only" || Number(counts.synthetic_seeds ?? 0) > 0;
-                            const preferShadowFirst = isSyntheticRun && !readiness?.has_real_eval_passed;
-                            return (
-                              <div className="flex flex-col gap-3 border-t pt-3">
-                                {preferShadowFirst && (
-                                  <Alert variant="warn">
-                                    <AlertDescription>
-                                      This run used synthetic seeds and no real-traffic eval has passed yet. Recommended:{" "}
-                                      <strong>Apply in Shadow Mode</strong> first, collect real tickets, then run{" "}
-                                      <strong>Hybrid</strong> eval before enabling auto-routing.
-                                    </AlertDescription>
-                                  </Alert>
-                                )}
-                                <Labeled label="Reason to apply" required>
-                                  <Textarea
-                                    rows={2}
-                                    value={applyReason}
-                                    maxLength={500}
-                                    placeholder="e.g. Verified improved boundary F1 without border overlaps"
-                                    onChange={(e) => setApplyReason(e.target.value)}
-                                  />
-                                </Labeled>
-                                <div className="flex flex-wrap justify-end gap-2">
-                                  <Button
-                                    variant={preferShadowFirst ? "default" : "outline"}
-                                    size="sm"
-                                    disabled={evalBusy || !applyReason.trim()}
-                                    onClick={() => void applyEvalRun(false)}
-                                  >
-                                    Apply in Shadow Mode
-                                  </Button>
-                                  <Button
-                                    variant={preferShadowFirst ? "outline" : "default"}
-                                    size="sm"
-                                    disabled={evalBusy || !applyReason.trim()}
-                                    onClick={() => void applyEvalRun(true)}
-                                  >
-                                    Apply &amp; Enable Auto-Routing
-                                  </Button>
-                                </div>
-                              </div>
-                            );
-                          })()}
+                          {selectedRun.status === "completed" && selectedRun.improved && (
+                            <div className="flex flex-col gap-3 border-t pt-3">
+                              <Labeled label="Reason to apply" required>
+                                <Textarea
+                                  rows={2}
+                                  value={applyReason}
+                                  maxLength={500}
+                                  onChange={(e) => setApplyReason(e.target.value)}
+                                />
+                              </Labeled>
+                              <Button
+                                size="sm"
+                                className="self-end"
+                                disabled={evalBusy || !applyReason.trim()}
+                                onClick={() => void applyEvalRun()}
+                              >
+                                Apply this wording
+                              </Button>
+                            </div>
+                          )}
                         </>
                       )}
                   </div>

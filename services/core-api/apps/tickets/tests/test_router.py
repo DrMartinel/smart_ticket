@@ -7,6 +7,7 @@ hold that promise: no django_db marker needed anywhere in this file.
 from typing import Any, get_args
 
 
+from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
@@ -51,6 +52,7 @@ from config.settings.base import (
     InfraThresholds,
     SecurityThresholds,
     SlaThresholds,
+    TagTuningThresholds,
     Thresholds,
 )
 from apps.tickets.domain.patterns import PIILevel
@@ -251,6 +253,14 @@ def make_thresholds(**overrides) -> Thresholds:
             max_line_chars=400,
             max_per_person_per_hour=10,
             link_window_minutes=240,
+        ),
+        tag_tuning=TagTuningThresholds(
+            min_target_cases=10,
+            min_other_cases=20,
+            max_wording_cases=60,
+            ready_f1=0.85,
+            faulty_tags_from=datetime(2026, 12, 7, tzinfo=UTC),
+            faulty_tags_until=datetime(2026, 12, 24, tzinfo=UTC),
         ),
         plans=PlansThresholds(
             recent_run_minutes=60,

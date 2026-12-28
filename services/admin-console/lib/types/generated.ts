@@ -941,14 +941,16 @@ export interface CategoryPatch {
 
 export interface CategoryReadinessOut {
   slug: string;
-  stage: "day0_synthetic" | "shadow_validation" | "live_monitored";
+  stage: "day0_synthetic" | "shadow_validation" | "ready" | "live_monitored";
   recommended_dataset_source: "synthetic_only" | "hybrid";
   high_trust_ticket_count: number;
   reviewed_ticket_count: number;
   total_real_tickets: number;
-  min_real_tickets_for_hybrid?: number;
+  min_real_tickets_for_hybrid: number;
   is_routable: boolean;
-  has_real_eval_passed: boolean;
+  has_eval_passed: boolean;
+  passed_on_synthetic?: boolean;
+  owning_team?: string | null;
   next_step: string;
 }
 
@@ -997,7 +999,8 @@ export interface ReviewDriftSweepOut {
 }
 
 export interface CategoryEvalRunCreate {
-  mode?: "eval_and_improve" | "eval_only";
+  mode?: "eval_and_improve" | "eval_only" | "test_wording";
+  wording?: string;
   dataset_source?: "hybrid" | "synthetic_only";
   seed_examples?: SeedExampleIn[];
   auto_generate_seeds?: boolean;
@@ -1079,6 +1082,8 @@ export interface CategoryEvalRunOut {
   improved?: boolean;
   baseline_metrics?: EvalMetricsOut | null;
   suggested_metrics?: EvalMetricsOut | null;
+  fixed?: SampleMisclassificationOut[];
+  broken?: SampleMisclassificationOut[];
   rounds?: OptimizeRoundOut[];
   dataset_counts?: Record<string, unknown>;
   jev_calls?: number;

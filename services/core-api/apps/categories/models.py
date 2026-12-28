@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from typing import Any
 
 from django.conf import settings
 from django.db import models
@@ -106,6 +107,18 @@ class CategoryEvalStatus(models.TextChoices):
 class CategoryEvalMode(models.TextChoices):
     EVAL_AND_IMPROVE = "eval_and_improve", "Eval & Improve"
     EVAL_ONLY = "eval_only", "Eval Only"
+    TEST_WORDING = "test_wording", "Test Wording"
+
+
+class CategoryEvalRunQuerySet(QuerySet["CategoryEvalRun"]):
+    def finished(self) -> CategoryEvalRunQuerySet:
+        """The runs that scored a description, newest first."""
+        return self.filter(
+            status__in=[CategoryEvalStatus.COMPLETED.value, CategoryEvalStatus.APPLIED.value]
+        ).order_by("-created_at")
+
+    def without_wording_tests(self) -> CategoryEvalRunQuerySet:
+        return self.exclude(mode=CategoryEvalMode.TEST_WORDING.value)
 
 
 class CategoryEvalRun(BaseModel):
@@ -135,6 +148,11 @@ class CategoryEvalRun(BaseModel):
     seed_examples_masked = models.JSONField(default=list)
     baseline_metrics = models.JSONField(null=True, blank=True)
     suggested_metrics = models.JSONField(null=True, blank=True)
+    # Tickets only the suggested description tags correctly, and only the initial one.
+    fixed = models.JSONField(default=list)
+    broken = models.JSONField(default=list)
+    # The masked tickets the tag's next wording test scores again.
+    test_cases = models.JSONField(default=list)
     rounds = models.JSONField(default=list)
     improved = models.BooleanField(default=False)
     dataset_counts = models.JSONField(default=dict)
@@ -153,9 +171,25 @@ class CategoryEvalRun(BaseModel):
         related_name="+",
     )
 
+    objects = CategoryEvalRunQuerySet.as_manager()
+
     class Meta(BaseModel.Meta):
         db_table = "category_eval_runs"
         ordering = ["-created_at"]
+
+    def scored(self, description: str) -> dict[str, Any] | None:
+        """The metrics this run gave `description`, or None if it didn't score it."""
+        if description == self.suggested_description and self.suggested_metrics:
+            return self.suggested_metrics
+        if description == self.initial_description and self.baseline_metrics:
+            return self.baseline_metrics
+        return None
+
+    def used_synthetic(self) -> bool:
+        counts = self.dataset_counts or {}
+        return counts.get("dataset_source") == "synthetic_only" or bool(
+            counts.get("synthetic_seeds")
+        )
 
 
 # Tag aliases for the Categories -> Tags evolution.
