@@ -111,6 +111,17 @@ and g603 from `storage` to `compute`. Both reviewers were sure of 7 of the
 prompted by Jev's misses on `compute`, and the other categories' labels
 were not reviewed again.
 
+**g584 became `billing`** (2026-12-24, approved by the owner): it asks how to
+stop a charge for an unused address, and `billing` covers unexpected charges.
+It came from `network`, which the blind relabel did not cover, and was
+noticed because Jev chose `billing`; no second reviewer labelled it.
+
+**g450 became `platform`** (2026-12-25, approved by the owner): it asks why a
+Lambda MicroVM went away, and `platform` covers Lambda. Its page and g449, the
+other MicroVM ticket, are `platform` too. Both blind reviewers had said
+`compute`, unsure, with `platform` second: the text says only "MicroVM", and
+they did not see the page. It was noticed because Jev chose `platform`.
+
 **Acceptable pages were chosen by the reviewer subagents, not by people**
 (the user's decision, 2026-10-11): where another page resolves a ticket as
 well, the reviewer named it and it went into `acceptable_kb_slugs`. This
