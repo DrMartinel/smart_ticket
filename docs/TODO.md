@@ -947,7 +947,7 @@ The Summary, List and Board tabs, a move made from a row, a card dragged without
 
 - Accept the ADR, or change it, after the owner reads it.
 - Run the merge on the real dev database: `manage.py plan_department_merge` first, then `migrate`.
-- Decide who gets a ticket moved to L2: "Next free person in the team" ignores skill, so a compute ticket went to a billing specialist (checked in a browser on a copy of the dev database, 2026-12-29). Until then, pick the person in the Reassign dialog.
+- ~~Decide who gets a ticket moved to L2.~~ Decided 2026-12-29: no matching by skill. A ticket moves up a layer only when the person responsible for it decides they can't handle it; they pick the person in the Reassign dialog, or leave it to "Next free person in the team".
 - Check the Departments and Teams pages in a browser.
 - ADR-0068 (who reads which tickets): accept or change it.
 - HR and other sections on the helpdesk are set aside (2026-12-04): the focus is cloud vendor tickets.
