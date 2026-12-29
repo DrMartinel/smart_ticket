@@ -1203,7 +1203,7 @@ def _f16_workflow_ticket(actor: User, reporter: User, *, assigned: bool = True):
     from apps.tickets.domain.patterns import PIILevel
 
     team, _ = Department.objects.get_or_create(
-        slug="access", defaults={"code": "access", "name": "Access"}
+        slug="l2", defaults={"code": "L2", "name": "Specialists (L2)"}
     )
     join(team, actor)
     wf = workflow_config.create_workflow(
@@ -1224,7 +1224,7 @@ def _f16_workflow_ticket(actor: User, reporter: User, *, assigned: bool = True):
         reporter=reporter,
         assigned_to=actor if assigned else None,
         team=team,
-        assigned_team=team.code,
+        assigned_team=team.slug,
         subject_masked="VPN issue",
         body_masked="Cannot reach internal portal",
         pii_level=PIILevel.ROUTINE.value,
@@ -1302,7 +1302,7 @@ def test_ac_f16_03_the_model_never_sees_a_name_and_a_handle_reassigns(
     from apps.tickets.domain.patterns import PIILevel
 
     team, _ = Department.objects.get_or_create(
-        slug="access", defaults={"code": "access", "name": "Access"}
+        slug="l2", defaults={"code": "L2", "name": "Specialists (L2)"}
     )
     ha = django_user_model.objects.create_user(
         username="ha.nt", password="x", role="technician", first_name="Ha", last_name="Nguyen"
@@ -1321,7 +1321,7 @@ def test_ac_f16_03_the_model_never_sees_a_name_and_a_handle_reassigns(
         public_id="TKT-2026-000499",
         reporter=lan,
         team=team,
-        assigned_team=team.code,
+        assigned_team=team.slug,
         subject_masked="Access issue",
         body_masked="Need access",
         pii_level=PIILevel.ROUTINE.value,
@@ -1329,7 +1329,7 @@ def test_ac_f16_03_the_model_never_sees_a_name_and_a_handle_reassigns(
 
     llm = stack.script(
         call("get_ticket_detail", public_id=ticket.public_id),
-        call("team_workload", slug="access"),
+        call("team_workload", slug="l2"),
         call(
             "draft_reassign",
             public_id=ticket.public_id,
@@ -1340,7 +1340,7 @@ def test_ac_f16_03_the_model_never_sees_a_name_and_a_handle_reassigns(
         ),
         reply("Drafted reassignment."),
     )
-    turn1 = stack.send(ha, "Check Access workload and reassign TKT-2026-000499", surface="console")
+    turn1 = stack.send(ha, "Check L2 workload and reassign TKT-2026-000499", surface="console")
 
     assert turn1.state == "replied"
     all_prompts = "\n".join(llm.prompts)
@@ -1382,7 +1382,7 @@ def test_ac_f16_05_three_takes_in_one_turn_apply_one_by_one(stack, duc, lan, dja
     from apps.tickets.domain.patterns import PIILevel
 
     team, _ = Department.objects.get_or_create(
-        slug="access", defaults={"code": "access", "name": "Access"}
+        slug="l2", defaults={"code": "L2", "name": "Specialists (L2)"}
     )
     other = django_user_model.objects.create_user(
         username="other.tech", password="x", role="technician"
@@ -1394,7 +1394,7 @@ def test_ac_f16_05_three_takes_in_one_turn_apply_one_by_one(stack, duc, lan, dja
             public_id=f"TKT-2026-00051{i}",
             reporter=lan,
             team=team,
-            assigned_team=team.code,
+            assigned_team=team.slug,
             subject_masked=f"Ticket {i}",
             body_masked="Help",
             pii_level=PIILevel.ROUTINE.value,

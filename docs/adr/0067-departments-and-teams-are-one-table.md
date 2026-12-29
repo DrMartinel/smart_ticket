@@ -28,8 +28,9 @@ tickets for other sections, such as HR.
    department. Nobody covers for a second one.
 5. **Moving a person changes whose tickets they take.** Their open tickets go
    back to the old department's queue, its head is told, and turn order resets.
-6. **A department receives tickets only for the categories it owns,** by
-   reassignment or as the fallback. One that owns none receives none by routing.
+6. **A department receives tickets by routing only for the categories it owns,**
+   or as the fallback. One that owns none receives none by routing, but takes
+   a ticket by reassignment with its category unchanged (amended 2026-12-10).
 7. **Each department stands alone.** A ticket belongs to exactly one; a parent
    such as IT has its own people and does not pool its children's tickets.
 8. **A department keeps its `code` and gains a `slug`,** the old team slug where
@@ -69,6 +70,26 @@ them, and opens HR tickets to IT.
   whole department to be the team.
 - **A parent department that pools its children's tickets.** Category ownership
   already picks the department, and a pool would undo the team scope.
+
+## Amendment: support layers (2026-12-10)
+
+The owner chose support layers in place of one department per category:
+**L1** (service desk) owns every category but security's and is the
+fallback, **L2** (specialists) and **L3** (engineering) own none, and
+Security stays its own department, since security holds read
+`Department.objects.of_security()` and security staff act only on security
+tickets. A ticket enters at L1 and moves up by reassignment. Decision 6 was
+amended so a department that owns no category can take a reassigned ticket;
+it keeps the ticket's category, and asking it for another is refused
+(`category_required`).
+
+The data migration `teams/0011_support_layers` converts every database,
+fresh or existing, once: the fallback becomes L1, the `platform` owner L3 and
+every other support department L2; open tickets, people, heads,
+sub-departments and `assign_team` actions naming them move with them, and the
+emptied departments are archived with their scoped grants ended. Closed tickets
+keep their old department. It does nothing once L1 is the fallback, and its
+reverse does nothing.
 
 ## Plan: step 1
 

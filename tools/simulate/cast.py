@@ -64,33 +64,34 @@ def customer(
     return Persona(username, first, last, title, company=company, projects=projects, **kw)  # type: ignore[arg-type]
 
 
-# The vendor's support organisation, in the departments core-api already holds (ADR-0067).
+# The vendor's support organisation in support layers: L1 the service desk, L2 the specialists,
+# L3 engineering, and security on its own (migration `teams/0011_support_layers`, ADR-0067).
 STAFF = [
     staff("quang.nv", "Quang", "Nguyen Van", "Head of IT operations", "IT", "manager"),
     staff("huy.pq", "Huy", "Pham Quoc", "Support manager", "IT", "manager"),
     staff("nam.lt", "Nam", "Ly Thi", "Head of support", "IT", "manager", temperament="exacting"),
-    staff("hoa.lb", "Hoa", "Le Bao", "Service desk lead", "IT-DESK", language="vi"),
-    staff("lien.tk", "Lien", "Trinh Kim", "Service desk agent", "IT-DESK", language="vi"),
-    staff("tien.lv", "Tien", "Ly Van", "Service desk agent", "IT-DESK", temperament="new, careful"),
-    staff("hoa.vp", "Hoa", "Vo Phuong", "Compute lead", "IT-COMPUTE"),
-    staff("viet.pv", "Viet", "Pham Van", "Compute engineer", "IT-COMPUTE"),
-    staff("khoi.nt", "Khoi", "Ngo Thanh", "Storage lead", "IT-STORAGE"),
-    staff("my.dg", "My", "Dinh Gia", "Storage engineer", "IT-STORAGE"),
-    staff("duc.tm", "Duc", "Tran Minh", "Network lead, incident manager", "IT-NETWORK"),
-    staff("dung.na", "Dung", "Nguyen Anh", "Network engineer", "IT-NETWORK"),
-    staff("tu.dv", "Tu", "Do Van", "Platform lead, workflow admin", "IT-PLATFORM"),
-    staff("huong.vq", "Huong", "Vo Quoc", "Platform engineer", "IT-PLATFORM"),
-    staff("uyen.dq", "Uyen", "Dang Quoc", "Identity lead", "IT-ACCESS"),
-    staff("mai.bn", "Mai", "Bui Ngoc", "Identity analyst, KB editor", "IT-ACCESS"),
-    staff("thinh.ph", "Thinh", "Phan Hai", "Billing lead", "IT-BILLING", language="vi"),
-    staff("cuong.lt", "Cuong", "Le Tuan", "Billing specialist", "IT-BILLING"),
+    staff("hoa.lb", "Hoa", "Le Bao", "Service desk lead", "L1", language="vi"),
+    staff("lien.tk", "Lien", "Trinh Kim", "Service desk agent", "L1", language="vi"),
+    staff("tien.lv", "Tien", "Ly Van", "Service desk agent", "L1", temperament="new, careful"),
+    staff("hoa.vp", "Hoa", "Vo Phuong", "Specialists lead, compute", "L2"),
+    staff("viet.pv", "Viet", "Pham Van", "Compute engineer", "L2"),
+    staff("khoi.nt", "Khoi", "Ngo Thanh", "Senior storage engineer", "L2"),
+    staff("my.dg", "My", "Dinh Gia", "Storage engineer", "L2"),
+    staff("duc.tm", "Duc", "Tran Minh", "Senior network engineer, incident manager", "L2"),
+    staff("dung.na", "Dung", "Nguyen Anh", "Network engineer", "L2"),
+    staff("tu.dv", "Tu", "Do Van", "Engineering lead, workflow admin", "L3"),
+    staff("huong.vq", "Huong", "Vo Quoc", "Platform engineer", "L3"),
+    staff("uyen.dq", "Uyen", "Dang Quoc", "Senior identity engineer", "L2"),
+    staff("mai.bn", "Mai", "Bui Ngoc", "Identity analyst, KB editor", "L2"),
+    staff("thinh.ph", "Thinh", "Phan Hai", "Senior billing specialist", "L2", language="vi"),
+    staff("cuong.lt", "Cuong", "Le Tuan", "Billing specialist", "L2"),
     staff("phuc.vg", "Phuc", "Vo Gia", "Security lead", "IT-SECURITY", "security"),
     staff("anh.lh", "Anh", "Le Hoang", "Security analyst", "IT-SECURITY", "security"),
 ]
 
 # Who joins and who leaves during the run.
 NEW_HIRE = staff(
-    "khanh.pd", "Khanh", "Pham Duy", "Compute engineer", "IT-COMPUTE", temperament="eager, new"
+    "khanh.pd", "Khanh", "Pham Duy", "Compute engineer", "L2", temperament="eager, new"
 )
 LEAVER = "viet.pv"
 
@@ -178,7 +179,8 @@ CUSTOMERS = [
 EVERYONE = {p.username: p for p in [*STAFF, NEW_HIRE, *CUSTOMERS]}
 
 TECHNICIANS = [p.username for p in STAFF if p.base_role == "technician"]
-LEADS = {p.department: p.username for p in STAFF if p.job_title.split(",")[0].endswith("lead")}
+# Each layer's head, who leads its tickets.
+LEADS = {"L1": "hoa.lb", "L2": "hoa.vp", "L3": "tu.dv", "IT-SECURITY": "phuc.vg"}
 MANAGERS = [p.username for p in STAFF if p.base_role == "manager"]
 SECURITY = [p.username for p in STAFF if p.base_role == "security"]
 INCIDENT_MANAGER = "duc.tm"

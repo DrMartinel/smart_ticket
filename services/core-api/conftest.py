@@ -8,6 +8,26 @@ import numpy as np
 import pytest
 
 
+@pytest.fixture(scope="session")
+def django_db_setup(django_db_setup, django_db_blocker):
+    """The migrated test database, with a department per category in place of the support layers
+    (`teams/0011_support_layers`)."""
+    from django.db import connection
+
+    from apps.accounts.models import Department
+    from apps.categories.models import Category
+    from apps.teams.models import TeamCategory
+
+    with django_db_blocker.unblock():
+        slugs = list(Category.objects.values_list("slug", flat=True))
+        Department.objects.filter(slug__in=slugs).update(archived_at=None)
+        for department in Department.objects.filter(slug__in=slugs):
+            TeamCategory.objects.filter(category=department.slug).update(team=department)
+        Department.objects.filter(code__in=["L1", "L2", "L3"]).delete()
+        Department.objects.filter(slug="other").update(is_fallback=True)
+        connection._test_serialized_contents = connection.creation.serialize_db_to_string()  # type: ignore[attr-defined]
+
+
 @pytest.fixture
 def manager_user(django_user_model):
     u = django_user_model.objects.create_user(username="mgr", password="x", role="manager")

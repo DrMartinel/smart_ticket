@@ -820,6 +820,55 @@ def test_a_team_with_no_active_category_is_not_offered(network, api_as):
     assert "access" not in offered(api_as(network.people["duc"]), ticket)
 
 
+def l2(network) -> Department:
+    """A support layer that owns no categories, with ha.vt in it."""
+    layer = Department.objects.create(code="L2", name="Specialists (L2)")
+    join(layer, network.people["ha"], lead=True)
+    return layer
+
+
+def test_reassign_options_list_a_layer_that_owns_no_categories(network, api_as):
+    ticket = assigned(network)
+    l2(network)
+
+    assert offered(api_as(network.people["duc"]), ticket)["l2"]["categories"] == []
+
+
+def test_a_ticket_escalates_to_a_layer_that_owns_no_categories(network, api_as):
+    ticket = assigned(network)
+    l2(network)
+
+    response = reassign(
+        api_as(network.people["duc"]),
+        ticket,
+        to_team="l2",
+        reason_code="skill",
+        note="Needs a specialist to read the router logs",
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["team"], body["assigned_to"], body["category"]) == ("l2", "ha.vt", "network")
+    assert not EvalCandidate.objects.filter(ticket=ticket, source="reroute").exists()
+
+
+def test_a_layer_that_owns_no_categories_refuses_a_category_change(network, api_as):
+    ticket = assigned(network)
+    l2(network)
+
+    response = reassign(
+        api_as(network.people["duc"]),
+        ticket,
+        to_team="l2",
+        to_category="access",
+        reason_code="skill",
+        note="Needs a specialist to read the router logs",
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "category_required"
+
+
 def test_a_resolved_ticket_is_offered_to_nobody(network, api_as):
     ticket = assigned(network)
     lifecycle.automatic_move(ticket, "resolved")
