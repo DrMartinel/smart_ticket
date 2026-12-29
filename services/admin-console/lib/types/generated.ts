@@ -631,6 +631,7 @@ export interface StaffTicketDetail {
   ai: AiSummaryOut | null;
   reviews: OpenReviewOut[];
   may_take?: boolean;
+  read_only?: boolean;
   review_holder?: string | null;
   agent_handoff_reason?: string | null;
   agent_steps?: AgentStepOut[];

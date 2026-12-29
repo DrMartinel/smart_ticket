@@ -73,6 +73,8 @@ def ticket_runbooks(request: AuthedRequest, public_id: str) -> TicketRunbooks:
 def execute_on_ticket(
     request: AuthedRequest, public_id: str, code: str, payload: ExecuteIn
 ) -> RunbookExecution:
+    ticket = get_object_or_404(Ticket, public_id=public_id)
+    request.auth.require_covering(Permission.TICKETS_READ, ticket)
     return runbooks.execute_on_ticket(public_id, code, request.auth.user, payload.payload)
 
 

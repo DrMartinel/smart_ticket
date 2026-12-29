@@ -209,6 +209,11 @@ class Caller:
         if not Access.of(self.user).covers_ticket(permission, ticket):
             self.refuse(Gate(permission))
 
+    def require_reading(self, permission: Permission, ticket: Any) -> None:
+        """Refuses this caller unless `permission` reaches `ticket` or they once held it."""
+        if not Access.of(self.user).reads_ticket(permission, ticket):
+            self.refuse(Gate(permission))
+
     def admit(self, gate: Gate) -> None:
         """Refuses this caller without the gate's permission, then any agent acting for them on a
         route whose tier refuses agents."""

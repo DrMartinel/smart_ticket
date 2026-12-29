@@ -40,13 +40,22 @@ the complaint. Today a head reads every ticket their people raise.
    it to everyone would show that too. The handling department is still the
    primary tag's.
 
+6. **Whoever held a ticket until it was reassigned still reads it** (amended
+   2026-12-29). They change nothing: no reply, move, take, runbook, cue or
+   priority. Only they read it, not their old team, and never a private ticket.
+   It is in none of their lists; they open it by its number or a link. With
+   support layers (ADR-0067) the L1 person who moved a ticket up still has to
+   answer the customer who asks about it, and learns how L2 solved it.
+   `Access.covers_ticket` stays the narrow check every write uses;
+   `Access.reads_ticket` is the wider one, on the read routes that name it.
+
 ## Consequences
 
 - HR and IT can share one system without seeing each other's tickets. HR
   is set aside for now (2026-12-04), and no category is private yet.
 - Staff in one IT team stop seeing another IT team's tickets, unless they sit
   in a department above both. A ticket moved to another team leaves its old
-  team's view.
+  team's view, except for the person who held it (6).
 - A manager outside HR, or a security person, can't open a private HR ticket.
   To see one, they need a grant at HR's team scope.
 - A private ticket with no team yet is read only by the person who raised it,

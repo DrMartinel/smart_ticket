@@ -138,23 +138,26 @@ export default function TicketView({
   // The decision draft open in the review form, and the one its answers apply (while pending).
   const [formDraft, setFormDraft] = useState<AgentActionOut | null>(null);
   const [usingDraft, setUsingDraft] = useState<AgentActionOut | null>(null);
+  const readOnly = detail?.read_only ?? false;
+  const works = detail !== null && !readOnly;
   const usesAgent = can(user, P.agentUse);
   const reviews = can(user, P.reviewQueue);
   const runsRunbooks = can(user, P.runbooksExecute);
   const reassigns = can(user, P.ticketsReassign);
-  const cues = useCues(id, can(user, P.infraRead));
-  const solved = useSolvedBefore(id, can(user, P.ticketsRead));
-  const brief = useCatchUpBrief(id, can(user, P.ticketsRead));
+  const cues = useCues(id, works && can(user, P.infraRead));
+  const solved = useSolvedBefore(id, works && can(user, P.ticketsRead));
+  const brief = useCatchUpBrief(id, works && can(user, P.ticketsRead));
   const pane = useSplitTab();
 
   const load = useCallback(async () => {
+    let d: StaffTicketDetail;
     try {
-      const d = await api.get<StaffTicketDetail>(`/api/tickets/${id}/detail`);
+      d = await api.get<StaffTicketDetail>(`/api/tickets/${id}/detail`);
       if (ownerSeen.current === user?.username && d.assignee && d.assignee !== ownerSeen.current)
         toast.info(`${d.public_id} now belongs to ${d.assignee}.`);
       ownerSeen.current = d.assignee;
       setDetail(d);
-      if (usesAgent) {
+      if (usesAgent && !d.read_only) {
         const items = new Set(d.reviews.map((r) => r.id));
         try {
           const all = await agentApi.actions("state=pending&kind=draft");
@@ -168,13 +171,18 @@ export default function TicketView({
           setDraftsFailed(true);
         }
       }
-      if (reassigns)
+      if (d.read_only) {
+        setReassign(null);
+        setMoves([]);
+        setDrafts([]);
+      }
+      if (reassigns && !d.read_only)
         try {
           setReassign(await api.get<ReassignOptionsOut>(`/api/tickets/${id}/reassign-options`));
         } catch {
           setReassign(null);
         }
-      if (runsRunbooks) {
+      if (runsRunbooks && !d.read_only) {
         try {
           const proposal = d.reviews.find((r) => r.queue === "runbook_approval");
           const [manual, proposed] = await Promise.all([
@@ -195,7 +203,7 @@ export default function TicketView({
     try {
       const [l, m, t] = await Promise.all([
         api.get<TicketLifecycle>(`/api/lifecycle/tickets/${id}`),
-        api.get<TicketMove[]>(`/api/lifecycle/tickets/${id}/transitions`),
+        d.read_only ? [] : api.get<TicketMove[]>(`/api/lifecycle/tickets/${id}/transitions`),
         api.get<TicketTransfer[]>(`/api/lifecycle/tickets/${id}/transfers`),
       ]);
       setLifecycle(l);
@@ -347,9 +355,9 @@ export default function TicketView({
     ) : (
       "Not set"
     );
-  const mayReveal = can(user, P.piiReveal);
-  const canReply = can(user, P.ticketsComment);
-  const canFill = can(user, P.ticketsFieldsWrite);
+  const mayReveal = !readOnly && can(user, P.piiReveal);
+  const canReply = !readOnly && can(user, P.ticketsComment);
+  const canFill = !readOnly && can(user, P.ticketsFieldsWrite);
   const owned = Boolean(detail.assignee);
   const givesAway = !!lifecycle && !!reassign && reassign.teams.length > 0;
   const resolving = detail.stage === "work" ? moves.find((m) => m.status.id === resolvingTo) : undefined;
@@ -578,13 +586,15 @@ export default function TicketView({
 
   const showsGraph = Boolean(lifecycle && lifecycle.map.length > 0 && !resolving);
   // Step 2: nobody has it yet, so only what helps decide to take it or reassign it.
-  const showsCues = !resolved && !resolving && !deciding && can(user, P.infraRead);
-  const showsRunbooks = deciding
-    ? unfinished.length > 0
-    : Boolean(runbookItem && runsRunbooks) ||
-      Boolean(runsRunbooks && !resolved && !resolving) ||
-      Boolean(runsRunbooks && (unfinished.length > 0 || executions.length > 0));
-  const showsSolved = stage !== "review" && can(user, P.ticketsRead);
+  const showsCues = !readOnly && !resolved && !resolving && !deciding && can(user, P.infraRead);
+  const showsRunbooks =
+    !readOnly &&
+    (deciding
+      ? unfinished.length > 0
+      : Boolean(runbookItem && runsRunbooks) ||
+        Boolean(runsRunbooks && !resolved && !resolving) ||
+        Boolean(runsRunbooks && (unfinished.length > 0 || executions.length > 0)));
+  const showsSolved = !readOnly && stage !== "review" && can(user, P.ticketsRead);
   const solvedCount = solved.result?.state === "ok" ? solved.result.items.length : 0;
   const available = [
     "activity",
@@ -620,7 +630,7 @@ export default function TicketView({
   const bodies = {
     activity: (
       <>
-          {stage !== "review" && can(user, P.ticketsRead) && <CatchUpCard brief={brief} onShowComment={showComment} />}
+          {!readOnly && stage !== "review" && can(user, P.ticketsRead) && <CatchUpCard brief={brief} onShowComment={showComment} />}
           <Activity
             publicId={detail.public_id}
             version={detail.version}
@@ -659,7 +669,7 @@ export default function TicketView({
             <dd>{renderTagChips(ticketTags)}</dd>
             <dt className="text-muted-foreground">Team</dt>
             <dd>{teamName ?? "None"}</dd>
-            {(detail.incident || (can(user, P.incidentsManage) && !resolved)) && (
+            {(detail.incident || (can(user, P.incidentsManage) && !resolved && !readOnly)) && (
               <>
                 <dt className="text-muted-foreground">Incident</dt>
                 <dd>
@@ -702,6 +712,15 @@ export default function TicketView({
   };
 
   const nextStepBar = () => {
+    if (readOnly)
+      return (
+        <NextStepBar
+          step={resolved ? "done" : stage === "review" ? "review" : owned && accepted ? "work" : "take"}
+          notes={notes}
+          title="You passed this ticket on"
+          detail="You can still read it, but not change it"
+        />
+      );
     if (resolved) return (
         <NextStepBar step="done" notes={notes} title="Finished" detail="Nothing left to do">
           <Button variant="outline" onClick={() => void openNext("work")}>
@@ -1024,7 +1043,7 @@ export default function TicketView({
 
       </div>
 
-      {stage === "work" && owned && accepted && !resolving && (
+      {!readOnly && stage === "work" && owned && accepted && !resolving && (
         <ActionBar
           cues={showsCues ? cues : null}
           deadline={<Deadline badge={detail.sla} />}
@@ -1064,7 +1083,7 @@ export default function TicketView({
                 <dt className="text-muted-foreground">Priority</dt>
                 <dd className="flex flex-wrap items-center gap-x-2">
                   <PriorityChip priority={detail.priority} />
-                  {can(user, P.ticketsPriority) && (
+                  {!readOnly && can(user, P.ticketsPriority) && (
                     <Button variant="link" size="inline" onClick={() => setPriorityOpen(true)}>
                       Change
                     </Button>
