@@ -947,6 +947,7 @@ The Summary, List and Board tabs, a move made from a row, a card dragged without
 
 - Accept the ADR, or change it, after the owner reads it.
 - Run the merge on the real dev database: `manage.py plan_department_merge` first, then `migrate`.
+- Check the support layers in a browser (ADR-0067 amendment): move a ticket from L1 to L2, and open the Departments page. The dev database already has the layers, so `teams/0011_support_layers` changes nothing there.
 - Check the Departments and Teams pages in a browser.
 - ADR-0068 (who reads which tickets): accept or change it.
 - HR and other sections on the helpdesk are set aside (2026-12-04): the focus is cloud vendor tickets.

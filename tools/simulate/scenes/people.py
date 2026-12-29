@@ -33,8 +33,8 @@ class People(Scene):
             permission="urn:smart-ticket:perm:infra:read",
         )
         self.get(MANAGER, "/api/access/me", "read my access")
-        self.get(MANAGER, "/api/org/departments/IT-COMPUTE", "read a department")
-        self.get(MANAGER, "/api/org/departments/IT-COMPUTE/people", "list a department's people")
+        self.get(MANAGER, "/api/org/departments/L2", "read a department")
+        self.get(MANAGER, "/api/org/departments/L2/people", "list a department's people")
 
     def custom_role(self) -> None:
         """Creates a read-only billing auditor role, adjusts it, grants it for a month."""
@@ -203,42 +203,42 @@ class People(Scene):
             )
 
     def org_change(self) -> None:
-        """Creates a sub-team under Compute for GPU servers, gives it a head, then folds it back."""
+        """Creates a GPU sub-team under the specialists (L2), gives it a head, then folds it back."""
         departments = {
             d["code"]
             for d in self.rows(
                 MANAGER, "/api/org/departments", "list departments", include_archived=True
             )
         }
-        if "IT-COMPUTE-GPU" not in departments:
+        if "L2-GPU" not in departments:
             self.post(
                 MANAGER,
                 "/api/org/departments",
                 {
-                    "code": "IT-COMPUTE-GPU",
+                    "code": "L2-GPU",
                     "name": "GPU servers",
-                    "parent": "IT-COMPUTE",
+                    "parent": "L2",
                     "reason": "Pilot for GPU customers",
                 },
                 "create a department",
             )
             self.patch(
                 MANAGER,
-                "/api/org/departments/IT-COMPUTE-GPU",
+                "/api/org/departments/L2-GPU",
                 {"head": "hoa.vp", "reason": "Compute lead runs the pilot"},
                 "set a department head",
             )
             self.post(
                 MANAGER,
-                "/api/org/departments/IT-COMPUTE-GPU/move",
-                {"parent": "IT-COMPUTE", "reason": "Stays under compute"},
+                "/api/org/departments/L2-GPU/move",
+                {"parent": "L2", "reason": "Stays under the specialists"},
                 "move a department",
             )
-            self.w.tell(f"{MANAGER} sets up a GPU pilot team under Compute")
+            self.w.tell(f"{MANAGER} sets up a GPU pilot team under L2")
         else:
             self.post(
                 MANAGER,
-                "/api/org/departments/IT-COMPUTE-GPU/archive",
+                "/api/org/departments/L2-GPU/archive",
                 {"reason": "Pilot over"},
                 "archive a department",
             )

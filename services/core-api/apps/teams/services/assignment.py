@@ -879,9 +879,9 @@ class Assignment:
         self, ticket: Ticket, current: Department | None, target: Department
     ) -> list[str] | None:
         """The active categories a move to `target` may choose from; None when the ticket keeps
-        its own."""
+        its own, as it does with a department that owns none."""
         owned = list(target.categories.values_list("category", flat=True))
-        if target == current or ticket.category in owned:
+        if target == current or not owned or ticket.category in owned:
             return None
         return list(Category.objects.active().filter(slug__in=owned).values_list("slug", flat=True))
 

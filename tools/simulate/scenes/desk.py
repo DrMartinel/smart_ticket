@@ -27,13 +27,9 @@ EXPECTED_CATEGORY = {
     "need-human": "billing",
 }
 TEAM_OF = {
-    "IT-DESK": "other",
-    "IT-COMPUTE": "compute",
-    "IT-STORAGE": "storage",
-    "IT-NETWORK": "network",
-    "IT-PLATFORM": "platform",
-    "IT-ACCESS": "access",
-    "IT-BILLING": "billing",
+    "L1": "l1",
+    "L2": "l2",
+    "L3": "l3",
     "IT-SECURITY": "security",
 }
 

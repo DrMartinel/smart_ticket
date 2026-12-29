@@ -22,10 +22,12 @@ run it on a stack you don't mind filling.
 
 `cast.py` holds two groups of people:
 
-- **The vendor's support staff,** in the departments core-api already holds
-  (Service desk, Compute, Storage, Network, Platform, Identity & Access,
-  Billing, Security), with leads, managers, an incident manager, a workflow
-  admin and a KB editor. One person is hired during the run and one leaves.
+- **The vendor's support staff,** in support layers: L1 (service desk), L2
+  (compute, storage, network, identity and billing specialists), L3
+  (platform engineering), and Security on its own, with a head per layer,
+  managers, an incident manager, a workflow admin and a KB editor (the
+  layers come from the migration `teams/0011_support_layers`). One person is
+  hired during the run and one leaves.
 - **Customers** at the four Keystone companies in cloud-sim's seed (Sao Mai,
   Hoa Binh, Phuong Nam, Kim Long). Each has a tier, projects, a temperament
   and a language. A customer's Keycloak id is their Keystone subject, so their

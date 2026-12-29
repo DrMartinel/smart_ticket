@@ -255,8 +255,8 @@ class Company:
 
     def staff_changes(self) -> None:
         """Support works today's cloud tickets with confirmed changes."""
-        tech = LEADS.get("IT-COMPUTE", TECHNICIANS[0])
-        net = LEADS.get("IT-NETWORK", TECHNICIANS[0])
+        tech = LEADS.get("L2", TECHNICIANS[0])
+        net = LEADS.get("L2", TECHNICIANS[0])
         servers = {s["name"]: s for s in self.desk.rows(tech, "/api/infra/servers", "list servers")}
         todays = [
             r for r in self.w.raised.values() if r.day == self.w.day and not r.key.startswith("_")
@@ -308,7 +308,7 @@ class Company:
         if sched.ACCESS in day.events:
             self.people.custom_role()
             self.people.access_review()
-            self.people.head_delegates(LEADS.get("IT-COMPUTE", "hoa.vp"), "IT-COMPUTE", "viet.pv")
+            self.people.head_delegates(LEADS.get("L2", "hoa.vp"), "L2", "viet.pv")
             self.admin.leave()
             self.w.memo["left"] = True
         if sched.ORG in day.events:
@@ -316,13 +316,11 @@ class Company:
             self.admin.upgrade_tier("Kim Long Media", "business")
             self.admin.refine_category()
             self.people.suspend_and_return("my.dg")
-            self.people.lead_sets_availability(
-                LEADS.get("IT-STORAGE", "khoi.nt"), "storage", "my.dg"
-            )
+            self.people.lead_sets_availability(LEADS.get("L2", "hoa.vp"), "l2", "my.dg")
             self.admin.tighten_gate()
         if sched.WEEK_END in day.events:
             self.security.second_look(SECURITY[0])
-            self.oversight.head_reads_department(LEADS.get("IT-DESK", "hoa.lb"))
+            self.oversight.head_reads_department(LEADS.get("L1", "hoa.lb"))
 
     def wrap_up(self) -> None:
         self.people.retire_audit_role()
