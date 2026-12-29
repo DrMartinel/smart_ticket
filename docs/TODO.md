@@ -699,11 +699,11 @@ each file is clean.
 
 **Priority:** Medium · **Spec:** ADR-0049
 
-Part 1 (the `ticket_categories` table, its foreign keys, the read and rename routes, the console pickers) is built. Part 2 (the category set on the wire) is built and waits on its eval run. Part 3 (a workflow per category) is built and confirmed. Part 4 (the agent reads the categories) is built. The owner answered the last open questions on 2026-11-28.
+Part 1 (the `ticket_categories` table, its foreign keys, the read and rename routes, the console pickers) is built. Part 2 (the category set on the wire) is built and measured. Part 3 (a workflow per category) is built and confirmed. Part 4 (the agent reads the categories) is built. The owner answered the last open questions on 2026-11-28.
 
 ### Work
 
-1. ~~**Part 2, the category set on the wire.**~~ Built 2026-11-26, but **the eval run is still owed**: `test_classification` and `test_end_to_end` on `category.v3`, to show no movement against `category.v2` (the options reach Jev in slug order now, not v2's order). What was built: `AIRunRequest.categories` (slug, description) in core-api `dtos.py` and ai-engine `schemas.py` in one PR; ai-engine builds Jev's question from them and `category.v3.json`; category fields become `str`; `Router.route` takes the snapshot and records `categories_used`; `is_security` replaces the `security` slug in the router, `check_category_scope` and the SLA clocks' P2 priority. New reason codes `category_set_invalid`, `category_not_routable`. Needs an eval run that shows no movement against `category.v2`. With it or after it, a manager may edit a category's description and `is_routable` with a reason (open questions 1 and 2): the PATCH accepts them from managers only, and the audit row keeps the old and new text.
+1. ~~**Part 2, the category set on the wire.**~~ Built 2026-11-26. Measured on `category.v3` 2026-12-24 (`evals/HISTORY.md`): storage (0.82) and billing (0.80) are below the 0.85 floor.
 2. ~~**Part 3, a workflow per category.**~~ Superseded 2026-11-29 by [ADR-0058](adr/0058-a-workflow-s-triggers-choose-it.md): the category's workflow is gone, and a trigger on the category carries it (item 29). Built 2026-11-26 as open question 3 proposes: a nullable `workflow` on the category, set on the Categories page with a reason (`categories:manage`); at an automatic route and at a review handoff a ticket at a handoff status moves into it (none means the default workflow; a handoff with no category leaves it where it is) at the same status, carrying same-named field values, and a ticket that can't move is audited `category_workflow_skipped`. A reviewer's correction decides the workflow; a reopen or a reassign doesn't move the ticket, which the owner confirmed on 2026-11-28 (open question 3).
 3. ~~**Part 4, the agent.**~~ Built 2026-11-26: `GET /api/categories` at `AgentTier.READ` (06-F15 §h.3), a console `list_categories` tool, and the console tools take any slug instead of the six. Employees keep no `categories:read`: the chat surface has no category tool (confirmed 2026-11-28). The agent's trace suite has never run (item 23), so no eval covers the new tool; a trace case is owed there: `list_categories`, then `draft_reassign` to a category added as a row.
 4. ~~**Settle ADR-0049's open questions.**~~ Answered 2026-11-28. A manager may make an unmeasured category routable; the Categories page warns that its routing accuracy is measured only by the next full eval run, and `evals/report.py` lists a routable category with no golden cases as unmeasured. Still owed: golden cases for any category made routable without them, so the next full run gates it.
@@ -796,7 +796,7 @@ A real hand-off has opened a drafted ticket the person changed, staff have read 
 
 ### Work
 
-1. Run the eval gate on `propose.v12` (the LLM now proposes only `no_runbook`, `runbook` or `insufficient_context`, ADR-0071) and record it in `evals/HISTORY.md`.
+1. ~~Run the eval gate on `propose.v12` and record it in `evals/HISTORY.md`.~~ Done 2026-12-23 (1).
 2. Relabel the golden set's `auto_reply` and `clarify` cases (about 600) to what the four-branch router should do with them, reviewed by someone other than the author (rule 9); until then `test_end_to_end` leaves them out and counts them.
 3. Watch confirmed hand-offs (`agent_needs_staff`, `agent_unresolved`) that now auto-route: they act live under ADR-0051 with the floor and category bar still hand-chosen (TODO 28).
 4. Remove the review form's last auto-reply fields from core-api (`ReviewAction.EDIT_AND_SEND`, `kb_verdict` on `DecideIn`) and decide what the KB gap report reads in place of `kb_verdict = wrong`.
@@ -804,7 +804,7 @@ A real hand-off has opened a drafted ticket the person changed, staff have read 
 
 ### Done when
 
-`propose.v12` has a full eval run on record, the golden set has no case expecting a removed branch, and a confirmed hand-off has been routed on the live stack.
+The golden set has no case expecting a removed branch, and a confirmed hand-off has been routed on the live stack.
 
 ## 32. Scenario workflows: what ADR-0061 leaves (ADR-0061)
 
@@ -947,7 +947,7 @@ The Summary, List and Board tabs, a move made from a row, a card dragged without
 
 - Accept the ADR, or change it, after the owner reads it.
 - Run the merge on the real dev database: `manage.py plan_department_merge` first, then `migrate`.
-- Decide who gets a ticket moved to L2: "Next free person in the team" ignores skill, so a compute ticket went to a billing specialist (checked in a browser on a copy of the dev database, 2026-12-29). Until then, pick the person in the Reassign dialog.
+- ~~Decide who gets a ticket moved to L2.~~ Decided 2026-12-29: no matching by skill. A ticket moves up a layer only when the person responsible for it decides they can't handle it; they pick the person in the Reassign dialog, or leave it to "Next free person in the team".
 - Check the Departments and Teams pages in a browser.
 - ADR-0068 (who reads which tickets): accept or change it.
 - HR and other sections on the helpdesk are set aside (2026-12-04): the focus is cloud vendor tickets.
@@ -1003,7 +1003,7 @@ AC-F20-01..08 pass and the panel has been checked in a browser on a ticket with,
 
 1. ~~Answer F21 §k, write ADR-0077, build in F21 §n's order.~~ Built 2026-12-11 on `main`; unit tests pass.
 2. Rebuild core-api and ai-engine (`migrate` runs at start; copy the `BRIEF_*` lines from `.env.example` into `.env`), then check the card in a browser: a reassigned ticket (highlighted), a press, a ref that scrolls to its message, Accurate / Wrong, a second press with nothing new (no model call), and ai-engine stopped (`brief_engine_unavailable`).
-3. Run `evals/suites/test_ticket_brief.py` once against a live ai-engine, record it in `evals/HISTORY.md`, and decide which of its numbers join the gate (hard rule 9 applies from then on). Grow `evals/golden/brief_threads.jsonl` beyond four threads, with reviewed per-line support labels.
+3. ~~Run `evals/suites/test_ticket_brief.py` once and record it.~~ Done 2026-12-23 (1). Decide which of its numbers join the gate (hard rule 9 applies from then on). Grow `evals/golden/brief_threads.jsonl` beyond four threads, with reviewed per-line support labels.
 4. After two weeks of presses, read Accurate / Wrong against `dropped_line_count` and `withheld_count`, and revisit `brief.long_thread_items` (🔧).
 5. Cue re-checks publish no domain event, so the brief cannot read them; add one if resolvers ask for it.
 
@@ -1019,7 +1019,7 @@ AC-F21-01..09 pass, the card has been checked in a browser, and the eval suite h
 
 1. ~~Answer F22 §k, write ADR-0078, build in F22 §n's order.~~ Built 2026-12-11 on `main`; unit tests pass.
 2. Rebuild core-api, ai-engine and the console (`migrate` runs at start; copy the `REPLY_DRAFT_*` lines from `.env.example` into `.env`), then check in a browser: Draft on the reply box with each source ticked, a source that reads nothing (a ticket with no embedding for Similar), Draft on the ResolvePanel message, the overwrite prompt after an edit, sending a draft (the row gets `sent_comment` and `edit_distance`), and ai-engine stopped (`reply_draft_unavailable`).
-3. Run `evals/suites/test_reply_draft.py` once against a live ai-engine, record it in `evals/HISTORY.md`, and decide which of its numbers join the gate (hard rule 9 applies from then on). Grow `evals/golden/reply_threads.jsonl` beyond four threads.
+3. ~~Run `evals/suites/test_reply_draft.py` once and record it.~~ Done 2026-12-23 (1). Decide which of its numbers join the gate (hard rule 9 applies from then on). Grow `evals/golden/reply_threads.jsonl` beyond four threads.
 4. A report of edit distance, then reopens and low ratings of resolutions whose reply came from a draft (F22 §k, still open); revisit `reply_draft.max_per_person_per_hour` and `link_window_minutes` (🔧).
 5. A reply held for a mask check links to no draft, even once released; link on release if the numbers need it.
 6. ~~The move route's `reply_draft_id` link has no route-level test.~~ Done 2026-12-23.
