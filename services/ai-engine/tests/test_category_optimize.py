@@ -467,3 +467,81 @@ def test_generate_category_seeds(client, monkeypatch):
     assert summary["rejected_and_replaced"] == 1
     assert summary["review_rounds"] == 2
     assert body["llm_calls"] == 4
+
+
+def _wording_request(**over) -> dict:
+    return {
+        "target_slug": "security",
+        "initial_description": "Security issues.",
+        "categories": _base_categories(),
+        "val_cases": [
+            _case("s1", "Leaked key", "Key on repo", "security"),
+            _case("s2", "GuardDuty alert", "Malware", "security"),
+            _case("a1", "Grant IAM role", "Need role", "access"),
+        ],
+        "mode": "test_wording",
+        "candidate_description": "Leaked keys.",
+        "min_confidence": 0.65,
+        "min_tag_score": 0.65,
+        "max_tags": 3,
+        **over,
+    }
+
+
+def test_a_tested_wording_lists_the_tickets_it_fixes_and_breaks(client, monkeypatch):
+    def fake_ask_many(state, questions):
+        subject = state["ticket"]["subject"]
+        tuned = questions["security"]["criteria"]["what"] == "Leaked keys."
+        secure = "Leaked" in subject if tuned else "GuardDuty" in subject
+        return {"access": 0.1, "security": 0.9} if secure else {"access": 0.9, "security": 0.1}
+
+    _patch_client(monkeypatch, "jev", "ask_many", fake_ask_many)
+    _patch_client(monkeypatch, "jev", "choose", _choose_from(fake_ask_many))
+
+    data = client.post("/v1/optimize-category-description", json=_wording_request()).json()
+
+    assert data["mode"] == "test_wording"
+    assert data["suggested_description"] == "Leaked keys."
+    assert [s["id"] for s in data["fixed"]] == ["s1"]
+    assert [(s["id"], s["predicted"]) for s in data["broken"]] == [("s2", "access")]
+    assert data["improved"] is False
+    assert data["llm_calls"] == 0
+
+
+def test_a_wording_test_without_a_wording_is_refused(client):
+    resp = client.post(
+        "/v1/optimize-category-description", json=_wording_request(candidate_description=" ")
+    )
+    assert resp.status_code == 422
+
+
+def test_higher_confidence_alone_is_not_improved(client, monkeypatch):
+    def fake_ask_many(state, questions):
+        surer = questions["security"]["criteria"]["what"] != "Security issues."
+        return {"access": 0.8, "security": 0.5 if surer else 0.2}
+
+    _patch_client(monkeypatch, "jev", "ask_many", fake_ask_many)
+    _patch_client(monkeypatch, "jev", "choose", _choose_from(fake_ask_many))
+    _patch_client(
+        monkeypatch,
+        "chat",
+        "complete",
+        lambda *a, **k: LLMResult(
+            text=json.dumps({"diagnosis": "d", "improved_description": "Leaked keys."}),
+            tokens_in=1,
+            tokens_out=1,
+            model="m",
+            cost_usd=0.0,
+        ),
+    )
+    data = client.post(
+        "/v1/optimize-category-description",
+        json=_wording_request(mode="eval_and_improve", rounds=1, candidates_per_round=1),
+    ).json()
+
+    assert data["rounds"][0]["candidates"][0]["accepted"] is True
+    assert (
+        data["suggested_metrics"]["mean_truth_prob"] > data["baseline_metrics"]["mean_truth_prob"]
+    )
+    assert data["improved"] is False
+    assert (data["fixed"], data["broken"]) == ([], [])

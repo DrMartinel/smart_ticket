@@ -1,6 +1,6 @@
 # ADR-0072: A runbook proposal is advice for the resolver, not a review
 
-**Status:** Proposed (2026-12-05); its "a runbook never runs by itself" is superseded by ADR-0079 (2026-12-18), the rest holds
+**Status:** Proposed (2026-12-05); its "a runbook never runs by itself" was superseded by ADR-0079 (2026-12-18) and restored by [ADR-0086](0086-runbook-plans-are-removed.md) (2026-12-29)
 **Date:** 2026-12-05
 **Supersedes:** ADR-0006 (runbook execution always goes through HITL)
 **Builds on:** ADR-0038 (the runbook catalog and its executors), ADR-0066 (route straight to the AI's category)

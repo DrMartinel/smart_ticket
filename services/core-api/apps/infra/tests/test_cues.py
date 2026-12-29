@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 import pytest
 from celery.exceptions import SoftTimeLimitExceeded
+from cloud_sim.cloud import ServerStatus
 from cloud_sim.faults import FaultKind
 from django.db import IntegrityError, connection, transaction
 from django.test import TestCase
@@ -20,6 +21,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.agent.models import AgentConversation, AgentSurface, AgentTurn, AgentTurnState
 from apps.agent.services.turns import agent_turns
+from apps.audit.models import AuditLog
 from apps.infra import tasks
 from apps.infra.domain import untrusted
 from apps.infra.domain.cues import OVERVIEW, TEMPLATES, TICKET_WIDE, CueTemplate, templates_for
@@ -34,6 +36,7 @@ from apps.infra.tests.conftest import (
     series,
 )
 from apps.infra.tests.test_customers import insufficient_context_answers
+from apps.itsm_mock.models import Runbook, RunbookExecution
 from apps.lifecycle.domain.vocabulary import PipelineStatus
 from apps.lifecycle.models import Transfer
 from apps.lifecycle.services.engine import lifecycle
@@ -254,6 +257,24 @@ def test_a_named_server_is_linked_with_its_attached_volume(lan, backends, queued
     assert CueTemplate.CONTEXT_REQUEST not in templates
     usage = run.cues.filter(template__in=TEMPLATES[ResourceKind.SERVER])
     assert set(usage.values_list("status", flat=True)) == {CueStatus.OK}
+
+
+def test_a_hand_off_that_links_a_stopped_server_reads_its_power_cue_and_runs_nothing(
+    lan, backends, queued
+):
+    """ADR-0086: every active runbook is approved, and still none runs by itself."""
+    Runbook.objects.update(is_active=True, approved_at=timezone.now())
+    server = backends.cloud.servers[backends.id_of("servers", "db-01")]
+    server.status = ServerStatus.SHUTOFF
+
+    ticket = hand_off(opened(lan, "db-01 is down, please start it"))
+
+    run = run_of(ticket)
+    assert run.outcome == CueRunOutcome.DONE
+    assert run.cues.filter(template=CueTemplate.SERVER_POWER.value).exists()
+    assert server.status is ServerStatus.SHUTOFF
+    assert not RunbookExecution.objects.exists()
+    assert not AuditLog.objects.filter(event="infra_change").exists()
 
 
 def test_the_cap_keeps_named_then_attached(lan, backends, queued):

@@ -537,6 +537,9 @@ class Cloud:
             )
             if hard:
                 self._clear(FaultKind.SERVER_HUNG, server.id)
+                crash = self.fault_on(FaultKind.CRASH_LOOP, server.id)
+                if crash is not None and crash.params.get("once") is True:
+                    self._clear(FaultKind.CRASH_LOOP, server.id)
 
     def start(self, server_id: str) -> None:
         with self.reading():

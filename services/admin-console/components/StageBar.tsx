@@ -41,7 +41,7 @@ export default function StageBar<K extends string>({
   const at = stage === "done" ? stages.length : stages.findIndex((s) => s.key === stage);
   return (
     <section aria-label={label} className={cn("flex flex-col gap-3 border-y border-border py-3", className)}>
-      <ol data-tour={tour && `${tour}-track`} aria-label="Progress" className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+      <ol data-tour={tour && `${tour}-track`} aria-label="Progress" className={cn("grid grid-cols-2 gap-x-4 gap-y-3", stages.length === 5 ? "sm:grid-cols-5" : "sm:grid-cols-4")}>
         {stages.map((s, i) => {
           const done = i < at;
           const now = i === at;
@@ -56,7 +56,7 @@ export default function StageBar<K extends string>({
               <span
                 id={`${id}-${s.key}`}
                 role="tooltip"
-                className={`pointer-events-none invisible absolute top-full ${i % 2 ? "right-0" : "left-0"} z-20 mt-2 w-64 max-w-[80vw] rounded-md border border-border bg-popover px-3 py-2 text-xs leading-5 text-popover-foreground opacity-0 shadow-md transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100`}
+                className={`pointer-events-none invisible absolute top-full ${i % 2 ? "right-0" : i === stages.length - 1 ? "left-0 sm:right-0 sm:left-auto" : "left-0"} z-20 mt-2 w-64 max-w-[80vw] rounded-md border border-border bg-popover px-3 py-2 text-xs leading-5 text-popover-foreground opacity-0 shadow-md transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100`}
               >
                 {s.about}
               </span>

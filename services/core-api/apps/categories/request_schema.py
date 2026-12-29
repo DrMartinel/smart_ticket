@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 
 from ninja import Schema
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, model_validator
 
 # A `ticket_categories` slug in another endpoint's body; the service checks it is active.
 CategorySlug = Annotated[str, Field(min_length=1, max_length=20)]
@@ -41,7 +41,8 @@ class SeedExampleIn(Schema):
 class CategoryEvalRunCreate(Schema):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
-    mode: Literal["eval_and_improve", "eval_only"] = "eval_and_improve"
+    mode: Literal["eval_and_improve", "eval_only", "test_wording"] = "eval_and_improve"
+    wording: str = Field(default="", max_length=2000)
     dataset_source: Literal["hybrid", "synthetic_only"] = "hybrid"
     seed_examples: list[SeedExampleIn] = Field(default_factory=list, max_length=30)
     auto_generate_seeds: bool = False
@@ -49,6 +50,12 @@ class CategoryEvalRunCreate(Schema):
     rounds: int = Field(default=2, ge=1, le=5)
     candidates_per_round: int = Field(default=2, ge=1, le=4)
     max_description_chars: int = Field(default=1000, ge=100, le=2000)
+
+    @model_validator(mode="after")
+    def _wording_to_test(self) -> CategoryEvalRunCreate:
+        if self.mode == "test_wording" and not self.wording:
+            raise ValueError("test_wording needs a wording")
+        return self
 
 
 class GenerateSeedsIn(Schema):

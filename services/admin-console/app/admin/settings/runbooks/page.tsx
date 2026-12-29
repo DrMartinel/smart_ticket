@@ -23,56 +23,13 @@ import { api } from "@/lib/api";
 import { useRequireAuth } from "@/lib/auth";
 import { P, can } from "@/lib/permissions";
 import { dateTime, relativeTime } from "@/lib/format";
-import { STAGES, canAct, groupPlans, nextVersion, stageOf } from "@/lib/plans";
 import { catalogRefusal } from "@/lib/runbooks";
-import type { FixCountsOut, PlanCatalogOut, PlanOut, PlanReadinessOut, RunbookOut, RunbookReportOut } from "@/lib/types/generated";
+import type { FixCountsOut, RunbookOut, RunbookReportOut } from "@/lib/types/generated";
 import { cn } from "@/lib/utils";
 
 const LIST = "/admin/settings/runbooks";
 const WINDOWS = [7, 30, 90];
-const COLUMNS = "md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,.8fr)_minmax(0,.9fr)_minmax(0,1.4fr)_auto] md:items-center md:gap-5";
-
-/** Who runs a runbook, or how far its plan is from running it. */
-function Automation({
-  runbook,
-  plans,
-  readiness,
-  automationOn,
-}: {
-  runbook: RunbookOut;
-  plans: PlanOut[];
-  readiness: PlanReadinessOut[];
-  automationOn: boolean;
-}) {
-  const [group] = groupPlans(plans);
-  if (!group) return <span className="text-muted-foreground">Staff run it</span>;
-  if (group.live)
-    return canAct(group.live, automationOn, runbook.runnable) ? (
-      <Badge variant="info">Runs by itself</Badge>
-    ) : (
-      <span className="text-muted-foreground">{runbook.runnable ? "Live, but starts nothing now" : "Can't run while off"}</span>
-    );
-  const next = nextVersion(group);
-  if (!next) return <span className="text-muted-foreground">Stopped</span>;
-  const at = STAGES.findIndex((s) => s.key === stageOf(next, readiness.find((r) => r.goal === group.goal) ?? null));
-  return (
-    <div className="flex max-w-44 flex-col gap-1.5">
-      <span className="flex items-baseline gap-1.5">
-        <span>{STAGES[at].name}</span>
-        <span className="text-xs text-muted-foreground">
-          {STAGES[at].key === "watch" && next.record
-            ? `${next.record.right} of ${next.record.needed} matches`
-            : `Step ${at + 1} of ${STAGES.length}`}
-        </span>
-      </span>
-      <span aria-hidden className="grid grid-cols-4 gap-1">
-        {STAGES.map((s, i) => (
-          <span key={s.key} className={cn("h-1 rounded-full", i < at ? "bg-primary" : i === at ? "bg-primary/45" : "bg-border")} />
-        ))}
-      </span>
-    </div>
-  );
-}
+const COLUMNS = "md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,.8fr)_minmax(0,.9fr)_auto] md:items-center md:gap-5";
 
 /** A cell with its column's name on narrow screens, where the header row is hidden. */
 function Cell({ label, children }: { label: string; children: ReactNode }) {
@@ -139,11 +96,8 @@ function Runbooks() {
   const fits = usePanelFits();
   const { active: touring } = useTours();
   const [rows, setRows] = useState<RunbookOut[] | null>(null);
-  const [plans, setPlans] = useState<PlanOut[]>([]);
   const [report, setReport] = useState<RunbookReportOut | null>(null);
   const [days, setDays] = useState(30);
-  const [readiness, setReadiness] = useState<PlanReadinessOut[]>([]);
-  const [automationOn, setAutomationOn] = useState(true);
   const [failed, setFailed] = useState(false);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -155,19 +109,13 @@ function Runbooks() {
   const load = useCallback(async () => {
     const mine = ++asked.current;
     try {
-      const [r, p, figures, ready, catalog] = await Promise.all([
+      const [r, figures] = await Promise.all([
         api.get<RunbookOut[]>("/api/itsm/runbooks"),
-        api.get<PlanOut[]>("/api/plans"),
         api.get<RunbookReportOut>(`/api/reports/runbooks?days=${days}`),
-        api.get<PlanReadinessOut[]>("/api/plans/readiness"),
-        api.get<PlanCatalogOut>("/api/plans/catalog"),
       ]);
       if (mine !== asked.current) return;
       setRows(r);
-      setPlans(p);
       setReport(figures);
-      setReadiness(ready);
-      setAutomationOn(catalog.automation_on);
       setFailed(false);
     } catch {
       if (mine === asked.current) setFailed(true);
@@ -202,16 +150,12 @@ function Runbooks() {
     }
   };
 
-  const plansOf = (r: RunbookOut) => plans.filter((p) => p.runbook === r.code);
   const figuresOf = (r: RunbookOut) => report?.rows.find((x) => x.code === r.code);
   const needs = (r: RunbookOut) => (report?.waiting ?? []).filter((w) => w.runbook === r.code).length;
   const used = (r: RunbookOut) => (figuresOf(r)?.counts.runs ?? 0) + (figuresOf(r)?.counts.by_hand ?? 0);
   const titleOf = (code: string) => rows?.find((r) => r.code === code)?.title ?? code;
   const listed = [...(rows ?? [])].sort(
     (a, b) => needs(b) - needs(a) || used(b) - used(a) || Number(b.runnable) - Number(a.runnable) || a.title.localeCompare(b.title),
-  );
-  const ready = listed.find((r) =>
-    groupPlans(plansOf(r)).some((g) => r.runnable && !g.live && nextVersion(g)?.state === "shadow" && !nextVersion(g)?.blockers?.length),
   );
 
   return (
@@ -258,7 +202,7 @@ function Runbooks() {
         {rows && rows.length > 0 && report && (
           <div className="flex flex-col gap-5">
             <div data-tour="runbook-figures">
-              <RunbookHeadline report={report} ready={ready?.code ?? null} planned={(code) => plans.some((p) => p.runbook === code && p.state !== "retired")} titleOf={titleOf} onOpen={show} />
+              <RunbookHeadline report={report} titleOf={titleOf} onOpen={show} />
               <RunbookStats report={report} narrow={open !== null} />
             </div>
             {!open && <WaitingFixes report={report} titleOf={titleOf} />}
@@ -291,7 +235,6 @@ function Runbooks() {
                   <span>Runs</span>
                   <span>By hand</span>
                   <span>Last run</span>
-                  <span>Automation</span>
                   <span className="w-18" />
                 </div>
                 <ul className="divide-y divide-border">
@@ -316,9 +259,6 @@ function Runbooks() {
                       </Cell>
                       <Cell label="Last run">
                         <LastRun at={figuresOf(r)?.last_run_at ?? null} />
-                      </Cell>
-                      <Cell label="Automation">
-                        <Automation automationOn={automationOn} runbook={r} plans={plansOf(r)} readiness={readiness} />
                       </Cell>
                       <Button asChild size="sm" variant="outline" className="self-end md:self-auto">
                         <Link href={`${LIST}/${r.code}`} data-runbook={r.code} onClick={(e) => follow(e, r.code)}>

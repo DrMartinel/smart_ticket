@@ -17,6 +17,7 @@ export const NAMES: Record<string, string> = {
   "server.alerts": "Alerts",
   "server.placement": "Host",
   "server.fault": "Fault",
+  "server.power": "Last power change",
   "server.console": "Console",
   "server.firewall": "Firewall",
   "volume.state": "State",

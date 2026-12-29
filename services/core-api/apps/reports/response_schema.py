@@ -269,8 +269,6 @@ class NotificationReportOut(Schema):
 
 class FixCountsOut(Schema):
     runs: int
-    by_staff: int
-    by_itself: int
     worked: int
     failed: int
     by_hand: int
@@ -280,7 +278,6 @@ class RunbookDayOut(Schema):
     day: date
     by_hand: int
     by_staff: int
-    by_itself: int
 
 
 class RunbookRowOut(Schema):

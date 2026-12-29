@@ -268,6 +268,7 @@ MODELS = [
     "RunbookOut",
     "RunbookExecutionOut",
     "RunbookPanelOut",
+    "LinkedServerOut",
     "TicketRunbooksOut",
     "ExecuteIn",
     "ExecutionResolveIn",
@@ -343,21 +344,6 @@ MODELS = [
     "ReplyDraftIn",
     "ReplyDraftSourceOut",
     "ReplyDraftOut",
-    "ShadowRecordOut",
-    "LiveResultsOut",
-    "PlanEvaluationOut",
-    "PlanPreviewOut",
-    "PlanReadinessOut",
-    "PlanOut",
-    "PlanIntentionOut",
-    "LoopScoreOut",
-    "PlanLoopRunOut",
-    "BeliefOut",
-    "PlanCatalogOut",
-    "PlanIn",
-    "PlanVersionIn",
-    "PlanReasonIn",
-    "PlanLoopIn",
     "ResourcePickIn",
     "ResourcePickOut",
     "HelpBoxIn",
@@ -520,7 +506,6 @@ def _models() -> dict[str, type[BaseModel]]:
         request_schema as requester_request,
         response_schema as requester_response,
     )
-    from apps.plans import request_schema as plans_request, response_schema as plans_response
     from apps.reports import response_schema as reports_response
     from apps.rollout import (
         request_schema as rollout_request,
@@ -571,8 +556,6 @@ def _models() -> dict[str, type[BaseModel]]:
         accounts_response,
         lifecycle_request,
         lifecycle_response,
-        plans_request,
-        plans_response,
     )
     found: dict[str, type[BaseModel]] = {}
     for name in MODELS:
@@ -672,10 +655,6 @@ def main() -> None:
         agent_models.AgentActionState,
     ):
         chunks.append(emit_enum(enum.__name__, [member.value for member in enum]))
-
-    from apps.plans.domain.vocabulary import Goal
-
-    chunks.append(emit_enum(Goal.__name__, [member.value for member in Goal]))
 
     from apps.infra.domain.changes import InfraChange, InfraResource
     from apps.infra.domain.resources import AlertResource

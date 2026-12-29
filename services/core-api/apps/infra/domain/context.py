@@ -18,6 +18,9 @@ from apps.infra.domain.vocabulary import CueStatus
 COMPUTE_BINARY = "nova-compute"
 VOLUME_BINARY = "cinder-volume"
 
+# The audit log's actions that turn a server on or off.
+POWER_ACTIONS = frozenset({"start", "stop", "reboot", "hard_reboot"})
+
 # Each quota's name as a summary writes it, and its unit.
 QUOTA_NAMES = {
     "instances": ("servers", ""),
@@ -71,6 +74,10 @@ class Change:
 
     def failed(self) -> bool:
         return self.outcome != "success"
+
+    def turned(self, server_id: str) -> bool:
+        """Whether it turned the server on or off."""
+        return self.target_id == server_id and self.action in POWER_ACTIONS and not self.failed()
 
     def row(self) -> dict[str, Any]:
         return {
@@ -337,6 +344,18 @@ def fault_finding(name: str, placement: Placement) -> Finding:
         CueStatus.OK,
         f"Fault on {name}: {placement.fault_message}",
         {"message": placement.fault_message, "details": placement.fault_details},
+    )
+
+
+def power_finding(name: str, last: Change | None, days: int) -> Finding:
+    if last is None:
+        return Finding(
+            CueStatus.EMPTY, f"Nobody turned {name} on or off in the last {days} days", {}
+        )
+    return Finding(
+        CueStatus.OK,
+        f"Last power change to {name}: {last.action} by {last.user_name} on {last.at:%Y-%m-%d}",
+        last.row(),
     )
 
 

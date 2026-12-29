@@ -6,18 +6,26 @@ supersedes ADR-0072's "never by itself" · builds on [F12](06-F12-runbooks.md) /
 [F17](06-F17-infra.md) / ADR-0048, ADR-0074, ADR-0075 (cues, verdicts, re-checks), [F9](06-F9-rollout-control.md) /
 ADR-0051 (flags).
 
-**Status:** Accepted, 2026-12-18. The owner decided §k on 2026-12-17..18. Built 2026-12-18 on
+**Status:** Withdrawn, 2026-12-29: runbook plans were removed ([ADR-0086](../../adr/0086-runbook-plans-are-removed.md)).
+This page is kept as the record of what was built; none of it describes the code now.
+
+Before that: Accepted, 2026-12-18. The owner decided §k on 2026-12-17..18. Built 2026-12-18 on
 `claude/belief-edge-system-arch-1c98c0`; checked live on cloud-sim and in the console, and the drafter's first eval
 has run (TODO 48).
+
+**Accepted change, built 2026-12-25:** [ADR-0083](../../adr/0083-a-plan-is-drafted-from-the-tickets-its-runbook-ran-on.md)
+(2026-12-24). Text marked *(ADR-0083)* describes the change. Unit-tested; not yet
+checked in a browser or run on real tickets.
 
 ## a. Problem & goal
 
 The commonest cloud ticket, "my server is down", is often a server in `SHUTOFF`. The cues already read that at
-handoff, and the fix is one Nova `start`. Today a person must read the cue and press the change.
+handoff, and the fix is one Nova `start`. Without a plan a person must read the cue and press the change.
 
 **Goal:** a BDI plan library. A plan says *for goal G, when these verified beliefs hold, run runbook R, and check
 G after*. Code selects a plan only when its whole context holds; the LLM never chooses one. An offline loop drafts
-and revises plan contexts from resolved tickets; a person approves, watches the plan in shadow, and turns it live.
+and revises a runbook's plan from the resolved tickets staff ran that runbook on *(ADR-0083)*; a person approves, watches the
+plan in shadow, and turns it live. A live plan then runs the runbook at hand-off, asking nobody.
 
 ## b. Process flow
 
@@ -41,7 +49,10 @@ Offline:
 
 ```mermaid
 flowchart LR
-  A[Harvest cases] --> B[Split by time]
+  R[Staff run runbook] --> Q{Enough runs?}
+  Q -- no --> R
+  Q -- yes, person asks --> A[Harvest its tickets]
+  A --> B[Split by time]
   B --> D[Draft context]
   D --> L[Lint]
   L --> P[Replay train/val]
@@ -69,6 +80,10 @@ flowchart LR
    holdout and refuses (precision 0.92).
 5. **UC-F23-05** A manager edits a live plan's context: a new draft version is made; the live version keeps running
    until the new one is live.
+6. **UC-F23-06** *(ADR-0083)* Staff run `RB-START-SERVER` from tickets. Once enough of those tickets are resolved, the
+   runbook's page offers a plan; a manager presses "Draft a plan from these tickets" and gets version 1 as a draft.
+7. **UC-F23-07** *(ADR-0083)* A ticket reports a server its owner turned off nine days earlier: no plan starts it, a person
+   handles it.
 
 ## e. Business rules
 
@@ -83,7 +98,8 @@ flowchart LR
   Lint refuses any other shape, bare numbers, ids, names, IP addresses, dates and free strings (ADR-0081).
 - **BR-F23-04** Safety guards are code, not plan rows: flag live; ticket handed off, open, not held by security, no
   incident; cue run `done` and read within `plans.max_cue_age_minutes`; resource linked from the reporter's projects
-  because they picked it, filed about it or named it; no recorded fault, host up (an unread one blocks); runbook
+  because they picked it, filed about it or named it; no recorded fault, host up (an unread one blocks); not turned off
+  by someone (BR-F23-20); the ticket's first hand-off (BR-F23-15); runbook
   runnable; no live intention on that resource within `plans.recent_run_minutes`, read again under a lock when the
   intention is written.
 - **BR-F23-05** Two applicable plans → none (`plan_ambiguous`).
@@ -106,17 +122,20 @@ flowchart LR
   not shown the facts marked `by_hand`; conditions holding either, or "exactly", stay as the person wrote them (ADR-0081). When they fill the plan it stops with
   `no_room`. A run no worker picked up within `plans.loop_late_minutes` shows as late; one older than
   `plans.loop_timeout_minutes` is failed, by the sweep or when a worker reaches it, and never run.
-- **BR-F23-13** In replay a start is the right fix when a person made it, or a live plan made it and its goal
+- **BR-F23-13** In replay a start is the right fix when a person made it by running the plan's runbook and the run
+  succeeded *(ADR-0083)*, or a live plan made it and its goal
   check read `cleared` and no person changed that server afterwards (the customer's own change, which names no
   ticket, counts until the ticket is resolved), on a ticket never reopened; a plan's start that failed or missed its goal is a false fire.
+  A ticket whose server was started without the runbook, for the ticket or for anything else while it was open, is left out of
+  the replay and of the shadow record *(ADR-0083)*.
 - **BR-F23-14** A plan acts only on a resource whose every belief has a kind of value (the value, or the range between
   two `plans` bounds) that at least `plans.min_covered_starts` correct starts had when the version was approved
   (`runbook_plans.covered`). A belief added after the approval is not checked; a `by_hand` number need only be read;
   an on-demand cue nobody asked for counts as no problem, one that failed does not (ADR-0081). Approval is also refused when
   the version would have been wrong on a training ticket, or when its right starts agree too rarely on a fact for it ever to act.
-- **BR-F23-15** A plan starts a server only when the reporter ticked "Let support start <name> for me" while sending
-  the ticket. The chat offers it, unticked, only for a server whose latest prepared start in the conversation is
-  still open; core-api keeps only such servers. Reopening the ticket ends it. Replay applies the same rule.
+- **BR-F23-15** *(ADR-0083)* A live plan runs only after the cue run of the ticket's first hand-off. A reopened ticket, a
+  second hand-off and a re-check start nothing. The customer is not asked: the tick "Let support start <name> for me"
+  is removed from the chat, the guards and the replay.
 - **BR-F23-16** A live plan whose newest `plans.max_failures_in_a_row` starts all failed, or had their ticket
   reopened, goes back to shadow with a new shadow period; only picks made in it count.
 - **BR-F23-17** A final test that made no false fire and only lacked tickets may be run again on the same version;
@@ -125,8 +144,9 @@ flowchart LR
   validation tickets and which conditions change too little; it stores nothing and never reads the holdout.
 - **BR-F23-19** A person holding `runbooks:execute` and `infra:operate` may take over a live plan whose person can no
   longer act; core-api refuses it otherwise, and refuses a second live plan for the same goal.
-- **BR-F23-20** A plan never starts a server someone turned off: the last successful stop, start or reboot in its
-  `context.changes` cue is a stop, whoever made it. An unread cue blocks too. Replay applies the same rule.
+- **BR-F23-20** *(ADR-0083)* A plan never starts a server someone turned off: the last successful stop, start or reboot
+  in its `server.power` cue, which looks back `plans.stop_lookback_days`, is a stop, whoever made it. A missing cue, a
+  failed read, or one cut short before it found a power change blocks too; a full read that found none does not. Replay applies the same rule.
 - **BR-F23-21** `GET /api/plans/readiness` counts, per goal, the holdout tickets that show when a start is right and
   when it is wrong against the floors the test needs. While they fall short, the console offers no test. A test that
   started nothing because no past ticket let a plan start a server is short of tickets, not failed, so the version
@@ -136,6 +156,14 @@ flowchart LR
   suggestion, once, as a new draft, or keeps their own conditions; the run records who chose what. It can't be used
   before it finishes (`plan_loop_not_done`), without a suggestion (`plan_no_suggestion`), or once the plan has a newer
   version (`plan_changed`). No run reads or shows a holdout score (ADR-0082).
+- **BR-F23-23** *(ADR-0083)* Staff holding `runbooks:execute` and `infra:operate` run a cloud runbook from a ticket on one
+  server its hand-off cues linked. The change is sent once, as that person; a lost answer ends `unknown` and is not sent again.
+- **BR-F23-24** *(ADR-0083)* A runbook that has a goal and no plan offers one once `plans.min_runs_to_draft` of its runs on
+  real tickets count as the right fix (BR-F23-13). Below that its page shows the count. A person holding
+  `runbooks:catalog:manage` asks for the draft (`POST /api/plans/loops/draft`; `plan_few_runs` below the count); the loop starts from no conditions, writes version 1 and records the tickets it learned from. One
+  short of tickets, or that the drafter never answered, saves nothing.
+- **BR-F23-25** *(ADR-0083)* No plan is seeded. Versions in `shadow` or `live` when the tick is removed are retired: they were
+  approved on ticked tickets only.
 
 ## f. Functional requirements
 
@@ -157,10 +185,16 @@ flowchart LR
 - `plan_loop_runs`: `code`, `goal`, `runbook`, `base_context`, `requested_by`, `state`, `stop`, `dataset_counts`,
   `rounds` (stored as they are made), `best_context`, `base_plan` FK null, `result_plan`, `choice` (`used`, `kept` or empty),
   `chosen_by`, `chosen_at`, `error`, timestamps.
-- `agent_turns.support_may_start` JSON: the servers the person let support start with the turn's ticket.
+- `agent_turns.support_may_start` is dropped *(ADR-0083)*.
+- `plan_loop_runs.source_tickets` JSON, default empty: the tickets whose runs a draft learned from *(ADR-0083)*.
+- `ticket_cues`: a `server.power` template, read at hand-off for each linked server *(ADR-0083)*.
+- `thresholds.yaml` `plans:` *(ADR-0083)*: `min_runs_to_draft` 25 🔧 (the newest fifth is the holdout, which needs 5 right
+  starts) and `stop_lookback_days` 30 🔧.
 - `tickets.is_simulated`, set by `shift_sim_time` on the tickets a simulated day wrote.
-- `ExecutorKind.INFRA`; seed runbook `RB-START-SERVER` (`{"change": "start"}`, unapproved) and plan
-  `start_stopped_server` v1 in `draft`.
+- Seed runbook `RB-REBOOT-SERVER` (`{"change": "hard_reboot"}`, unapproved) with the goal `server_recovered`: a server in
+  `ERROR` whose host is up and that nobody stopped (ADR-0084).
+- `ExecutorKind.INFRA`; seed runbook `RB-START-SERVER` (`{"change": "start"}`, unapproved). The seeded plan
+  `start_stopped_server` v1 is deleted if nobody tested or changed it *(ADR-0083)*.
 
 ## h. API changes, tasks, events
 
@@ -198,13 +232,17 @@ its ticket is open; only tickets the reader may open are listed. Details opens t
 the page (`/admin/settings/runbooks/{code}`) are one view (`RunbookView`): it turns the runbook on and holds its settings, with the technical ones folded; a runbook with
 a plan also gets the tabs Automation and Activity. `/admin/settings/plans` redirects to the list. Automation
 shows one card per plan, for its live version and the one furthest along to live (never a newer draft over a version that
-is watching). It leads with what the plan is doing now, why, and at most one main button; then the stage bar the tags'
-Eval & Improve tab uses (`StageBar`): Collect tickets, Test, Watch, Live, and how far it is in counts; then the rule in
-words, as When, Only if and Then, with Change conditions. A live plan shows how its starts went and Stop. Other
-versions, Test history and the guide are at the bottom of the card. In the Test stage the main button is Test and improve: one run
+is watching). It leads with what the plan is doing now and at most one main button, beside the step it is at ("Step 4 of 5"), which
+opens the stage bar the tags' Eval & Improve tab uses (`StageBar`): Collect tickets, Draft, Test, Watch, Go live (a runbook
+with no plan yet shows the bar itself, at Collect tickets or Draft). Under it a picture shows what the plan does in four
+boxes: the report, the checks, the start (dashed until it acts) and the check afterwards; the box where something went
+wrong is red. The checks, its own conditions and the fixed ones, open on a press. Then come the counts and the newest
+tickets: while it watches, what staff did about each server it picked (`PlanOut.picks`, judged as the shadow record judges
+them, so a ticket it left alone is not listed); once live, how each start went. A live plan has Stop. Change conditions,
+Test and improve, Test history, the guide and other versions are under More. In the Test stage the main button is Test and improve: one run
 scores the conditions and looks for better ones, then the card shows only what changed and both scores, with Use it and run
 final test, or Keep mine. The final test is the approve route; without the right to it the card says to ask a technician
-(ADR-0082). Off the Test stage, Test and improve is at the bottom of the card. A condition's value says what
+(ADR-0082). Off the Test stage, Test and improve is under More. A condition's value says what
 it means for its fact ("all running, no open incident"), never a bare verdict, and only values core-api can give are
 offered; the form says which period a fact covers and whether only some tickets read it, from the catalog's
 `lookback_minutes` and `on_demand`. The conditions form shows, while it is edited, what the conditions would have done on past
@@ -226,8 +264,9 @@ drafted, approved and turned it live: `plan.paused` (also the managers) and `pla
 
 ## i. Impact on existing behaviour
 
-The router, triage and the manual Run path are unchanged. Cue collection gains one on-commit hook after a handoff
-run. `RunbookExecution` gains nothing; a plan's change is recorded as an intention and an `infra_change` audit row.
+The router and triage are unchanged. The manual Run path also takes cloud runbooks *(ADR-0083)*; before, it refused them
+(`runbook_plan_only`). Cue collection gains one on-commit hook after a handoff
+run. `RunbookExecution` gains no field; a plan's change is recorded as an intention and an `infra_change` audit row.
 
 ## j. Acceptance criteria
 
@@ -235,6 +274,10 @@ run. `RunbookExecution` gains nothing; a plan's change is recorded as an intenti
 - A context predicate naming a non-belief, a literal number or an id is refused at save and in the loop.
 - A failed guard, an ambiguous selection or a lost answer never ends in "assume it's fine".
 - Approval with holdout precision below the floor is refused and the evaluation stored.
+- *(ADR-0083)* A staff run of the runbook on a resolved ticket is a case the loop learns from; the same start made from the
+  cloud page is not.
+- *(ADR-0083)* Nothing starts on a reopened ticket, on a second hand-off, or on a server whose last power change in the
+  period is a stop or could not be read.
 - `apps/plans/tests/test_safety.py` passes: nothing in it starts a server, approves a plan or turns one live.
 
 ## k. Open questions (decided)
@@ -243,8 +286,16 @@ run. `RunbookExecution` gains nothing; a plan's change is recorded as an intenti
 4. Approver: `runbooks:execute`; the loop's starter may approve. 5. Floors: precision 1.0, 3 rounds, 5 tickets.
 6. Shadow 14 days, then a person turns live. 7. Simulated tickets in train/validation only. Accepted additions:
 safety guards never pruned; time split with grouping; holdout read once. `runbook_auto` starts on (ADR-0051).
+Decided 2026-12-24 (ADR-0083): plans come from the tickets their runbook ran on; a live plan runs at hand-off without asking;
+only runbook runs count as history, never a start made from the cloud page.
+
+25 runs and 30 days (`plans.min_runs_to_draft`, `plans.stop_lookback_days`) are assumptions, not measured.
 
 ## n. Build order
+
+ADR-0083, all built by 2026-12-25: (a) staff runs of cloud runbooks (built 2026-12-24); (b) the `server.power` cue and its guard; (c) the first hand-off guard, then the tick's
+removal and the retirement of old versions, in one change; (d) history from executions; (e) the offer on the runbook's page, and the seed's removal.
+The first build's order:
 
 1. Domain: beliefs, predicates, lint, selection, goals (pure, tested). 2. Models and migrations, seeds, flag.
 3. Services: consider, intention, send, check goal, notifications. 4. History and replay, approve gate.

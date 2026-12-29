@@ -13,7 +13,6 @@ from django.db import models
 from django.utils.crypto import salted_hmac
 
 from apps.core.models import BaseModel
-from apps.plans.domain.vocabulary import IntentionMode
 from apps.review.models import ReviewItem
 from apps.tickets.models import Ticket
 
@@ -64,19 +63,10 @@ def _choices(enum: type[StrEnum]) -> list[tuple[str, str]]:
 
 class RunbookQuerySet(models.QuerySet["Runbook"]):
     def last_runs(self) -> dict[str, datetime | None]:
-        """Each runbook's latest run, by staff or by a live plan, by code."""
-        by_staff = self.annotate(at=models.Max("executions__executed_at"))
-        by_itself = self.annotate(
-            at=models.Max(
-                "plans__intentions__created_at",
-                filter=models.Q(plans__intentions__mode=IntentionMode.LIVE.value),
-            )
+        """Each runbook's latest run, by code."""
+        return dict(
+            self.annotate(at=models.Max("executions__executed_at")).values_list("code", "at")
         )
-        staff, itself = (dict(q.values_list("code", "at")) for q in (by_staff, by_itself))
-        return {
-            code: max((at for at in (at, itself.get(code)) if at), default=None)
-            for code, at in staff.items()
-        }
 
 
 class Runbook(BaseModel):

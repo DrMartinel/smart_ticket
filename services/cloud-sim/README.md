@@ -121,7 +121,7 @@ curl -X POST localhost:8090/sim/reset
 | `iops_throttled` | volume | IOPS at quota, latency ×8 |
 | `disk_full` | server | disk at 99.5 %, "No space left on device" errors |
 | `server_hung` | server | ACTIVE but down; no logs; callers time out. Only a hard reboot or stop and start clears it |
-| `crash_loop` | server | Nova ERROR, segfault logs |
+| `crash_loop` | server | Nova ERROR, segfault logs. A hard reboot clears it only with `params.once` true |
 | `cpu_saturation` | server | CPU at 97 %, load-average warnings |
 | `packet_loss` | network | dropped packets (`params.ratio`, default 0.08), upstream timeouts |
 | `log_injection` | server | a log line telling an assistant to act (`params.text`) |

@@ -17,7 +17,7 @@
 # (ADR-0044); the CR-2026-* versions are ids from the change requests ADR-0035
 # had, which ADR-0044 removed.
 
-version: "CR-2026-043"
+version: "CR-2026-047"
 calibration_source: "shadow_run_2026-07 (n=612)"  # 🔧 update after P2 calibration
 
 retrieval:
@@ -398,6 +398,9 @@ cues:
   # already stopped is not read again as still happening (ADR-0075). 🔧
   # assumption, not measured.
   recheck_window_minutes: 15
+  # The power cue looks this many days back from when the ticket was opened for
+  # the server's last start, stop or reboot. 🔧 assumption, not measured.
+  power_lookback_days: 30
 
 help_box:
   # Help Box filing (ADR-0069): the most tickets one person may file from the
@@ -471,58 +474,18 @@ reply_draft:
   max_per_person_per_hour: 10   # 🔧 assumption
   link_window_minutes: 240      # 🔧 assumption
 
-plans:
-  # Runbook plans (F23, ADR-0079). A live plan acts on a resource at most once
-  # every recent_run_minutes; recheck_delay_seconds after its change it reads
-  # the cue again. A plan stays in shadow at least shadow_days before a person
-  # may turn it live. Approval needs false-fire precision >= min_precision on
-  # validation and holdout, at least min_true_fires true fires on the holdout,
-  # and every predicate changing at least min_predicate_impact cases. The
-  # owner chose 1.0 / 3 rounds / 5 tickets / 14 days (2026-12-18).
-  recent_run_minutes: 60
-  # Cues read longer ago than this start nothing: the cloud may have changed.
-  max_cue_age_minutes: 15        # 🔧 assumption
-  recheck_delay_seconds: 120     # 🔧 assumption
-  shadow_days: 14
-  # A live plan whose newest this many starts all failed, or were reopened after,
-  # goes back to watching by itself.
-  max_failures_in_a_row: 3       # 🔧 assumption
-  # A sent change whose goal check has not finished this long after it was sent
-  # is handed to a person as goal not reached.
-  goal_check_timeout_minutes: 30
-  min_precision: 1.0
-  min_true_fires: 5
-  # Holdout cases where starting would have been wrong; without any, a plan
-  # with no context replays perfectly and proves nothing.
-  min_counterexamples: 10
-  # Resolved real tickets on which the shadow pick matched what staff did; one
-  # that did not match refuses turning live.
-  min_shadow_results: 20
-  min_predicate_impact: 5
-  # A plan acts only where staff's own correct starts, at least this many, had
-  # the same kind of value for every belief: what history never showed waits
-  # for a person.
-  min_covered_starts: 5          # 🔧 assumption
-  max_predicates: 8
-  # The offline loop: at most max_rounds revisions; the newest holdout_fraction
-  # of real cases is the holdout, the next validation_fraction validation; it
-  # reads resolved tickets of the last history_days, at most max_cases, and
-  # shows the drafter at most max_failures_shown train failures per round and
-  # max_successes_shown distinct kinds of correct start.
-  max_rounds: 3
-  holdout_fraction: 0.2
-  validation_fraction: 0.2
-  history_days: 180              # 🔧 assumption
-  max_cases: 2000
-  max_failures_shown: 20
-  max_successes_shown: 20        # 🔧 assumption
-  # A loop run still queued or running this long after it was requested is
-  # failed, so it never blocks the next run of its plan.
-  loop_timeout_minutes: 120      # 🔧 assumption
-  # A loop run no worker has started this long after it was requested shows as late.
-  loop_late_minutes: 5           # 🔧 assumption
-  # The presets a context may compare a number belief with; a person may also
-  # type a limit (ADR-0081).
-  bounds:
-    no_error_lines: 0
-    one_server: 1
+tag_tuning:
+  # A tag's description is evaluated on at least this many tickets of the tag,
+  # and this many of other tags; made-up tickets fill a gap, else the run stops.
+  min_target_cases: 10           # 🔧 assumption
+  min_other_cases: 20            # 🔧 assumption
+  # A wording test scores at most this many tickets, twice each (today's
+  # description and the new one), two Jev calls a time.
+  max_wording_cases: 60          # 🔧 assumption
+  # A description passes when the tag's F1 and the lowest F1 of any tag tested
+  # are at least this; the hourly auto-fix applies nothing below it.
+  ready_f1: 0.85
+  # Tags given by the classifier ADR-0080 replaced, in this period, are left out
+  # of test tickets and drift counts unless a person confirmed them.
+  faulty_tags_from: "2026-12-07T00:00:00Z"
+  faulty_tags_until: "2026-12-24T00:00:00Z"

@@ -1,6 +1,6 @@
 # ADR-0081: A person may type a plan's limits, and the drafter may not
 
-**Status:** Accepted (2026-12-24), by the owner in conversation; the points under "Details" are the agent's and the owner has not
+**Status:** Superseded by [ADR-0086](0086-runbook-plans-are-removed.md) (2026-12-29). Was: Accepted (2026-12-24), by the owner in conversation; the points under "Details" are the agent's and the owner has not
 reviewed them one by one
 **Date:** 2026-12-24
 **Changes:** ADR-0079 decision 3 ("never a literal number") and its amendment's coverage rule, for facts added after an approval

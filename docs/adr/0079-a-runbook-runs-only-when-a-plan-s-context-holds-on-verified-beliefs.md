@@ -1,6 +1,6 @@
 # ADR-0079: A runbook runs by itself only when a live plan's context holds on verified beliefs
 
-**Status:** Accepted (2026-12-18; the owner chose the design 2026-12-17..18, F23 §k, and asked for TODO 48 to be
+**Status:** Superseded by [ADR-0086](0086-runbook-plans-are-removed.md) (2026-12-29). Was: Accepted (2026-12-18; the owner chose the design 2026-12-17..18, F23 §k, and asked for TODO 48 to be
 completed before merge, its acceptance included)
 **Date:** 2026-12-18
 **Changed by:** [ADR-0081](0081-a-person-may-type-a-plan-s-limits-and-the-drafter-may-not.md) (decision 3: a person may type a limit; coverage of facts added later)

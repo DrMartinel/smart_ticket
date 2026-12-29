@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from cloud_sim.testing import TRANSITION_SEC, Sim
 
 from cloud_sim.faults import FaultKind
@@ -94,6 +95,18 @@ def test_a_crash_looping_server_shows_error_and_can_be_hard_rebooted(sim: Sim) -
     assert _status(sim, "app-01") == "ERROR"
     assert _action(sim, "app-01", {"reboot": {"type": "SOFT"}}) == 409
     assert _action(sim, "app-01", {"reboot": {"type": "HARD"}}) == 202
+
+
+@pytest.mark.parametrize(("params", "after"), [({"once": True}, "ACTIVE"), ({}, "ERROR")])
+def test_a_hard_reboot_recovers_only_a_server_that_crashed_once(
+    sim: Sim, params: dict[str, bool], after: str
+) -> None:
+    sim.cloud.add_fault(FaultKind.CRASH_LOOP, sim.id_of("server", "app-01"), params)
+
+    assert _action(sim, "app-01", {"reboot": {"type": "HARD"}}) == 202
+    sim.clock.advance(TRANSITION_SEC)
+
+    assert _status(sim, "app-01") == after
 
 
 def test_a_free_volume_attaches_and_detaches(sim: Sim) -> None:

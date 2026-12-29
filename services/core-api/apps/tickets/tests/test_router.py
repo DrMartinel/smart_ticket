@@ -7,6 +7,7 @@ hold that promise: no django_db marker needed anywhere in this file.
 from typing import Any, get_args
 
 
+from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
@@ -46,11 +47,11 @@ from config.settings.base import (
     EventsThresholds,
     SolvedBeforeThresholds,
     BriefThresholds,
-    PlansThresholds,
     ReplyDraftThresholds,
     InfraThresholds,
     SecurityThresholds,
     SlaThresholds,
+    TagTuningThresholds,
     Thresholds,
 )
 from apps.tickets.domain.patterns import PIILevel
@@ -208,6 +209,7 @@ def make_thresholds(**overrides) -> Thresholds:
             overview_points=12,
             recheck_cooldown_seconds=30,
             recheck_window_minutes=15,
+            power_lookback_days=30,
         ),
         help_box=HelpBoxThresholds(max_per_hour=10),
         enrichment=EnrichmentThresholds(
@@ -252,30 +254,13 @@ def make_thresholds(**overrides) -> Thresholds:
             max_per_person_per_hour=10,
             link_window_minutes=240,
         ),
-        plans=PlansThresholds(
-            recent_run_minutes=60,
-            max_cue_age_minutes=15,
-            recheck_delay_seconds=120,
-            shadow_days=14,
-            goal_check_timeout_minutes=30,
-            max_failures_in_a_row=3,
-            min_precision=1.0,
-            min_true_fires=5,
-            min_counterexamples=10,
-            min_shadow_results=20,
-            min_predicate_impact=5,
-            max_predicates=8,
-            max_rounds=3,
-            holdout_fraction=0.2,
-            validation_fraction=0.2,
-            history_days=180,
-            max_cases=2000,
-            max_failures_shown=20,
-            max_successes_shown=20,
-            min_covered_starts=5,
-            loop_timeout_minutes=120,
-            loop_late_minutes=5,
-            bounds={"no_error_lines": 0},
+        tag_tuning=TagTuningThresholds(
+            min_target_cases=10,
+            min_other_cases=20,
+            max_wording_cases=60,
+            ready_f1=0.85,
+            faulty_tags_from=datetime(2026, 12, 7, tzinfo=UTC),
+            faulty_tags_until=datetime(2026, 12, 24, tzinfo=UTC),
         ),
     )
     base.update(overrides)

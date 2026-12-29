@@ -12,9 +12,9 @@ from apps.accounts.models import Capability, User, UserRole
 from apps.accounts.testing import grant_capability
 from apps.audit.models import AuditLog
 from apps.categories.models import Category, CategoryEvalRun, CategoryEvalStatus
-from apps.categories.services.eval_runs import _build_hybrid_dataset, category_eval_runs
+from apps.categories.services.eval_runs import _ticket_cases, category_eval_runs
 from apps.review.models import ReviewDecision, ReviewItem
-from apps.teams.models import Department, Reassignment
+from apps.teams.models import Department, Reassignment, TeamCategory
 from apps.teams.testing import join
 from apps.tickets.domain.masking import MaskResult
 from apps.tickets.models import AiRun, Ticket
@@ -31,6 +31,23 @@ from infrastructure.dtos import (
 )
 
 JSON = "application/json"
+
+
+@pytest.fixture(autouse=True)
+def few_tickets_needed(settings):
+    """Lets an evaluation run on a handful of tickets."""
+    need_tickets(settings, target=0, others=0)
+
+
+def need_tickets(settings, *, target: int, others: int, **more) -> None:
+    tuning = settings.THRESHOLDS.tag_tuning.model_copy(
+        update={"min_target_cases": target, "min_other_cases": others, **more}
+    )
+    settings.THRESHOLDS = settings.THRESHOLDS.model_copy(update={"tag_tuning": tuning})
+
+
+def own(slug: str) -> None:
+    TeamCategory.objects.create(team=Department.objects.get(slug="network"), category=slug)
 
 
 def _person(username: str, role: UserRole) -> User:
@@ -161,6 +178,7 @@ def test_eval_run_masks_seeds_executes_and_applies(
         is_routable=False,
         sort_order=9,
     )
+    own("kubernetes")
     # Seed DB with safely-masked historical tickets.
     for i in range(4):
         Ticket.objects.create(
@@ -393,7 +411,7 @@ def test_eval_run_supports_regression_only_with_zero_seeds(
 
 @pytest.mark.django_db
 def test_generate_seeds_endpoint_and_auto_generate_in_run(
-    api_as, monkeypatch, django_capture_on_commit_callbacks
+    api_as, monkeypatch, settings, django_capture_on_commit_callbacks
 ):
     manager = _person("huy.pq", UserRole.MANAGER)
     tech = _person("khoa.lv", UserRole.TECHNICIAN)
@@ -462,7 +480,8 @@ def test_generate_seeds_endpoint_and_auto_generate_in_run(
     assert body["examples"][1]["review_status"] == "auto_fixed"
     assert body["review_summary"]["rejected_and_replaced"] == 1
 
-    # auto_generate_seeds=True populates seed_examples_masked during execute_run
+    # auto_generate_seeds=True fills a tag with too few tickets.
+    need_tickets(settings, target=3, others=3)
     monkeypatch.setattr(
         "apps.categories.tasks.run_category_eval_task.delay",
         lambda run_id: None,
@@ -501,14 +520,13 @@ def test_generate_seeds_endpoint_and_auto_generate_in_run(
     )
     executed = category_eval_runs.execute_run(run_id)
     assert executed.status == CategoryEvalStatus.COMPLETED.value
-    assert executed.dataset_counts["synthetic_seeds"] == 3
+    assert executed.used_synthetic()
     assert executed.dataset_counts["seed_review_summary"]["passed_first_try"] == 2
-    assert len(executed.seed_examples_masked) == 3
 
 
 @pytest.mark.django_db
 def test_synthetic_only_dataset_ignores_db_tickets_and_generates_neighbor_seeds(
-    api_as, monkeypatch, django_capture_on_commit_callbacks
+    api_as, monkeypatch, settings, django_capture_on_commit_callbacks
 ):
     manager = _person("huy.pq", UserRole.MANAGER)
     reporter = _person("lan.nt", UserRole.EMPLOYEE)
@@ -520,6 +538,7 @@ def test_synthetic_only_dataset_ignores_db_tickets_and_generates_neighbor_seeds(
         is_routable=False,
         sort_order=9,
     )
+    need_tickets(settings, target=6, others=20)
     # Create noisy DB ticket that MUST NOT be included in synthetic_only mode.
     Ticket.objects.create(
         public_id="TKT-NOISY-DB",
@@ -752,7 +771,8 @@ def test_review_drift_sweep_and_safe_auto_apply(
 
 
 @pytest.mark.django_db
-def test_category_readiness_stages_and_high_trust_dataset(api_as):
+def test_category_readiness_stages_and_high_trust_dataset(api_as, settings):
+    need_tickets(settings, target=5, others=0)
     manager = _person("huy.pq", UserRole.MANAGER)
     reporter = _person("lan.nt", UserRole.EMPLOYEE)
     reviewer = _person("khoa.lv", UserRole.TECHNICIAN)
@@ -810,33 +830,33 @@ def test_category_readiness_stages_and_high_trust_dataset(api_as):
     assert body2["recommended_dataset_source"] == "hybrid"
     assert body2["total_real_tickets"] == 5
     assert body2["high_trust_ticket_count"] == 4
-    assert body2["has_real_eval_passed"] is False
+    assert body2["has_eval_passed"] is False
 
-    # Verify _build_hybrid_dataset counts Tier 1 high-trust tickets and respects cap.
+    # Verify _ticket_cases counts Tier 1 high-trust tickets and respects cap.
     run = CategoryEvalRun.objects.create(
         category=k8s,
         requested_by=manager,
         initial_description=k8s.description,
     )
-    train_c, val_c, test_c, counts = _build_hybrid_dataset(run, {"kubernetes"}, per_category_cap=4)
+    cases, counts = _ticket_cases(run, {"kubernetes"}, per_category_cap=4)
     assert counts["high_trust_real_tickets"] == 4
     assert counts["target_real_tickets"] == 4
-    all_ids = {c.id for c in (*train_c, *val_c, *test_c)}
+    all_ids = {c.id for bucket in cases.values() for c in bucket}
     assert "TKT-BOUNCED-1" not in all_ids
 
-    # Record a passing real-traffic eval run -> has_real_eval_passed becomes True.
+    # Record a passing real-traffic eval run -> has_eval_passed becomes True.
     CategoryEvalRun.objects.create(
         category=k8s,
         requested_by=manager,
         status=CategoryEvalStatus.COMPLETED.value,
         initial_description=k8s.description,
         dataset_counts={"dataset_source": "hybrid", "synthetic_seeds": 0},
-        suggested_metrics=_sample_metrics(target_slug="kubernetes", target_f1=0.92).model_dump(
+        baseline_metrics=_sample_metrics(target_slug="kubernetes", target_f1=0.92).model_dump(
             mode="json"
         ),
     )
     res3 = api_as(manager).get("/api/categories/kubernetes/readiness")
-    assert res3.json()["has_real_eval_passed"] is True
+    assert res3.json()["has_eval_passed"] is True
 
     # Stage 3: promoted to routable -> live_monitored.
     k8s.is_routable = True
@@ -895,8 +915,8 @@ def test_hybrid_dataset_excludes_tickets_created_before_target_category():
         requested_by=manager,
         initial_description=db_cat.description,
     )
-    train_c, val_c, test_c, counts = _build_hybrid_dataset(run, {"platform", "database"})
-    all_ids = {c.id for c in (*train_c, *val_c, *test_c)}
+    cases, counts = _ticket_cases(run, {"platform", "database"})
+    all_ids = {c.id for bucket in cases.values() for c in bucket}
 
     assert "TKT-OLD-PLAT-1" not in all_ids
     assert "TKT-NEW-PLAT-1" in all_ids
@@ -933,6 +953,8 @@ def test_eval_run_samples_show_only_tickets_the_reader_may_read(api_as):
         initial_description="d",
         baseline_metrics=metrics,
         suggested_metrics=metrics,
+        fixed=metrics["sample_misclassifications"],
+        broken=metrics["sample_misclassifications"],
         rounds=[
             {
                 "round_index": 0,
@@ -968,14 +990,234 @@ def test_eval_run_samples_show_only_tickets_the_reader_may_read(api_as):
             for part in (
                 out["baseline_metrics"],
                 out["suggested_metrics"],
+                {"sample_misclassifications": out["fixed"]},
+                {"sample_misclassifications": out["broken"]},
                 out["rounds"][0]["candidates"][0]["val_metrics"],
             )
         ]
 
-    assert shown(tech) == [["TKT-EV-1", "seed-1"]] * 6
-    assert shown(manager) == [["TKT-EV-1", "TKT-EV-2", "seed-1"]] * 6
+    assert shown(tech) == [["TKT-EV-1", "seed-1"]] * 10
+    assert shown(manager) == [["TKT-EV-1", "TKT-EV-2", "seed-1"]] * 10
 
     Category.objects.filter(slug="access").update(is_private=True)
-    assert shown(manager) == [["seed-1"]] * 6
+    assert shown(manager) == [["seed-1"]] * 10
     run.refresh_from_db()
     assert run.baseline_metrics == metrics
+
+
+# ── tuning a description: the ticket floor, "improved", wording tests, going live ──
+
+
+def _tickets(reporter: User, slug: str, count: int, prefix: str) -> list[Ticket]:
+    return [
+        Ticket.objects.create(
+            public_id=f"TKT-{prefix}-{i}",
+            reporter=reporter,
+            subject_masked=f"{slug} {i}",
+            body_masked="b",
+            pii_level="routine",
+            status="resolved",
+            category=slug,
+        )
+        for i in range(count)
+    ]
+
+
+def _run(category: Category, **fields) -> CategoryEvalRun:
+    return CategoryEvalRun.objects.create(
+        category=category, initial_description=category.description, **fields
+    )
+
+
+@pytest.fixture
+def platform() -> Category:
+    """A tag created before every ticket of these tests."""
+    Category.objects.filter(slug="platform").update(created_at=timezone.now() - timedelta(days=365))
+    return Category.objects.get(slug="platform")
+
+
+def _reply(req, *, improved: bool = False, **more) -> CategoryOptimizeResponse:
+    metrics = _sample_metrics(target_slug=req.target_slug, target_f1=0.9)
+    return CategoryOptimizeResponse(
+        target_slug=req.target_slug,
+        mode=req.mode,
+        initial_description=req.initial_description,
+        suggested_description=req.candidate_description or "Suggested.",
+        improved=improved,
+        baseline_metrics=metrics,
+        suggested_metrics=metrics,
+        **more,
+    )
+
+
+@pytest.mark.django_db
+def test_a_run_with_too_few_tickets_stops_before_calling_ai_engine(settings, monkeypatch, platform):
+    need_tickets(settings, target=3, others=0)
+    _tickets(_person("lan.nt", UserRole.EMPLOYEE), "platform", 2, "FEW")
+    monkeypatch.setattr("apps.categories.services.eval_runs.ai_engine", None)
+
+    run = category_eval_runs.execute_run(str(_run(platform).id))
+
+    assert run.status == CategoryEvalStatus.FAILED.value
+    assert run.error_message.startswith("Too few test tickets: 2 of 3 with this tag")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "days, verdict, kept",
+    [(0, None, False), (0, "correct", True), (0, "wrong", False), (30, None, True)],
+)
+def test_the_faulty_classifiers_tags_are_left_out_unless_a_person_confirmed_them(
+    settings, platform, days, verdict, kept
+):
+    now = timezone.now()
+    need_tickets(
+        settings,
+        target=0,
+        others=0,
+        faulty_tags_from=now - timedelta(days=5),
+        faulty_tags_until=now + timedelta(days=5),
+    )
+    (ticket,) = _tickets(_person("lan.nt", UserRole.EMPLOYEE), "platform", 1, "DEC")
+    ai_run = AiRun.objects.create(
+        ticket=ticket,
+        idempotency_key="k",
+        prompt_version="p",
+        model="m",
+        graph_version="g",
+        trust_signals={},
+    )
+    AiRun.objects.filter(pk=ai_run.pk).update(created_at=now - timedelta(days=days))
+    if verdict:
+        ReviewDecision.objects.create(
+            review_item=ReviewItem.objects.create(
+                ticket=ticket, ai_run=ai_run, queue="low_confidence", state="decided"
+            ),
+            reviewer=_person("khoa.lv", UserRole.TECHNICIAN),
+            category_verdict=verdict,
+            action_taken="approve",
+            time_spent_sec=1,
+        )
+
+    cases, _ = _ticket_cases(_run(platform), {"platform"})
+
+    assert [c.id for c in cases["platform"]] == ([ticket.public_id] if kept else [])
+
+
+@pytest.mark.django_db
+def test_a_suggestion_that_is_not_improved_cannot_be_applied(api_as, platform):
+    run = _run(platform, status="completed", suggested_description="Other.", improved=False)
+
+    response = api_as(_person("huy.pq", UserRole.MANAGER)).post(
+        f"/api/tags/platform/eval-runs/{run.id}/apply",
+        json.dumps({"reason": "surer"}),
+        content_type=JSON,
+    )
+
+    assert (response.status_code, response.json()["code"]) == (409, "eval_not_improved")
+    assert Category.objects.get(slug="platform").description == platform.description
+
+
+@pytest.mark.django_db
+def test_a_wording_test_changes_nothing_and_reuses_the_last_tickets(api_as, monkeypatch, platform):
+    reporter = _person("lan.nt", UserRole.EMPLOYEE)
+    manager = _person("huy.pq", UserRole.MANAGER)
+    _tickets(reporter, "platform", 3, "ONE")
+    _tickets(reporter, "billing", 3, "TWO")
+    asked = []
+    sample = {
+        "id": "TKT-ONE-0",
+        "subject_masked": "s",
+        "truth": "platform",
+        "predicted": "billing",
+        "confidence": 0.9,
+    }
+
+    def score(req):
+        asked.append(req)
+        return _reply(req, improved=True, fixed=[sample])
+
+    monkeypatch.setattr(
+        "apps.categories.services.eval_runs.ai_engine.optimize_category_description", score
+    )
+    monkeypatch.setattr("apps.categories.tasks.run_category_eval_task.delay", lambda _: None)
+    monkeypatch.setattr(
+        "apps.categories.services.eval_runs.ai_engine.generate_category_seeds",
+        lambda _: pytest.fail("enough tickets, none are made up"),
+    )
+    client = api_as(manager)
+
+    def test_wording(text: str) -> dict:
+        started = client.post(
+            "/api/tags/platform/eval-runs",
+            json.dumps({"mode": "test_wording", "wording": text}),
+            content_type=JSON,
+        )
+        assert started.status_code == 202
+        category_eval_runs.execute_run(started.json()["id"])
+        return client.get(f"/api/tags/platform/eval-runs/{started.json()['id']}").json()
+
+    first = test_wording("My wording.")
+    _tickets(reporter, "platform", 3, "NEW")
+    test_wording("My second wording.")
+
+    assert [r.candidate_description for r in asked] == ["My wording.", "My second wording."]
+    assert {c.id for c in asked[0].test_cases} == {c.id for c in asked[1].test_cases}
+    assert [s["id"] for s in first["fixed"]] == ["TKT-ONE-0"]
+    assert Category.objects.get(slug="platform").description == platform.description
+    assert client.get("/api/tags/platform/eval-runs").json() == []
+    assert client.get("/api/tags/platform/readiness").json()["has_eval_passed"] is False
+    applied = client.post(
+        f"/api/tags/platform/eval-runs/{first['id']}/apply",
+        json.dumps({"reason": "mine"}),
+        content_type=JSON,
+    )
+    assert applied.json()["code"] == "eval_not_improved"
+
+
+@pytest.mark.django_db
+def test_a_wording_test_needs_a_wording(api_as):
+    response = api_as(_person("huy.pq", UserRole.MANAGER)).post(
+        "/api/tags/platform/eval-runs",
+        json.dumps({"mode": "test_wording", "wording": "  "}),
+        content_type=JSON,
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.django_db
+def test_an_evaluation_that_passed_an_older_description_does_not_count(api_as, platform):
+    passed = _sample_metrics(target_slug="platform", target_f1=0.95).model_dump(mode="json")
+    client = api_as(_person("huy.pq", UserRole.MANAGER))
+    Category.objects.filter(slug="platform").update(is_routable=False)
+    _run(
+        platform,
+        status="completed",
+        baseline_metrics=passed,
+        dataset_counts={"dataset_source": "synthetic_only"},
+    )
+    ready = client.get("/api/tags/platform/readiness").json()
+    assert (ready["stage"], ready["passed_on_synthetic"]) == ("ready", True)
+
+    Category.objects.filter(slug="platform").update(description="Changed since.")
+    assert client.get("/api/tags/platform/readiness").json()["has_eval_passed"] is False
+
+
+@pytest.mark.django_db
+def test_a_tag_without_an_owning_team_cannot_go_live(api_as):
+    Category.objects.create(
+        slug="kubernetes", name="Kubernetes", description="Clusters.", is_routable=False
+    )
+    client = api_as(_person("huy.pq", UserRole.MANAGER))
+
+    def go_live():
+        return client.patch(
+            "/api/tags/kubernetes",
+            json.dumps({"is_routable": True, "reason": "passed"}),
+            content_type=JSON,
+        )
+
+    refused = go_live()
+    assert (refused.status_code, refused.json()["code"]) == (409, "no_owning_team")
+    own("kubernetes")
+    assert go_live().json()["is_routable"] is True

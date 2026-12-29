@@ -17,7 +17,7 @@ import { useI18n, type MessageKey } from "@/lib/i18n";
 import { CLOUD_TOOL_LABEL } from "@/lib/infra";
 import AnswerText from "./AnswerText";
 import AgentTrace from "./AgentTrace";
-import { QueryReceipts, ServerChange, SupportMayStart } from "./CloudCards";
+import { QueryReceipts, ServerChange } from "./CloudCards";
 import { PLACEHOLDER, Question, Reply, Working } from "./TurnView";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -527,7 +527,6 @@ function TicketDraft({
   const [body, setBody] = useState(draft?.body ?? "");
   const [drafted, setDrafted] = useState(draft?.drafted ?? false);
   const [drafting, setDrafting] = useState(draft?.draftable ?? false);
-  const [mayStart, setMayStart] = useState<string[]>([]);
   const asked = useRef(false);
   const edited = useRef(false);
   useEffect(() => {
@@ -560,7 +559,7 @@ function TicketDraft({
       className="flex flex-col gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        if (sendable) onOpen({ subject: subject.trim(), body: body.trim(), support_may_start: mayStart });
+        if (sendable) onOpen({ subject: subject.trim(), body: body.trim() });
       }}
     >
       <p className="text-xs text-muted-foreground" role={drafting ? "status" : undefined}>
@@ -600,14 +599,6 @@ function TicketDraft({
           {t("turn.hiddenDetail")}
         </p>
       )}
-      {(draft.startable ?? []).map((id) => (
-        <SupportMayStart
-          key={id}
-          serverId={id}
-          checked={mayStart.includes(id)}
-          onChange={(on) => setMayStart((ids) => (on ? [...ids, id] : ids.filter((i) => i !== id)))}
-        />
-      ))}
       <div>
         <Button size="sm" type="submit" disabled={busy || drafting || !sendable}>
           {label}

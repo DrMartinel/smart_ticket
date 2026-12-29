@@ -260,8 +260,6 @@ class ReportExport:
         yield [
             "runbook",
             "runs",
-            "by_staff",
-            "by_itself",
             "worked",
             "failed",
             "by_hand",
@@ -272,8 +270,6 @@ class ReportExport:
             yield [
                 row.code,
                 c.runs,
-                c.by_staff,
-                c.by_itself,
                 c.worked,
                 c.failed,
                 c.by_hand if row.hand_tracked else None,

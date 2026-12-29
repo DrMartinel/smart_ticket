@@ -13,6 +13,7 @@ from infrastructure.dtos import (
     EvalMetricsOut,
     GenerateCategorySeedsResponse,
     OptimizeRoundOut,
+    SampleMisclassificationOut,
     SeedReviewSummaryOut,
     SyntheticSeedOut,
 )
@@ -46,6 +47,8 @@ class CategoryEvalRunOut(Schema):
     improved: bool = False
     baseline_metrics: EvalMetricsOut | None = None
     suggested_metrics: EvalMetricsOut | None = None
+    fixed: list[SampleMisclassificationOut] = Field(default_factory=list)
+    broken: list[SampleMisclassificationOut] = Field(default_factory=list)
     rounds: list[OptimizeRoundOut] = Field(default_factory=list)
     dataset_counts: dict[str, Any] = Field(default_factory=dict)
     jev_calls: int = 0
@@ -73,14 +76,17 @@ class ReviewDriftSweepOut(Schema):
 
 class CategoryReadinessOut(Schema):
     slug: str
-    stage: Literal["day0_synthetic", "shadow_validation", "live_monitored"]
+    stage: Literal["day0_synthetic", "shadow_validation", "ready", "live_monitored"]
     recommended_dataset_source: Literal["synthetic_only", "hybrid"]
     high_trust_ticket_count: int
     reviewed_ticket_count: int
     total_real_tickets: int
-    min_real_tickets_for_hybrid: int = 5
+    min_real_tickets_for_hybrid: int
     is_routable: bool
-    has_real_eval_passed: bool
+    # Whether the newest run that scored the current description passed, and on made-up tickets.
+    has_eval_passed: bool
+    passed_on_synthetic: bool = False
+    owning_team: str | None = None
     next_step: str
 
 

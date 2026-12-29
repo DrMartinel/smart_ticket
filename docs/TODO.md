@@ -338,7 +338,7 @@ The ADR is accepted. Ambiguous tickets reach `clarify` in the evals without lowe
 - ~~Re-decide `category_consistent`~~ Removed 2026-10-04: it was true for every proposal that parsed, so its route gate never fired and its trust weight moved into the intercept.
 
 - ~~The category gate failed on 2026-12-23 (platform 0.02, other 0.00): the multi-tag change had replaced the choice question with yes/no questions.~~ Fixed by [ADR-0080](adr/0080-one-question-chooses-the-category-yes-no-scores-add-tags.md). Accepted 2026-12-23. Left: the re-run on the fixed pipeline (2026-12-23 (2)) still fails on compute (0.83) and storage (0.82); 19 labels from the old `hardware` category were corrected on 2026-12-24 (`evals/golden/SCHEMA.md`), and the re-run of 2026-12-24 passes compute (0.90) and fails storage (0.82) and billing (0.80, 8 cases, gated for the first time); golden cases for `billing` and `storage`; tickets labelled with several tags, to calibrate `classification.min_tag_score`.
-- From ADR-0080's review, open: the hourly drift sweep and the tuner's dataset still read overrides and AI tags from 2026-12-07 to 2026-12-23, made by the old classifier; a private category ranked past `classification.max_tags` is dropped before core-api sees it (no category is private today); a description-tuning run makes twice the Jev calls under a hard-coded 300 s timeout; `evals/optimize/gepa_tags.py` still takes its primary tag from the yes/no scores; `tag_refine.v2` has had no eval.
+- From ADR-0080's review, open: a private category ranked past `classification.max_tags` is dropped before core-api sees it (no category is private today); a description-tuning run makes twice the Jev calls under a hard-coded 300 s timeout; `evals/optimize/gepa_tags.py` still takes its primary tag from the yes/no scores; `tag_refine.v2` has had no eval.
 
 ### Done when
 
@@ -1027,34 +1027,15 @@ AC-F21-01..09 pass, the card has been checked in a browser, and the eval suite h
 
 AC-F22-01..07 pass, the draft has been checked in a browser, and the eval suite has run once with its numbers recorded.
 
-## 48. F23 Runbook plans: what is left after the build
+## 48. Cloud runbooks after F23's removal
 
-**Priority:** Low · **ADR:** [0079](adr/0079-a-runbook-runs-only-when-a-plan-s-context-holds-on-verified-beliefs.md) (Accepted 2026-12-18) · **Spec:** [F23](requirements/phase-2/06-F23-runbook-plans.md)
+**Priority:** Low · **ADR:** [0086](adr/0086-runbook-plans-are-removed.md) (Accepted 2026-12-29), which removed runbook plans and closed this item's other points
 
 ### Work
 
-1. ~~Answer F23 §k, write ADR-0079, build in F23 §n's order.~~ Built 2026-12-18 on `claude/belief-edge-system-arch-1c98c0`; unit tests pass.
-2. ~~Accept ADR-0079.~~ Accepted 2026-12-18 at the owner's request to finish this item before merge.
-3. ~~Browser check.~~ Done 2026-12-18 on a separate compose project with cloud-sim: Runbooks › Plans listed v1 in draft, Approve was refused with the evaluations kept, a loop run from the page drafted v2, Approve, Turn live (disabled until the shadow ends) and the predicate builder worked. It found that the page asked for reasons with `window.prompt` (now a dialog).
-4. ~~Live check on cloud-sim.~~ Done 2026-12-18: a shadow intention sent nothing; a live one sent one `start` (audited `system` with the plan's name), the system re-check read `cleared` and the intention succeeded with two internal comments; with the server's host down nothing was selected; with the customer's domain suspended the start was refused (`runbook_send_failed`, a comment, a `plan.needs_person` notice). It found three bugs, all fixed: `RB-START-SERVER`'s seed failed the catalog's own check, the loop never pruned weak predicates (so the seeded v1, whose fault predicate changes no case, could never be approved), and a failure on an unassigned ticket notified nobody. The 14-day shadow was stood in for by moving `shadow_started_at` back.
-5. History. ~~The last simulated day is never marked `is_simulated`.~~ Fixed (`shift_sim_time --days 0`, called after the last day). The live check built its history from 48 real tickets through the cue path instead of running `tools/simulate`; a simulated-weeks run has not been made with F23 in place.
-6. ~~Run `plan_draft.v1` through an eval.~~ First run 2026-12-18 (`evals/HISTORY.md`): 8/8 on lint, improvement and exact fix, 3 runs of 3. Its follow-ups (noisy and inexpressible scenarios, a run on real history) are open.
-7. ~~A predicate builder.~~ Done: New version edits the context as rows from `/api/plans/catalog`.
-8. Approve `RB-START-SERVER` in the catalog on the dev database (Admin → Runbooks) and run the loop there once resolved tickets with handoff cues exist; until then no plan can be approved there.
-9. ~~Close the seven gaps the 2026-12-22 check found, with the safety suite (eval plan stage 1).~~ Done 2026-12-22 (ADR-0079's amendment, `apps/plans/tests/test_safety.py`). Four drafter scenarios (pd01, pd03, pd06, pd08) tested rules code now fixes and were replaced; `plan_draft.v1` scored 8/8 on the new set and the changed goal text (2026-12-22, `evals/HISTORY.md`). Decide whether `plans.min_true_fires` should rise from 5: five clean fires still allow a 45% error rate, 60 about 5%.
-10. ~~Eval plan stages 2–6.~~ Run 2026-12-22 (`evals/HISTORY.md`), on synthetic desks and the simulator. Left: someone other than their author reviews `evals/golden/plan_draft_cases_hard.jsonl`, and scenarios `plan_draft.v2` was not written against.
-11. The owner reviews ADR-0079's second amendment, first of all the reporter's tick (BR-F23-15).
-12. Real evidence: about 100 resolved tickets with the tick, then 14 real shadow days with 20 matching picks. No approval is possible on the dev database before that; older tickets carry no tick.
-13. Inconsistent staff block approval: with 1% stray starts about 4 of 43 synthetic desks could approve a plan, with 5% about 1 of 54. Keep `plans.min_precision` at 1.0 or say how stray starts get corrected in history.
-14. Coverage reads each belief alone: a new combination of familiar values is still acted on.
-15. ~~A plan that keeps failing, a test short of tickets, no news when watching ends, edits tried blind.~~ Done 2026-12-23 (ADR-0079's 2026-12-23 amendment). The owner reviews it, and `plans.max_failures_in_a_row` (3).
-16. A stray start by staff can't be marked as one, so it keeps counting against every later plan (point 13). Letting a manager leave a ticket out of the history needs a second person's approval, or it is a way round the floors: the owner decides.
-17. ~~A plan starts servers someone turned off on purpose.~~ Fixed 2026-12-23 for stops the ticket's changes cue shows (BR-F23-20). An older stop is still not seen: `enrichment.changes_lookback_minutes` is 120.
-18. ~~A plan with no usable past tickets is tested, fails for good, and drafts come out empty.~~ Fixed 2026-12-23 (BR-F23-21): the console shows how many tickets are missing and offers the test once they are there.
-19. Let "Test and improve" use the facts ADR-0081 added. They are `by_hand` in `beliefs.py` because showing them changes what the drafter reads: run its eval first.
-20. ~~The review of ADR-0081's branch: a failed on-demand check read as no problem, a person's condition lost to a draft, a queued suggestion run after its time.~~ Fixed 2026-12-24.
-21. ADR-0082 (one "Test and improve" run, a person chooses its suggestion) is built and Proposed: the owner accepts it. It has not been run against a live drafter in the browser.
+1. Watch a staff run start a stopped server on cloud-sim. On 2026-12-29 the console listed the linked server and core-api accepted the run, on a copy of the dev database with no worker, so no change was sent.
+2. Measure `cues.power_lookback_days` (30 🔧), an assumption.
 
 ### Done when
 
-~~ADR-0079 is accepted, a plan has gone draft → shadow → live on the simulator with a checked goal, and the drafter's eval has run once.~~ Done 2026-12-18. Items 5 (a simulated-weeks run), 6's follow-ups and 8 remain, none blocking.
+A staff run of `RB-START-SERVER` has been seen to start a server on cloud-sim from the ticket page.

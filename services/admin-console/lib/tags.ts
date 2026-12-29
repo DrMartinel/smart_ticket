@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { ApiError, api } from "./api";
-import type { CategoryOut } from "./types/generated";
+import type { CategoryEvalRunOut, CategoryOut } from "./types/generated";
 
 export type TagOut = CategoryOut;
 
@@ -67,4 +67,9 @@ export const forgetCategories = forgetTags;
 export function useCategories() {
   const { tags, error, retry } = useTags();
   return { categories: tags, error, retry };
+}
+
+/** Whether a run was scored on made-up tickets, in part or in full. */
+export function isMadeUp(run: CategoryEvalRunOut): boolean {
+  return Number(run.dataset_counts?.synthetic_seeds ?? 0) > 0 || run.dataset_counts?.dataset_source === "synthetic_only";
 }

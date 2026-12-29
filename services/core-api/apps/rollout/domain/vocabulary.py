@@ -9,8 +9,8 @@ from apps.core.errors import CodedError
 
 class FlagBranch(StrEnum):
     """The automated branch families a flag turns live, the agent on each surface (F15), a
-    ticket's cues (F17 §o), its similar resolved tickets (F20), its catch-up brief (F21), reply
-    drafts (F22) and runbook plans (F23, ADR-0079)."""
+    ticket's cues (F17 §o), its similar resolved tickets (F20), its catch-up brief (F21) and
+    reply drafts (F22)."""
 
     AUTO_ROUTE = "auto_route"
     AGENT_CHAT = "agent_chat"
@@ -19,7 +19,6 @@ class FlagBranch(StrEnum):
     SOLVED_BEFORE = "solved_before"
     CATCH_UP_BRIEF = "catch_up_brief"
     REPLY_DRAFTING = "reply_drafting"
-    RUNBOOK_AUTO = "runbook_auto"
 
 
 class FlagState(StrEnum):
