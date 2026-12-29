@@ -152,7 +152,7 @@ def ticket_detail(request: AuthedRequest, public_id: str) -> Ticket:
         ticket = Ticket.objects.for_detail().get(public_id=public_id)
     except Ticket.DoesNotExist as e:
         raise HttpError(404, "ticket not found") from e
-    request.auth.require_covering(Permission.TICKETS_READ, ticket)
+    request.auth.require_reading(Permission.TICKETS_READ, ticket)
     return ticket
 
 
@@ -223,7 +223,7 @@ def reassign(request: AuthedRequest, public_id: str, payload: ReassignIn) -> Tic
 @router.get("/{public_id}/comments", auth=SessionAuth(), response=list[CommentOut])
 @require(Permission.TICKETS_READ, agent=AgentTier.READ)
 def ticket_comments(request: AuthedRequest, public_id: str) -> list[CommentOut]:
-    ticket = _staff_ticket(request, public_id, Permission.TICKETS_READ)
+    ticket = _staff_ticket(request, public_id, Permission.TICKETS_READ, reading=True)
     assignment.check_category_scope(request.auth.user, ticket)
     rows = ticket.comments.select_related("author").prefetch_related("review_items")
     rows = rows.order_by("created_at")
@@ -358,12 +358,17 @@ def rebuild_sla(request: AuthedRequest, public_id: str) -> dict[str, Any]:
     return sla_clocks.view(ticket, staff=True)
 
 
-def _staff_ticket(request: AuthedRequest, public_id: str, permission: Permission) -> Ticket:
+def _staff_ticket(
+    request: AuthedRequest, public_id: str, permission: Permission, *, reading: bool = False
+) -> Ticket:
     try:
         ticket = Ticket.objects.select_related("reporter").get(public_id=public_id)
     except Ticket.DoesNotExist as e:
         raise HttpError(404, "ticket not found") from e
-    request.auth.require_covering(permission, ticket)
+    if reading:
+        request.auth.require_reading(permission, ticket)
+    else:
+        request.auth.require_covering(permission, ticket)
     return ticket
 
 

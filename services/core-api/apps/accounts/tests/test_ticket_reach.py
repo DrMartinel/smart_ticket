@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import uuid
+
 import pytest
 
 from apps.accounts.domain.access import Access
@@ -11,7 +14,8 @@ from apps.accounts.services.departments import DepartmentDraft, departments
 from apps.categories.models import Category
 from apps.lifecycle.tests.conftest import make_ticket
 from apps.review.models import ReviewItem
-from apps.tickets.models import Ticket, TicketTag
+from apps.teams.models import Reassignment
+from apps.tickets.models import StaffView, Ticket, TicketTag
 
 
 def person(username: str, role: str, department: Department) -> User:
@@ -190,3 +194,111 @@ def test_a_private_second_tag_hides_the_ticket_s_related_rows(org):
 
     assert not reached(org["boss"])
     assert reached(org["net_tech"])
+
+
+# ── a ticket its holder passed on ──
+
+
+def passed_on(org, category: str = "network") -> Ticket:
+    """A ticket `it.tech` held in IT and reassigned to HR, where nobody has it."""
+    ticket = ticket_for(org, org["hr"], category)
+    Reassignment.objects.create(
+        ticket=ticket,
+        from_user=org["it_tech"],
+        from_team=org["it"],
+        to_team=org["hr"],
+        reason_code="skill",
+        note_masked="needs a specialist",
+        actor=org["it_tech"],
+    )
+    return ticket
+
+
+READS = [
+    "/api/tickets/{id}",
+    "/api/tickets/{id}/detail",
+    "/api/tickets/{id}/comments",
+    "/api/tickets/{id}/sla",
+    "/api/lifecycle/tickets/{id}",
+    "/api/lifecycle/tickets/{id}/transfers",
+]
+
+WRITES = [
+    ("post", "/api/tickets/{id}/take", {"expected_version": 1}),
+    ("post", "/api/tickets/{id}/accept", {"expected_version": 1}),
+    ("post", "/api/tickets/{id}/put-back", {"expected_version": 1}),
+    ("post", "/api/tickets/{id}/comments", {"body": "hello", "visibility": "public"}),
+    ("post", "/api/tickets/{id}/brief", {}),
+    ("post", "/api/tickets/{id}/reply-drafts", {"target": "reply"}),
+    (
+        "post",
+        "/api/tickets/{id}/reassign",
+        {"to_team": "it", "reason_code": "skill", "note": "I want it back", "expected_version": 1},
+    ),
+    (
+        "patch",
+        "/api/tickets/{id}/priority",
+        {"priority": "P1", "reason": "urgent now", "expected_version": 1},
+    ),
+    ("post", "/api/tickets/{id}/cues/resources", {"kind": "server", "resource_id": "s-1"}),
+    ("post", "/api/tickets/{id}/cues/recheck", {}),
+    ("post", "/api/lifecycle/tickets/{id}/move", {"status_id": str(uuid.uuid4())}),
+    ("post", "/api/itsm/tickets/{id}/runbooks/RB-RESET-PASSWORD/execute", {"payload": {}}),
+]
+
+
+@pytest.mark.parametrize("route", READS)
+def test_a_former_holder_still_reads_the_ticket(org, api_as, route):
+    ticket = passed_on(org)
+    assert api_as(org["it_tech"]).get(route.format(id=ticket.public_id)).status_code == 200
+
+
+@pytest.mark.parametrize("method, route, body", WRITES, ids=[w[1] for w in WRITES])
+def test_a_former_holder_changes_nothing(org, api_as, method, route, body):
+    ticket = passed_on(org)
+    call = getattr(api_as(org["it_tech"]), method)
+    answer = call(
+        route.format(id=ticket.public_id), json.dumps(body), content_type="application/json"
+    )
+    assert answer.status_code == 403, answer.content
+
+
+def test_the_detail_says_a_former_holder_only_reads(org, api_as):
+    path = f"/api/tickets/{passed_on(org).public_id}/detail"
+    assert api_as(org["it_tech"]).get(path).json()["read_only"] is True
+    assert api_as(org["hr_tech"]).get(path).json()["read_only"] is False
+
+
+def test_a_former_holder_s_teammate_does_not_read_it(org):
+    ticket = passed_on(org)
+    mate = person("it.mate", "technician", org["it"])
+    assert not Ticket.objects.visible_to(mate).filter(pk=ticket.pk).exists()
+    assert not Access.of(mate).reads_ticket(Permission.TICKETS_READ, ticket)
+
+
+def test_a_former_holder_does_not_read_a_private_ticket(org, api_as):
+    ticket = passed_on(org, "hr-case")
+    for route in READS:
+        path = route.format(id=ticket.public_id)
+        assert api_as(org["it_tech"]).get(path).status_code in (403, 404), route
+
+
+def test_a_private_second_tag_hides_a_passed_on_ticket(org):
+    ticket = passed_on(org)
+    TicketTag.objects.create(ticket=ticket, tag=Category.objects.get(slug="hr-case"))
+    assert not Access.of(org["it_tech"]).reads_ticket(Permission.TICKETS_READ, ticket)
+
+
+def test_a_former_holder_who_left_support_does_not_read_it(org):
+    ticket = passed_on(org)
+    org["it_tech"].role = "employee"
+    org["it_tech"].save(update_fields=["role"])
+    Access.forget(org["it_tech"])
+    assert not Access.of(org["it_tech"]).reads_ticket(Permission.TICKETS_READ, ticket)
+    assert not Ticket.objects.visible_to(org["it_tech"]).filter(pk=ticket.pk).exists()
+
+
+def test_a_passed_on_ticket_is_in_none_of_the_former_holder_s_lists(org):
+    ticket = passed_on(org)
+    for view in StaffView:
+        assert not Ticket.objects.in_view(view, org["it_tech"]).filter(pk=ticket.pk).exists()

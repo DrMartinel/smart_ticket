@@ -183,17 +183,37 @@ class Access:
             team_id=ticket.team_id, department_id=requester.department_id if requester else None
         )
 
-    def ticket_filter(self, permission: Permission, prefix: str = "") -> Q:
-        """The tickets `permission` reaches as a filter."""
+    def reads_ticket(self, permission: Permission, ticket: Ticket) -> bool:
+        """Whether `permission` reaches `ticket`, or reached it while this person held it."""
+        from apps.tickets.models import Ticket
+
+        return self.covers_ticket(permission, ticket) or (
+            self.holds(permission)
+            and Ticket.objects.filter(self.passed_on(), pk=ticket.pk).exists()
+        )
+
+    def passed_on(self) -> Q:
+        """The tickets this person held until a reassignment, never a private one (ADR-0068)."""
+        from apps.teams.models import Reassignment
+
+        held = Reassignment.objects.filter(from_user=self.user).values("ticket_id")
+        return Q(pk__in=held) & ~self.private()
+
+    def private(self, prefix: str = "") -> Q:
+        """The tickets with a private tag."""
         from apps.tickets.models import TicketTag
 
+        tagged = TicketTag.objects.filter(tag__is_private=True).values("ticket_id")
+        return Q(**{f"{prefix}category__in": Category.objects.private_slugs()}) | Q(
+            **{f"{prefix}pk__in": tagged}
+        )
+
+    def ticket_filter(self, permission: Permission, prefix: str = "") -> Q:
+        """The tickets `permission` reaches as a filter."""
         scope = self.scopes.get(permission)
         if scope is None:
             return Q(pk__in=[])
-        tagged = TicketTag.objects.filter(tag__is_private=True).values("ticket_id")
-        private = Q(**{f"{prefix}category__in": Category.objects.private_slugs()}) | Q(
-            **{f"{prefix}pk__in": tagged}
-        )
+        private = self.private(prefix)
         handled = Q(**{f"{prefix}team_id__in": scope.team_ids})
         if scope.teamless:
             handled |= Q(**{f"{prefix}team_id__isnull": True}) & ~private

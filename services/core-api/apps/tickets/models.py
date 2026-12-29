@@ -270,8 +270,16 @@ class StaffFilter:
 # Review item states that still wait for a person.
 class TicketManager(models.Manager["Ticket"]):
     def visible_to(self, user: User) -> QuerySet[Ticket]:
-        """The tickets `user` may read as staff, and the ones they reported (FR-F14-004)."""
-        return self.filter(self.reach(user) | models.Q(reporter=user))
+        """The tickets `user` may read as staff, the ones they passed on, and the ones they
+        reported (FR-F14-004, ADR-0068)."""
+        from apps.accounts.domain.access import Access
+        from apps.accounts.domain.catalog import Permission
+
+        readable = self.reach(user) | models.Q(reporter=user)
+        access = Access.of(user)
+        if access.holds(Permission.TICKETS_READ):
+            readable |= access.passed_on()
+        return self.filter(readable)
 
     def reach(self, user: User) -> models.Q:
         """The tickets `user`'s ticket-read grants cover, and the ones they own."""

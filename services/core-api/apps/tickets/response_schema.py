@@ -11,6 +11,8 @@ from typing import Any
 from ninja import Schema
 from pydantic import Field
 
+from apps.accounts.domain.access import Access
+from apps.accounts.domain.catalog import Permission
 from apps.agent.response_schema import AgentTraceOut
 from infrastructure.dtos import TagScoreOut
 from apps.infra.models import CustomerLookup, CustomerTier
@@ -304,6 +306,8 @@ class StaffTicketDetail(StaffTicketRow):
     reviews: list[OpenReviewOut]
     # Whether the reader may take the ticket now, and who holds its open review.
     may_take: bool = False
+    # Whether the reader only held the ticket before, so may read it and change nothing.
+    read_only: bool = False
     review_holder: str | None = None
     # The agent's reason when an agent turn handed this ticket to a person (F15).
     agent_handoff_reason: str | None = None
@@ -322,6 +326,11 @@ class StaffTicketDetail(StaffTicketRow):
     @staticmethod
     def resolve_may_take(ticket: Ticket, context: dict[str, Any]) -> bool:
         return assignment.may_take(ticket, context["request"].auth.user)
+
+    @staticmethod
+    def resolve_read_only(ticket: Ticket, context: dict[str, Any]) -> bool:
+        reader = context["request"].auth.user
+        return not Access.of(reader).covers_ticket(Permission.TICKETS_READ, ticket)
 
     @staticmethod
     def resolve_review_holder(ticket: Ticket) -> str | None:

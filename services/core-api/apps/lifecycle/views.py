@@ -417,9 +417,14 @@ def delete_field(request: AuthedRequest, field_id: uuid.UUID) -> Status[None]:
 # ── tickets ──
 
 
-def _ticket(request: AuthedRequest, public_id: str, permission: Permission) -> Ticket:
+def _ticket(
+    request: AuthedRequest, public_id: str, permission: Permission, *, reading: bool = False
+) -> Ticket:
     ticket = get_object_or_404(Ticket.objects.select_related("reporter"), public_id=public_id)
-    request.auth.require_covering(permission, ticket)
+    if reading:
+        request.auth.require_reading(permission, ticket)
+    else:
+        request.auth.require_covering(permission, ticket)
     return ticket
 
 
@@ -436,7 +441,7 @@ def _lifecycle_of(public_id: str) -> Ticket:
 @router.get("/tickets/{public_id}", auth=SessionAuth(), response=TicketLifecycleOut)
 @require(Permission.TICKETS_LIFECYCLE_READ, agent=AgentTier.READ)
 def get_ticket_lifecycle(request: AuthedRequest, public_id: str) -> Ticket:
-    _ticket(request, public_id, Permission.TICKETS_LIFECYCLE_READ)
+    _ticket(request, public_id, Permission.TICKETS_LIFECYCLE_READ, reading=True)
     return _lifecycle_of(public_id)
 
 
@@ -510,7 +515,7 @@ def write_fields(request: AuthedRequest, public_id: str, payload: FieldValuesIn)
 def list_transfers(request: AuthedRequest, public_id: str) -> QuerySet[Transfer]:
     return (
         Transfer.objects.filter(
-            ticket=_ticket(request, public_id, Permission.TICKETS_LIFECYCLE_READ)
+            ticket=_ticket(request, public_id, Permission.TICKETS_LIFECYCLE_READ, reading=True)
         )
         .select_related("ticket", "before_status", "after_status", "actor")
         .prefetch_related("runs")
