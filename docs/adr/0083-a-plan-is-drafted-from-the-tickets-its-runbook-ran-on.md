@@ -1,6 +1,6 @@
 # ADR-0083: A plan is drafted from the tickets its runbook ran on, and runs at hand-off without a tick
 
-**Status:** Accepted (2026-12-24, by the owner); built 2026-12-24..25
+**Status:** Superseded by [ADR-0086](0086-runbook-plans-are-removed.md) (2026-12-29), except decision 1 (staff run a cloud runbook) and the `server.power` cue of decision 8, which hold. Was: Accepted (2026-12-24, by the owner); built 2026-12-24..25
 **Date:** 2026-12-24
 **Changes:** ADR-0079: the seeded plan, what counts as history (decision 9), and point 1 of its second 2026-12-22 amendment
 (the customer's tick), which the owner had not reviewed and now rejects; its 2026-12-23 amendment, point 8 (how far back a stop is seen)

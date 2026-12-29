@@ -10,8 +10,7 @@ import { Legend, Numbers, type Series } from "@/components/ticket/SummaryCharts"
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { dateTime, percent, relativeTime } from "@/lib/format";
-import { TODO } from "@/lib/plans";
-import type { FixCountsOut, RunbookDayOut, RunbookReportOut } from "@/lib/types/generated";
+import type { RunbookDayOut, RunbookReportOut } from "@/lib/types/generated";
 import { cn } from "@/lib/utils";
 
 const SHOWN = 5;
@@ -24,39 +23,29 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /** The one thing to know about the runbooks, and where to act on it. */
 export function RunbookHeadline({
   report,
-  ready,
-  planned,
   titleOf,
   onOpen,
 }: {
   report: RunbookReportOut;
-  /** The runbook whose plan may be turned live now. */
-  ready: string | null;
-  /** Whether a runbook has a plan on its way to running by itself. */
-  planned: (code: string) => boolean;
   titleOf: (code: string) => string;
   onOpen: (code: string) => void;
 }) {
   const { total, days, rows, waiting } = report;
   const most = [...rows].sort((a, b) => b.counts.by_hand - a.counts.by_hand)[0];
-  const see = (code: string, label: string) => (
-    <Button variant="link" size="inline" onClick={() => onOpen(code)}>
-      {label}
-    </Button>
-  );
   if (waiting.length)
     return <Takeaway tone="danger">{`${plural(waiting.length, "fix", "fixes")} didn't work. A person has to look.`}</Takeaway>;
-  if (ready)
-    return (
-      <Takeaway tone="ok" action={see(ready, "Turn it on")}>
-        {`"${titleOf(ready)}" is ready to run by itself.`}
-      </Takeaway>
-    );
   if (total.failed > total.worked)
     return <Takeaway tone="danger">{`Runbooks failed more often than they worked in the last ${days} days.`}</Takeaway>;
   if (total.by_hand > total.runs)
     return (
-      <Takeaway tone="warn" action={see(most.code, planned(most.code) ? "See its progress" : "Automate it")}>
+      <Takeaway
+        tone="warn"
+        action={
+          <Button variant="link" size="inline" onClick={() => onOpen(most.code)}>
+            See it
+          </Button>
+        }
+      >
         {`Staff still make most fixes by hand. "${titleOf(most.code)}" could take over ${most.counts.by_hand}.`}
       </Takeaway>
     );
@@ -104,7 +93,7 @@ export function WaitingFixes({ report, titleOf }: { report: RunbookReportOut; ti
               {w.ticket}
             </Link>
             <span className="order-first min-w-0 basis-full truncate sm:order-none sm:flex-1 sm:basis-0">{titleOf(w.runbook)}</span>
-            <span className="text-danger">{TODO[w.state] ?? (w.state === "unknown" ? "Check if it worked" : "Do it by hand")}</span>
+            <span className="text-danger">{w.state === "unknown" ? "Check if it worked" : "Do it by hand"}</span>
             <time className="text-xs text-muted-foreground" dateTime={w.since} title={dateTime(w.since)}>
               {relativeTime(w.since)}
             </time>
@@ -119,10 +108,9 @@ export function WaitingFixes({ report, titleOf }: { report: RunbookReportOut; ti
 const PARTS: (Series & { of: (d: Bucket) => number })[] = [
   { label: "By hand", color: "var(--chart-calm)", of: (d) => d.by_hand },
   { label: "Staff ran a runbook", color: "var(--chart-in)", of: (d) => d.by_staff },
-  { label: "Runbook by itself", color: "var(--chart-out)", of: (d) => d.by_itself },
 ];
 
-type Bucket = Pick<FixCountsOut, "by_hand" | "by_staff" | "by_itself"> & { from: string; to: string };
+type Bucket = Pick<RunbookDayOut, "by_hand" | "by_staff"> & { from: string; to: string };
 
 const shortDay = (day: string) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString([], { day: "numeric", month: "short", timeZone: "UTC" });
@@ -134,13 +122,12 @@ function bucketsOf(days: RunbookDayOut[]): Bucket[] {
   const found: Bucket[] = [];
   for (let end = days.length; end > 0; end -= size) {
     const part = days.slice(Math.max(0, end - size), end);
-    const sum = (key: "by_hand" | "by_staff" | "by_itself") => part.reduce((n, d) => n + d[key], 0);
+    const sum = (key: "by_hand" | "by_staff") => part.reduce((n, d) => n + d[key], 0);
     found.unshift({
       from: part[0].day,
       to: part[part.length - 1].day,
       by_hand: sum("by_hand"),
       by_staff: sum("by_staff"),
-      by_itself: sum("by_itself"),
     });
   }
   return found;

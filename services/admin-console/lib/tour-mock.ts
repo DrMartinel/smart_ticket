@@ -86,11 +86,6 @@ import type {
   TeamOut,
   TeamWorkloadOut,
   WorkloadRowOut,
-  PlanCatalogOut,
-  PlanLoopRunOut,
-  PlanOut,
-  PlanReadinessOut,
-  PlanPreviewOut,
 } from "./types/generated";
 
 export const DEMO_IDS = {
@@ -209,9 +204,6 @@ interface MockSession {
   accessLog: AccessLogRowOut[];
   teams: TeamDetailOut[];
   runbooks: RunbookOut[];
-  planPhase: PlanPhase;
-  /** When the sample plan's test was started; null before. */
-  planRunAt: number | null;
   availability: MyAvailabilityOut;
   inbox: InboxOut;
   preferences: PreferenceOut[];
@@ -610,27 +602,25 @@ function buildWorkflow(): WorkflowDetail {
 
 /** The runbook report for a window of `days`. */
 function buildRunbookReport(days: number): RunbookReportOut {
-  const counts = (by_hand: number, by_staff: number, by_itself: number, failed: number): FixCountsOut => ({
-    runs: by_staff + by_itself,
-    by_staff,
-    by_itself,
-    worked: by_staff + by_itself - failed,
+  const counts = (by_hand: number, runs: number, failed: number): FixCountsOut => ({
+    runs,
+    worked: runs - failed,
     failed,
     by_hand,
   });
   return {
     days,
-    total: counts(9, 14, 6, 2),
-    previous: counts(15, 11, 0, 2),
+    total: counts(9, 14, 2),
+    previous: counts(15, 11, 2),
     by_day: Array.from({ length: days }, (_, n) => {
       const ago = days - 1 - n;
       const day = isoOffset(-ago * 1440).slice(0, 10);
-      return { day, by_hand: ago < 27 && ago % 3 === 0 ? 1 : 0, by_staff: ago < 28 && ago % 2 === 0 ? 1 : 0, by_itself: ago < 6 ? 1 : 0 };
+      return { day, by_hand: ago < 27 && ago % 3 === 0 ? 1 : 0, by_staff: ago < 28 && ago % 2 === 0 ? 1 : 0 };
     }),
     rows: [
-      { code: "RB-UNLOCK-ACCOUNT", counts: counts(0, 14, 0, 1), hand_tracked: false, last_run_at: isoOffset(-180) },
-      { code: "RB-RESET-VPN-MFA", counts: counts(0, 0, 0, 0), hand_tracked: false, last_run_at: null },
-      { code: "RB-START-SERVER", counts: counts(9, 0, 6, 1), hand_tracked: true, last_run_at: isoOffset(-45) },
+      { code: "RB-UNLOCK-ACCOUNT", counts: counts(0, 13, 1), hand_tracked: false, last_run_at: isoOffset(-180) },
+      { code: "RB-RESET-VPN-MFA", counts: counts(0, 0, 0), hand_tracked: false, last_run_at: null },
+      { code: "RB-START-SERVER", counts: counts(9, 1, 1), hand_tracked: true, last_run_at: isoOffset(-45) },
     ],
     waiting: [],
   };
@@ -1423,136 +1413,6 @@ function buildAlerts(): Map<string, AlertDetailOut> {
   return map;
 }
 
-const PLAN_PHASES = ["draft", "watching", "ready", "live", "stopped"] as const;
-type PlanPhase = (typeof PLAN_PHASES)[number];
-
-const planPhaseOf = (phase: string): PlanPhase => PLAN_PHASES.find((p) => `plan-${p}` === phase) ?? "draft";
-
-/** One sample plan at a point in its life. */
-function buildPlans(phase: PlanPhase, username: string): PlanOut[] {
-  const day = -1440;
-  const watched = phase === "watching" ? 5 : 15;
-  const tested = phase !== "draft";
-  const score = { true_fires: 12, false_fires: 0, misses: 3 };
-  return [
-    {
-      code: "start_stopped_server",
-      version: 1,
-      goal: "server_running",
-      runbook: "RB-START-SERVER",
-      context: [{ belief: "context.health.concern", op: "eq", value: "none" }],
-      covered: tested ? { "context.health.concern": ["none"] } : {},
-      state: phase === "draft" ? "draft" : phase === "live" ? "live" : phase === "stopped" ? "retired" : "shadow",
-      reason: "Sample",
-      drafted_by: username,
-      loop_run: null,
-      approved_by: tested ? username : null,
-      approved_at: tested ? isoOffset(watched * day) : null,
-      shadow_started_at: tested ? isoOffset(watched * day) : null,
-      shadow_ends_at: tested ? isoOffset((watched - 14) * day) : null,
-      made_live_by: phase === "live" ? username : null,
-      made_live_at: phase === "live" ? isoOffset(2 * day) : null,
-      retired_at: phase === "stopped" ? isoOffset(0) : null,
-      created_at: isoOffset((watched + 1) * day),
-      evaluations: tested
-        ? ["validation", "holdout"].map((split) => ({
-            split,
-            score,
-            impacts: [],
-            passed: true,
-            problems: [],
-            created_at: isoOffset(watched * day),
-          }))
-        : [],
-      record: tested && phase !== "live" ? { right: phase === "ready" ? 21 : 8, wrong_tickets: [], needed: 20 } : null,
-      blockers: phase === "watching" ? ["shadow_days", "few_matches"] : [],
-      picks:
-        phase === "watching" || phase === "ready"
-          ? [
-              { ticket: "TKT-2026-000412", resource_id: "sample-1", resource_name: "web-01", created_at: isoOffset(-90), staff: "waiting" },
-              { ticket: "TKT-2026-000398", resource_id: "sample-2", resource_name: "batch-02", created_at: isoOffset(-1500), staff: "same" },
-            ]
-          : [],
-      cannot_act: "",
-      results: phase === "live" ? { started: 6, worked: 5, needs_person: 1, running: 0 } : null,
-      paused_at: null,
-      test_outcome: tested ? "passed" : "none",
-      runbook_on: true,
-    },
-  ];
-}
-
-const SAMPLE_RUN_MS = 4_000;
-
-/** The sample plan's test: at work for a moment, then done with nothing better to suggest. */
-function buildPlanRun(startedAt: number, username: string): PlanLoopRunOut {
-  const done = Date.now() - startedAt > SAMPLE_RUN_MS;
-  const score = { true_fires: 6, false_fires: 0, misses: 1 };
-  const context = [{ belief: "context.health.concern", op: "eq", value: "none" }];
-  return {
-    id: "sample-run",
-    code: "start_stopped_server",
-    goal: "server_running",
-    runbook: "RB-START-SERVER",
-    state: done ? "done" : "running",
-    stop: done ? "no_gain" : "",
-    dataset_counts: {},
-    rounds: [{ round: 0, context, train: score, validation: score }],
-    best_context: done ? context : null,
-    result_version: null,
-    base_version: 1,
-    yours: { right: 12, wrong: 0, missed: 2 },
-    suggested: null,
-    added: [],
-    removed: [],
-    choice: "",
-    attempt: 1,
-    max_attempts: 3,
-    error: "",
-    requested_by: username,
-    created_at: new Date(startedAt).toISOString(),
-    finished_at: done ? new Date(startedAt + SAMPLE_RUN_MS).toISOString() : null,
-    late: false,
-  };
-}
-
-const PLAN_READINESS: PlanReadinessOut[] = [
-  {
-    goal: "server_running",
-    runbook: "RB-START-SERVER",
-    tickets: 120,
-    right: 12,
-    right_needed: 5,
-    wrong: 14,
-    wrong_needed: 10,
-    can_test: true,
-    can_suggest: true,
-    runs: 31,
-    runs_needed: 25,
-    can_draft: false,
-  },
-];
-
-const PLAN_CATALOG: PlanCatalogOut = {
-  goals: ["server_running"],
-  beliefs: [
-    {
-      name: "context.health.concern",
-      kind: "enum",
-      values: ["none", "warn", "danger"],
-      ops: ["eq", "ne"],
-      meaning: "",
-      unit: "",
-    },
-    { name: "context.changes.concern", kind: "enum", values: ["none", "warn", "danger"], ops: ["eq", "ne"], meaning: "", unit: "" },
-    { name: "server.cpu.peak", kind: "number", values: [], ops: ["gte", "lte"], meaning: "", unit: "ratio" },
-  ],
-  bounds: { no_error_lines: 0 },
-  max_predicates: 8,
-  automation_on: true,
-  runbooks: ["RB-START-SERVER"],
-};
-
 function buildSession(user: CurrentUser, tourId: string, phase: string): MockSession {
   const teamSlug = primaryTeam(user);
   const runbooks = buildRunbooks();
@@ -1798,8 +1658,6 @@ function buildSession(user: CurrentUser, tourId: string, phase: string): MockSes
     ],
     teams: userTeams,
     runbooks,
-    planPhase: planPhaseOf(phase),
-    planRunAt: null,
     availability: {
       memberships: userTeams.slice(0, 1).map((t) => ({
         team: t.slug,
@@ -2279,8 +2137,6 @@ export function syncTourMock(user: CurrentUser | null, tourId: string | null, ph
 
 function applyPhaseTransition(session: MockSession, user: CurrentUser, nextPhase: string): void {
   session.phase = nextPhase;
-  session.planPhase = planPhaseOf(nextPhase);
-  session.planRunAt = null;
 
   // Review guide: switch between pending ("Claim it") and claimed (4-question ReviewForm)
   const reviewEntry = session.tickets.get(DEMO_IDS.reviewTicket);
@@ -2755,12 +2611,6 @@ export function matchTourMock(
     if (path === "/api/itsm/runbooks") return ok(clone(s.runbooks));
     if (path === "/api/reports/runbooks") return ok(buildRunbookReport(30));
 
-    // Runbook plans
-    if (path === "/api/plans") return ok(buildPlans(s.planPhase, s.username));
-    if (path === "/api/plans/intentions") return ok([]);
-    if (path === "/api/plans/loops") return ok(s.planRunAt === null ? [] : [buildPlanRun(s.planRunAt, s.username)]);
-    if (path === "/api/plans/readiness") return ok(clone(PLAN_READINESS));
-    if (path === "/api/plans/catalog") return ok(clone(PLAN_CATALOG));
 
     if (/^\/api\/itsm\/review-items\/[^/]+\/runbook$/.test(path)) {
       const entry = s.tickets.get(DEMO_IDS.workTicket)!;
@@ -3424,33 +3274,6 @@ export function matchTourMock(
       });
     }
     return ok({ ok: true });
-  }
-
-  const planMatch = path.match(/^\/api\/plans\/[^/]+\/versions\/\d+\/(approve|live|retire)$/);
-  if (method === "POST" && planMatch) {
-    s.planPhase = planMatch[1] === "approve" ? "watching" : planMatch[1] === "live" ? "live" : "stopped";
-    return ok(buildPlans(s.planPhase, s.username)[0]);
-  }
-  if (method === "POST" && /^\/api\/plans\/[^/]+\/versions$/.test(path)) {
-    s.planPhase = "draft";
-    return ok(buildPlans(s.planPhase, s.username)[0]);
-  }
-  if (method === "POST" && path === "/api/plans/loops") {
-    s.planRunAt = Date.now();
-    return ok(buildPlanRun(s.planRunAt, s.username));
-  }
-  if (method === "POST" && path === "/api/plans/preview") {
-    const guarded = Array.isArray(body.context) && body.context.length > 0;
-    const preview: PlanPreviewOut = {
-      problems: [],
-      tickets: 96,
-      right: 31,
-      wrong: guarded ? 0 : 4,
-      missed: 3,
-      wrong_tickets: [],
-      idle: [],
-    };
-    return ok(preview);
   }
 
   if (method === "PUT" && path === "/api/me/availability") {

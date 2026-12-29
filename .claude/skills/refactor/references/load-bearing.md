@@ -411,6 +411,8 @@ guard and that comment is later trimmed, the entry is the record.
 - **`reopen_now` refusing an open ticket.** The old `reopen_ticket` reopened
   anything, which would inflate the reopen counts.
   *`test_the_reopen_task_refuses_an_open_ticket`.*
+- **The chat's ticket form passes what was typed** (`onOpenTicket(id, sent)` in `services/chat/app/page.tsx`).
+  Dropping `sent` type-checks and still opens a ticket, with the person's edits silently gone.
 
 ### Security inbox (F8)
 
@@ -894,6 +896,8 @@ guard and that comment is later trimmed, the entry is the record.
   catch-all it would put a confirmed change back to `pending` to be confirmed
   again. *`test_a_failed_note_never_hides_a_change_made`,
   `test_a_change_made_whose_notice_fails_stays_applied_and_is_never_confirmed_again`.*
+- **The console still knows an "Automatic fix:" note** (`isAutomaticFix` in `components/ticket/Activity.tsx`), though nothing
+  writes one since ADR-0086. Without it a failed automatic start on an old ticket is folded into "N automatic updates".
 
 ### Ticket cues (F17 §o, ADR-0048 decision 10)
 
@@ -976,6 +980,9 @@ guard and that comment is later trimmed, the entry is the record.
   save, it leaves the run `running` for good (§o.3 says `failed`).
   *`test_a_run_the_time_limit_stops_is_failed`,
   `test_a_time_limit_while_saving_the_outcome_still_ends_the_run_failed`.*
+- **`Context.last_power_change` says whether the log was read far enough back.** The audit log answers at most 100 events of
+  every kind, so a long log can hide a stop. Read as "none", staff start a server its owner turned off (ADR-0083).
+  *`test_a_log_too_long_to_show_a_power_change_is_not_read_as_none`.*
 
 ## ai-engine
 
@@ -1257,96 +1264,3 @@ guard and that comment is later trimmed, the entry is the record.
 - **`by_urgency` sorting on the open clock, not `sla_due_at`.** That column mirrors the resolution
   clock only, so a late first reply would sort below tickets that look less late.
   *`test_open_work_is_ordered_by_deadline_then_priority_then_age`.*
-
-## Runbook plans (ADR-0079)
-
-- **An unknown belief satisfies no predicate** (`Predicate.holds`). Without it `ne danger` or `not_in`
-  would hold on a cue that could not be read, and a plan would act on what nobody saw.
-  *`test_an_unknown_belief_satisfies_no_predicate`, `test_an_unread_health_cue_starts_nothing`.*
-- **The safety guards live in `selection.guard`, not in plan rows.** The loop prunes predicates that
-  change few historical tickets; a guard against a rare case (a mass incident, a recent run) would
-  be pruned for having no effect. *`test_a_failed_guard_selects_nothing_even_in_shadow`.*
-- **`may_act_on` holds the fault, host and link-source checks, not plan contexts.** As predicates the loop pruned
-  them whenever history held too few such cases, and an approved plan would have started a faulted server, or one
-  the ticket never mentioned. Replay uses the same function, so a score never counts a fire live would refuse.
-  *`test_evidence_that_never_starts_a_server`, `test_a_safety_cue_nobody_could_read_starts_nothing`.*
-- **`Intentions.record` locks the resource and reads recent runs again.** The guards read them before the row
-  exists, so two tickets handed off together would both start the server.
-  *`test_two_tickets_overlapping_on_one_server_start_it_once`.*
-- **Approval needs `min_counterexamples`, and turning live needs shadow picks that matched staff.** Without the
-  first an empty context replays at precision 1.0; without the second a plan that did nothing, or the wrong thing,
-  for 14 days turns live. *`test_a_history_where_starting_was_never_wrong_approves_nothing`,
-  `test_one_wrong_shadow_pick_keeps_a_plan_from_turning_live`.*
-- **Two applicable picks select none** (`select`). Choosing one would tie-break on order, which no
-  person approved. *`test_two_applicable_plans_select_none`, `test_two_stopped_servers_start_neither`.*
-- **The intention row is written before the change is sent**, unique per run, plan and resource. Sending
-  first would let a retried task send twice. *`test_the_same_run_considered_twice_sends_once`.*
-- **Only `cleared` reaches the goal** (`Intentions.judge`). `unknown` means the re-read failed, not
-  that the server runs. *`test_an_unknown_recheck_is_not_success`.*
-- **The holdout is replayed once per version** (`uq_plan_holdout_once`). Re-reading it after each edit
-  turns it into a validation set the author tunes against. A false
-  fire found there also stays with the same conditions saved as a new version (`Plans.refuted`).
-  *`test_the_holdout_is_replayed_once_per_version`,
-  `test_the_same_conditions_do_not_get_a_second_holdout_read_after_a_false_fire`.*
-- **The drafter sees training cases, right and wrong, as beliefs only.** Without the correct starts it
-  refuses a trait they share with the false fires, and the plan never fires (2026-12-22 (2), `evals/HISTORY.md`). Validation or holdout cases in its prompt would
-  make the gates measure memory; ticket text would send masked customer words to a model for no use.
-  *`test_the_drafter_sees_only_training_cases_and_no_ticket`.*
-- **History counts a start as the fix only from a person, or from a live plan whose goal check read
-  `cleared` and that no person changed again** (`History.started`), and replay still needs the ticket never reopened. Counting a plan's
-  bare `system` start, or one whose goal was not reached, would let a plan's fires label themselves
-  correct; dropping verified successes instead would leave a later version too few true fires to clear
-  `min_true_fires`, so no version after the first live one could be approved (the owner's choice,
-  2026-12-18). *`test_a_plan_s_own_start_is_not_what_staff_did`,
-  `test_a_live_plan_s_unverified_start_is_not_the_fix`, `test_a_plan_s_start_a_person_undid_is_a_false_fire`,
-  `test_a_stricter_version_is_approved_on_the_live_version_s_verified_fixes`.*
-- **A plan re-checks the person who turned it live before each act** (`Intentions.refusal`). A plan
-  outlives its approver; acting as someone deactivated or without `infra:operate` would change a
-  cloud they could not. *`test_a_plan_whose_person_was_deactivated_sends_nothing`.*
-- **Intentions move only from the state they were read in** (`Intentions.move`). The sweep and the
-  re-check can judge one intention at once; an unconditional save would tell a person twice, or undo
-  a success. *`test_a_judged_intention_is_not_judged_again_by_the_sweep`.*
-- **A plan that needs a person raises `plan.needs_person`, not `runbook.finished`.** The latter goes only
-  to the assignee, and an unassigned ticket's failure would tell nobody; `plan.needs_person` also reaches
-  the team lead and the person who turned the plan live, who always exists.
-  *`test_a_failed_plan_on_an_unassigned_ticket_reaches_the_person_who_turned_it_live`.*
-- **The loop prunes predicates below `plans.min_predicate_impact`** (`PlanLoops.prune`), the floor approval
-  holds every predicate to. Without it a context that replays perfectly but carries one idle predicate can
-  never be approved, and the loop stops at `no_gain` without drafting the fix.
-  *`test_the_loop_prunes_a_predicate_that_changes_too_few_cases`.*
-- **A ticket whose server was started without the plan's runbook is dropped, not scored** (`History.started` answers `None`,
-  `SentChange.is_start_outside`). An empty set there would read as "nobody started it": every start from the cloud page, by staff,
-  the customer or for another ticket, would teach that starting was wrong and refuse good plans.
-  *`test_a_start_from_the_cloud_page_leaves_the_ticket_out`, `test_a_customer_s_own_start_while_the_ticket_is_open_leaves_it_out`.*
-- **A plan acts only on the cues of a ticket's first hand-off** (`CueRunQuerySet.of_first_handoff`, `Guards.first_handoff`). It is
-  judged by the ticket's transfers, not by its cue runs: with `ticket_cues` off at the first hand-off there is no run, and the
-  second would pass for the first. `History.cases` reads the same runs, so a replay scores what a live plan would have seen.
-  *`test_a_second_hand_off_starts_nothing`, `test_replay_reads_the_first_hand_off_as_a_live_plan_does`.*
-- **The chat's ticket form passes what was typed** (`onOpenTicket(id, sent)` in `services/chat/app/page.tsx`).
-  Dropping `sent` type-checks and still opens a ticket, with the person's edits silently gone.
-- **`Plan.covered` holds a plan to values it was approved on** (`is_covered`). The holdout cannot refuse a danger
-  history never showed; without coverage the plan acts on it. *`apps/plans/tests/test_safety.py`, `test_plan_loop.py`.*
-- **`Context.last_power_change` says whether the log was read far enough back.** The audit log answers at most 100 events of
-  every kind, so a long log can hide a stop. Read as "none", a plan starts a server its owner turned off (ADR-0083).
-  *`test_a_log_too_long_to_show_a_power_change_is_not_read_as_none`.*
-- **`None` and `unknown` differ for an on-demand verdict** (`beliefs._on_demand`, `coverage.kind_of`): nobody asked for the
-  cue, or it could not be read. Merge them and a failed security read counts as no problem, and a live plan starts the server.
-  *`test_a_security_check_that_failed_starts_nothing`.*
-- **`by_hand` and `lint(drafted=True)`** (`beliefs.py`, `predicates.py`, ADR-0081) keep the drafter from typing a limit or naming
-  a fact it was never evaluated on. A person's lint accepts both, so without the flag a draft passes unseen.
-  *`test_a_drafted_context_holds_no_typed_limit_and_no_by_hand_belief`.*
-- **`PlanLoops.prune` removes one condition at a time.** Two that say the same each change nothing while the other is there;
-  removed together, a person's limit is gone. *`test_of_two_conditions_that_say_the_same_one_is_kept`.*
-- **`Plans.known_false_fires` refuses on training tickets too.** A rare danger can fall only in training, and the
-  holdout then reads clean. *`apps/plans/tests/test_plans.py`.*
-- **A plan that stopped itself starts its shadow period over** (`Plans.pause_if_failing`, `shadow_started_at`; `shadow_on_real_closed_tickets`
-  reads only picks since then). Keep the old picks and it is ready to turn live the moment it stopped.
-  *`test_a_plan_that_stopped_itself_proves_itself_again_from_the_start`.*
-- **Only a test with no false fire may be run again** (`Plans.lacks_tickets`), and `Plans.preview` leaves the holdout out.
-  Either way in, edits get tuned to the final test. *`apps/plans/tests/test_upkeep.py`.*
-- **`runbook_auto` gates only the live act.** Gating shadow with it would let a plan turn live
-  after a shadow period in which nothing was watched.
-  *`test_the_flag_off_still_watches_shadow_plans`.*
-- **A plan's ticket notes start with `AUTOMATIC_FIX`** (core-api `apps/infra/domain/changes.py`), and the console's
-  `isAutomaticFix` (`components/ticket/Activity.tsx`) matches the same words. Change one alone and a failed automatic
-  start is folded into "N automatic updates" again. *`test_a_plan_s_note_names_the_server_and_what_to_do_next`.*

@@ -1,10 +1,9 @@
 "use client";
 
-// One runbook: whether it is on, the plan that runs it by itself, and its settings.
+// One runbook: whether it is on, and its settings.
 
 import { useCallback, useEffect, useState } from "react";
 import { RunbookForm } from "@/components/runbooks/RunbookForm";
-import { RunbookWorkspace } from "@/components/runbooks/RunbookWorkspace";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +25,7 @@ export function RunbookView({
   code: string;
   /** Where the page's back link goes; none in a panel. */
   back?: { href: string; label: string };
-  /** Called after the runbook or its plan was changed. */
+  /** Called after the runbook was changed. */
   onChanged?: () => void;
 }) {
   const { user } = useAuth();
@@ -112,38 +111,30 @@ export function RunbookView({
           )}
         </div>
       )}
-      <RunbookWorkspace
-        key={runbook.code}
-        code={runbook.code}
-        runbookOn={runbook.runnable}
-        onChanged={onChanged}
-        settings={
-          <div className="flex max-w-2xl flex-col gap-4">
-            {runbook.pending_change && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Finding tone="warn">The changes below are not applied yet</Finding>
-                {can(user, P.runbooksActivate) && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => void send(() => api.post(`${url}/activate`), "Saved")}
-                  >
-                    Apply them
-                  </Button>
-                )}
-              </div>
+      <div className="flex max-w-2xl flex-col gap-4">
+        {runbook.pending_change && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Finding tone="warn">The changes below are not applied yet</Finding>
+            {can(user, P.runbooksActivate) && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void send(() => api.post(`${url}/activate`), "Saved")}
+              >
+                Apply them
+              </Button>
             )}
-            <RunbookForm
-              key={saves}
-              runbook={runbook}
-              busy={busy}
-              readOnly={!manager}
-              onSave={(_, body) => void send(() => api.patch(url, body), "Saved")}
-            />
           </div>
-        }
-      />
+        )}
+        <RunbookForm
+          key={saves}
+          runbook={runbook}
+          busy={busy}
+          readOnly={!manager}
+          onSave={(_, body) => void send(() => api.patch(url, body), "Saved")}
+        />
+      </div>
     </div>
   );
 }

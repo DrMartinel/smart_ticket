@@ -1,6 +1,6 @@
 # ADR-0084: A second plan goal reboots a crashed server
 
-**Status:** Proposed (2026-12-25). Built on the owner's request for a new runbook to test plans with, in development
+**Status:** Superseded by [ADR-0086](0086-runbook-plans-are-removed.md) (2026-12-29), except the `RB-REBOOT-SERVER` runbook itself, which stays. Was: Proposed (2026-12-25). Built on the owner's request for a new runbook to test plans with, in development
 **Date:** 2026-12-25
 **Extends:** ADR-0079 (goals), ADR-0083 (drafted from the runbook's own runs)
 **Touches:** core-api `apps/plans`, `apps/itsm_mock`; cloud-sim (`crash_loop` with `once`); console (the plan's words)

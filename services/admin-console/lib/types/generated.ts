@@ -55,7 +55,7 @@ export type TargetRule = "reporter" | "any";
 
 export type RunbookRisk = "low" | "high";
 
-export type ReasonCode = "injection_detected" | "pii_critical" | "pii_mask_failed" | "schema_invalid" | "mass_incident" | "retrieval_below_floor" | "insufficient_context" | "trust_below_route_threshold" | "category_low_confidence" | "category_set_invalid" | "category_not_routable" | "tag_low_confidence" | "tag_not_routable" | "ai_engine_unavailable" | "embedding_unavailable" | "budget_exceeded" | "all_llm_down" | "circuit_open" | "all_checks_passed" | "agent_step_limit" | "agent_tool_limit" | "agent_budget_exceeded" | "agent_tool_failed" | "agent_tool_outcome_unknown" | "agent_injection_detected" | "agent_injection_in_result" | "agent_model_unavailable" | "agent_schema_invalid" | "agent_token_refused" | "agent_off" | "agent_conversation_ended" | "agent_mask_failed" | "agent_pii_critical" | "agent_engine_unavailable" | "agent_needs_staff" | "agent_decision_low_confidence" | "agent_unresolved" | "agent_guard_unmet" | "runbook_goal_not_reached" | "runbook_send_failed" | "runbook_outcome_unknown" | "plan_ambiguous" | "runbook_plan_paused";
+export type ReasonCode = "injection_detected" | "pii_critical" | "pii_mask_failed" | "schema_invalid" | "mass_incident" | "retrieval_below_floor" | "insufficient_context" | "trust_below_route_threshold" | "category_low_confidence" | "category_set_invalid" | "category_not_routable" | "tag_low_confidence" | "tag_not_routable" | "ai_engine_unavailable" | "embedding_unavailable" | "budget_exceeded" | "all_llm_down" | "circuit_open" | "all_checks_passed" | "agent_step_limit" | "agent_tool_limit" | "agent_budget_exceeded" | "agent_tool_failed" | "agent_tool_outcome_unknown" | "agent_injection_detected" | "agent_injection_in_result" | "agent_model_unavailable" | "agent_schema_invalid" | "agent_token_refused" | "agent_off" | "agent_conversation_ended" | "agent_mask_failed" | "agent_pii_critical" | "agent_engine_unavailable" | "agent_needs_staff" | "agent_decision_low_confidence" | "agent_unresolved" | "agent_guard_unmet";
 
 export type SolvedBeforeState = "ok" | "none_found" | "no_embedding" | "search_failed" | "off";
 
@@ -90,8 +90,6 @@ export type AgentConversationState = "active" | "ended";
 export type AgentActionKind = "confirm" | "draft";
 
 export type AgentActionState = "pending" | "applied" | "dismissed" | "expired" | "superseded" | "outcome_unknown";
-
-export type Goal = "server_running" | "server_recovered";
 
 export type CustomerTier = "standard" | "business" | "enterprise";
 
@@ -2985,191 +2983,6 @@ export interface ReplyDraftOut {
   dropped_count: number;
 }
 
-export interface ShadowPickOut {
-  ticket: string;
-  resource_id: string;
-  resource_name: string | null;
-  created_at: string;
-  staff: string;
-}
-
-export interface ShadowRecordOut {
-  right: number;
-  wrong_tickets: string[];
-  needed: number;
-}
-
-export interface LiveResultsOut {
-  started: number;
-  worked: number;
-  needs_person: number;
-  running: number;
-}
-
-export interface PlanEvaluationOut {
-  split: string;
-  score: Record<string, unknown>;
-  impacts: number[];
-  passed: boolean;
-  problems: string[];
-  created_at: string;
-}
-
-export interface PlanPreviewOut {
-  problems: string[];
-  tickets: number;
-  right: number;
-  wrong: number;
-  missed: number;
-  wrong_tickets: string[];
-  idle: number[];
-}
-
-export interface PlanReadinessOut {
-  goal: string;
-  runbook: string;
-  tickets: number;
-  right: number;
-  right_needed: number;
-  wrong: number;
-  wrong_needed: number;
-  can_test: boolean;
-  can_suggest: boolean;
-  runs: number;
-  runs_needed: number;
-  can_draft: boolean;
-}
-
-export interface PlanOut {
-  code: string;
-  version: number;
-  goal: string;
-  runbook: string;
-  context: Record<string, unknown>[];
-  covered: Record<string, string[]>;
-  state: string;
-  reason: string;
-  drafted_by: string | null;
-  loop_run: string | null;
-  approved_by: string | null;
-  approved_at: string | null;
-  shadow_started_at: string | null;
-  shadow_ends_at: string | null;
-  made_live_by: string | null;
-  made_live_at: string | null;
-  retired_at: string | null;
-  created_at: string;
-  evaluations: PlanEvaluationOut[];
-  record?: ShadowRecordOut | null;
-  blockers?: string[];
-  picks?: ShadowPickOut[];
-  results?: LiveResultsOut | null;
-  paused_at?: string | null;
-  cannot_act?: string;
-  test_outcome?: string;
-  made_mistake?: boolean;
-  runbook_on?: boolean;
-}
-
-export interface PlanIntentionOut {
-  id: string;
-  ticket: string;
-  plan: string;
-  version: number;
-  resource_id: string;
-  resource_name?: string | null;
-  project_id: string;
-  mode: string;
-  state: string;
-  beliefs: Record<string, unknown>;
-  reason_code: string;
-  detail: string;
-  created_at: string;
-  sent_at: string | null;
-  checked_at: string | null;
-  ticket_done?: boolean;
-  needs_person?: boolean;
-}
-
-export interface LoopScoreOut {
-  right: number;
-  wrong: number;
-  missed: number;
-}
-
-export interface PlanLoopRunOut {
-  id: string;
-  code: string;
-  goal: string;
-  runbook: string;
-  state: string;
-  stop: string;
-  dataset_counts: Record<string, number>;
-  source_tickets?: string[];
-  rounds: Record<string, unknown>[];
-  best_context: Record<string, unknown>[] | null;
-  result_version: number | null;
-  base_version?: number | null;
-  yours?: LoopScoreOut | null;
-  suggested?: LoopScoreOut | null;
-  added?: Record<string, unknown>[];
-  removed?: Record<string, unknown>[];
-  choice?: string;
-  attempt?: number;
-  max_attempts?: number;
-  error: string;
-  requested_by: string;
-  created_at: string;
-  finished_at: string | null;
-  late?: boolean;
-}
-
-export interface BeliefOut {
-  name: string;
-  kind: string;
-  values: string[];
-  ops: string[];
-  meaning: string;
-  unit?: string;
-  lookback_minutes?: number;
-  on_demand?: boolean;
-}
-
-export interface PlanCatalogOut {
-  goals: string[];
-  beliefs: BeliefOut[];
-  bounds: Record<string, number>;
-  max_predicates: number;
-  automation_on: boolean;
-  runbooks: string[];
-}
-
-export interface PlanIn {
-  code: string;
-  goal: Goal;
-  runbook: string;
-  context: Record<string, unknown>[];
-  reason: string;
-}
-
-export interface PlanVersionIn {
-  context: Record<string, unknown>[];
-  runbook?: string | null;
-  reason: string;
-}
-
-export interface PlanReasonIn {
-  reason: string;
-}
-
-export interface PlanLoopIn {
-  code: string;
-  goal: Goal;
-  runbook: string;
-  base_context?: Record<string, unknown>[];
-  version?: number | null;
-}
-
 export interface ResourcePickIn {
   conversation_id: string;
   turn_id: string;
@@ -3276,8 +3089,6 @@ export interface NotificationReportOut {
 
 export interface FixCountsOut {
   runs: number;
-  by_staff: number;
-  by_itself: number;
   worked: number;
   failed: number;
   by_hand: number;
@@ -3287,7 +3098,6 @@ export interface RunbookDayOut {
   day: string;
   by_hand: number;
   by_staff: number;
-  by_itself: number;
 }
 
 export interface RunbookRowOut {

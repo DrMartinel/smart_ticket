@@ -95,7 +95,6 @@ INSTALLED_APPS = [
     "apps.reports",
     "apps.agent",
     "apps.infra",
-    "apps.plans",
     "apps.events",
 ]
 
@@ -621,6 +620,8 @@ class CuesThresholds(BaseModel):
     recheck_cooldown_seconds: int = Field(ge=0)
     # Minutes before now a re-check reads (ADR-0075).
     recheck_window_minutes: int = Field(ge=1)
+    # Days before the ticket was opened the power cue looks back.
+    power_lookback_days: int = Field(ge=1)
 
 
 class HelpBoxThresholds(BaseModel):
@@ -697,43 +698,6 @@ class TagTuningThresholds(BaseModel):
     faulty_tags_until: AwareDatetime
 
 
-class PlansThresholds(BaseModel):
-    # Runbook plans (F23, ADR-0079): when a live plan may act again, when its goal is checked,
-    # the shadow period, the approval floors and the offline loop's limits.
-    recent_run_minutes: int = Field(ge=1)
-    max_cue_age_minutes: int = Field(ge=1)
-    stop_lookback_days: int = Field(ge=1)
-    recheck_delay_seconds: int = Field(ge=0)
-    shadow_days: int = Field(ge=0)
-    goal_check_timeout_minutes: int = Field(ge=1)
-    max_failures_in_a_row: int = Field(ge=1)
-    min_precision: float = Field(gt=0, le=1)
-    min_true_fires: int = Field(ge=1)
-    min_counterexamples: int = Field(ge=1)
-    min_shadow_results: int = Field(ge=1)
-    min_predicate_impact: int = Field(ge=1)
-    min_covered_starts: int = Field(ge=1)
-    min_runs_to_draft: int = Field(ge=1)
-    max_predicates: int = Field(ge=1)
-    max_rounds: int = Field(ge=1)
-    holdout_fraction: float = Field(gt=0, lt=1)
-    validation_fraction: float = Field(gt=0, lt=1)
-    history_days: int = Field(ge=1)
-    max_cases: int = Field(ge=1)
-    max_failures_shown: int = Field(ge=1)
-    max_successes_shown: int = Field(ge=1)
-    loop_timeout_minutes: int = Field(ge=1)
-    loop_late_minutes: int = Field(ge=1)
-    # The presets a context may compare a number belief with, beside a typed limit (BR-F23-03).
-    bounds: dict[str, float]
-
-    @model_validator(mode="after")
-    def _splits_fit(self) -> "PlansThresholds":
-        if self.holdout_fraction + self.validation_fraction >= 1:
-            raise ValueError("plans.holdout_fraction + validation_fraction must be below 1")
-        return self
-
-
 class Thresholds(BaseModel):
     """Loaded from config/thresholds.yaml. Passed as a parameter everywhere
     it's used — never imported as a global — so it can be varied in tests
@@ -769,7 +733,6 @@ class Thresholds(BaseModel):
     solved_before: SolvedBeforeThresholds
     brief: BriefThresholds
     reply_draft: ReplyDraftThresholds
-    plans: PlansThresholds
     tag_tuning: TagTuningThresholds
 
     @property
@@ -806,10 +769,6 @@ CELERY_BEAT_SCHEDULE["events-purge"] = {
     "task": "events.purge",
     "schedule": crontab(hour=3, minute=0),
 }
-CELERY_BEAT_SCHEDULE["plans-goal-sweep"] = {
-    "task": "plans.goal_sweep",
-    "schedule": THRESHOLDS.plans.goal_check_timeout_minutes * 60.0,
-}
 CELERY_BEAT_SCHEDULE["lifecycle-idle-sweep"] = {
     "task": "apps.lifecycle.tasks.idle_sweep",
     "schedule": THRESHOLDS.lifecycle.idle_sweep_minutes * 60.0,
@@ -834,9 +793,6 @@ CELERY_TASK_ROUTES = {
     "agent.run_turn": {"queue": "agent"},
     "infra.ticket_cues": {"queue": "infra"},
     "infra.linked_cues": {"queue": "infra"},
-    "infra.plan_recheck_cues": {"queue": "infra"},
-    "plans.consider": {"queue": "infra"},
-    "plans.check_goal": {"queue": "infra"},
 }
 
 LANGUAGE_CODE = "en-us"

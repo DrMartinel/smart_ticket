@@ -40,10 +40,6 @@ class InfraResource(StrEnum):
     SECURITY_GROUP = "security_group"
 
 
-# How every ticket note about a runbook plan's work starts; the console shows those unfolded.
-AUTOMATIC_FIX = "Automatic fix"
-
-
 class ChangeOutcome(StrEnum):
     DONE = "done"
     UNKNOWN = "unknown"

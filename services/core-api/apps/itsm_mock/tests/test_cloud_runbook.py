@@ -111,7 +111,7 @@ def test_a_run_is_not_also_counted_as_a_fix_by_hand(technician_user, manager_use
 
     total = runbook_reports.report(manager_user, 7).total
 
-    assert (total.by_staff, total.by_hand) == (1, 0)
+    assert (total.runs, total.by_hand) == (1, 0)
 
 
 def test_a_lost_answer_is_unknown_and_never_sent_again(technician_user, ticket, server, cloud_sim):  # noqa: F811

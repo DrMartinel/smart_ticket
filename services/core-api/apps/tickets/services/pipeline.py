@@ -119,7 +119,7 @@ def category_set() -> CategorySet:
 
 def runnable_runbooks() -> list[RunbookOption]:
     """The active, approved catalog runbooks the triage LLM may propose (F12); a cloud runbook
-    only a plan runs is never one."""
+    is never one."""
     rows = (
         Runbook.objects.filter(is_active=True, approved_at__isnull=False)
         .exclude(executor=ExecutorKind.INFRA.value)

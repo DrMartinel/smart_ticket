@@ -25,8 +25,6 @@ from apps.infra.domain.vocabulary import (
     ResourceKind,
     ResourceSource,
 )
-from apps.lifecycle.domain.vocabulary import StatusKind
-from apps.lifecycle.models import Transfer
 
 if TYPE_CHECKING:
     from apps.tickets.models import Ticket
@@ -168,19 +166,6 @@ class CueRunQuerySet(models.QuerySet["CueRun"]):
             .order_by("-started_at")
             .distinct()
             .first()
-        )
-
-    def of_first_handoff(self) -> Self:
-        """The runs a ticket's first hand-off started, one per ticket."""
-        earlier = Transfer.objects.filter(
-            ticket=models.OuterRef("ticket"),
-            after_status__kind=StatusKind.ACTIVE.value,
-            committed_at__lt=models.OuterRef("transfer__committed_at"),
-        )
-        return self.filter(
-            ~models.Exists(earlier),
-            transfer__after_status__kind=StatusKind.ACTIVE.value,
-            transfer__committed_at__isnull=False,
         )
 
     def rechecking(self, ticket_id: uuid.UUID, since: datetime) -> bool:

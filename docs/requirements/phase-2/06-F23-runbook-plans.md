@@ -6,7 +6,10 @@ supersedes ADR-0072's "never by itself" · builds on [F12](06-F12-runbooks.md) /
 [F17](06-F17-infra.md) / ADR-0048, ADR-0074, ADR-0075 (cues, verdicts, re-checks), [F9](06-F9-rollout-control.md) /
 ADR-0051 (flags).
 
-**Status:** Accepted, 2026-12-18. The owner decided §k on 2026-12-17..18. Built 2026-12-18 on
+**Status:** Withdrawn, 2026-12-29: runbook plans were removed ([ADR-0086](../../adr/0086-runbook-plans-are-removed.md)).
+This page is kept as the record of what was built; none of it describes the code now.
+
+Before that: Accepted, 2026-12-18. The owner decided §k on 2026-12-17..18. Built 2026-12-18 on
 `claude/belief-edge-system-arch-1c98c0`; checked live on cloud-sim and in the console, and the drafter's first eval
 has run (TODO 48).
 

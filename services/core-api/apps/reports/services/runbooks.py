@@ -16,31 +16,21 @@ from apps.accounts.domain.catalog import Permission
 from apps.accounts.models import User
 from apps.audit.models import AuditLog
 from apps.itsm_mock.models import ExecutionState, ExecutorKind, Runbook, RunbookExecution
-from apps.plans.domain.vocabulary import FAILED_STATES, IntentionMode, IntentionState
-from apps.plans.models import PlanIntention
 from apps.reports.services.facts import report_zone
 from apps.reports.services.reports import Period
 from apps.tickets.models import Ticket
 
-WORKED = frozenset({ExecutionState.SUCCEEDED.value, IntentionState.SUCCEEDED.value})
-DID_NOT_WORK = frozenset(
-    {
-        ExecutionState.FAILED.value,
-        ExecutionState.UNKNOWN.value,
-        *(s.value for s in FAILED_STATES),
-    }
-)
+DID_NOT_WORK = frozenset({ExecutionState.FAILED.value, ExecutionState.UNKNOWN.value})
 
 
 class FixedBy(StrEnum):
     HAND = "hand"
     STAFF = "staff"
-    ITSELF = "itself"
 
 
 @dataclass(frozen=True)
 class Fix:
-    """One fix: made by hand, by staff running a runbook, or by a runbook's live plan."""
+    """One fix: made by hand or by running a runbook."""
 
     runbook: str
     at: datetime
@@ -50,29 +40,22 @@ class Fix:
 
 @dataclass(frozen=True)
 class FixCounts:
-    """Runs by who started them and how they ended, beside the fixes made by hand."""
+    """Runs and how they ended, beside the fixes made by hand."""
 
-    by_staff: int
-    by_itself: int
+    runs: int
     worked: int
     failed: int
     by_hand: int
 
-    @property
-    def runs(self) -> int:
-        return self.by_staff + self.by_itself
-
     @classmethod
     def of(cls, fixes: Iterable[Fix]) -> FixCounts:
         found = list(fixes)
-        by = Counter(f.by for f in found)
-        runs = [f.state for f in found if f.by != FixedBy.HAND]
+        runs = [f.state for f in found if f.by is FixedBy.STAFF]
         return cls(
-            by_staff=by[FixedBy.STAFF],
-            by_itself=by[FixedBy.ITSELF],
-            worked=sum(s in WORKED for s in runs),
+            runs=len(runs),
+            worked=runs.count(ExecutionState.SUCCEEDED.value),
             failed=sum(s in DID_NOT_WORK for s in runs),
-            by_hand=by[FixedBy.HAND],
+            by_hand=len(found) - len(runs),
         )
 
 
@@ -81,7 +64,6 @@ class RunbookDay:
     day: date
     by_hand: int
     by_staff: int
-    by_itself: int
 
 
 @dataclass(frozen=True)
@@ -136,7 +118,6 @@ class RunbookReports:
                     day,
                     per_day[(day, FixedBy.HAND)],
                     per_day[(day, FixedBy.STAFF)],
-                    per_day[(day, FixedBy.ITSELF)],
                 )
                 for day in (first + timedelta(days=n) for n in range(days))
             ],
@@ -166,9 +147,6 @@ class RunbookReports:
         staff = RunbookExecution.objects.filter(
             runbook__isnull=False, executed_at__gte=window[0], executed_at__lt=window[1]
         ).values_list("runbook__code", "executed_at", "state")
-        itself = PlanIntention.objects.filter(
-            mode=IntentionMode.LIVE.value, created_at__gte=window[0], created_at__lt=window[1]
-        ).values_list("plan__runbook__code", "created_at", "state")
         hand = (
             AuditLog.objects.filter(
                 event="infra_change",
@@ -184,7 +162,6 @@ class RunbookReports:
         )
         return [
             *(Fix(code, at, FixedBy.STAFF, state) for code, at, state in staff),
-            *(Fix(code, at, FixedBy.ITSELF, state) for code, at, state in itself),
             *(Fix(by_change[change], at, FixedBy.HAND, "") for change, at in hand),
         ]
 
@@ -193,13 +170,13 @@ class RunbookReports:
         tickets = Ticket.objects.filter(
             Access.of(viewer).ticket_filter(Permission.TICKETS_READ), resolved_at__isnull=True
         )
-        staff = RunbookExecution.objects.unsettled().filter(ticket__in=tickets)
-        itself = PlanIntention.objects.waiting().filter(ticket__in=tickets)
-        found = [
-            *staff.values_list("ticket__public_id", "runbook__code", "state", "executed_at"),
-            *itself.values_list("ticket__public_id", "plan__runbook__code", "state", "created_at"),
-        ]
-        return sorted((WaitingFix(*row) for row in found), key=lambda w: w.since)
+        found = (
+            RunbookExecution.objects.unsettled()
+            .filter(ticket__in=tickets)
+            .order_by("executed_at")
+            .values_list("ticket__public_id", "runbook__code", "state", "executed_at")
+        )
+        return [WaitingFix(*row) for row in found]
 
 
 # --- the service ---

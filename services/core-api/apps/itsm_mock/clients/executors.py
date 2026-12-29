@@ -352,12 +352,11 @@ class N8nExecutor(Executor):
 
 # ── the cloud ──
 
-PLAN_CHANGES = frozenset({InfraChange.START.value, InfraChange.HARD_REBOOT.value})
+SERVER_CHANGES = frozenset({InfraChange.START.value, InfraChange.HARD_REBOOT.value})
 
 
 class InfraExecutor(Executor):
-    """A cloud change staff make on a server their ticket's hand-off linked (ADR-0083); a live
-    runbook plan sends the same change through its own intention (ADR-0079)."""
+    """A cloud change staff make on a server their ticket's hand-off linked (ADR-0083)."""
 
     kind = ExecutorKind.INFRA
     permission = Permission.INFRA_OPERATE
@@ -366,8 +365,8 @@ class InfraExecutor(Executor):
         return {"server_id"}
 
     def config_errors(self, config: dict[str, Any]) -> list[str]:
-        if config.get("change") not in PLAN_CHANGES:
-            return [f"config.change must be one of {sorted(PLAN_CHANGES)}"]
+        if config.get("change") not in SERVER_CHANGES:
+            return [f"config.change must be one of {sorted(SERVER_CHANGES)}"]
         return []
 
     def check_ticket(self, ticket: Ticket, payload: dict[str, Any]) -> None:

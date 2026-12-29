@@ -42,7 +42,7 @@ type Entry = { at: string; kind: Filter; comment?: CommentOut; event?: TicketEve
 
 const isSystemLog = (c: CommentOut) => c.author_kind === "system" && c.visibility === "internal" && !c.hidden_for_review;
 
-/** Whether a system note reports what a runbook plan did; core-api starts each with these words. */
+/** Whether an old system note reports a server started or rebooted by itself (until ADR-0086). */
 const isAutomaticFix = (c: CommentOut) => isSystemLog(c) && c.body_masked.startsWith("Automatic fix:");
 
 const entryKey = (e: Entry) => e.comment?.id ?? `${e.at}-${e.event?.title}`;

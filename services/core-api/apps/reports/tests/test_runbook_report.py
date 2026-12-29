@@ -5,24 +5,45 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 import pytest
+from django.test import TestCase
 from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.audit.models import AuditLog
+from apps.infra import tasks as infra_tasks
+from apps.infra.tests.test_cues import opened
 from apps.itsm_mock.models import Runbook, RunbookExecution
-from apps.plans.domain.vocabulary import IntentionMode, IntentionState, PlanState
-from apps.plans.models import Plan, PlanIntention
-from apps.plans.tests.conftest import (  # noqa: F401
-    handed_off,
-    handoff_run,
-    make_plan,
-    runbook,
-    staff_started,
-)
+from apps.lifecycle.domain.vocabulary import PipelineStatus
+from apps.lifecycle.services.engine import lifecycle
+from apps.notifications import tasks as notification_tasks
 from apps.reports.services.runbooks import runbook_reports
 from apps.tickets.models import Ticket
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No task reaches the broker."""
+    monkeypatch.setattr(infra_tasks.ticket_cues, "delay", lambda *a: None)
+    monkeypatch.setattr(notification_tasks.dispatch, "delay", lambda *a: None)
+
+
+def handed_off(reporter: User) -> Ticket:
+    ticket = opened(reporter, "srv-web-01 is down")
+    with TestCase.captureOnCommitCallbacks(execute=True):
+        lifecycle.system_move(ticket, PipelineStatus.PENDING_REVIEW)
+    ticket.refresh_from_db()
+    return ticket
+
+
+def started_by_hand(ticket: Ticket, actor_type: str = "human") -> None:
+    AuditLog.objects.record(
+        "infra_change",
+        actor_type=actor_type,
+        ticket_id=ticket.id,
+        payload={"change": "start", "target_id": "srv-1", "outcome": "done"},
+    )
 
 
 def run_by_staff(user: User, ticket: Ticket, state: str, days_ago: int = 0) -> RunbookExecution:
@@ -44,50 +65,27 @@ def move(run: RunbookExecution, days_ago: int) -> None:
     RunbookExecution.objects.filter(pk=run.pk).update(executed_at=at)
 
 
-def run_by_plan(
-    plan: Plan, ticket: Ticket, state: IntentionState, mode: IntentionMode = IntentionMode.LIVE
-) -> None:
-    PlanIntention.objects.create(
-        ticket=ticket,
-        plan=plan,
-        cue_run=handoff_run(ticket),
-        resource_id="srv-1",
-        project_id="proj-1",
-        mode=mode.value,
-        state=state.value,
-    )
-
-
-def test_fixes_by_hand_are_counted_apart_from_runs(make_plan, employee_user, manager_user):  # noqa: F811
-    plan = make_plan()
-    staff_started(handed_off(employee_user), "srv-1")
-    run_by_plan(plan, handed_off(employee_user), IntentionState.SUCCEEDED)
-    run_by_plan(plan, handed_off(employee_user), IntentionState.SHADOW, IntentionMode.SHADOW)
+def test_fixes_by_hand_are_counted_apart_from_runs(employee_user, manager_user):
+    started_by_hand(handed_off(employee_user))
     run_by_staff(manager_user, handed_off(employee_user), "failed")
     run_by_staff(manager_user, handed_off(employee_user), "running")
+    run_by_staff(manager_user, handed_off(employee_user), "succeeded")
 
     report = runbook_reports.report(manager_user, 30)
 
     total = report.total
-    assert (total.by_hand, total.by_staff, total.by_itself) == (1, 2, 1)
-    assert (total.runs, total.worked, total.failed) == (3, 1, 1)
+    assert (total.by_hand, total.runs, total.worked, total.failed) == (1, 3, 1, 1)
     today = report.by_day[-1]
     assert len(report.by_day) == 30
-    assert (today.by_hand, today.by_staff, today.by_itself) == (1, 2, 1)
+    assert (today.by_hand, today.by_staff) == (1, 3)
     rows = {r.code: r for r in report.rows}
     assert rows["RB-START-SERVER"].counts.by_hand == 1
     assert rows["RB-START-SERVER"].hand_tracked
     assert not rows["RB-RESET-PASSWORD"].hand_tracked
 
 
-def test_the_last_run_is_the_latest_ever_and_never_one_a_plan_only_watched(
-    make_plan,  # noqa: F811
-    employee_user,
-    manager_user,
-):
-    ticket = handed_off(employee_user)
-    run_by_staff(manager_user, ticket, "succeeded", days_ago=400)
-    run_by_plan(make_plan(), ticket, IntentionState.SHADOW, IntentionMode.SHADOW)
+def test_the_last_run_is_the_latest_ever(employee_user, manager_user):
+    run_by_staff(manager_user, handed_off(employee_user), "succeeded", days_ago=400)
 
     rows = {r.code: r for r in runbook_reports.report(manager_user, 7).rows}
 
@@ -98,7 +96,7 @@ def test_the_last_run_is_the_latest_ever_and_never_one_a_plan_only_watched(
 
 def test_only_a_person_s_finished_change_on_a_ticket_is_a_fix_by_hand(employee_user, manager_user):
     ticket = handed_off(employee_user)
-    staff_started(ticket, "srv-1", actor_type="system")
+    started_by_hand(ticket, actor_type="system")
     for ticket_id, change, outcome in [
         (None, "start", "done"),
         (ticket.id, "stop", "done"),
@@ -126,14 +124,12 @@ def test_the_days_before_are_counted_apart(employee_user, manager_user):
 
 
 def test_a_failed_run_waits_until_it_is_settled_run_again_or_its_ticket_closes(
-    make_plan,  # noqa: F811
-    employee_user,
-    manager_user,
+    employee_user, manager_user
 ):
     waits = handed_off(employee_user)
     run_by_staff(manager_user, waits, "unknown", days_ago=40)
-    planned = handed_off(employee_user)
-    run_by_plan(make_plan(), planned, IntentionState.GOAL_NOT_REACHED)
+    newer = handed_off(employee_user)
+    run_by_staff(manager_user, newer, "failed")
     settled = run_by_staff(manager_user, handed_off(employee_user), "unknown")
     RunbookExecution.objects.filter(pk=settled.pk).update(resolved_at=timezone.now())
     again = handed_off(employee_user)
@@ -145,39 +141,7 @@ def test_a_failed_run_waits_until_it_is_settled_run_again_or_its_ticket_closes(
 
     waiting = runbook_reports.report(manager_user, 30).waiting
 
-    assert [w.ticket for w in waiting] == [waits.public_id, planned.public_id]
-
-
-def test_a_failed_automatic_start_stops_waiting_once_someone_acted(
-    make_plan,  # noqa: F811
-    api_as,
-    employee_user,
-    manager_user,
-):
-    plan = make_plan()
-    by_hand, again, other_server, before = (handed_off(employee_user) for _ in range(4))
-    staff_started(before, "srv-1")
-    for ticket in (by_hand, again, other_server, before):
-        run_by_plan(plan, ticket, IntentionState.SEND_FAILED)
-    staff_started(by_hand, "srv-1")
-    staff_started(other_server, "srv-2")
-    first = PlanIntention.objects.get(ticket=again)
-    PlanIntention.objects.create(
-        ticket=again,
-        plan=make_plan(version=3, state=PlanState.RETIRED),
-        cue_run=first.cue_run,
-        resource_id="srv-1",
-        project_id="proj-1",
-        mode=IntentionMode.LIVE.value,
-        state=IntentionState.SUCCEEDED.value,
-    )
-
-    waiting = {w.ticket for w in runbook_reports.report(manager_user, 30).waiting}
-    shown = api_as(manager_user).get("/api/plans/intentions").json()
-
-    left = {other_server.public_id, before.public_id}
-    assert waiting == left == {i["ticket"] for i in shown if i["needs_person"]}
-    assert not next(i for i in shown if i["id"] == str(first.id))["needs_person"]
+    assert [w.ticket for w in waiting] == [waits.public_id, newer.public_id]
 
 
 def test_a_ticket_assigned_to_someone_who_may_not_open_it_is_not_listed(
@@ -200,12 +164,12 @@ def test_a_ticket_the_reader_may_not_open_is_not_listed(employee_user, manager_u
 
 
 def test_the_route_answers_and_exports_the_same_figures(api_as, employee_user, manager_user):
-    staff_started(handed_off(employee_user), "srv-1")
+    started_by_hand(handed_off(employee_user))
 
     body = api_as(manager_user).get("/api/reports/runbooks?days=7").json()
     export = api_as(manager_user).get("/api/reports/runbooks.csv?days=7").content.decode()
 
     assert (body["days"], body["total"]["by_hand"], body["total"]["runs"]) == (7, 1, 0)
-    assert "RB-START-SERVER,0,0,0,0,0,1," in export
-    assert "RB-RESET-PASSWORD,0,0,0,0,0,," in export
+    assert "RB-START-SERVER,0,0,0,1," in export
+    assert "RB-RESET-PASSWORD,0,0,0,," in export
     assert api_as(employee_user).get("/api/reports/runbooks").status_code == 403

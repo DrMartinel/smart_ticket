@@ -250,7 +250,7 @@ export default function RolloutPage() {
       </Card>
 
       <p className="text-xs text-muted-foreground">
-        runbook_auto lets live runbook plans act without a person; turn it off to stop them all. Every other runbook needs a person. One manager turns a branch on; one manager or security turns it off. Both are instant.
+        No branch runs a runbook: a person always does. One manager turns a branch on; one manager or security turns it off. Both are instant.
       </p>
 
       <Modal
