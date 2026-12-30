@@ -10,7 +10,8 @@ const REFUSAL: Record<string, string> = {
   brief_not_current: "A newer brief replaced that one. Reload to see it.",
 };
 
-export function useCatchUpBrief(publicId: string, enabled = true) {
+/** `ticket` is the ticket as last read; each new read reads the card again. */
+export function useCatchUpBrief(publicId: string, enabled: boolean, ticket: unknown) {
   const [card, setCard] = useState<BriefCardOut | null>(null);
   const [failed, setFailed] = useState(false);
   const [writing, setWriting] = useState(false);
@@ -28,7 +29,7 @@ export function useCatchUpBrief(publicId: string, enabled = true) {
 
   useEffect(() => {
     if (enabled) void load();
-  }, [enabled, load]);
+  }, [enabled, load, ticket]);
 
   const press = async () => {
     setWriting(true);
