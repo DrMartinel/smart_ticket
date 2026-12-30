@@ -1,4 +1,5 @@
-"""Migration 0011: one department per category becomes the support layers L1, L2 and L3."""
+"""Migrations 0011 and 0012: one department per category becomes the support layers L1, L2 and L3,
+and their resolved tickets follow."""
 
 from __future__ import annotations
 
@@ -9,13 +10,21 @@ from django.apps import apps
 from django.utils import timezone
 
 from apps.accounts.models import Assignment, Department, User
+from apps.reports.services.facts import report_facts
 from apps.teams.models import TeamCategory
+from apps.tickets.models import Ticket
 
 pytestmark = pytest.mark.django_db
 
 
 def adopt() -> None:
     import_module("apps.teams.migrations.0011_support_layers").adopt(apps, None)
+
+
+def join_layers() -> None:
+    import_module("apps.teams.migrations.0012_resolved_tickets_join_their_layer").join_layers(
+        apps, None
+    )
 
 
 def owners() -> dict[str, str]:
@@ -82,6 +91,44 @@ def test_a_second_run_changes_nothing(network):
     adopt()
 
     assert (list(Department.objects.order_by("code").values()), owners()) == before
+
+
+def test_resolved_tickets_and_their_report_facts_follow_to_their_layer(ticket_in):
+    closed = {
+        slug: ticket_in(slug, resolved_at=timezone.now())
+        for slug in ("other", "network", "platform", "security")
+    }
+    report_facts.build(full=True)
+    adopt()
+
+    join_layers()
+
+    for ticket in closed.values():
+        ticket.refresh_from_db()
+    layers = {"other": "l1", "network": "l2", "platform": "l3", "security": "security"}
+    assert {slug: t.team.slug for slug, t in closed.items()} == layers
+    assert {slug: t.assigned_team for slug, t in closed.items()} == layers
+    assert {slug: t.facts.team for slug, t in closed.items()} == layers
+
+
+def test_a_layer_s_technician_reads_the_tickets_its_old_department_resolved(network, ticket_in):
+    closed = ticket_in("network", resolved_at=timezone.now())
+    adopt()
+    khoa = User.objects.get(username="khoa.lv")
+    assert not Ticket.objects.filter(Ticket.objects.reach(khoa), pk=closed.pk).exists()
+
+    join_layers()
+
+    assert Ticket.objects.filter(Ticket.objects.reach(khoa), pk=closed.pk).exists()
+
+
+def test_a_live_department_keeps_its_resolved_tickets(ticket_in):
+    closed = ticket_in("network", resolved_at=timezone.now())
+
+    join_layers()
+
+    closed.refresh_from_db()
+    assert closed.team.slug == "network"
 
 
 @pytest.fixture

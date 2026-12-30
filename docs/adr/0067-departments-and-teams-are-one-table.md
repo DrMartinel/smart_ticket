@@ -88,8 +88,18 @@ fresh or existing, once: the fallback becomes L1, the `platform` owner L3 and
 every other support department L2; open tickets, people, heads,
 sub-departments and `assign_team` actions naming them move with them, and the
 emptied departments are archived with their scoped grants ended. Closed tickets
-keep their old department. It does nothing once L1 is the fallback, and its
+kept their old department until the next amendment. It does nothing once L1 is the fallback, and its
 reverse does nothing.
+
+## Amendment: resolved tickets follow their layer (2026-12-30)
+
+`teams/0012_resolved_tickets_join_their_layer` moves the resolved tickets of
+the seven archived support departments to the layer that took each one over,
+with the report facts naming them. Left behind, they were in no technician's
+reach, so "Solved before" (ADR-0076) and a reply draft's similar tickets
+(ADR-0078) were empty for the people who had solved them. Reports now count
+these tickets under the layer, not the old department. Its reverse does
+nothing.
 
 ## Plan: step 1
 
