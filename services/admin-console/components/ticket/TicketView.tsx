@@ -146,7 +146,9 @@ export default function TicketView({
   const reassigns = can(user, P.ticketsReassign);
   const cues = useCues(id, works && can(user, P.infraRead));
   const solved = useSolvedBefore(id, works && can(user, P.ticketsRead));
-  const brief = useCatchUpBrief(id, works && can(user, P.ticketsRead));
+  const brief = useCatchUpBrief(id, works && can(user, P.ticketsRead), detail);
+  // The comment a brief's link last pointed at.
+  const [pointedAt, setPointedAt] = useState<string | null>(null);
   const pane = useSplitTab();
 
   const load = useCallback(async () => {
@@ -612,6 +614,7 @@ export default function TicketView({
   };
   const showComment = (commentId: string) => {
     showTab("activity");
+    setPointedAt(commentId);
     requestAnimationFrame(() => document.getElementById(`comment-${commentId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
   };
   const runbookCount =
@@ -636,6 +639,7 @@ export default function TicketView({
             version={detail.version}
             events={events}
             canWrite={canReply && stage === "work" && owned}
+            pointedAt={pointedAt}
             hideWhenEmpty={detail.stage === "review"}
             title={false}
             onChanged={() => void reload()}

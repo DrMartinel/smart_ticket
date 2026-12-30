@@ -153,8 +153,8 @@ class WorkflowTriggers:
             raise WorkflowTriggerError(
                 422,
                 TriggerRefusal.TRIGGERS_TIE,
-                "two workflows' triggers would both match these tickets with as many keys; add a "
-                "more specific trigger or change one of them first",
+                "two workflows' entry rules would both match these tickets with as many keys; add a "
+                "more specific entry rule or change one of them first",
                 {
                     "tickets": [
                         {

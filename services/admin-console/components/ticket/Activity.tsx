@@ -47,9 +47,14 @@ const isAutomaticFix = (c: CommentOut) => isSystemLog(c) && c.body_masked.starts
 
 const entryKey = (e: Entry) => e.comment?.id ?? `${e.at}-${e.event?.title}`;
 
-/** The entries in order, each run of history lines together when `folded`; a failure stays on its own. */
-function groups(entries: Entry[], folded: boolean): Entry[][] {
-  const quiet = (e: Entry) => folded && e.kind === "history" && !e.event?.failed && !(e.comment && isAutomaticFix(e.comment));
+/** The entries in order, each run of history lines together when `folded`; a failure and the comment
+ * `pointedAt` stay on their own. */
+function groups(entries: Entry[], folded: boolean, pointedAt: string | null): Entry[][] {
+  const quiet = (e: Entry) =>
+    folded &&
+    e.kind === "history" &&
+    !e.event?.failed &&
+    !(e.comment && (e.comment.id === pointedAt || isAutomaticFix(e.comment)));
   const out: Entry[][] = [];
   for (const e of entries) {
     const last = out.at(-1);
@@ -64,6 +69,7 @@ export default function Activity({
   version,
   events,
   canWrite,
+  pointedAt = null,
   hideWhenEmpty = false,
   title = true,
   onChanged,
@@ -73,6 +79,8 @@ export default function Activity({
   // The ticket's history, shown among the messages.
   events: TicketEvent[];
   canWrite: boolean;
+  /** The comment a link points at, shown on its own whatever the filter. */
+  pointedAt?: string | null;
   // Messages only, and nothing at all when there are none.
   hideWhenEmpty?: boolean;
   /** Shows the section heading. */
@@ -136,7 +144,9 @@ export default function Activity({
     })),
     ...events.map((event): Entry => ({ at: event.at, kind: "history", event })),
   ].sort((a, b) => a.at.localeCompare(b.at));
-  const shown = entries.filter((e) => (hideWhenEmpty ? e.kind !== "history" : filter === "all" || e.kind === filter));
+  const shown = entries.filter((e) =>
+    hideWhenEmpty ? e.kind !== "history" : filter === "all" || e.kind === filter || (pointedAt !== null && e.comment?.id === pointedAt),
+  );
 
   const line = (e: Entry) =>
     e.comment ? (
@@ -176,7 +186,7 @@ export default function Activity({
         <p className="text-sm text-muted-foreground">Nothing here yet.</p>
       ) : (
         <ol className="flex flex-col gap-2.5">
-          {groups(shown, filter === "all").map((group) => (
+          {groups(shown, filter === "all", pointedAt).map((group) => (
             <li
               key={entryKey(group[0])}
               id={group.length === 1 && group[0].comment ? `comment-${group[0].comment.id}` : undefined}
