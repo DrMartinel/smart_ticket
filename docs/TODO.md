@@ -766,7 +766,7 @@ an ADR that amends or supersedes 0051.
 ### Work
 
 1. Mark ADR-0058 Accepted once the owner has looked at the build, and ADR-0055 Accepted for the decisions it keeps.
-2. Open a workflow's diagram in the browser: add, edit, turn off and delete a trigger, and see a tie refused with its tickets. Only unit tests and a console build have run.
+2. ~~Open a workflow's diagram in the browser: add, edit, turn off and delete a trigger, and see a tie refused with its tickets.~~ Done 2026-12-29.
 3. Route a ticket through the full stack with a trigger on, at both handoffs, and check the transfer's audit row (`selected_by`, branch, priority).
 4. If ADR-0050 removes `clarify`, a trigger on that branch never matches again: refuse new ones and list the old ones for a workflow admin.
 5. ~~The way-out check runs only when a trigger is added or turned on.~~ Done 2026-12-23: a triggered workflow also refuses a change that closes a handoff status's last way out (`workflow_has_no_way_out`).
@@ -782,7 +782,7 @@ A trigger has chosen a real ticket's workflow at both handoffs, the canvas has b
 ### Work
 
 1. Mark ADR-0059 Accepted once the owner has looked at the build.
-2. Open the chat's ticket card and the console's "conversation that led here" in a browser; only unit tests, the trace suite and the two builds have run.
+2. ~~Open the chat's ticket card and the console's "conversation that led here" in a browser.~~ Done 2026-12-29. One card with a Vietnamese message showed a Vietnamese button on an English page.
 3. Run the agent eval (TODO 23) on agent.v11 and agent_write.v11, including a hand-off case that checks the draft keeps placeholders and copies nothing from a tool result.
 4. Merge with `f15/agent-trace`: both add `agent.0011` migrations (a merge migration is needed) and both change `choose.py`, `turns.py` and the agent wire schemas.
 
@@ -933,7 +933,7 @@ Every review decision leaves the ticket with a team, or with a stated reason it 
 
 1. Golden cases that expect `hitl` for a doubt are relabelled by a reviewer other than the author, and a full eval run is recorded.
 2. `route_waiting_reviews --dry-run` has been read by the owner, and the command run on the dev database.
-3. The ticket page's "Wrong team?" button and its "The AI was unsure" notice have been checked in a browser.
+3. The ticket page's "Wrong team?" button has been checked in a browser (its "The AI was unsure" notice was, 2026-12-29).
 
 ## 41. Check the one Work screen on the running stack
 
@@ -941,14 +941,15 @@ Every review decision leaves the ticket with a team, or with a stated reason it 
 
 ### Done when
 
-The Summary, List and Board tabs, a move made from a row, a card dragged without a form, a sent move form, and the two workload pages (as a manager, a lead and a member) have been checked against the running stack.
+The Summary, List and Board tabs, a move made from a row, a card dragged without a form, a sent move form, and the two workload pages (as a manager, a lead and a member) have been checked against the running stack. Seen on a copy of the dev database on 2026-12-29: Board, List, and a ticket opened in the panel.
 
 ## 42. Finish ADR-0067 (a department is a team)
 
 - Accept the ADR, or change it, after the owner reads it.
 - Run the merge on the real dev database: `manage.py plan_department_merge` first, then `migrate`.
 - ~~Decide who gets a ticket moved to L2.~~ Decided 2026-12-29: no matching by skill. A ticket moves up a layer only when the person responsible for it decides they can't handle it; they pick the person in the Reassign dialog, or leave it to "Next free person in the team".
-- Check the Departments and Teams pages in a browser.
+- ~~Check the Departments and Teams pages in a browser.~~ Opened 2026-12-29 on a copy of the dev database.
+- ~~Resolved tickets stayed with the departments the support layers archived.~~ Moved by `teams/0012_resolved_tickets_join_their_layer` (2026-12-30).
 - ADR-0068 (who reads which tickets): accept or change it.
 - HR and other sections on the helpdesk are set aside (2026-12-04): the focus is cloud vendor tickets.
 
@@ -972,7 +973,7 @@ The Help Box and its report-time cues are unit-tested against cloud-sim in-proce
 ### Work
 
 1. Mark ADR-0073 Accepted once the owner has looked at the build.
-2. Open the chat on a failure hand-off and a no-page reply in a browser: the card should show "Drafting your ticket…", then the draft; only unit tests and the chat's type check have run (`next lint` is not configured in the chat).
+2. ~~Open the chat on a failure hand-off and a no-page reply in a browser: the card should show "Drafting your ticket…", then the draft; only unit tests and the chat's type check have run (`next lint` is not configured in the chat).~~ Done 2026-12-29, with a stand-in for ai-engine: both cards showed the wait, then the draft, and one was edited and sent.
 3. Add `ticket_draft.v1` cases to the agent eval (TODO 23): a draft keeps placeholders, is in the person's language, and holds nothing a tool returned.
 
 ### Done when
@@ -988,7 +989,7 @@ A failure hand-off has opened a ticket drafted on request, and an eval covers `t
 
 1. ~~Answer F20 §k and write ADR-0076.~~ Done 2026-12-10.
 2. ~~Build in F20 §n's order: the query and route, the panel, "This helped", the console tool.~~ Built 2026-12-11 on `f20/solved-before`; unit tests, the tool projections and the AC-F20-07 trace pass.
-3. Check the tab in a browser on a ticket with, and one without, an embedding.
+3. ~~Check the tab in a browser on a ticket with, and one without, an embedding.~~ Done 2026-12-30, after `teams/0012` gave technicians their layer's resolved tickets.
 4. After two weeks of presses, set `solved_before.min_similarity` from pressed vs unpressed similarity (OQ-F20-04).
 
 ### Done when
@@ -1002,7 +1003,7 @@ AC-F20-01..08 pass and the panel has been checked in a browser on a ticket with,
 ### Work
 
 1. ~~Answer F21 §k, write ADR-0077, build in F21 §n's order.~~ Built 2026-12-11 on `main`; unit tests pass.
-2. Rebuild core-api and ai-engine (`migrate` runs at start; copy the `BRIEF_*` lines from `.env.example` into `.env`), then check the card in a browser: a reassigned ticket (highlighted), a press, a ref that scrolls to its message, Accurate / Wrong, a second press with nothing new (no model call), and ai-engine stopped (`brief_engine_unavailable`).
+2. ~~Rebuild core-api and ai-engine (`migrate` runs at start; copy the `BRIEF_*` lines from `.env.example` into `.env`), then check the card in a browser: a reassigned ticket (highlighted), a press, a ref that scrolls to its message, Accurate / Wrong, a second press with nothing new (no model call), and ai-engine stopped (`brief_engine_unavailable`).~~ Done 2026-12-29 and 2026-12-30, with a stand-in for ai-engine; links into collapsed updates and a stale card after one's own reply were fixed.
 3. ~~Run `evals/suites/test_ticket_brief.py` once and record it.~~ Done 2026-12-23 (1). Decide which of its numbers join the gate (hard rule 9 applies from then on). Grow `evals/golden/brief_threads.jsonl` beyond four threads, with reviewed per-line support labels.
 4. After two weeks of presses, read Accurate / Wrong against `dropped_line_count` and `withheld_count`, and revisit `brief.long_thread_items` (🔧).
 5. Cue re-checks publish no domain event, so the brief cannot read them; add one if resolvers ask for it.
@@ -1018,7 +1019,7 @@ AC-F21-01..09 pass, the card has been checked in a browser, and the eval suite h
 ### Work
 
 1. ~~Answer F22 §k, write ADR-0078, build in F22 §n's order.~~ Built 2026-12-11 on `main`; unit tests pass.
-2. Rebuild core-api, ai-engine and the console (`migrate` runs at start; copy the `REPLY_DRAFT_*` lines from `.env.example` into `.env`), then check in a browser: Draft on the reply box with each source ticked, a source that reads nothing (a ticket with no embedding for Similar), Draft on the ResolvePanel message, the overwrite prompt after an edit, sending a draft (the row gets `sent_comment` and `edit_distance`), and ai-engine stopped (`reply_draft_unavailable`).
+2. ~~Rebuild core-api, ai-engine and the console (`migrate` runs at start; copy the `REPLY_DRAFT_*` lines from `.env.example` into `.env`), then check in a browser: Draft on the reply box with each source ticked, a source that reads nothing (a ticket with no embedding for Similar), Draft on the ResolvePanel message, the overwrite prompt after an edit, sending a draft (the row gets `sent_comment` and `edit_distance`), and ai-engine stopped (`reply_draft_unavailable`).~~ Done 2026-12-29, with a stand-in for ai-engine. Left: a draft that reads knowledge-base passages, which needs the real search.
 3. ~~Run `evals/suites/test_reply_draft.py` once and record it.~~ Done 2026-12-23 (1). Decide which of its numbers join the gate (hard rule 9 applies from then on). Grow `evals/golden/reply_threads.jsonl` beyond four threads.
 4. A report of edit distance, then reopens and low ratings of resolutions whose reply came from a draft (F22 §k, still open); revisit `reply_draft.max_per_person_per_hour` and `link_window_minutes` (🔧).
 5. A reply held for a mask check links to no draft, even once released; link on release if the numbers need it.
